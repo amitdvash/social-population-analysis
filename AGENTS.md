@@ -29,7 +29,8 @@ Side-specific rules: `backend/AGENTS.md`. Read it before writing backend code.
 - Names explain what the code does. Comments explain why, only when it is not obvious
   (a workaround, a constraint, a non-obvious decision). Never restate the code.
 - Never put secrets, API keys or lab data in the repo. Configuration comes from
-  environment variables; add new ones to `.env.example` with no value.
+  environment variables; add new ones to `.env.example`. Real secrets never go in
+  `.env.example`; local-development defaults are fine.
 - Every behavior change comes with tests.
 
 ## Workflow
