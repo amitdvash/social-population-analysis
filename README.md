@@ -15,6 +15,7 @@ cp .env.example .env   # local-development defaults; change if needed
 docker compose up -d db
 cd backend
 uv sync
+uv run pre-commit install
 ```
 
 ### Claude Code

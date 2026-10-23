@@ -1,0 +1,19 @@
+name: Task
+description: A unit of work with a description and acceptance criteria.
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What needs to be done and why.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: Conditions that must hold for the task to be done.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
