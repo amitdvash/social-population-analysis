@@ -473,7 +473,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
     │   └── copilot-instructions.md
     ├── docker-compose.yml
     ├── docker-compose.prod.yml
-    ├── .env.example                 # variable names only, no real values
+    ├── .env.example                 # local-development defaults, never real secrets
     ├── .pre-commit-config.yaml
     ├── AGENTS.md                    # repo-wide rules for AI tools
     ├── CLAUDE.md                    # imports AGENTS.md
@@ -627,7 +627,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 
 ### סודות
 
-אף פעם לא במאגר: לא מפתחות API, לא סיסמאות ולא נתונים של המעבדה. במאגר יש רק `.env.example`, עם שמות המשתנים בלי ערכים.
+אף פעם לא במאגר: לא מפתחות API, לא סיסמאות ולא נתונים של המעבדה. במאגר יש רק `.env.example`, עם ערכי ברירת מחדל לפיתוח מקומי בלבד. סודות אמיתיים אף פעם לא נכנסים אליו.
 
 ## מודלי שפה (LLM)
 

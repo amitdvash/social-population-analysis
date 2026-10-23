@@ -11,10 +11,10 @@ Requires Git, Docker, [uv](https://docs.astral.sh/uv/getting-started/installatio
 and Node.js.
 
 ```bash
+cp .env.example .env   # local-development defaults; change if needed
+docker compose up -d db
 cd backend
 uv sync
-uv run pre-commit install
-cp ../.env.example ../.env   # fill in the values
 ```
 
 ### Claude Code
