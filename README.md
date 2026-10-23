@@ -1,1 +1,42 @@
-# social-population-analysis
+# Social Population Analysis
+
+Research platform for a Ben-Gurion University lab: upload social-media datasets and
+run LLM questionnaires, emotion analysis and topic modeling on them.
+
+Plan, architecture and team workflow: [`docs/team-guide.md`](docs/team-guide.md) (Hebrew).
+
+## Setup
+
+Requires Git, Docker, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Node.js.
+
+```bash
+cd backend
+uv sync
+uv run pre-commit install
+cp ../.env.example ../.env   # fill in the values
+```
+
+### Claude Code
+
+The project plugins are enabled in `.claude/settings.json`, but each developer
+installs them once:
+
+```bash
+npm install -g pyright
+claude plugin install pyright-lsp@claude-plugins-official --scope project
+claude plugin install security-guidance@claude-plugins-official --scope project
+```
+
+Don't run `/init`. The instructions for AI tools live in `AGENTS.md`.
+
+## Checks
+
+```bash
+cd backend
+uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest
+```
+
+## Data
+
+Never commit data. Sample datasets are shared outside the repository.
