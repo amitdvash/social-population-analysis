@@ -41,10 +41,10 @@ Side-specific rules: `backend/AGENTS.md`. Read it before writing backend code.
 - Before opening a pull request, run `/code-review` on the change.
 
 ## Environment check
-Once per session, before the first code edit, run `claude plugin list` and
-`which pyright-langserver`. `.claude/settings.json` enables two project plugins but
-does not install them. If either plugin is missing or not enabled, or the binary is
-not found, stop and give the user the exact commands to run:
+Once per session, before the first code edit, run `claude plugin list` and check
+that `pyright-langserver` is on the PATH. `.claude/settings.json` enables two project
+plugins but does not install them. If either plugin is missing or not enabled, or the
+binary is not found, stop and give the user the exact commands to run:
 
     npm install -g pyright
     claude plugin install pyright-lsp@claude-plugins-official --scope project
