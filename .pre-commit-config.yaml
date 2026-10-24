@@ -6,6 +6,8 @@ repos:
       - id: trailing-whitespace
       - id: check-yaml
       - id: check-added-large-files
+      - id: mixed-line-ending
+        args: [--fix=lf]
 
   # ruff runs through uv so its version comes from backend/uv.lock, not a separate rev.
   - repo: local
