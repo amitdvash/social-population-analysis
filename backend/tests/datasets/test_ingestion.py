@@ -88,3 +88,54 @@ def test_build_dataset_rejects_unknown_mapped_column(tmp_path: Path) -> None:
 
     with pytest.raises(UnknownColumnError):
         build_dataset(FIXTURES / "authors.csv", FIXTURES / "posts.csv", mapping, tmp_path)
+
+
+def test_build_dataset_dedupes_duplicate_author_id_rows(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\na1,alice-dup\na2,bob\n")
+    posts_csv.write_text(
+        "id,author,body,created_utc\np1,a1,Hello,1000000000\np2,a2,World,1000000100\n"
+    )
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+
+    report = build_dataset(authors_csv, posts_csv, mapping, tmp_path / "out")
+
+    # A duplicate author_id row must not fan out the author-to-post join: each post
+    # still matches exactly one author, so nothing is wrongly flagged as a duplicate.
+    assert (report.authors_read, report.authors_kept) == (3, 2)
+    assert (report.posts_read, report.posts_kept) == (2, 2)
+    assert report.rejected_posts == {}
+
+
+def test_build_dataset_keeps_the_chronologically_earliest_duplicate(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\n")
+    # A non-numeric row forces created_utc to be read as text, so if dedup ordered by
+    # the raw column instead of the parsed timestamp, string order ("1..." < "9...")
+    # would pick the later post instead of the earlier one.
+    posts_csv.write_text(
+        "id,author,body,created_utc\n"
+        "p1,a1,First,999999999\n"
+        "p1,a1,Second,1000000001\n"
+        "p2,a1,Junk,not-a-number\n"
+    )
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    posts = pq.read_table(output_dir / "posts.parquet").to_pylist()
+    kept = next(p for p in posts if p["post_id"] == "p1")
+    assert kept["text"] == "First"

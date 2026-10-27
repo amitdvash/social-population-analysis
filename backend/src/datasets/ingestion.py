@@ -110,12 +110,19 @@ def _build_authors(
         f"""
         COPY (
             SELECT
-                row_number() OVER (ORDER BY {author_id}) - 1 AS author_seq,
-                {author_id}::VARCHAR AS author_id,
-                {username_expr} AS username,
+                row_number() OVER (ORDER BY author_id) - 1 AS author_seq,
+                author_id,
+                username,
                 0 AS num_posts,
-                {metadata_expr} AS metadata
-            FROM read_csv({csv_literal})
+                metadata
+            FROM (
+                SELECT
+                    {author_id}::VARCHAR AS author_id,
+                    {username_expr} AS username,
+                    {metadata_expr} AS metadata
+                FROM read_csv({csv_literal})
+                QUALIFY row_number() OVER (PARTITION BY {author_id} ORDER BY {author_id}) = 1
+            )
         ) TO {_quote_literal(str(scratch_path))} (FORMAT PARQUET)
         """
     )
@@ -157,23 +164,27 @@ def _build_posts(
             END AS rejection_reason
         FROM (
             SELECT
-                p.{post_id}::VARCHAR AS post_id,
-                p.{author_id}::VARCHAR AS source_author_id,
-                a.author_seq AS author_seq,
-                trim(p.{text_col}::VARCHAR) AS text,
-                COALESCE(
-                    TRY_CAST(p.{created_at_col} AS TIMESTAMP),
-                    to_timestamp(TRY_CAST(p.{created_at_col}::VARCHAR AS DOUBLE))
-                ) AS created_at,
-                {lang_expr} AS lang,
-                {metadata_expr} AS metadata,
+                *,
                 row_number() OVER (
-                    PARTITION BY p.{post_id}
-                    ORDER BY p.{created_at_col}
+                    PARTITION BY post_id
+                    ORDER BY created_at
                 ) AS dedup_rank
-            FROM read_csv({posts_literal}) p
-            LEFT JOIN read_parquet({authors_literal}) a
-                ON p.{author_id}::VARCHAR = a.author_id
+            FROM (
+                SELECT
+                    p.{post_id}::VARCHAR AS post_id,
+                    p.{author_id}::VARCHAR AS source_author_id,
+                    a.author_seq AS author_seq,
+                    trim(p.{text_col}::VARCHAR) AS text,
+                    COALESCE(
+                        TRY_CAST(p.{created_at_col} AS TIMESTAMP),
+                        to_timestamp(TRY_CAST(p.{created_at_col}::VARCHAR AS DOUBLE))
+                    ) AS created_at,
+                    {lang_expr} AS lang,
+                    {metadata_expr} AS metadata
+                FROM read_csv({posts_literal}) p
+                LEFT JOIN read_parquet({authors_literal}) a
+                    ON p.{author_id}::VARCHAR = a.author_id
+            )
         )
         """
     )
