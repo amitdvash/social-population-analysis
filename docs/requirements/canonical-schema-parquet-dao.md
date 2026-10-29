@@ -1,8 +1,9 @@
 # Requirements: canonical schema and Parquet ingestion/DAO
 
-Companion to [`adr.md`](adr.md) (the decision) and [`diagrams.md`](diagrams.md)
-(the sequence of calls). User stories in Given/When/Then, per
-`docs/team-guide.md`'s requirements-doc template.
+Companion to [`adr`](../adr/canonical-schema-parquet-dao.md) (the decision) and
+[`diagrams`](../diagrams/canonical-schema-parquet-dao.md) (the sequence of calls).
+User stories in Given/When/Then, per `docs/team-guide.md`'s requirements-doc
+template.
 
 **As a researcher**, I want to upload a dataset of authors and posts from any
 platform, so that I can later run analyses (questionnaires, emotions, topics) over

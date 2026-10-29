@@ -1,7 +1,8 @@
 # Diagrams: canonical schema and Parquet ingestion/DAO
 
-Companion to [`adr.md`](adr.md) (the decision) and [`requirements.md`](requirements.md)
-(the use case). Sequence diagrams for the two flows requirements.md describes.
+Companion to [`adr`](../adr/canonical-schema-parquet-dao.md) (the decision) and
+[`requirements`](../requirements/canonical-schema-parquet-dao.md) (the use case).
+Sequence diagrams for the two flows the requirements doc describes.
 
 ## Sequence: ingesting an upload
 
