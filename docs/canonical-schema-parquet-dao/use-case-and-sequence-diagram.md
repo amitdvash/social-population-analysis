@@ -17,6 +17,14 @@ hold the author id, post id, text and timestamp
 and why any were rejected, and `authors.parquet` / `posts.parquet` exist under my
 output directory.
 
+**Given** I don't want to hand-write a `ColumnMapping` in code every time
+**When** I write the mapping as a small JSON file instead and call
+`mapping_loader.load_mapping(path)`
+**Then** I get back the same `ColumnMapping` object, validated the same way, ready
+to pass straight into `build_dataset()`. This is a local-development convenience,
+not where a dataset's mapping will live once the upload endpoint exists — that
+belongs in Postgres, per `docs/team-guide.md`'s datasets registry.
+
 **Given** a dataset has already been ingested
 **When** an analysis module (e.g. a future questionnaire run) needs to process it
 **Then** it asks `parquet_dao` for one batch at a time — never the whole dataset at
@@ -32,10 +40,16 @@ re-reading the batch it came from.
 ```mermaid
 sequenceDiagram
     actor Caller as Caller (script / future upload endpoint)
+    participant Loader as mapping_loader.load_mapping()
     participant Ingestion as ingestion.build_dataset()
     participant DuckDBClient as clients.duckdb.connection()
     participant DuckDB as DuckDB engine
     participant FS as Filesystem
+
+    opt mapping comes from a config file, not hand-written code
+        Caller->>Loader: load_mapping(path)
+        Loader-->>Caller: ColumnMapping
+    end
 
     Caller->>Ingestion: build_dataset(authors_csv, posts_csv, mapping, output_dir)
     Ingestion->>DuckDBClient: connection()
