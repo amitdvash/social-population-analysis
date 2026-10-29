@@ -51,17 +51,20 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor Pipeline as shared/pipeline.py (future consumer)
-    participant DAO as datasets.parquet_dao
+    participant DAO as ParquetDAO instance
     participant DuckDB as DuckDB engine
     participant FS as authors.parquet / posts.parquet
 
-    Pipeline->>DAO: num_batches(dataset_dir, BatchUnit.AUTHOR)
+    Pipeline->>DAO: ParquetDAO(dataset_dir, batch_size)
+    Note over DAO: dataset_dir and batch_size are fixed for this<br/>reader's lifetime; every call below only takes<br/>the one input that actually varies
+
+    Pipeline->>DAO: num_batches(BatchUnit.AUTHOR)
     DAO->>DuckDB: SELECT count(*) FROM read_parquet(authors.parquet)
     DuckDB->>FS: read
     DAO-->>Pipeline: total batch count
 
     loop for each batch index
-        Pipeline->>DAO: read_author_batch(dataset_dir, index)
+        Pipeline->>DAO: read_author_batch(index)
         DAO->>DuckDB: join authors/posts WHERE author_seq BETWEEN start AND end
         DuckDB->>FS: read
         DAO-->>Pipeline: pyarrow.Table (one author's rows together,<br/>same rows every time this index is asked)
@@ -69,7 +72,7 @@ sequenceDiagram
     end
 
     alt one unit in a batch fails
-        Pipeline->>DAO: get_author_posts(dataset_dir, author_seq)
+        Pipeline->>DAO: get_author_posts(author_seq)
         DAO->>DuckDB: SELECT ... WHERE author_seq = ?
         DuckDB->>FS: read
         DAO-->>Pipeline: that author's posts only
