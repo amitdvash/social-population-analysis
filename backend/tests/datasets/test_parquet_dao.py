@@ -90,3 +90,31 @@ def test_get_author_posts_returns_only_that_authors_posts(
 
     assert len(posts) == 2
     assert {p["author_id"] for p in posts} == {"a1"}
+
+
+def test_parquet_dao_rejects_zero_or_negative_batch_size(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        ParquetDAO(tmp_path, batch_size=0)
+
+    with pytest.raises(ValueError):
+        ParquetDAO(tmp_path, batch_size=-1)
+
+
+def test_read_author_batch_rejects_an_index_past_the_last_batch(dao: ParquetDAO) -> None:
+    with pytest.raises(IndexError):
+        dao.read_author_batch(dao.num_batches(BatchUnit.AUTHOR))
+
+
+def test_read_author_batch_rejects_a_negative_index(dao: ParquetDAO) -> None:
+    with pytest.raises(IndexError):
+        dao.read_author_batch(-1)
+
+
+def test_read_post_batch_rejects_an_index_past_the_last_batch(dao: ParquetDAO) -> None:
+    with pytest.raises(IndexError):
+        dao.read_post_batch(dao.num_batches(BatchUnit.POST))
+
+
+def test_read_post_batch_rejects_a_negative_index(dao: ParquetDAO) -> None:
+    with pytest.raises(IndexError):
+        dao.read_post_batch(-1)

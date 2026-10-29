@@ -21,6 +21,8 @@ class ParquetDAO:
     """
 
     def __init__(self, dataset_dir: Path, batch_size: int = DEFAULT_BATCH_SIZE) -> None:
+        if batch_size <= 0:
+            raise ValueError(f"batch_size must be positive, got {batch_size}")
         self._dataset_dir = dataset_dir
         self._batch_size = batch_size
 
@@ -39,6 +41,7 @@ class ParquetDAO:
 
         An author with no posts appears once, with null post fields.
         """
+        self._validate_batch_index(batch_index, BatchUnit.AUTHOR)
         start, end = self._batch_range(batch_index)
         authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
         posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
@@ -60,6 +63,7 @@ class ParquetDAO:
 
     def read_post_batch(self, batch_index: int) -> pa.Table:
         """Read one batch of posts."""
+        self._validate_batch_index(batch_index, BatchUnit.POST)
         start, end = self._batch_range(batch_index)
         posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
         with duckdb_client.connection() as conn:
@@ -90,3 +94,8 @@ class ParquetDAO:
     def _batch_range(self, batch_index: int) -> tuple[int, int]:
         start = batch_index * self._batch_size
         return start, start + self._batch_size - 1
+
+    def _validate_batch_index(self, batch_index: int, unit: BatchUnit) -> None:
+        total = self.num_batches(unit)
+        if not 0 <= batch_index < total:
+            raise IndexError(f"batch_index {batch_index} out of range: {total} batch(es) available")
