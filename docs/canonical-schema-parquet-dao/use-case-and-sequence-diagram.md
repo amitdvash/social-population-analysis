@@ -1,6 +1,6 @@
 # Canonical schema and Parquet ingestion/DAO
 
-Companion to [`docs/adr/0001-canonical-dataset-schema.md`](../adr/0001-canonical-dataset-schema.md),
+Companion to [`0001-canonical-dataset-schema.md`](0001-canonical-dataset-schema.md),
 which records the decision. This document shows the flow: a concrete use case and
 the sequence of calls behind it.
 
