@@ -2,8 +2,8 @@
 
 תאריך: 23/10/2026 · לבחינה מחדש: ספרינט 4, כשנכנס מקור נתונים שני מעבר ל-X ול-Reddit.
 
-תרשים רצף ותרחיש שימוש להמחשת הזרימה:
-`docs/canonical-schema-parquet-dao/use-case-and-sequence-diagram.md`.
+תרחיש שימוש: `docs/canonical-schema-parquet-dao/requirements.md`.
+תרשים רצף: `docs/canonical-schema-parquet-dao/diagrams.md`.
 
 ## הקשר
 

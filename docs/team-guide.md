@@ -285,7 +285,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 קריאה בקבוצות (`datasets/parquet_dao.py`) מסננת טווח של `*_seq`, ולכן קבוצה k מחזירה
 תמיד את אותן שורות, וכותב לא יכול להתפצל בין שתי קבוצות. `num_posts` מחושב מהפוסטים
 שנקלטו בפועל, ולא ממופה משדה מקור שיכול לייצג ספירה כוללת אחרת (כמו `num_comments`
-ב-Reddit). פרטים נוספים ב-`docs/canonical-schema-parquet-dao/0001-canonical-dataset-schema.md`.
+ב-Reddit). פרטים נוספים ב-`docs/canonical-schema-parquet-dao/adr.md`.
 
 ### ניקוי ועיבוד מקדים
 
