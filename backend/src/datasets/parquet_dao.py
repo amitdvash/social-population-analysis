@@ -4,6 +4,7 @@ from pathlib import Path
 import pyarrow as pa
 
 from src.clients import duckdb as duckdb_client
+from src.clients.duckdb import quote_literal
 from src.datasets.constants import BatchUnit
 
 DEFAULT_BATCH_SIZE = 1000
@@ -12,7 +13,7 @@ DEFAULT_BATCH_SIZE = 1000
 def num_batches(dataset_dir: Path, unit: BatchUnit, batch_size: int = DEFAULT_BATCH_SIZE) -> int:
     """Return how many batches of batch_size rows cover authors.parquet or posts.parquet."""
     filename = "authors.parquet" if unit is BatchUnit.AUTHOR else "posts.parquet"
-    path = _quote_literal(str(dataset_dir / filename))
+    path = quote_literal(str(dataset_dir / filename))
     with duckdb_client.connection() as conn:
         row = conn.execute(f"SELECT count(*) FROM read_parquet({path})").fetchone()
     assert row is not None
@@ -30,8 +31,8 @@ def read_author_batch(
     same rows and that no author is split across two batches.
     """
     start, end = _batch_range(batch_index, batch_size)
-    authors_path = _quote_literal(str(dataset_dir / "authors.parquet"))
-    posts_path = _quote_literal(str(dataset_dir / "posts.parquet"))
+    authors_path = quote_literal(str(dataset_dir / "authors.parquet"))
+    posts_path = quote_literal(str(dataset_dir / "posts.parquet"))
     with duckdb_client.connection() as conn:
         return conn.sql(
             f"""
@@ -52,7 +53,7 @@ def read_post_batch(
 ) -> pa.Table:
     """Read one batch of posts, cut by a post_seq range so results are stable across calls."""
     start, end = _batch_range(batch_index, batch_size)
-    posts_path = _quote_literal(str(dataset_dir / "posts.parquet"))
+    posts_path = quote_literal(str(dataset_dir / "posts.parquet"))
     with duckdb_client.connection() as conn:
         return conn.sql(
             f"""
@@ -67,7 +68,7 @@ def read_post_batch(
 
 def get_author_posts(dataset_dir: Path, author_seq: int) -> pa.Table:
     """Read every post belonging to one author, for retrying a single failed unit of work."""
-    posts_path = _quote_literal(str(dataset_dir / "posts.parquet"))
+    posts_path = quote_literal(str(dataset_dir / "posts.parquet"))
     with duckdb_client.connection() as conn:
         return conn.sql(
             f"""
@@ -83,7 +84,3 @@ def get_author_posts(dataset_dir: Path, author_seq: int) -> pa.Table:
 def _batch_range(batch_index: int, batch_size: int) -> tuple[int, int]:
     start = batch_index * batch_size
     return start, start + batch_size - 1
-
-
-def _quote_literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"

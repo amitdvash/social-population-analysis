@@ -139,3 +139,154 @@ def test_build_dataset_keeps_the_chronologically_earliest_duplicate(tmp_path: Pa
     posts = pq.read_table(output_dir / "posts.parquet").to_pylist()
     kept = next(p for p in posts if p["post_id"] == "p1")
     assert kept["text"] == "First"
+
+
+def test_build_dataset_rejects_posts_with_a_missing_post_id(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\n")
+    posts_csv.write_text(
+        "id,author,body,created_utc\n,a1,Blank id,1000000000\np1,a1,Valid,1000000100\n"
+    )
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+
+    report = build_dataset(authors_csv, posts_csv, mapping, tmp_path / "out")
+
+    assert report.rejected_posts == {RejectionReason.MISSING_POST_ID: 1}
+    assert report.posts_kept == 1
+
+
+def test_build_dataset_does_not_lose_a_valid_post_to_a_rejected_duplicate(
+    tmp_path: Path,
+) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\n")
+    # p1's first copy is empty text (rejected on its own terms). Its decoy must not
+    # also consume the one dedup "slot" for post_id p1 and sink the real copy.
+    posts_csv.write_text(
+        "id,author,body,created_utc\np1,a1,,1000000000\np1,a1,Real text,1000000100\n"
+    )
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    report = build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    assert report.rejected_posts == {RejectionReason.EMPTY_TEXT: 1}
+    posts = pq.read_table(output_dir / "posts.parquet").to_pylist()
+    assert [p["text"] for p in posts] == ["Real text"]
+
+
+def test_build_dataset_parses_twitters_native_timestamp_format(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\n")
+    posts_csv.write_text("id,author,body,created_utc\np1,a1,Tweet,Wed Oct 10 20:19:24 +0000 2018\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    report = build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    assert report.rejected_posts == {}
+    posts = pq.read_table(output_dir / "posts.parquet").to_pylist()
+    assert posts[0]["created_at"].isoformat() == "2018-10-10T20:19:24+00:00"
+
+
+def test_build_dataset_preserves_an_explicit_utc_offset(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\na1,alice\n")
+    # 10:00 at +05:00 is 05:00 UTC. Dropping the offset would wrongly store 10:00 UTC.
+    posts_csv.write_text("id,author,body,created_utc\np1,a1,Post,2020-01-01T10:00:00+05:00\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    posts = pq.read_table(output_dir / "posts.parquet").to_pylist()
+    assert posts[0]["created_at"].isoformat() == "2020-01-01T05:00:00+00:00"
+
+
+def test_build_dataset_author_dedup_keeps_the_first_row_in_file_order(
+    tmp_path: Path,
+) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    # Ordering the dedup tie-break by anything other than file order (e.g. by the
+    # duplicated key itself, which is a no-op) makes the winner arbitrary.
+    authors_csv.write_text("author_id,username\na1,first-row\na1,second-row\n")
+    posts_csv.write_text("id,author,body,created_utc\np1,a1,Hi,1000000000\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    authors = pq.read_table(output_dir / "authors.parquet").to_pylist()
+    assert [a["username"] for a in authors] == ["first-row"]
+    assert [a["author_seq"] for a in authors] == [0]
+
+
+def test_build_dataset_rejects_authors_with_a_missing_author_id(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,username\n,blank\na1,alice\n")
+    posts_csv.write_text("id,author,body,created_utc\np1,a1,Hi,1000000000\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+
+    report = build_dataset(authors_csv, posts_csv, mapping, tmp_path / "out")
+
+    assert report.rejected_authors == {RejectionReason.MISSING_AUTHOR_ID: 1}
+    assert report.authors_kept == 1
+
+
+def test_build_dataset_join_is_not_broken_by_type_sniffing(tmp_path: Path) -> None:
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    # A leading zero makes an otherwise-numeric-looking id a case where the two
+    # files' independent type sniffing could disagree (e.g. BIGINT vs VARCHAR),
+    # silently turning "007" into "7" on one side and breaking the join.
+    authors_csv.write_text("author_id,username\n007,alice\n")
+    posts_csv.write_text("id,author,body,created_utc\np1,007,Hi,1000000000\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", username="username"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+
+    report = build_dataset(authors_csv, posts_csv, mapping, output_dir)
+
+    assert report.rejected_posts == {}
+    authors = pq.read_table(output_dir / "authors.parquet").to_pylist()
+    assert authors[0]["author_id"] == "007"

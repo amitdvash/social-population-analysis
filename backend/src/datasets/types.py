@@ -36,4 +36,5 @@ class IngestionReport(BaseModel):
     authors_kept: int
     posts_read: int
     posts_kept: int
+    rejected_authors: dict[RejectionReason, int]
     rejected_posts: dict[RejectionReason, int]

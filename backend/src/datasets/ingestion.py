@@ -4,6 +4,7 @@ from pathlib import Path
 import duckdb
 
 from src.clients import duckdb as duckdb_client
+from src.clients.duckdb import quote_literal
 from src.datasets.constants import RejectionReason
 from src.datasets.exceptions import UnknownColumnError
 from src.datasets.types import (
@@ -12,6 +13,18 @@ from src.datasets.types import (
     IngestionReport,
     PostColumnMapping,
 )
+
+# Parsed in this order: Twitter's native format (which plain TIMESTAMP/TIMESTAMPTZ
+# casts never match), then anything with an explicit offset or ISO-like shape, then
+# a bare epoch-seconds number. The session time zone is pinned to UTC in
+# clients/duckdb.py, so a value with no offset of its own is treated as UTC.
+_CREATED_AT_EXPR = """
+    COALESCE(
+        try_strptime({col}::VARCHAR, '%a %b %d %H:%M:%S %z %Y'),
+        TRY_CAST({col}::VARCHAR AS TIMESTAMPTZ),
+        to_timestamp(TRY_CAST({col}::VARCHAR AS DOUBLE))
+    )
+"""
 
 
 def build_dataset(
@@ -66,7 +79,7 @@ def build_dataset(
             ],
         )
 
-        authors_read, authors_kept = _build_authors(
+        authors_read, authors_kept, rejected_authors = _build_authors(
             conn, authors_csv, mapping.authors, authors_scratch
         )
         posts_read, posts_kept, rejected_posts = _build_posts(
@@ -84,6 +97,7 @@ def build_dataset(
         authors_kept=authors_kept,
         posts_read=posts_read,
         posts_kept=posts_kept,
+        rejected_authors=rejected_authors,
         rejected_posts=rejected_posts,
     )
 
@@ -93,19 +107,57 @@ def _build_authors(
     authors_csv: Path,
     mapping: AuthorColumnMapping,
     scratch_path: Path,
-) -> tuple[int, int]:
-    """Write every author row to scratch_path with a placeholder num_posts.
+) -> tuple[int, int, dict[RejectionReason, int]]:
+    """Write every valid author row to scratch_path with a placeholder num_posts.
 
-    Returns (authors_read, authors_kept). num_posts is filled in later by
-    _finalize_authors, once the kept posts are known.
+    A row with a missing/blank author_id is rejected. Among rows sharing the same
+    author_id, the one appearing first in the file is kept — deterministically,
+    not by an arbitrary tie-break.
+
+    Returns (authors_read, authors_kept, rejected_authors). num_posts is filled in
+    later by _finalize_authors, once the kept posts are known.
     """
     author_id = _quote_ident(mapping.author_id)
     username_expr = f"{_quote_ident(mapping.username)}::VARCHAR" if mapping.username else "NULL"
     metadata_expr = _metadata_expr(mapping.metadata_columns)
-    csv_literal = _quote_literal(str(authors_csv))
+    csv_literal = quote_literal(str(authors_csv))
 
-    authors_read = _count(conn, f"SELECT count(*) FROM read_csv({csv_literal})")
+    authors_read = _count(conn, f"SELECT count(*) FROM read_csv({csv_literal}, all_varchar=true)")
 
+    conn.execute(
+        f"""
+        CREATE TEMP TABLE authors_classified AS
+        SELECT
+            *,
+            CASE
+                WHEN author_id IS NULL OR author_id = ''
+                    THEN '{RejectionReason.MISSING_AUTHOR_ID.value}'
+            END AS rejection_reason
+        FROM (
+            SELECT
+                row_number() OVER () AS source_row,
+                {author_id}::VARCHAR AS author_id,
+                {username_expr} AS username,
+                {metadata_expr} AS metadata
+            FROM read_csv({csv_literal}, all_varchar=true)
+        )
+        """
+    )
+
+    rejected_rows = conn.execute(
+        """
+        SELECT rejection_reason, count(*)
+        FROM authors_classified
+        WHERE rejection_reason IS NOT NULL
+        GROUP BY rejection_reason
+        """
+    ).fetchall()
+    rejected_authors = {RejectionReason(reason): int(count) for reason, count in rejected_rows}
+
+    # author_seq is assigned over the already-deduplicated set (the inner query), not
+    # before it: QUALIFY filters after window functions run, so computing author_seq
+    # and the QUALIFY-based dedup in the same SELECT would waste a number on every
+    # duplicate it drops, leaving gaps instead of a dense 0..N-1 sequence.
     conn.execute(
         f"""
         COPY (
@@ -116,19 +168,19 @@ def _build_authors(
                 0 AS num_posts,
                 metadata
             FROM (
-                SELECT
-                    {author_id}::VARCHAR AS author_id,
-                    {username_expr} AS username,
-                    {metadata_expr} AS metadata
-                FROM read_csv({csv_literal})
-                QUALIFY row_number() OVER (PARTITION BY {author_id} ORDER BY {author_id}) = 1
+                SELECT author_id, username, metadata
+                FROM authors_classified
+                WHERE rejection_reason IS NULL
+                QUALIFY row_number() OVER (PARTITION BY author_id ORDER BY source_row) = 1
             )
-        ) TO {_quote_literal(str(scratch_path))} (FORMAT PARQUET)
+        ) TO {quote_literal(str(scratch_path))} (FORMAT PARQUET)
         """
     )
-    scratch_literal = _quote_literal(str(scratch_path))
+    scratch_literal = quote_literal(str(scratch_path))
     authors_kept = _count(conn, f"SELECT count(*) FROM read_parquet({scratch_literal})")
-    return authors_read, authors_kept
+
+    conn.execute("DROP TABLE authors_classified")
+    return authors_read, authors_kept, rejected_authors
 
 
 def _build_posts(
@@ -148,42 +200,58 @@ def _build_posts(
     created_at_col = _quote_ident(mapping.created_at)
     lang_expr = f"{_quote_ident(mapping.lang)}::VARCHAR" if mapping.lang else "NULL"
     metadata_expr = _metadata_expr(mapping.metadata_columns)
-    posts_literal = _quote_literal(str(posts_csv))
-    authors_literal = _quote_literal(str(authors_scratch))
+    created_at_expr = _CREATED_AT_EXPR.format(col=f"p.{created_at_col}")
+    posts_literal = quote_literal(str(posts_csv))
+    authors_literal = quote_literal(str(authors_scratch))
 
+    # Three layers, innermost first:
+    #  1. raw per-row canonical fields, joined to the author for its author_seq.
+    #  2. other_reason: every rejection check except duplicates. Computed first so
+    #     duplicate detection (layer 3) can ignore rows already rejected for another
+    #     reason instead of letting them consume a dedup "win" over a genuinely valid
+    #     row with the same post_id.
+    #  3. dedup_rank, partitioned so that only rows with other_reason IS NULL compete
+    #     for a post_id (every already-rejected row gets the same NULL partition key,
+    #     so its rank never affects a valid row's rank).
     conn.execute(
         f"""
         CREATE TEMP TABLE posts_classified AS
         SELECT
             *,
-            CASE
-                WHEN author_seq IS NULL THEN '{RejectionReason.UNKNOWN_AUTHOR.value}'
-                WHEN text IS NULL OR text = '' THEN '{RejectionReason.EMPTY_TEXT.value}'
-                WHEN created_at IS NULL THEN '{RejectionReason.INVALID_TIMESTAMP.value}'
-                WHEN dedup_rank > 1 THEN '{RejectionReason.DUPLICATE_ID.value}'
-            END AS rejection_reason
+            COALESCE(
+                other_reason,
+                CASE WHEN dedup_rank > 1 THEN '{RejectionReason.DUPLICATE_ID.value}' END
+            ) AS rejection_reason
         FROM (
             SELECT
                 *,
                 row_number() OVER (
-                    PARTITION BY post_id
+                    PARTITION BY CASE WHEN other_reason IS NULL THEN post_id END
                     ORDER BY created_at
                 ) AS dedup_rank
             FROM (
                 SELECT
-                    p.{post_id}::VARCHAR AS post_id,
-                    p.{author_id}::VARCHAR AS source_author_id,
-                    a.author_seq AS author_seq,
-                    trim(p.{text_col}::VARCHAR) AS text,
-                    COALESCE(
-                        TRY_CAST(p.{created_at_col} AS TIMESTAMP),
-                        to_timestamp(TRY_CAST(p.{created_at_col}::VARCHAR AS DOUBLE))
-                    ) AS created_at,
-                    {lang_expr} AS lang,
-                    {metadata_expr} AS metadata
-                FROM read_csv({posts_literal}) p
-                LEFT JOIN read_parquet({authors_literal}) a
-                    ON p.{author_id}::VARCHAR = a.author_id
+                    *,
+                    CASE
+                        WHEN author_seq IS NULL THEN '{RejectionReason.UNKNOWN_AUTHOR.value}'
+                        WHEN post_id IS NULL OR post_id = ''
+                            THEN '{RejectionReason.MISSING_POST_ID.value}'
+                        WHEN text IS NULL OR text = '' THEN '{RejectionReason.EMPTY_TEXT.value}'
+                        WHEN created_at IS NULL THEN '{RejectionReason.INVALID_TIMESTAMP.value}'
+                    END AS other_reason
+                FROM (
+                    SELECT
+                        p.{post_id}::VARCHAR AS post_id,
+                        p.{author_id}::VARCHAR AS source_author_id,
+                        a.author_seq AS author_seq,
+                        trim(p.{text_col}::VARCHAR) AS text,
+                        {created_at_expr} AS created_at,
+                        {lang_expr} AS lang,
+                        {metadata_expr} AS metadata
+                    FROM read_csv({posts_literal}, all_varchar=true) p
+                    LEFT JOIN read_parquet({authors_literal}) a
+                        ON p.{author_id}::VARCHAR = a.author_id
+                )
             )
         )
         """
@@ -205,10 +273,10 @@ def _build_posts(
                 metadata
             FROM posts_classified
             WHERE rejection_reason IS NULL
-        ) TO {_quote_literal(str(tmp_path))} (FORMAT PARQUET)
+        ) TO {quote_literal(str(tmp_path))} (FORMAT PARQUET)
         """
     )
-    tmp_literal = _quote_literal(str(tmp_path))
+    tmp_literal = quote_literal(str(tmp_path))
     posts_kept = _count(conn, f"SELECT count(*) FROM read_parquet({tmp_literal})")
 
     rejected_rows = conn.execute(
@@ -241,13 +309,13 @@ def _finalize_authors(
                 a.username,
                 COALESCE(p.num_posts, 0) AS num_posts,
                 a.metadata
-            FROM read_parquet({_quote_literal(str(authors_scratch))}) a
+            FROM read_parquet({quote_literal(str(authors_scratch))}) a
             LEFT JOIN (
                 SELECT author_seq, count(*) AS num_posts
-                FROM read_parquet({_quote_literal(str(posts_tmp))})
+                FROM read_parquet({quote_literal(str(posts_tmp))})
                 GROUP BY author_seq
             ) p USING (author_seq)
-        ) TO {_quote_literal(str(authors_tmp))} (FORMAT PARQUET)
+        ) TO {quote_literal(str(authors_tmp))} (FORMAT PARQUET)
         """
     )
 
@@ -272,7 +340,7 @@ def _validate_mapping(
 
 
 def _existing_columns(conn: duckdb.DuckDBPyConnection, csv_path: Path) -> set[str]:
-    csv_literal = _quote_literal(str(csv_path))
+    csv_literal = quote_literal(str(csv_path))
     rows = conn.execute(f"DESCRIBE SELECT * FROM read_csv({csv_literal})").fetchall()
     return {row[0] for row in rows}
 
@@ -281,16 +349,12 @@ def _metadata_expr(columns: list[str]) -> str:
     """Build a JSON object expression from a list of already-validated column names."""
     if not columns:
         return "'{}'"
-    pairs = ", ".join(f"{_quote_literal(column)}, {_quote_ident(column)}" for column in columns)
+    pairs = ", ".join(f"{quote_literal(column)}, {_quote_ident(column)}" for column in columns)
     return f"json_object({pairs})"
 
 
 def _quote_ident(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
-
-
-def _quote_literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
 
 
 def _count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
