@@ -58,17 +58,17 @@ sequenceDiagram
     Pipeline->>DAO: ParquetDAO(dataset_dir, batch_size)
     Note over DAO: dataset_dir and batch_size are fixed for this<br/>reader's lifetime; every call below only takes<br/>the one input that actually varies
 
-    Pipeline->>DAO: num_batches(BatchUnit.AUTHOR)
-    DAO->>DuckDB: SELECT count(*) FROM read_parquet(authors.parquet)
-    DuckDB->>FS: read
-    DAO-->>Pipeline: total batch count
-
-    loop for each batch index
-        Pipeline->>DAO: read_author_batch(index)
-        DAO->>DuckDB: join authors/posts WHERE author_seq BETWEEN start AND end
+    Pipeline->>DAO: iter_post_batches()
+    DAO->>DuckDB: one connection, one SELECT ... ORDER BY post_seq
+    loop fetchmany(batch_size) until exhausted
         DuckDB->>FS: read
-        DAO-->>Pipeline: pyarrow.Table (one author's rows together,<br/>same rows every time this index is asked)
-        Pipeline->>Pipeline: process batch, write results
+        DAO-->>Pipeline: (batch_index, pyarrow.Table of posts)
+        Pipeline->>Pipeline: accumulate by author_seq; when it changes,<br/>the previous author is complete, send it to processing
+    end
+
+    opt partial run on specific authors
+        Pipeline->>DAO: iter_posts_for_authors(author_seqs)
+        DAO-->>Pipeline: same (batch_index, posts) stream, only those authors
     end
 
     alt one unit in a batch fails

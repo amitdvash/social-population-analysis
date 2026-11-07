@@ -10,10 +10,3 @@ class RejectionReason(StrEnum):
     DUPLICATE_ID = "duplicate_id"
     MISSING_POST_ID = "missing_post_id"
     MISSING_AUTHOR_ID = "missing_author_id"
-
-
-class BatchUnit(StrEnum):
-    """Which table a batch index is cut over in parquet_dao."""
-
-    AUTHOR = "author"
-    POST = "post"
