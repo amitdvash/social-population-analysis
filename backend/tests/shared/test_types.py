@@ -2,7 +2,7 @@ import pyarrow as pa
 import pytest
 from pydantic import ValidationError
 
-from src.shared.types import Batch, TextRecord
+from src.shared.types import Batch, BatchResult, RunSummary, TextRecord
 
 
 def test_text_record_keeps_its_fields() -> None:
@@ -66,3 +66,46 @@ def test_batch_is_immutable() -> None:
 def test_batch_requires_every_field() -> None:
     with pytest.raises(ValidationError):
         Batch.model_validate({"index": 0})
+
+
+def test_batch_result_keeps_its_fields() -> None:
+    table = _posts_table()
+
+    result = BatchResult(index=0, table=table)
+
+    assert result.index == 0
+    assert result.table is table
+
+
+def test_batch_result_rejects_negative_index() -> None:
+    with pytest.raises(ValidationError):
+        BatchResult(index=-1, table=_posts_table())
+
+
+@pytest.mark.parametrize("index", [True, "3"])
+def test_batch_result_rejects_non_int_index(index: object) -> None:
+    with pytest.raises(ValidationError):
+        BatchResult.model_validate({"index": index, "table": _posts_table()})
+
+
+def test_batch_result_rejects_non_table() -> None:
+    with pytest.raises(ValidationError):
+        BatchResult.model_validate({"index": 0, "table": [{"post_id": "p1"}]})
+
+
+def test_run_summary_keeps_its_counts() -> None:
+    summary = RunSummary(processed=3, skipped=1)
+
+    assert summary.processed == 3
+    assert summary.skipped == 1
+    with pytest.raises(ValidationError):
+        summary.processed = 4
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [{"processed": -1}, {"skipped": -1}, {"processed": True}, {"skipped": "2"}],
+)
+def test_run_summary_rejects_invalid_counts(invalid: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        RunSummary.model_validate({"processed": 0, "skipped": 0} | invalid)
