@@ -1,4 +1,5 @@
-from pydantic import BaseModel, ConfigDict
+import pyarrow as pa
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class TextRecord(BaseModel):
@@ -9,3 +10,12 @@ class TextRecord(BaseModel):
     post_id: str
     author_id: str
     text: str
+
+
+class Batch(BaseModel):
+    """One Arrow table of dataset rows processed together, at position index within a run."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    index: int = Field(ge=0, strict=True)
+    table: pa.Table
