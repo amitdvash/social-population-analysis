@@ -44,6 +44,9 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
   handler maps them to HTTP. No try/except in routers. Never swallow exceptions;
   catch broad `Exception` only in `tasks.py` and `shared/pipeline.py`.
 - Database: SQL only inside `dao.py`. Schema change = Alembic migration in the same PR.
+  Exception: `datasets/ingestion.py` runs its own DuckDB SQL directly. It is a
+  one-time file-to-Parquet conversion, not a query layer over stored data, so it
+  does not belong in `parquet_dao.py`, which only reads what ingestion already wrote.
 - Settings: read from `config.settings`; never `os.environ` directly.
 - Data size: never load a full dataset into memory (no `pandas.read_csv` on uploads).
   Read through `datasets.parquet_dao` in batches. Inside batch processing, do not

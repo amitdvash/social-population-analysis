@@ -1,0 +1,15 @@
+{
+  "authors": {
+    "author_id": "author_id",
+    "username": "username",
+    "metadata_columns": ["mbti"]
+  },
+  "posts": {
+    "post_id": "id",
+    "author_id": "author",
+    "text": "body",
+    "created_at": "created_utc",
+    "lang": "lang",
+    "metadata_columns": ["subreddit"]
+  }
+}
