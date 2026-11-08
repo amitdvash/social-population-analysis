@@ -1,0 +1,106 @@
+import math
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+import pyarrow as pa
+
+from src.clients import duckdb as duckdb_client
+from src.clients.duckdb import quote_literal
+
+DEFAULT_BATCH_SIZE = 1000
+_POST_COLUMNS = "post_seq, post_id, author_id, author_seq, text, created_at, lang, metadata"
+
+
+class ParquetDAO:
+    """Read-only access to one ingested dataset's authors.parquet and posts.parquet.
+
+    Only posts are returned, never a join with authors; grouping posts by author is
+    the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
+    author_seq, post_seq for a subset of authors). Callers never see DuckDB, SQL, file
+    paths or quoting — only dataset_dir and batch_size at construction.
+    """
+
+    def __init__(self, dataset_dir: Path, batch_size: int = DEFAULT_BATCH_SIZE) -> None:
+        if batch_size <= 0:
+            raise ValueError(f"batch_size must be positive, got {batch_size}")
+        self._dataset_dir = dataset_dir
+        self._batch_size = batch_size
+
+    def num_batches(self) -> int:
+        """Return how many batches cover posts.parquet."""
+        path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        with duckdb_client.connection() as conn:
+            row = conn.execute(f"SELECT count(*) FROM read_parquet({path})").fetchone()
+        assert row is not None
+        total = int(row[0])
+        return math.ceil(total / self._batch_size) if total else 0
+
+    def iter_post_batches(self) -> Iterator[tuple[int, pa.Table]]:
+        """Stream every post in batches of batch_size, ordered by post_seq.
+
+        Yields:
+            (batch_index, batch) pairs, over one connection and one scan.
+        """
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        query = f"""
+            SELECT {_POST_COLUMNS}
+            FROM read_parquet({posts_path})
+            ORDER BY post_seq
+        """
+        yield from self._stream(query, [])
+
+    def iter_posts_for_authors(self, author_seqs: Sequence[int]) -> Iterator[tuple[int, pa.Table]]:
+        """Stream the posts of the given authors in batches, ordered by author_seq, post_seq."""
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        query = f"""
+            SELECT {_POST_COLUMNS}
+            FROM read_parquet({posts_path})
+            WHERE author_seq IN (SELECT unnest(?))
+            ORDER BY author_seq, post_seq
+        """
+        yield from self._stream(query, [list(author_seqs)])
+
+    def read_post_batch(self, batch_index: int) -> pa.Table:
+        """Read one batch of posts by index; for retrying a single batch, not for full scans."""
+        self._validate_batch_index(batch_index)
+        start, end = self._batch_range(batch_index)
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        with duckdb_client.connection() as conn:
+            return conn.sql(
+                f"""
+                SELECT {_POST_COLUMNS}
+                FROM read_parquet({posts_path})
+                WHERE post_seq BETWEEN ? AND ?
+                ORDER BY post_seq
+                """,
+                params=[start, end],
+            ).to_arrow_table()
+
+    def get_author_posts(self, author_seq: int) -> pa.Table:
+        """Read every post belonging to one author, for retrying a single failed unit of work."""
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        with duckdb_client.connection() as conn:
+            return conn.sql(
+                f"""
+                SELECT {_POST_COLUMNS}
+                FROM read_parquet({posts_path})
+                WHERE author_seq = ?
+                ORDER BY post_seq
+                """,
+                params=[author_seq],
+            ).to_arrow_table()
+
+    def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
+        with duckdb_client.connection() as conn:
+            reader = conn.sql(query, params=params).to_arrow_reader(self._batch_size)
+            for batch_index, batch in enumerate(reader):
+                yield batch_index, pa.Table.from_batches([batch])
+
+    def _batch_range(self, batch_index: int) -> tuple[int, int]:
+        start = batch_index * self._batch_size
+        return start, start + self._batch_size - 1
+
+    def _validate_batch_index(self, batch_index: int) -> None:
+        total = self.num_batches()
+        if not 0 <= batch_index < total:
+            raise IndexError(f"batch_index {batch_index} out of range: {total} batch(es) available")

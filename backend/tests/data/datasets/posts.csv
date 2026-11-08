@@ -1,0 +1,8 @@
+id,author,body,created_utc,lang,subreddit,score
+p1,a1,Hello world,1000000000,en,test,1
+p2,a1,Second post,1000000100,en,test,2
+p3,a2,,1000000200,en,test,0
+p4,a2,Valid text,1000000300,en,test,3
+p4,a2,Duplicate id text,1000000400,en,test,4
+p6,a9,Orphan author text,1000000500,en,test,5
+p7,a1,Bad timestamp,not-a-timestamp,en,test,6

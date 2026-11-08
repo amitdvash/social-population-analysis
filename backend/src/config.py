@@ -4,8 +4,11 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+# backend/src/config.py -> repo root is two levels up.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
 # The .env file sits at the repo root, shared with docker compose.
-ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+ENV_FILE = REPO_ROOT / ".env"
 
 
 class Settings(BaseSettings):
@@ -18,6 +21,14 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+
+    data_dir: Path = REPO_ROOT / "data"
+    duckdb_memory_limit: str = "2GB"
+
+    @property
+    def duckdb_temp_dir(self) -> Path:
+        """Scratch directory for DuckDB's out-of-core spill during large sorts."""
+        return self.data_dir / "duckdb_tmp"
 
     @property
     def database_url(self) -> URL:
