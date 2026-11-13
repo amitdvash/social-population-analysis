@@ -5,7 +5,7 @@ Companion to [`adr`](../adr/batch-pipeline-engine.md) (the decisions) and
 Given/When/Then, per `docs/team-guide.md`'s requirements-doc template.
 
 **Status legend.**
-- **Implemented:** in code and tests on `feature/10-parquet-batch-source` (Issues #9–#11). It is not yet
+- **Implemented:** in code and tests on `feature/10-parquet-batch-source` (Issues #9–#11 and #21). It is not yet
   merged to `main`, because it depends on PR #5 and PR #15.
 - **Draft / Planned:** assigned to #12 or #13. The wording is a draft until it is checked against that
   Issue's acceptance criteria.
@@ -26,6 +26,16 @@ and I get back `RunSummary(processed, skipped)`.
 Resume after a process crash needs a persistent store (#12, Draft / Planned). Correct skipping also
 assumes batch index k holds the same rows on every run, which is not guaranteed (R1).
 
+**As the questionnaire module's developer**, I want batches made of whole authors, so that I can analyze
+each author from all of their posts.
+
+**Given** a dataset and `AuthorBatchSource(dao, authors_per_batch)`
+**When** I iterate its batches
+**Then** every author with posts appears in exactly one `Batch`, with all of their posts, under index
+`author_seq // authors_per_batch`, and a second iteration over the same dataset gives the same batches.
+*Limits:* these are stable batch boundaries, not persistent resume. Resume after a process restart needs
+the persistent store (#12, Draft / Planned).
+
 **Given** a processor that returns a result for a different batch index
 **When** the pipeline receives it
 **Then** it raises `ValueError`, and that result is not saved.
@@ -45,22 +55,23 @@ assumes batch index k holds the same rows on every run, which is not guaranteed 
 | FR-9 | Returns `RunSummary(processed, skipped)`: strict ints ≥ 0, zero for an empty source | #11 | Implemented | `test_run_summary_*`, `test_run_pipeline_on_empty_source_returns_zero_summary` |
 | FR-10 | A persistent `ResultStore`: one Parquet part file per batch, written to a temp name and then renamed, so an existing file means complete | #12 | Draft / Planned | Draft, from the team guide's "שמירת תוצאות והתאוששות" (saving results and recovery) section. To confirm against #12. |
 | FR-11 | Resume across processes: a new run skips batches whose part file exists | #12 | Draft / Planned | Draft. To confirm against #12. Depends on R1. |
-| FR-12 | Run-compatibility metadata (dataset identity, `batch_size`, processor version) is stored with the results, and resume is refused on a mismatch | #12 | Draft / Planned (proposed) | Draft proposal, not yet in #12. To confirm. |
+| FR-12 | Run-compatibility metadata (dataset identity, batch strategy (POST or AUTHOR) with its size (`batch_size` or `authors_per_batch`), processor version) is stored with the results, and resume is refused on a mismatch | #12 | Draft / Planned (proposed) | Draft proposal, not yet in #12. To confirm. |
 | FR-13 | An end-to-end CLI runs one processor over the sample dataset and writes results | #13 | Draft / Planned | Draft, from the issue title only. To confirm against #13. |
-| FR-14 | The questionnaire component can run through the engine | — | Open | ADR O1: an interface mismatch, and no approach chosen |
-| FR-15 | Author grouping (`group_by`): one author's posts are never split across units | — | Open | ADR O1 |
+| FR-14 | The questionnaire component can run through the engine | — | Open | Source side: FR-15 (#21). Processor adapter: ADR O1 |
+| FR-15 | `AuthorBatchSource.iter_batches()` yields whole authors, never split across batches, with `index = author_seq // authors_per_batch` regardless of DAO chunking. A group with no posts yields no batch | #21 | Implemented | `test_author_batches_group_authors_by_seq_range`, `test_author_spanning_chunks_stays_in_one_batch`, `test_author_batches_do_not_depend_on_chunking`, `test_authors_without_posts_leave_gaps_not_empty_batches`, `test_author_batches_keep_columns_and_row_order`, `test_author_batches_are_lazy`, `test_author_batches_on_empty_stream_yield_nothing`, `test_author_batch_index_is_exact_for_large_author_seqs`, `test_author_batches_from_real_dataset`; with `run_pipeline` (gapped indexes, a completed batch skipped): `test_run_pipeline_consumes_author_batches_with_gaps_and_skips_completed` |
 | FR-16 | Retries with backoff, unit-by-unit isolation, and a failure threshold (5% in the team guide) | — | Open | ADR O3 |
 | FR-17 | Progress, cancellation and `Job` status | — | Open | ADR O4 |
+| FR-18 | `AuthorBatchSource` rejects `authors_per_batch ≤ 0`, a null or negative `author_seq`, and a stream not ordered by `author_seq` with `ValueError`. DAO errors propagate, and the group being collected is not yielded | #21 | Implemented | `test_author_batch_source_rejects_non_positive_authors_per_batch`, `test_author_batches_reject_a_null_author_seq`, `test_author_batches_reject_a_negative_author_seq`, `test_author_batches_reject_a_stream_that_goes_backwards`, `test_author_batches_propagate_dao_errors_without_a_partial_group` |
 
 ## Non-functional requirements
 
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
 | NFR-1 | Lazy, sequential iteration, with no `list()` over the source and no parallelism | Implemented | FR-5 tests |
-| NFR-2 | Memory bounded to about one batch at a time | Design goal; lazy iteration implemented | Not guaranteed. The source, processor and store must not accumulate data. |
+| NFR-2 | Memory bounded to about one batch at a time | Design goal; lazy iteration implemented | Not guaranteed. The source, processor and store must not accumulate data. `AuthorBatchSource` holds one author group plus one DAO chunk, so its peak is about `authors_per_batch` × the largest author's posts (R7). |
 | NFR-3 | No Pydantic object per row inside the engine; a batch is one Arrow table | Implemented | `backend/AGENTS.md` |
 | NFR-4 | Completed batches cost no processing (for example, no LLM calls) | Implemented against the store contract | The skip check runs before `process` |
-| NFR-5 | Engine tests use fakes, with no DuckDB or file I/O | Implemented | `tests/shared/test_batch_source.py`, `tests/shared/test_pipeline.py` |
+| NFR-5 | Engine tests use fakes, with no DuckDB or file I/O, except one compatibility test of `AuthorBatchSource` against the real DAO on the sample dataset | Implemented | `tests/shared/test_batch_source.py`, `tests/shared/test_pipeline.py`; the exception is `test_author_batches_from_real_dataset` |
 | NFR-6 | No partially written result files after a crash | Draft / Planned (#12) | Atomic rename |
 | NFR-7 | Runtime and LLM cost targets per run | Open | Not yet defined |
 
@@ -70,6 +81,8 @@ assumes batch index k holds the same rows on every run, which is not guaranteed 
   author_seq, text, created_at, lang, metadata`, ordered by `post_seq`.
 - **`batch_size`:** owned by `ParquetDAO`, default 1000, must be > 0 (otherwise `ValueError`). Batches
   hold *at most* `batch_size` rows. They are not always exactly that size (R1).
+- **`authors_per_batch`:** owned by `AuthorBatchSource`, must be > 0 (otherwise `ValueError`). An AUTHOR
+  batch holds every post of up to `authors_per_batch` authors, so its row count is not capped (R7).
 - **Output:** one `BatchResult(index, table)` per processed batch. The result-table schema is Open,
   per module (ADR O6). The run returns a `RunSummary` counting batches.
 
@@ -83,13 +96,20 @@ assumes batch index k holds the same rows on every run, which is not guaranteed 
 | A result's index doesn't match its batch | `ValueError`, nothing saved | Implemented |
 | An invalid `Batch`, `BatchResult` or `RunSummary` field | Pydantic `ValidationError` | Implemented |
 | An empty source | `RunSummary(processed=0, skipped=0)` | Implemented |
+| `authors_per_batch ≤ 0` | `ValueError` from `AuthorBatchSource` | Implemented (FR-18) |
+| A null or negative `author_seq` in the stream | `ValueError` from `AuthorBatchSource`, instead of dropping or misgrouping rows | Implemented (FR-18) |
+| The DAO stream is not ordered by `author_seq` | `ValueError` from `AuthorBatchSource`, instead of a repeated index | Implemented (FR-18) |
+| The DAO raises while an author group is being collected | Propagates; that partial group is not yielded | Implemented (FR-18) |
 | Transient errors (API timeout, rate limit) | Retry with backoff | Open (FR-16) |
-| Resume with a different `batch_size` or dataset | Refuse to resume | Draft / Planned (FR-12) |
+| Resume with a different strategy, batch size or dataset | Refuse to resume | Draft / Planned (FR-12) |
 
 ## Reproducibility
 
 - **Implemented:** given the same source, batches are processed in the same order with the same
   indexes.
+- **Implemented (#21):** for the same dataset and `authors_per_batch`, `AuthorBatchSource` yields the
+  same batches (the same index and the same rows), whatever the DAO's chunking. These are stable
+  boundaries only. Persistent resume across processes is Draft / Planned (#12).
 - **Draft / Planned:** FR-12 metadata, so a result can be traced to the dataset, `batch_size` and
   processor version that produced it.
 - Tamara's `AuthorEstimate` (branch #16) already carries `questionnaire_version` and `prompt_version`.
@@ -110,18 +130,22 @@ assumes batch index k holds the same rows on every run, which is not guaranteed 
   k ≠ `read_post_batch(k)`. A local probe (duckdb 2.0.0, 250k rows, 8 runs) gave the same layout every
   time, but nothing guarantees it across versions, thread counts or memory limits. The fix belongs to
   the DAO (exact chunking). Until then, resume correctness is an assumption, as stated in
-  `run_pipeline`'s docstring.
+  `run_pipeline`'s docstring. R1 applies to POST batches (`ParquetBatchSource`) only: `AuthorBatchSource`
+  derives its indexes from `author_seq` and does not depend on the DAO's chunking.
 - **R2, checkpoint compatibility.** Without FR-12, resuming after a change to `batch_size`, the dataset or
   the processor version silently skips or mixes results.
 - **R3, analysis-adapter integration.** The questionnaire component works per author, rescans the whole
-  dataset for each author, and returns Pydantic objects rather than Arrow. Fixed-size batches can
-  also split one author's posts across two batches (ADR O1).
+  dataset for each author, and returns Pydantic objects rather than Arrow (ADR O1). Authors split
+  across fixed-size batches are no longer a problem: `AuthorBatchSource` (#21) keeps each author whole.
 - **R4, resume still reads skipped batches** from Parquet. That costs I/O but no processing (ADR O5).
 - **R5, `pa.Table` is an `Any` type for mypy**, so only Pydantic's runtime check catches a wrong table type.
 - **R6, merge order** of PRs #5, #15 and #16 into `main`.
+- **R7, large AUTHOR batches.** An AUTHOR batch holds every post of its authors, so one very prolific
+  author (for example a bot) makes one large batch. There is no cap; the caller chooses
+  `authors_per_batch`.
 
 ## Out of scope
 
-Author grouping, retries and isolation, the failure threshold, progress, cancellation, jobs,
-API endpoints and permissions. All of these are Open or belong to later sprints. The engine does not
+Choosing a source in the runner and a `BatchSource` Protocol (#13), retries and isolation, the failure
+threshold, progress, cancellation, jobs, API endpoints and permissions. All of these are Open or belong to later sprints. The engine does not
 modify `ParquetDAO` or the uploaded data.

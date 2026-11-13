@@ -7,7 +7,7 @@ Companion to [`adr`](../adr/batch-pipeline-engine.md) (the decisions) and
 
 | Mark | Meaning |
 |---|---|
-| no status mark, or `implemented` | **Implemented** on `feature/10-parquet-batch-source` (#9–#11). `ParquetDAO` comes from Omri's PR #5. |
+| no status mark, or `implemented` | **Implemented** on `feature/10-parquet-batch-source` (#9–#11 and #21). `ParquetDAO` comes from Omri's PR #5. |
 | `<<planned>>` | **Planned** in #12 or #13. It does not exist yet. |
 | `<<open>>`, or dashed lines in flowcharts | **Open**: not implemented, and no agreed design. |
 
@@ -40,7 +40,7 @@ classDiagram
 All four are frozen Pydantic models. The `index`, `processed` and `skipped` fields are strict ints
 that must be ≥ 0. `Batch` and `TextRecord` come from #9; `BatchResult` and `RunSummary` come from #11.
 
-### 1b. Engine components (implemented, #10 and #11)
+### 1b. Engine components (implemented, #10, #11 and #21)
 
 ```mermaid
 classDiagram
@@ -49,6 +49,9 @@ classDiagram
         +iter_post_batches() Iterator
     }
     class ParquetBatchSource {
+        +iter_batches() Iterator~Batch~
+    }
+    class AuthorBatchSource {
         +iter_batches() Iterator~Batch~
     }
     class run_pipeline {
@@ -65,15 +68,34 @@ classDiagram
         +save(result) None
     }
     ParquetBatchSource --> ParquetDAO : wraps
+    AuthorBatchSource --> ParquetDAO : regroups
     run_pipeline ..> ParquetBatchSource : batches
+    run_pipeline ..> AuthorBatchSource : batches
     run_pipeline ..> Processor : calls
     run_pipeline ..> ResultStore : uses
 ```
 
-`ParquetDAO.iter_post_batches()` yields `(batch_index, pa.Table)` pairs, and `ParquetBatchSource`
-turns each pair into a `Batch`. Only `iter_post_batches()` is shown, because it is the only DAO
-method the engine calls. `run_pipeline` accepts any `Iterable[Batch]`; the source is the one
-implementation today.
+`ParquetDAO.iter_post_batches()` yields `(batch_index, pa.Table)` pairs. Only `iter_post_batches()`
+is shown, because it is the only DAO method the engine calls. Both sources read that one stream and
+yield the same type:
+
+```mermaid
+flowchart LR
+    P[ParquetBatchSource<br/>POST batches] --> B[["Batch(index, table)"]]
+    A[AuthorBatchSource<br/>AUTHOR batches] --> B
+    B --> R["run_pipeline (unchanged)"]
+```
+
+| Source | Strategy | `Batch.index` | Same batches on every run? |
+|---|---|---|---|
+| `ParquetBatchSource(dao)` | POST: the DAO's chunks of at most `batch_size` posts | the DAO's chunk index | Not guaranteed (ADR O2, requirements R1) |
+| `AuthorBatchSource(dao, authors_per_batch)` | AUTHOR: whole authors, never split across batches | `author_seq // authors_per_batch` | Yes, for the same dataset and `authors_per_batch`, whatever the DAO's chunking |
+
+Stable AUTHOR batch boundaries are not persistent resume. They make index-based resume *correct*,
+but resuming after a process restart needs the persistent store, which is planned in #12.
+
+`run_pipeline` accepts any `Iterable[Batch]` and does not know which source it is given. Choosing a
+source belongs to the planned runner (#13), not to `run_pipeline`. There is no `BatchSource` Protocol.
 
 The `ResultStore` Protocol and the `Processor` alias are implemented contracts. Today only test fakes
 implement them.
@@ -115,12 +137,14 @@ classDiagram
 |---|---|---|
 | `ResultStore` Protocol, `Processor` alias | Implemented | #11 |
 | `ParquetResultStore`, the persistent store | Planned (draft) | #12 |
-| `RunCommand` | Planned (draft) | #13 |
-| `QuestionnaireProcessor` | Open | ADR O1 |
+| `RunCommand` | Planned (draft); will choose the source (POST or AUTHOR) | #13 |
+| `QuestionnaireProcessor` | Open. The source side is available (`AuthorBatchSource`, #21); the adapter is still open | ADR O1 |
 | `estimate_author` | Implemented on Tamara's branch #16; not integrated | Tamara |
 
 `estimate_author` works per author and returns a Pydantic `AuthorEstimate`, not a `BatchResult`, so
-it does not fit `Processor` as it is. How to bridge it is Open decision O1 in the ADR. No approach has been chosen.
+it does not fit `Processor` as it is. `AuthorBatchSource` (#21) already delivers batches of whole
+authors. How to turn `estimate_author` into a `Processor` over those batches is still Open decision O1
+in the ADR.
 
 ## 2. Sequence diagrams
 
@@ -152,8 +176,8 @@ sequenceDiagram
     P-->>C: RunSummary
 ```
 
-*Caller* is a test today; a CLI is planned in #13. *Source* is `ParquetBatchSource`, which reads
-from `ParquetDAO` lazily. *Processor* and *ResultStore* are only test fakes today. A persistent
+*Caller* is a test today; a CLI is planned in #13. *Source* is `ParquetBatchSource` or
+`AuthorBatchSource`, and both read from `ParquetDAO` lazily. *Processor* and *ResultStore* are only test fakes today. A persistent
 store is planned in #12.
 
 ### 2b. Failure, then rerun (implemented against an in-memory store)
@@ -181,8 +205,9 @@ sequenceDiagram
 ```
 
 Run 2 skips batch 0 because the store kept its result. Across real process restarts this needs the
-persistent store (#12, planned). It also assumes batch 0 holds the same rows in both runs, which
-`ParquetDAO` does not guarantee (ADR O2).
+persistent store (#12, planned). It also assumes batch 0 holds the same rows in both runs. With
+`ParquetBatchSource` that is not guaranteed (ADR O2). With `AuthorBatchSource` it holds for the same
+dataset and `authors_per_batch` (#21).
 
 ## 3. Activity diagrams
 
@@ -206,7 +231,25 @@ flowchart TD
 Nothing is caught: an exception from the source, the processor or the store ends the run, reaches the
 caller unchanged, and no `RunSummary` is returned. A mismatched result is never saved.
 
-### 3b. Future failure handling (open, not implemented)
+### 3b. `AuthorBatchSource` grouping (implemented, #21)
+
+```mermaid
+flowchart TD
+    A([next DAO chunk]) --> B[split into runs of author_seq // k]
+    B --> N{next run?}
+    N -- no --> A
+    N -- yes --> C{same group as the current one?}
+    C -- yes --> D[append the run's rows] --> N
+    C -- no --> E{lower than the current group?}
+    E -- yes --> X([raise ValueError])
+    E -- no --> F[yield the current group as a Batch, start a new group] --> D
+    A -- end of stream --> Z([yield the last group])
+```
+
+A group whose authors all have no posts yields no `Batch`, so indexes can have gaps. If the DAO
+raises, the group still being collected is not yielded, so a processor never receives a partial author.
+
+### 3c. Future failure handling (open, not implemented)
 
 ```mermaid
 flowchart TD
