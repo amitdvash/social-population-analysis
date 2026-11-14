@@ -91,27 +91,10 @@ class ParquetDAO:
             ).to_arrow_table()
 
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
-        # DuckDB treats the reader's batch size as a hint and emits a short batch at
-        # each internal partition boundary (every 122,880 rows), which would shift every
-        # later batch away from read_post_batch's post_seq range. Re-slice the stream
-        # so every batch but the last has exactly batch_size rows.
         with duckdb_client.connection() as conn:
             reader = conn.sql(query, params=params).to_arrow_reader(self._batch_size)
-            pending: list[pa.RecordBatch] = []
-            pending_rows = 0
-            batch_index = 0
-            for record_batch in reader:
-                pending.append(record_batch)
-                pending_rows += record_batch.num_rows
-                while pending_rows >= self._batch_size:
-                    table = pa.Table.from_batches(pending)
-                    yield batch_index, table.slice(0, self._batch_size)
-                    rest = table.slice(self._batch_size)
-                    pending = rest.to_batches()
-                    pending_rows = rest.num_rows
-                    batch_index += 1
-            if pending_rows:
-                yield batch_index, pa.Table.from_batches(pending)
+            for batch_index, batch in enumerate(reader):
+                yield batch_index, pa.Table.from_batches([batch])
 
     def _batch_range(self, batch_index: int) -> tuple[int, int]:
         start = batch_index * self._batch_size
