@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -103,3 +104,82 @@ def test_read_post_batch_rejects_an_index_past_the_last_batch(dao: ParquetDAO) -
 def test_read_post_batch_rejects_a_negative_index(dao: ParquetDAO) -> None:
     with pytest.raises(IndexError):
         dao.read_post_batch(-1)
+
+
+# DuckDB's internal partition size (duckdb 2.0.0), where streamed batches used to
+# drift away from read_post_batch's post_seq ranges. The large dataset must cross it.
+DUCKDB_PARTITION_ROWS = 122_880
+LARGE_NUM_POSTS = 130_000
+POSTS_PER_AUTHOR = 50
+
+
+@pytest.fixture(scope="module")
+def large_dataset_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    dataset_dir = tmp_path_factory.mktemp("large_dataset")
+    seqs = range(LARGE_NUM_POSTS)
+    posts = pa.table(
+        {
+            "post_seq": pa.array(seqs, pa.int64()),
+            "post_id": [f"p{seq}" for seq in seqs],
+            "author_id": [f"a{seq // POSTS_PER_AUTHOR}" for seq in seqs],
+            "author_seq": pa.array([seq // POSTS_PER_AUTHOR for seq in seqs], pa.int64()),
+            "text": ["synthetic post"] * LARGE_NUM_POSTS,
+            "created_at": pa.array(seqs, pa.timestamp("s", tz="UTC")),
+            "lang": ["en"] * LARGE_NUM_POSTS,
+            "metadata": ["{}"] * LARGE_NUM_POSTS,
+        }
+    )
+    pq.write_table(posts, dataset_dir / "posts.parquet")
+    return dataset_dir
+
+
+@pytest.mark.parametrize("batch_size", [1000, 3000, 7])
+def test_iter_post_batches_yields_exact_post_seq_ranges(
+    large_dataset_dir: Path, batch_size: int
+) -> None:
+    dao = ParquetDAO(large_dataset_dir, batch_size=batch_size)
+
+    batches = list(dao.iter_post_batches())
+
+    assert [index for index, _ in batches] == list(range(dao.num_batches()))
+    for index, batch in batches:
+        start = index * batch_size
+        expected = list(range(start, min(start + batch_size, LARGE_NUM_POSTS)))
+        assert batch["post_seq"].to_pylist() == expected
+
+
+@pytest.mark.parametrize("batch_size", [1000, 3000])
+def test_iter_post_batches_matches_read_post_batch_at_every_index(
+    large_dataset_dir: Path, batch_size: int
+) -> None:
+    dao = ParquetDAO(large_dataset_dir, batch_size=batch_size)
+
+    for index, batch in dao.iter_post_batches():
+        assert batch.equals(dao.read_post_batch(index))
+
+
+def test_iter_post_batches_matches_read_post_batch_across_a_duckdb_partition_boundary(
+    large_dataset_dir: Path,
+) -> None:
+    # Comparing all ~18,600 batches of 7 would take minutes (one query each); these
+    # cover the batch that straddles the partition boundary, its neighbors and the last one.
+    batch_size = 7
+    dao = ParquetDAO(large_dataset_dir, batch_size=batch_size)
+    straddling = DUCKDB_PARTITION_ROWS // batch_size
+    checked = {straddling - 1, straddling, straddling + 1, dao.num_batches() - 1}
+
+    for index, batch in dao.iter_post_batches():
+        if index in checked:
+            assert batch.equals(dao.read_post_batch(index))
+
+
+def test_iter_posts_for_authors_yields_full_batches_except_the_last(
+    large_dataset_dir: Path,
+) -> None:
+    dao = ParquetDAO(large_dataset_dir, batch_size=1000)
+    all_authors = range(LARGE_NUM_POSTS // POSTS_PER_AUTHOR)
+
+    sizes = [batch.num_rows for _, batch in dao.iter_posts_for_authors(all_authors)]
+
+    assert sum(sizes) == LARGE_NUM_POSTS
+    assert all(size == 1000 for size in sizes[:-1])
