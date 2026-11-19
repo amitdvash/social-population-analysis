@@ -1,0 +1,593 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>ארכיטקטורת המערכת</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+
+<style>
+  /* Layout: RTL architecture diagram — data flows left-to-right, dependency arrows top-down */
+  :root {
+    --bg: #fafaf8;
+    --fg: #1a1a1a;
+    --fg-muted: #666660;
+    --surface: #ffffff;
+    --border: #e0dfd8;
+    --accent-platform: #2d5a27;
+    --accent-data: #1a5276;
+    --accent-pipeline: #6c3483;
+    --accent-analysis: #b9770e;
+    --accent-clients: #555550;
+    --tag-bg: #f0efea;
+    --arrow: #999990;
+    --highlight: #e8f5e3;
+    --font-body: 'IBM Plex Sans Hebrew', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', 'Menlo', monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141413;
+      --fg: #e8e8e2;
+      --fg-muted: #9a9a90;
+      --surface: #1e1e1c;
+      --border: #333330;
+      --accent-platform: #5cb950;
+      --accent-data: #5dade2;
+      --accent-pipeline: #af7ac5;
+      --accent-analysis: #f0c040;
+      --accent-clients: #aaa8a0;
+      --tag-bg: #2a2a28;
+      --arrow: #777770;
+      --highlight: #1e3a1a;
+      --font-body: 'IBM Plex Sans Hebrew', 'Segoe UI', system-ui, sans-serif;
+      --font-mono: 'IBM Plex Mono', 'Menlo', monospace;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141413;
+    --fg: #e8e8e2;
+    --fg-muted: #9a9a90;
+    --surface: #1e1e1c;
+    --border: #333330;
+    --accent-platform: #5cb950;
+    --accent-data: #5dade2;
+    --accent-pipeline: #af7ac5;
+    --accent-analysis: #f0c040;
+    --accent-clients: #aaa8a0;
+    --tag-bg: #2a2a28;
+    --arrow: #777770;
+    --highlight: #1e3a1a;
+    color-scheme: dark;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px 48px;
+    line-height: 1.55;
+    direction: rtl;
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+    font-weight: 700;
+    margin: 0 0 4px;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  .subtitle {
+    font-size: 0.88rem;
+    color: var(--fg-muted);
+    margin: 0 0 32px;
+  }
+
+  /* Diagram wrapper */
+  .diagram-wrap {
+    overflow-x: auto;
+    margin: 0 -8px 32px;
+    padding: 8px;
+  }
+
+  .diagram-wrap svg {
+    display: block;
+    margin: 0 auto;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 24px;
+    margin-bottom: 32px;
+    font-size: 0.82rem;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  /* Sections */
+  .section {
+    margin-bottom: 28px;
+  }
+
+  .section h2 {
+    font-size: 1.05rem;
+    font-weight: 600;
+    margin: 0 0 10px;
+    color: var(--fg);
+  }
+
+  .section p {
+    margin: 0 0 8px;
+    font-size: 0.88rem;
+    color: var(--fg-muted);
+  }
+
+  .role-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 10px;
+  }
+
+  .role-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    border-right: 3px solid var(--card-accent, var(--border));
+  }
+
+  .role-card .name {
+    font-weight: 600;
+    font-size: 0.9rem;
+    margin-bottom: 2px;
+  }
+
+  .role-card .scope {
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    margin-bottom: 6px;
+  }
+
+  .role-card .folders {
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .role-card .folders span {
+    background: var(--tag-bg);
+    padding: 1px 6px;
+    border-radius: 3px;
+  }
+
+  /* Data flow section */
+  .flow-steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.82rem;
+    direction: ltr;
+  }
+
+  .flow-step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 5px;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .flow-arrow {
+    color: var(--arrow);
+    font-size: 1rem;
+  }
+
+  /* Dependency rule */
+  .dep-rule {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.8;
+    direction: ltr;
+    overflow-x: auto;
+    white-space: pre;
+    color: var(--fg-muted);
+  }
+
+  .dep-rule .hl { color: var(--accent-platform); font-weight: 500; }
+  .dep-rule .hl-data { color: var(--accent-data); font-weight: 500; }
+  .dep-rule .hl-pipe { color: var(--accent-pipeline); font-weight: 500; }
+  .dep-rule .hl-client { color: var(--accent-clients); font-weight: 500; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 1.3rem; }
+    .role-grid { grid-template-columns: 1fr; }
+  }
+</style>
+
+<div class="container">
+  <h1>ארכיטקטורת המערכת</h1>
+  <p class="subtitle">פלטפורמה לניתוח אוכלוסיות ברשתות חברתיות — מעבדת מחקר BGU</p>
+
+  <div class="legend">
+    <div class="legend-item"><div class="legend-dot" style="background: var(--accent-platform)"></div> פלטפורמה (עמית)</div>
+    <div class="legend-item"><div class="legend-dot" style="background: var(--accent-data)"></div> נתונים (ב׳)</div>
+    <div class="legend-item"><div class="legend-dot" style="background: var(--accent-pipeline)"></div> Pipeline (ג׳)</div>
+    <div class="legend-item"><div class="legend-dot" style="background: var(--accent-analysis)"></div> מודולי ניתוח</div>
+    <div class="legend-item"><div class="legend-dot" style="background: var(--accent-clients)"></div> Clients</div>
+  </div>
+
+  <div class="diagram-wrap">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 760" width="880" height="760" direction="ltr">
+      <defs>
+        <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L8,3 L0,6" fill="none" stroke="var(--arrow)" stroke-width="1.2"/>
+        </marker>
+        <marker id="arr-data" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L8,3 L0,6" fill="none" stroke="var(--accent-data)" stroke-width="1.2"/>
+        </marker>
+        <marker id="arr-pipe" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <path d="M0,0 L8,3 L0,6" fill="none" stroke="var(--accent-pipeline)" stroke-width="1.2"/>
+        </marker>
+      </defs>
+
+      <!-- ===== ROW 1: Platform modules ===== -->
+      <!-- accounts -->
+      <rect x="20" y="20" width="110" height="50" rx="6" fill="var(--surface)" stroke="var(--accent-platform)" stroke-width="1.5"/>
+      <text x="75" y="42" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--accent-platform)">accounts</text>
+      <text x="75" y="56" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">auth, users</text>
+
+      <!-- projects -->
+      <rect x="150" y="20" width="110" height="50" rx="6" fill="var(--surface)" stroke="var(--accent-platform)" stroke-width="1.5"/>
+      <text x="205" y="42" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--accent-platform)">projects</text>
+      <text x="205" y="56" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">access, membership</text>
+
+      <!-- jobs -->
+      <rect x="280" y="20" width="110" height="50" rx="6" fill="var(--surface)" stroke="var(--accent-platform)" stroke-width="1.5"/>
+      <text x="335" y="42" text-anchor="middle" font-family="var(--font-mono)" font-size="11" font-weight="600" fill="var(--accent-platform)">jobs</text>
+      <text x="335" y="56" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">status, progress</text>
+
+      <!-- Platform label -->
+      <text x="205" y="12" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-platform)" letter-spacing="0.5">PLATFORM</text>
+
+      <!-- ===== ROW 2: datasets + pipeline ===== -->
+      <!-- datasets -->
+      <rect x="20" y="130" width="250" height="120" rx="8" fill="var(--surface)" stroke="var(--accent-data)" stroke-width="1.5"/>
+      <text x="145" y="122" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-data)" letter-spacing="0.5">DATASETS</text>
+
+      <text x="40" y="155" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-data)">ingestion.py</text>
+      <text x="40" y="170" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">CSV → validate → classify → Parquet</text>
+
+      <text x="40" y="192" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-data)">parquet_dao.py</text>
+      <text x="40" y="207" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">batch reads: author / post range</text>
+
+      <text x="40" y="229" font-family="var(--font-mono)" font-size="9" fill="var(--fg-muted)">types.py  constants.py</text>
+      <text x="40" y="242" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">ColumnMapping, RejectionReason</text>
+
+      <!-- shared/pipeline -->
+      <rect x="310" y="130" width="250" height="120" rx="8" fill="var(--surface)" stroke="var(--accent-pipeline)" stroke-width="1.5"/>
+      <text x="435" y="122" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-pipeline)" letter-spacing="0.5">SHARED / PIPELINE</text>
+
+      <text x="330" y="155" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-pipeline)">pipeline.py</text>
+      <text x="330" y="170" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">run_pipeline(job, dataset_id,</text>
+      <text x="330" y="183" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">  process_batch, save, group_by)</text>
+
+      <text x="330" y="205" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">• batch iteration</text>
+      <text x="330" y="218" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">• checkpoints &amp; retries</text>
+      <text x="330" y="231" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">• progress tracking</text>
+      <text x="330" y="244" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">• cancellation</text>
+
+      <!-- ===== ROW 3: Analysis modules ===== -->
+      <text x="435" y="298" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-analysis)" letter-spacing="0.5">ANALYSIS MODULES</text>
+
+      <!-- questionnaires -->
+      <rect x="180" y="310" width="160" height="70" rx="6" fill="var(--surface)" stroke="var(--accent-analysis)" stroke-width="1.5"/>
+      <text x="260" y="332" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-analysis)">questionnaires</text>
+      <text x="260" y="347" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">LLM rates per author</text>
+      <text x="260" y="362" text-anchor="middle" font-family="var(--font-mono)" font-size="8" fill="var(--fg-muted)">group_by="author"</text>
+      <text x="260" y="374" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--accent-analysis)">א׳</text>
+
+      <!-- emotions -->
+      <rect x="360" y="310" width="160" height="70" rx="6" fill="var(--surface)" stroke="var(--accent-analysis)" stroke-width="1.5"/>
+      <text x="440" y="332" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-analysis)">emotions</text>
+      <text x="440" y="347" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">sentiment per post</text>
+      <text x="440" y="362" text-anchor="middle" font-family="var(--font-mono)" font-size="8" fill="var(--fg-muted)">group_by=None</text>
+      <text x="440" y="374" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--accent-analysis)">ג׳</text>
+
+      <!-- topics -->
+      <rect x="540" y="310" width="160" height="70" rx="6" fill="var(--surface)" stroke="var(--accent-analysis)" stroke-width="1.5"/>
+      <text x="620" y="332" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-analysis)">topics</text>
+      <text x="620" y="347" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">BERTopic modeling</text>
+      <text x="620" y="362" text-anchor="middle" font-family="var(--font-mono)" font-size="8" fill="var(--fg-muted)">group_by=None</text>
+      <text x="620" y="374" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--accent-analysis)">ג׳</text>
+
+      <!-- ===== Clients ===== -->
+      <rect x="620" y="130" width="240" height="120" rx="8" fill="var(--surface)" stroke="var(--accent-clients)" stroke-width="1.5"/>
+      <text x="740" y="122" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-clients)" letter-spacing="0.5">CLIENTS</text>
+
+      <text x="640" y="155" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-clients)">duckdb.py</text>
+      <text x="640" y="170" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">connection(), quote_literal()</text>
+
+      <text x="640" y="192" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-clients)">postgres.py</text>
+      <text x="640" y="207" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">SQLAlchemy Session</text>
+
+      <text x="640" y="229" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--accent-clients)">llm.py</text>
+      <text x="640" y="242" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">get_provider().complete()</text>
+
+      <!-- ===== DATA FILES ===== -->
+      <rect x="20" y="420" width="120" height="44" rx="20" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="80" y="440" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--fg-muted)">CSV uploads</text>
+      <text x="80" y="454" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">authors + posts</text>
+
+      <rect x="200" y="420" width="130" height="44" rx="20" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="265" y="440" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--fg-muted)">Parquet files</text>
+      <text x="265" y="454" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">authors + posts</text>
+
+      <rect x="400" y="420" width="130" height="44" rx="20" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="465" y="440" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--fg-muted)">Result Parquet</text>
+      <text x="465" y="454" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">per-batch parts</text>
+
+      <!-- ===== ARROWS ===== -->
+
+      <!-- jobs → pipeline (jobs triggers pipeline) -->
+      <line x1="335" y1="70" x2="435" y2="128" stroke="var(--arrow)" stroke-width="1.2" marker-end="url(#arr)" stroke-dasharray="4,3"/>
+      <text x="400" y="93" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)" transform="rotate(-20,400,93)">triggers</text>
+
+      <!-- datasets → pipeline (parquet_dao feeds pipeline) -->
+      <line x1="270" y1="190" x2="308" y2="190" stroke="var(--accent-data)" stroke-width="1.5" marker-end="url(#arr-data)"/>
+      <text x="289" y="184" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--accent-data)">batches</text>
+
+      <!-- pipeline → analysis callbacks -->
+      <line x1="370" y1="250" x2="260" y2="308" stroke="var(--accent-pipeline)" stroke-width="1.2" marker-end="url(#arr-pipe)"/>
+      <line x1="435" y1="250" x2="440" y2="308" stroke="var(--accent-pipeline)" stroke-width="1.2" marker-end="url(#arr-pipe)"/>
+      <line x1="500" y1="250" x2="620" y2="308" stroke="var(--accent-pipeline)" stroke-width="1.2" marker-end="url(#arr-pipe)"/>
+
+      <!-- callback label -->
+      <text x="525" y="275" font-family="var(--font-mono)" font-size="8" fill="var(--accent-pipeline)">process_batch()</text>
+      <text x="525" y="287" font-family="var(--font-mono)" font-size="8" fill="var(--accent-pipeline)">save()</text>
+
+      <!-- datasets → clients/duckdb (routed above pipeline) -->
+      <path d="M 270 148 L 270 108 L 638 108 L 638 130" fill="none" stroke="var(--accent-clients)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+
+      <!-- analysis → clients/llm (routed right of topics, avoids crossing) -->
+      <path d="M 700 340 L 712 340 L 712 250" fill="none" stroke="var(--accent-clients)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+      <text x="718" y="295" font-family="var(--font-body)" font-size="8" fill="var(--accent-clients)" transform="rotate(-90,718,295)">LLM calls</text>
+
+      <!-- CSV → ingestion -->
+      <line x1="80" y1="420" x2="80" y2="252" stroke="var(--accent-data)" stroke-width="1.2" marker-end="url(#arr-data)"/>
+
+      <!-- ingestion → Parquet -->
+      <line x1="145" y1="245" x2="145" y2="395" stroke="var(--accent-data)" stroke-width="1" stroke-dasharray="3,3"/>
+      <line x1="145" y1="395" x2="200" y2="430" stroke="var(--accent-data)" stroke-width="1.2" marker-end="url(#arr-data)"/>
+
+      <!-- Parquet → parquet_dao (implicit, same box) -->
+
+      <!-- pipeline → result parquet (routed between questionnaires and emotions) -->
+      <path d="M 465 250 L 465 280 L 350 280 L 350 400 L 465 400 L 465 418" fill="none" stroke="var(--accent-pipeline)" stroke-width="1.2" marker-end="url(#arr-pipe)"/>
+      <text x="407" y="412" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--accent-pipeline)">writes</text>
+
+      <!-- Platform border hint -->
+      <rect x="10" y="5" width="395" height="72" rx="10" fill="none" stroke="var(--accent-platform)" stroke-width="1" stroke-dasharray="5,4" opacity="0.3"/>
+
+      <!-- External: Postgres -->
+      <rect x="720" y="310" width="140" height="44" rx="6" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="790" y="330" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--accent-clients)">PostgreSQL</text>
+      <text x="790" y="344" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">accounts, projects, jobs</text>
+
+      <line x1="740" y1="250" x2="770" y2="308" stroke="var(--accent-clients)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+
+      <!-- External: LLM APIs -->
+      <rect x="720" y="420" width="140" height="44" rx="6" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="790" y="440" text-anchor="middle" font-family="var(--font-mono)" font-size="10" fill="var(--accent-clients)">LLM APIs</text>
+      <text x="790" y="454" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">OpenAI, Anthropic, …</text>
+
+      <!-- routed right of PostgreSQL -->
+      <path d="M 830 250 L 830 300 L 868 300 L 868 430 L 860 430" fill="none" stroke="var(--accent-clients)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+
+      <!-- ===== INFRASTRUCTURE & DEPLOYMENT ===== -->
+      <line x1="20" y1="488" x2="860" y2="488" stroke="var(--border)" stroke-width="1" stroke-dasharray="6,4"/>
+      <text x="440" y="512" text-anchor="middle" font-family="var(--font-body)" font-size="11" font-weight="600" fill="var(--fg-muted)" letter-spacing="1">INFRASTRUCTURE &amp; DEPLOYMENT</text>
+
+      <!-- GitHub Actions -->
+      <rect x="20" y="530" width="155" height="75" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+      <text x="97" y="548" text-anchor="middle" font-family="var(--font-body)" font-size="9" font-weight="600" fill="var(--fg)" letter-spacing="0.5">GITHUB</text>
+      <text x="97" y="565" text-anchor="middle" font-family="var(--font-mono)" font-size="10" font-weight="500" fill="var(--fg)">Actions CI</text>
+      <text x="97" y="580" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">ruff · mypy · pytest</text>
+      <text x="97" y="593" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">Docker image build</text>
+
+      <!-- Deploy arrow -->
+      <line x1="175" y1="568" x2="228" y2="568" stroke="var(--arrow)" stroke-width="1.2" marker-end="url(#arr)"/>
+      <text x="201" y="558" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">deploy</text>
+      <text x="201" y="585" text-anchor="middle" font-family="var(--font-mono)" font-size="7" fill="var(--accent-platform)">script / runner?</text>
+
+      <!-- BGU Server boundary -->
+      <rect x="230" y="525" width="400" height="215" rx="10" fill="none" stroke="var(--accent-platform)" stroke-width="2"/>
+      <text x="335" y="543" text-anchor="middle" font-family="var(--font-body)" font-size="10" font-weight="600" fill="var(--accent-platform)">BGU Server</text>
+      <text x="430" y="543" text-anchor="middle" font-family="var(--font-mono)" font-size="9" fill="var(--accent-platform)">Docker Compose</text>
+      <text x="622" y="543" text-anchor="end" font-family="var(--font-mono)" font-size="8" fill="var(--accent-platform)">VPN &#x1F512;</text>
+
+      <!-- nginx -->
+      <rect x="245" y="555" width="115" height="38" rx="5" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="302" y="572" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--fg)">nginx</text>
+      <text x="302" y="585" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">proxy + frontend</text>
+
+      <!-- api -->
+      <rect x="370" y="555" width="115" height="38" rx="5" fill="var(--tag-bg)" stroke="var(--accent-platform)" stroke-width="1"/>
+      <text x="427" y="572" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--accent-platform)">api</text>
+      <text x="427" y="585" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">FastAPI (all modules)</text>
+
+      <!-- worker -->
+      <rect x="495" y="555" width="115" height="38" rx="5" fill="var(--tag-bg)" stroke="var(--accent-pipeline)" stroke-width="1"/>
+      <text x="552" y="572" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--accent-pipeline)">worker</text>
+      <text x="552" y="585" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">RQ background jobs</text>
+
+      <!-- PostgreSQL -->
+      <rect x="245" y="605" width="115" height="38" rx="5" fill="var(--tag-bg)" stroke="var(--accent-clients)" stroke-width="1"/>
+      <text x="302" y="622" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--accent-clients)">db</text>
+      <text x="302" y="635" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">PostgreSQL</text>
+
+      <!-- Redis -->
+      <rect x="370" y="605" width="115" height="38" rx="5" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1"/>
+      <text x="427" y="622" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--fg)">redis</text>
+      <text x="427" y="635" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">task queue</text>
+
+      <!-- data volume -->
+      <rect x="245" y="655" width="365" height="32" rx="5" fill="var(--tag-bg)" stroke="var(--border)" stroke-width="1" stroke-dasharray="4,2"/>
+      <text x="427" y="675" text-anchor="middle" font-family="var(--font-mono)" font-size="9" fill="var(--fg-muted)">data/ volume &#x2014; Parquet uploads + results</text>
+
+      <!-- nginx → api -->
+      <line x1="360" y1="574" x2="368" y2="574" stroke="var(--arrow)" stroke-width="0.8" marker-end="url(#arr)"/>
+
+      <!-- ===== LLM OPTIONS ===== -->
+      <rect x="670" y="530" width="190" height="55" rx="6" fill="var(--tag-bg)" stroke="var(--accent-clients)" stroke-width="1"/>
+      <text x="765" y="550" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--accent-clients)">Cloud LLM APIs</text>
+      <text x="765" y="568" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">OpenAI · Anthropic · ...</text>
+
+      <text x="765" y="600" text-anchor="middle" font-family="var(--font-body)" font-size="9" fill="var(--fg-muted)">or</text>
+
+      <rect x="670" y="612" width="190" height="60" rx="6" fill="var(--highlight)" stroke="var(--accent-platform)" stroke-width="1.5" stroke-dasharray="4,2"/>
+      <text x="765" y="632" text-anchor="middle" font-family="var(--font-mono)" font-size="9" font-weight="500" fill="var(--accent-platform)">Local LLM</text>
+      <text x="765" y="648" text-anchor="middle" font-family="var(--font-body)" font-size="8" fill="var(--fg-muted)">university cluster / GPU</text>
+      <text x="765" y="663" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--accent-platform)">needs discussion</text>
+
+      <!-- Server → Cloud LLM -->
+      <line x1="630" y1="568" x2="668" y2="558" stroke="var(--accent-clients)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+      <!-- Server → Local LLM -->
+      <line x1="630" y1="600" x2="668" y2="635" stroke="var(--accent-platform)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+
+      <!-- Self-hosted runner note -->
+      <rect x="20" y="625" width="155" height="50" rx="6" fill="var(--highlight)" stroke="var(--accent-platform)" stroke-width="1" stroke-dasharray="4,2"/>
+      <text x="97" y="645" text-anchor="middle" font-family="var(--font-mono)" font-size="8" font-weight="500" fill="var(--accent-platform)">Self-hosted runner</text>
+      <text x="97" y="660" text-anchor="middle" font-family="var(--font-body)" font-size="7.5" fill="var(--fg-muted)">auto-deploy on merge</text>
+      <text x="97" y="672" text-anchor="middle" font-family="var(--font-body)" font-size="7" fill="var(--accent-platform)">needs approval</text>
+
+      <line x1="97" y1="605" x2="97" y2="623" stroke="var(--accent-platform)" stroke-width="1" marker-end="url(#arr)" stroke-dasharray="3,3"/>
+    </svg>
+  </div>
+
+  <div class="section">
+    <h2>חלוקת אחריות</h2>
+    <div class="role-grid">
+      <div class="role-card" style="--card-accent: var(--accent-platform)">
+        <div class="name">עמית — פלטפורמה</div>
+        <div class="scope">תשתית, CI ופריסה</div>
+        <div class="folders"><span>accounts</span><span>projects</span><span>jobs</span><span>clients</span><span>infra</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-data)">
+        <div class="name">ב׳ — נתונים</div>
+        <div class="scope">העלאה, מיפוי, ויזואליזציות</div>
+        <div class="folders"><span>datasets</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-pipeline)">
+        <div class="name">ג׳ — Pipeline + ניתוח</div>
+        <div class="scope">מנוע עיבוד, רגשות, נושאים</div>
+        <div class="folders"><span>shared/pipeline</span><span>emotions</span><span>topics</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-analysis)">
+        <div class="name">א׳ — שאלונים</div>
+        <div class="scope">דרישות + קשר עם נעה</div>
+        <div class="folders"><span>questionnaires</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>זרימת נתונים</h2>
+    <div class="flow-steps">
+      <span class="flow-step">CSV upload</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">ingestion.py</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">authors.parquet + posts.parquet</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">parquet_dao</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">pipeline</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">process_batch()</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-step">result.parquet</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <h2>כיוון תלויות</h2>
+    <div class="dep-rule"><span class="hl">router / tasks</span>  →  <span class="hl">service</span>  →  <span class="hl">dao</span>  →  <span class="hl">models</span>
+                              │          └──→  <span class="hl-client">clients/postgres</span>
+                              ├──→ <span class="hl-data">datasets/parquet_dao</span>  →  <span class="hl-client">clients/duckdb</span>
+                              └──→ <span class="hl-client">clients/llm</span></div>
+  </div>
+
+  <div class="section">
+    <h2>איך Pipeline מחבר הכל</h2>
+    <p>
+      ה-Pipeline הוא מנוע גנרי ש״עיוור״ לתוכן. כל מודול ניתוח מספק שתי פונקציות:
+      <code style="font-family: var(--font-mono); font-size: 0.82rem; background: var(--tag-bg); padding: 1px 5px; border-radius: 3px;">process_batch</code>
+      (מה לעשות על קבוצה) ו-<code style="font-family: var(--font-mono); font-size: 0.82rem; background: var(--tag-bg); padding: 1px 5px; border-radius: 3px;">save</code>
+      (איך לשמור תוצאות). ה-Pipeline אחראי על הלולאה, checkpoints, retries והתקדמות.
+    </p>
+    <p>
+      עבור שאלונים יחידת העבודה היא <strong>כותב</strong> (כל הפוסטים שלו), ולכן מועבר
+      <code style="font-family: var(--font-mono); font-size: 0.82rem; background: var(--tag-bg); padding: 1px 5px; border-radius: 3px;">group_by="author"</code>.
+      עבור emotions ו-topics יחידת העבודה היא <strong>פוסט בודד</strong>.
+    </p>
+  </div>
+
+  <div class="section">
+    <h2>נושאים לפגישת DevOps</h2>
+    <div class="role-grid">
+      <div class="role-card" style="--card-accent: var(--accent-platform)">
+        <div class="name">Server Allocation</div>
+        <div class="scope">Docker Compose with 5 containers: nginx, api, worker, db, redis. What resources are available?</div>
+        <div class="folders"><span>CPU / RAM</span><span>disk for Parquet data</span><span>open ports</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-platform)">
+        <div class="name">CI/CD & Deployment</div>
+        <div class="scope">CI runs on GitHub Actions. Deployment to server requires VPN — can we install a self-hosted runner?</div>
+        <div class="folders"><span>outbound access</span><span>runner install</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-analysis)">
+        <div class="name">Local LLM</div>
+        <div class="scope">Access to university GPU cluster for running a local language model instead of cloud APIs</div>
+        <div class="folders"><span>API endpoint</span><span>auth</span><span>rate limits</span></div>
+      </div>
+      <div class="role-card" style="--card-accent: var(--accent-data)">
+        <div class="name">Network & VPN</div>
+        <div class="scope">Can the server reach the internet? Team VPN access, open ports for inbound traffic</div>
+        <div class="folders"><span>egress rules</span><span>VPN setup</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body></html>
