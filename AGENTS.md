@@ -4,11 +4,12 @@ Population-analysis platform for a BGU research lab: researchers upload social-m
 datasets (mainly X/Twitter: authors + posts) and run LLM questionnaires, emotion
 analysis and topic modeling on them.
 
-Monorepo: `backend/` (FastAPI, Python 3.12, uv) now; `frontend/` (React + TypeScript)
-arrives in sprint 3 with its own `frontend/AGENTS.md`.
+Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScript,
+Vite, MUI).
 
 The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
-Side-specific rules: `backend/AGENTS.md`. Read it before writing backend code.
+Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
+side you are changing before writing code.
 
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
