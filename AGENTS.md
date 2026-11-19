@@ -13,7 +13,8 @@ side you are changing before writing code.
 
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
-   `backend/src/clients/`, and the other feature modules.
+   `backend/src/clients/`, `frontend/src/design-system/components/`,
+   `frontend/src/shared/`, and the other feature modules.
 2. If it exists in `shared/` or `clients/`, reuse it.
 3. If it exists in another feature module, do not copy it. Tell the user and propose
    moving it to `shared/` instead.
