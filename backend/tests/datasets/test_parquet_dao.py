@@ -35,6 +35,12 @@ def dao(dataset_dir: Path) -> ParquetDAO:
     return ParquetDAO(dataset_dir, batch_size=2)
 
 
+@pytest.fixture
+def a1_seq(dataset_dir: Path) -> int:
+    authors = pq.read_table(dataset_dir / "authors.parquet").to_pylist()
+    return next(a["author_seq"] for a in authors if a["author_id"] == "a1")
+
+
 def test_num_batches_covers_every_post(dao: ParquetDAO) -> None:
     assert dao.num_batches() == 2
 
@@ -48,12 +54,7 @@ def test_iter_post_batches_yields_every_post_once_in_order(dao: ParquetDAO) -> N
     assert post_seqs == [0, 1, 2]
 
 
-def test_iter_posts_for_authors_returns_only_those_authors(
-    dataset_dir: Path, dao: ParquetDAO
-) -> None:
-    authors = pq.read_table(dataset_dir / "authors.parquet").to_pylist()
-    a1_seq = next(a["author_seq"] for a in authors if a["author_id"] == "a1")
-
+def test_iter_posts_for_authors_returns_only_those_authors(dao: ParquetDAO, a1_seq: int) -> None:
     rows = [row for _, batch in dao.iter_posts_for_authors([a1_seq]) for row in batch.to_pylist()]
 
     assert len(rows) == 2
@@ -75,12 +76,7 @@ def test_read_post_batch_covers_every_kept_post_exactly_once(dao: ParquetDAO) ->
     assert sorted(seq_seen) == [0, 1, 2]
 
 
-def test_get_author_posts_returns_only_that_authors_posts(
-    dataset_dir: Path, dao: ParquetDAO
-) -> None:
-    authors = pq.read_table(dataset_dir / "authors.parquet").to_pylist()
-    a1_seq = next(a["author_seq"] for a in authors if a["author_id"] == "a1")
-
+def test_get_author_posts_returns_only_that_authors_posts(dao: ParquetDAO, a1_seq: int) -> None:
     posts = dao.get_author_posts(a1_seq).to_pylist()
 
     assert len(posts) == 2
@@ -100,10 +96,8 @@ ALL_POST_COLUMNS = [
 
 
 def test_every_read_returns_the_selected_columns_plus_seq_columns_in_canonical_order(
-    dataset_dir: Path, dao: ParquetDAO
+    dao: ParquetDAO, a1_seq: int
 ) -> None:
-    authors = pq.read_table(dataset_dir / "authors.parquet").to_pylist()
-    a1_seq = next(a["author_seq"] for a in authors if a["author_id"] == "a1")
     columns = ["text", "post_id"]
 
     tables = [
@@ -117,10 +111,20 @@ def test_every_read_returns_the_selected_columns_plus_seq_columns_in_canonical_o
     assert [table.column_names for table in tables] == [expected] * 4
 
 
-def test_every_read_returns_every_column_by_default(dataset_dir: Path, dao: ParquetDAO) -> None:
-    authors = pq.read_table(dataset_dir / "authors.parquet").to_pylist()
-    a1_seq = next(a["author_seq"] for a in authors if a["author_id"] == "a1")
+def test_every_read_with_an_empty_column_list_returns_only_the_seq_columns(
+    dao: ParquetDAO, a1_seq: int
+) -> None:
+    tables = [
+        list(dao.iter_post_batches(columns=[]))[0][1],
+        list(dao.iter_posts_for_authors([a1_seq], columns=[]))[0][1],
+        dao.read_post_batch(0, columns=[]),
+        dao.get_author_posts(a1_seq, columns=[]),
+    ]
 
+    assert [table.column_names for table in tables] == [["post_seq", "author_seq"]] * 4
+
+
+def test_every_read_returns_every_column_by_default(dao: ParquetDAO, a1_seq: int) -> None:
     tables = [
         list(dao.iter_post_batches())[0][1],
         list(dao.iter_posts_for_authors([a1_seq]))[0][1],

@@ -31,8 +31,9 @@ class ParquetDAO:
     paths or quoting — only dataset_dir and batch_size at construction.
 
     Every read takes an optional columns list of canonical post column names; post_seq
-    and author_seq are always included, columns come back in canonical order whatever
-    order they were requested in, and None returns every column.
+    and author_seq are always included (so columns=[] returns just those two), columns
+    come back in canonical order whatever order they were requested in, and None
+    returns every column.
     """
 
     def __init__(self, dataset_dir: Path, batch_size: int = DEFAULT_BATCH_SIZE) -> None:
