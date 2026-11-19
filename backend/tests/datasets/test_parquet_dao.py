@@ -183,3 +183,22 @@ def test_iter_posts_for_authors_yields_full_batches_except_the_last(
 
     assert sum(sizes) == LARGE_NUM_POSTS
     assert all(size == 1000 for size in sizes[:-1])
+
+
+def _record_batches(*sizes: int) -> list[pa.RecordBatch]:
+    batches, start = [], 0
+    for size in sizes:
+        batches.append(pa.record_batch({"post_seq": list(range(start, start + size))}))
+        start += size
+    return batches
+
+
+def test_rebatch_cuts_uneven_pieces_into_equal_batches() -> None:
+    tables = list(ParquetDAO._rebatch(_record_batches(5, 3, 12), size=7))
+
+    assert [table.num_rows for table in tables] == [7, 7, 6]
+    assert [seq for table in tables for seq in table["post_seq"].to_pylist()] == list(range(20))
+
+
+def test_rebatch_of_no_pieces_yields_nothing() -> None:
+    assert list(ParquetDAO._rebatch([], size=7)) == []
