@@ -1,5 +1,5 @@
 import math
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 import pyarrow as pa
@@ -13,6 +13,9 @@ _POST_COLUMNS = "post_seq, post_id, author_id, author_seq, text, created_at, lan
 
 class ParquetDAO:
     """Read-only access to one ingested dataset's authors.parquet and posts.parquet.
+
+    A streamed batch is a pa.Table that may hold more than one Arrow chunk. Read it as
+    a whole table (column access, to_pylist()), never as table.to_batches()[0].
 
     Only posts are returned, never a join with authors; grouping posts by author is
     the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
@@ -91,10 +94,29 @@ class ParquetDAO:
             ).to_arrow_table()
 
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
+        # DuckDB treats the reader's batch size as a hint and emits a short batch at
+        # each internal partition boundary (every 122,880 rows), which would shift every
+        # later batch away from read_post_batch's post_seq range. Re-slice the stream
+        # so every batch but the last has exactly batch_size rows.
         with duckdb_client.connection() as conn:
             reader = conn.sql(query, params=params).to_arrow_reader(self._batch_size)
-            for batch_index, batch in enumerate(reader):
-                yield batch_index, pa.Table.from_batches([batch])
+            yield from enumerate(self._rebatch(reader, self._batch_size))
+
+    @staticmethod
+    def _rebatch(record_batches: Iterable[pa.RecordBatch], size: int) -> Iterator[pa.Table]:
+        pending: list[pa.RecordBatch] = []
+        pending_rows = 0
+        for record_batch in record_batches:
+            pending.append(record_batch)
+            pending_rows += record_batch.num_rows
+            while pending_rows >= size:
+                table = pa.Table.from_batches(pending)
+                yield table.slice(0, size)
+                rest = table.slice(size)
+                pending = rest.to_batches()
+                pending_rows = rest.num_rows
+        if pending_rows:
+            yield pa.Table.from_batches(pending)
 
     def _batch_range(self, batch_index: int) -> tuple[int, int]:
         start = batch_index * self._batch_size
