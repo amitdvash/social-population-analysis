@@ -1,0 +1,48 @@
+# Server setup
+
+Production runs on the BGU VM (`social-analysis.cis.bgu.ac.il`) with
+`docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only service exposed
+to the network; Postgres and the API listen on `127.0.0.1` only.
+
+All commands below run on the server from the repository root.
+
+## Start or update the stack
+
+    git pull
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+
+## HTTPS certificate (Let's Encrypt)
+
+The certificate is issued and renewed by certbot installed on the host. `bgu.ac.il`
+lists `letsencrypt.org` in its CAA records, so Let's Encrypt is an authorized issuer
+for the university's domains.
+
+### First issue
+
+nginx must already serve `/.well-known/acme-challenge/` on port 80, but cannot
+start with the HTTPS server block before the certificate exists. So the first issue
+is done in order:
+
+1. Deploy the commit that only adds the ACME challenge location, and start the stack.
+2. Install certbot and issue the certificate into the directory nginx serves:
+
+       sudo apt install certbot
+       sudo mkdir -p /var/www/certbot
+       sudo certbot certonly --webroot -w /var/www/certbot \
+           -d social-analysis.cis.bgu.ac.il --email <maintainer email> --no-eff-email
+
+3. Install the hook that reloads nginx after every renewal:
+
+       sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+4. Deploy the latest commit (HTTPS server block, redirect from port 80) and restart
+   nginx.
+
+### Renewal
+
+The Ubuntu certbot package runs `certbot renew` twice a day from a systemd timer, and
+renews certificates within 30 days of expiry. After a renewal the hook reloads nginx.
+To check that renewal works:
+
+    sudo certbot renew --dry-run
+    systemctl list-timers certbot.timer
