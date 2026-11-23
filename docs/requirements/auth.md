@@ -38,7 +38,10 @@ response does not reveal which emails exist.
 
 **Given** my session is older than its lifetime
 **When** I make any request
-**Then** I get `401` and have to log in again.
+**Then** I get `401` and have to log in again. Background jobs I started keep
+running: they belong to my user and project, not to the session, and their status
+and results are there after I log in again. Only a request in flight at the moment
+of expiry (for example an upload) fails and has to be repeated.
 
 ### Current user
 
@@ -96,8 +99,9 @@ password to them myself.
 status, created date and last login. The list is paginated with `Page[T]`.
 
 **Given** I am an admin
-**When** I edit a user's full name or role
-**Then** the change is saved and applies from the user's next request.
+**When** I edit a user's email, full name or role
+**Then** the change is saved and applies from the user's next request. A new email
+that already belongs to another user (case-insensitive) returns `409`.
 
 **Given** I am an admin
 **When** I deactivate a user
@@ -146,7 +150,7 @@ All under `/api/auth` and `/api/admin/users`. JSON in and out, errors in the sha
 | POST | `/api/auth/reset-password` | anyone | `token`, `new_password` | `204` |
 | GET | `/api/admin/users` | admin | query: `page`, `page_size`, `include_inactive` | `200` `Page[UserOut]` |
 | POST | `/api/admin/users` | admin | `email`, `full_name`, `role`, `temporary_password` | `201` `UserOut` |
-| PATCH | `/api/admin/users/{id}` | admin | any of `full_name`, `role`, `is_active` | `200` `UserOut` |
+| PATCH | `/api/admin/users/{id}` | admin | any of `email`, `full_name`, `role`, `is_active` | `200` `UserOut` |
 | POST | `/api/admin/users/{id}/reset-password` | admin | `temporary_password` | `204` |
 
 `UserOut`: `id`, `email`, `full_name`, `role`, `is_active`, `must_change_password`,
@@ -183,8 +187,10 @@ erDiagram
 
 - JWT signed with HS256 and a secret from `JWT_SECRET`. Claims: `sub` (user id),
   `ver` (`token_version`), `exp`.
-- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/api`. `Secure` is disabled
-  only in local development over plain HTTP.
+- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/api`. `Secure` comes from
+  `SESSION_COOKIE_SECURE`, which defaults to `true`; `.env.example` sets it to
+  `false` because local development runs over plain HTTP, where browsers drop
+  `Secure` cookies.
 - Every authenticated request loads the user from the database and rejects the
   token if the user is inactive or `ver` differs from `token_version`. This is how
   logout-everywhere, deactivation and password changes take effect immediately
@@ -198,7 +204,7 @@ erDiagram
 | `full_name` | Trimmed, 1–100 chars. |
 | `password` (any new one) | 10–128 chars. No composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email. |
 | `role` | `admin` or `user`. |
-| Session lifetime | 12 hours. |
+| Session lifetime | 12 hours from login, fixed (no sliding renewal). Decided for this version. |
 | Reset link lifetime | 1 hour, single use. Requesting a new link invalidates older unused ones. |
 | Reset token | 32 random bytes (`secrets.token_urlsafe`). Only its SHA-256 hash is stored. |
 
@@ -208,6 +214,10 @@ erDiagram
   The per-request user lookup is one indexed primary-key query; this is negligible.
 - **Login cost:** password hashing is deliberately slow (pwdlib's Argon2 default,
   roughly 50–100 ms). Acceptable for login; never hash on other requests.
+- **No account enumeration by timing:** when the email does not exist or the user
+  is inactive, login still verifies the password against a fixed dummy hash, so all
+  failed logins take about as long as a wrong password for a real account. The same
+  generic `401` alone is not enough, because the response time would give it away.
 - **Brute force:** nginx limits `/api/auth/login` and `/api/auth/forgot-password`
   to about 5 requests per minute per IP. No account lockout, because lockout lets
   anyone lock out a known researcher.
@@ -217,7 +227,11 @@ erDiagram
   added to `.env.example` with local-only placeholders. Changing `JWT_SECRET` logs
   everyone out, which is the emergency "revoke all sessions" switch.
 - **Logging:** log logins, failed logins, password changes, resets and every admin
-  action, with user id and IP. Never log passwords, tokens or reset links.
+  action, with user id and client IP. Never log passwords, tokens or reset links.
+- **Client IP behind nginx:** every request reaches the API from nginx, so uvicorn
+  runs with `--proxy-headers --forwarded-allow-ips='*'` to take the client IP from
+  `X-Forwarded-For`. Trusting any forwarder is safe here because the API port is
+  bound to `127.0.0.1` and only nginx can reach it.
 
 ## Error cases
 
@@ -228,7 +242,7 @@ erDiagram
 | Token valid but user deactivated or `token_version` changed | `401` |
 | `must_change_password` is true and the endpoint is not allowed | `403` with a code the frontend uses to redirect to "change password" |
 | Non-admin on an admin endpoint | `403` |
-| Duplicate email on create | `409` |
+| Duplicate email on create or edit | `409` |
 | Invalid field (email format, password length, role) | `422` from validation |
 | Wrong current password on change | `400` |
 | Invalid, expired, used or superseded reset token | `400`, one generic message |
@@ -267,15 +281,11 @@ a valid owner.
 
 ## Dependencies and open questions
 
-1. **Alembic is not set up yet.** It was planned for sprint 1. The `users` table
-   would be the first migration, so setting up Alembic is a prerequisite for this
-   feature (either in the same PR or a short one before it).
+1. **Alembic is not set up yet** (#34). The `users` table is the first migration,
+   so Alembic has to land before this feature.
 2. **Can the server send email?** Forgot-password needs an SMTP server the BGU
    machine can reach. Ask IT whether there is an SMTP relay for
-   `*.cis.bgu.ac.il` and whether outbound port 587 is open. Until that is known,
-   the admin reset is the working path, and the email flow can ship disabled
-   (`SMTP_HOST` empty means "forgot password" returns `202` and logs a warning).
-3. **Session lifetime of 12 hours** is a default, not a lab decision. Longer means
-   fewer logins, shorter means a stolen laptop is a smaller risk. Confirm with Noa.
-4. **HTTPS is required for the `Secure` cookie** in production, which depends on
-   the DNS name requested from IT.
+   `social-analysis.cis.bgu.ac.il` and whether outbound port 587 is open. Until
+   that is known, the admin reset is the working path, and the email flow can ship
+   disabled (`SMTP_HOST` empty means "forgot password" returns `202` and logs a
+   warning).
