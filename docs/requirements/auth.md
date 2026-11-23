@@ -283,9 +283,9 @@ a valid owner.
 
 1. **Alembic is not set up yet** (#34). The `users` table is the first migration,
    so Alembic has to land before this feature.
-2. **Can the server send email?** Forgot-password needs an SMTP server the BGU
-   machine can reach. Ask IT whether there is an SMTP relay for
-   `social-analysis.cis.bgu.ac.il` and whether outbound port 587 is open. Until
-   that is known, the admin reset is the working path, and the email flow can ship
-   disabled (`SMTP_HOST` empty means "forgot password" returns `202` and logs a
-   warning).
+2. **Sending email.** Checked on the server (23/11/2026): outbound ports 587 and
+   465 to `smtp.gmail.com` are open, so reset emails can go through a dedicated
+   Gmail account for the project with an app password, without university IT.
+   Until that account exists, the admin reset is the working path, and the email
+   flow ships disabled (`SMTP_HOST` empty means "forgot password" returns `202`
+   and logs a warning).
