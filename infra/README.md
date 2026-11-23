@@ -23,7 +23,8 @@ nginx must already serve `/.well-known/acme-challenge/` on port 80, but cannot
 start with the HTTPS server block before the certificate exists. So the first issue
 is done in order:
 
-1. Deploy the commit that only adds the ACME challenge location, and start the stack.
+1. Check out commit `3ddec10` (from PR #42), which serves the ACME challenge on
+   port 80 but has no HTTPS server block yet, and start the stack.
 2. Install certbot and issue the certificate into the directory nginx serves:
 
        sudo apt install certbot
@@ -35,7 +36,7 @@ is done in order:
 
        sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 
-4. Deploy the latest commit (HTTPS server block, redirect from port 80) and restart
+4. Check out `main` again (HTTPS server block, redirect from port 80) and restart
    nginx.
 
 ### Renewal
@@ -46,3 +47,7 @@ To check that renewal works:
 
     sudo certbot renew --dry-run
     systemctl list-timers certbot.timer
+
+`--dry-run` does not run deploy hooks, so check the reload hook on its own:
+
+    sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
