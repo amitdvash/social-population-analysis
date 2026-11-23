@@ -17,9 +17,6 @@ class ResultStore(Protocol):
 def run_pipeline(batches: Iterable[Batch], process: Processor, store: ResultStore) -> RunSummary:
     """Process batches one at a time and save each result, skipping batches the store has.
 
-    Resuming by index assumes the source yields the same rows under the same index on every
-    run, which requires stable batch boundaries from ParquetDAO.
-
     Raises:
         ValueError: If the processor returns a result for a different batch index.
     """

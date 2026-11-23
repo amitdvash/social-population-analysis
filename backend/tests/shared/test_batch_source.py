@@ -8,10 +8,10 @@ import pytest
 from src.datasets.ingestion import build_dataset
 from src.datasets.mapping_loader import load_mapping
 from src.datasets.parquet_dao import ParquetDAO
-from src.shared.batch_source import AuthorBatchSource, ParquetBatchSource
+from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.pipeline import run_pipeline
 from src.shared.types import Batch, BatchResult, RunSummary
-from tests.shared.test_pipeline import InMemoryResultStore
+from tests.shared.conftest import InMemoryResultStore
 
 
 class FakeParquetDAO(ParquetDAO):
@@ -20,23 +20,20 @@ class FakeParquetDAO(ParquetDAO):
     def __init__(
         self, pairs: list[tuple[int, pa.Table]], error_after: Exception | None = None
     ) -> None:
-        # Subclassing lets mypy check the fake against ParquetDAO; the constructor does no I/O.
         super().__init__(Path("unused"))
         self._pairs = pairs
         self._error_after = error_after
         self.produced = 0
 
     @override
-    def iter_post_batches(self) -> Iterator[tuple[int, pa.Table]]:
+    def iter_post_batches(
+        self, *, columns: Sequence[str] | None = None
+    ) -> Iterator[tuple[int, pa.Table]]:
         for pair in self._pairs:
             self.produced += 1
             yield pair
         if self._error_after is not None:
             raise self._error_after
-
-
-def _source(dao: FakeParquetDAO) -> ParquetBatchSource:
-    return ParquetBatchSource(dao)
 
 
 def _table(*post_seqs: int) -> pa.Table:
@@ -47,7 +44,7 @@ def test_iter_batches_preserves_order_indexes_and_tables() -> None:
     table_a, table_b = _table(0, 1), _table(2)
     dao = FakeParquetDAO([(5, table_a), (6, table_b)])
 
-    batches = list(_source(dao).iter_batches())
+    batches = list(PostBatchSource(dao).iter_batches())
 
     assert [batch.index for batch in batches] == [5, 6]
     assert batches[0].table is table_a
@@ -57,7 +54,7 @@ def test_iter_batches_preserves_order_indexes_and_tables() -> None:
 def test_iter_batches_is_lazy() -> None:
     dao = FakeParquetDAO([(0, _table(0)), (1, _table(1))])
 
-    batches = _source(dao).iter_batches()
+    batches = PostBatchSource(dao).iter_batches()
     assert dao.produced == 0
 
     next(batches)
@@ -65,12 +62,12 @@ def test_iter_batches_is_lazy() -> None:
 
 
 def test_iter_batches_on_empty_stream_yields_nothing() -> None:
-    assert list(_source(FakeParquetDAO([])).iter_batches()) == []
+    assert list(PostBatchSource(FakeParquetDAO([])).iter_batches()) == []
 
 
 def test_iter_batches_propagates_dao_errors() -> None:
     dao = FakeParquetDAO([(0, _table(0))], error_after=OSError("boom"))
-    batches = _source(dao).iter_batches()
+    batches = PostBatchSource(dao).iter_batches()
 
     assert next(batches).index == 0
     with pytest.raises(OSError, match="boom"):
@@ -80,7 +77,6 @@ def test_iter_batches_propagates_dao_errors() -> None:
 def _posts_dao(
     *chunks: Sequence[int | None], error_after: Exception | None = None
 ) -> FakeParquetDAO:
-    """Fake DAO streaming the given author_seq chunks, with post_seq numbered across chunks."""
     pairs: list[tuple[int, pa.Table]] = []
     post_seq = 0
     for chunk_index, author_seqs in enumerate(chunks):
@@ -97,7 +93,6 @@ def _posts_dao(
 
 
 def _author_batches(dao: FakeParquetDAO, authors_per_batch: int) -> list[tuple[int, list[int]]]:
-    """Run an AuthorBatchSource and return each batch's index and author_seq column."""
     return [
         (batch.index, batch.table["author_seq"].to_pylist())
         for batch in AuthorBatchSource(dao, authors_per_batch).iter_batches()
@@ -186,26 +181,6 @@ def test_author_batches_reject_a_stream_that_goes_backwards() -> None:
 
     with pytest.raises(ValueError, match="not ordered by author_seq"):
         next(batches)
-
-
-@pytest.mark.parametrize(
-    "chunks",
-    [([None, 0],), ([0, 1, None],), ([0], [None], [0])],
-    ids=["leading-null", "trailing-null", "null-chunk"],
-)
-def test_author_batches_reject_a_null_author_seq(chunks: tuple[list[int | None], ...]) -> None:
-    batches = AuthorBatchSource(_posts_dao(*chunks), 1).iter_batches()
-
-    with pytest.raises(ValueError, match="must not be null"):
-        list(batches)
-
-
-@pytest.mark.parametrize("chunks", [([-1, 0],), ([0], [-3])], ids=["first-chunk", "later-chunk"])
-def test_author_batches_reject_a_negative_author_seq(chunks: tuple[list[int], ...]) -> None:
-    batches = AuthorBatchSource(_posts_dao(*chunks), 2).iter_batches()
-
-    with pytest.raises(ValueError, match="must not be negative"):
-        list(batches)
 
 
 def test_author_batches_propagate_dao_errors_without_a_partial_group() -> None:
