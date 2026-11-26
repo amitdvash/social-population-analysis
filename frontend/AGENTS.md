@@ -1,7 +1,7 @@
 # Frontend rules
 
 React 19 + TypeScript (strict) + Vite, MUI for components, MUI DataGrid for tables.
-Node 24 and npm. Run everything from `frontend/`: `npm install`, `npm run dev`.
+Node 26 and npm. Run everything from `frontend/`: `npm install`, `npm run dev`.
 
 The UI kit in Figma is the source of truth for every screen:
 https://www.figma.com/design/6fXinCKEcNeSksB65pUMzv (read its "How to use" page first).
@@ -16,8 +16,6 @@ https://www.figma.com/design/6fXinCKEcNeSksB65pUMzv (read its "How to use" page 
 | `src/features/<module>/`        | One folder per backend module: `pages/`, `components/`, `api.ts`                        | imports from another feature |
 | `src/api/`                      | `schema.d.ts` generated from the backend's OpenAPI, and the HTTP client                 | hand edits to `schema.d.ts`  |
 | `src/shared/`                   | Hooks and helpers used by more than one feature                                         |                              |
-
-Create a file only when it has content.
 
 ## Rules
 
@@ -41,7 +39,6 @@ Create a file only when it has content.
 
 Vitest + Testing Library, next to the file they test (`Button.tsx` → `Button.test.tsx`).
 Test what the user sees and does (text, roles, clicks), not implementation details.
-Every behaviour change comes with tests.
 
 ## Checks before finishing
 
