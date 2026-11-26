@@ -24,3 +24,19 @@ repos:
         language: system
         types_or: [python, pyi, jupyter]
         files: ^backend/
+
+  # Prettier and ESLint run from frontend/node_modules so their versions come from
+  # frontend/package-lock.json. npm exec keeps the repo root as the working directory,
+  # so Prettier needs the ignore file passed explicitly.
+  - repo: local
+    hooks:
+      - id: eslint
+        name: eslint
+        entry: npm --prefix frontend exec --no -- eslint --fix
+        language: system
+        files: ^frontend/.*\.(js|ts|tsx)$
+      - id: prettier
+        name: prettier
+        entry: npm --prefix frontend exec --no -- prettier --write --ignore-unknown --ignore-path frontend/.prettierignore
+        language: system
+        files: ^frontend/
