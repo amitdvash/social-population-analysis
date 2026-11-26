@@ -12,3 +12,5 @@ export { ErrorState } from "./components/ErrorState/ErrorState";
 export type { ErrorStateProps } from "./components/ErrorState/ErrorState";
 export { LoadingState } from "./components/LoadingState/LoadingState";
 export type { LoadingStateProps } from "./components/LoadingState/LoadingState";
+export { FormWizard } from "./components/FormWizard/FormWizard";
+export type { FormWizardProps, WizardStep } from "./components/FormWizard/FormWizard";
