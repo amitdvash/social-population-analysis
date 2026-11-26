@@ -90,12 +90,11 @@ test("shows the loading state until the datasets arrive", () => {
   expect(screen.getByRole("status").textContent).toContain("Loading…");
 });
 
-test("shows the empty state when there are no datasets, with no second Upload button", async () => {
+test("shows the empty state when there are no datasets", async () => {
   vi.mocked(listDatasets).mockResolvedValue([]);
   renderPage();
 
   expect(await screen.findByText("No datasets yet")).toBeTruthy();
-  expect(screen.getAllByRole("link", { name: "Upload dataset" })).toHaveLength(1);
 });
 
 test("shows the error state, and Try again loads the datasets", async () => {
@@ -108,17 +107,6 @@ test("shows the error state, and Try again loads the datasets", async () => {
 
   expect(await screen.findByRole("gridcell", { name: "pandora_v1" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
-});
-
-test("the header has one Upload dataset action, which goes to the upload page", async () => {
-  vi.mocked(listDatasets).mockResolvedValue(datasets);
-  renderPage();
-
-  await screen.findByRole("gridcell", { name: "pandora_v1" });
-  const upload = screen.getAllByRole("link", { name: "Upload dataset" });
-
-  expect(upload).toHaveLength(1);
-  expect(upload[0].getAttribute("href")).toBe("/datasets/upload");
 });
 
 test("a late response from an earlier load doesn't replace the current one", async () => {
