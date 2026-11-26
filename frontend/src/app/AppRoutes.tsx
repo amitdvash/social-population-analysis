@@ -10,6 +10,12 @@ const DatasetsPage = lazy(() =>
   })),
 );
 
+// The gallery is a development tool. Importing it only when DEV is true keeps its code
+// out of the production build, not just its route.
+const KitPage = import.meta.env.DEV
+  ? lazy(() => import("./kit/KitPage").then((module) => ({ default: module.KitPage })))
+  : null;
+
 // One entry per project page. Add yours here when its page exists.
 const PROJECT_NAV: NavItem[] = [{ label: "Datasets", to: "/datasets" }];
 
@@ -26,6 +32,16 @@ function ProjectLayout() {
 export function AppRoutes() {
   return (
     <Routes>
+      {KitPage && (
+        <Route
+          path="kit"
+          element={
+            <Suspense fallback={<LoadingState />}>
+              <KitPage />
+            </Suspense>
+          }
+        />
+      )}
       <Route element={<ProjectLayout />}>
         <Route index element={<Navigate to="/datasets" replace />} />
         <Route path="datasets" element={<DatasetsPage />} />

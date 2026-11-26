@@ -29,3 +29,9 @@ test("the home page goes to Datasets", async () => {
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Datasets");
 });
+
+test("/kit shows the component gallery while developing", async () => {
+  renderAt("/kit");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
+});
