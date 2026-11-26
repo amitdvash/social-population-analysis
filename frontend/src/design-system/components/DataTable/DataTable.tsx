@@ -18,6 +18,7 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
       columns={columns}
       getRowId={getRowId}
       onRowClick={onRowClick}
+      autoHeight
       rowHeight={ROW_HEIGHT}
       columnHeaderHeight={ROW_HEIGHT}
       initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
@@ -25,10 +26,18 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
       disableColumnMenu
       disableRowSelectionOnClick={!onRowClick}
       sx={{
-        borderColor: tokens.color.border,
+        "--DataGrid-t-color-border-base": tokens.color.surfaceSecondary,
+        borderColor: tokens.color.surfaceSecondary,
         borderRadius: tokens.radius.md,
         typography: "body",
-        "& .MuiDataGrid-columnHeader": { bgcolor: tokens.color.tableHeader },
+        "& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader, & .MuiDataGrid-filler": {
+          bgcolor: tokens.color.tableHeader,
+        },
+        "& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader": { px: tokens.space.md },
+        "& .MuiTablePagination-displayedRows": {
+          typography: "small",
+          color: tokens.color.textSecondary,
+        },
         "& .MuiDataGrid-columnHeaderTitle": {
           typography: "label",
           color: tokens.color.textSecondary,
