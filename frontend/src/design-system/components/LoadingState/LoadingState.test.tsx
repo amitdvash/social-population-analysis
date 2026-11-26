@@ -15,18 +15,17 @@ test("announces that it is loading", () => {
   expect(screen.getByRole("status").textContent).toBe("Loading…");
 });
 
+const skeletonRows = (container: HTMLElement) =>
+  container.querySelectorAll('div[aria-hidden="true"] > div');
+
 test("the table variant adds three skeleton rows that screen readers skip", () => {
   const { container } = render(<LoadingState variant="table" />, { wrapper });
 
-  expect(
-    container.querySelectorAll('[aria-hidden="true"]:not(.MuiCircularProgress-root)'),
-  ).toHaveLength(3);
+  expect(skeletonRows(container)).toHaveLength(3);
 });
 
 test("the spinner variant has no skeleton rows", () => {
   const { container } = render(<LoadingState variant="spinner" />, { wrapper });
 
-  expect(
-    container.querySelectorAll('[aria-hidden="true"]:not(.MuiCircularProgress-root)'),
-  ).toHaveLength(0);
+  expect(skeletonRows(container)).toHaveLength(0);
 });

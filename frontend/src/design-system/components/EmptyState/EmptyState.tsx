@@ -25,8 +25,15 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
         py: tokens.space["2xl"],
       }}
     >
-      <SvgIcon aria-hidden sx={{ fontSize: 48, color: tokens.color.textSecondary }}>
-        <path d="M19 3H4.99c-1.11 0-1.98.89-1.98 2L3 19c0 1.1.88 2 1.99 2H19c1.1 0 2-.9 2-2V5c0-1.11-.9-2-2-2zm0 12h-4c0 1.66-1.35 3-3 3s-3-1.34-3-3H4.99V5H19v10z" />
+      <SvgIcon
+        aria-hidden
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+        sx={{ fontSize: 48, fill: "none", color: tokens.color.border }}
+      >
+        <path d="M4 13 6.5 5h11L20 13v6H4zM4 13h4.5a3.5 3.5 0 0 0 7 0H20" />
       </SvgIcon>
       <Typography variant="sectionTitle" sx={{ color: tokens.color.heading }}>
         {title}

@@ -121,6 +121,7 @@ export const theme = createTheme({
       paper: tokens.color.surface,
     },
     action: {
+      disabled: tokens.color.textDisabled,
       disabledBackground: tokens.color.disabled,
     },
   },
@@ -176,6 +177,43 @@ export const theme = createTheme({
     borderRadius: tokens.radius.sm,
   },
   components: {
+    // The kit's four buttons: Primary (contained), Secondary (outlined), Text and Danger
+    // (contained, colour="error"). All share one size and the Body strong text style.
+    MuiButton: {
+      defaultProps: { disableElevation: true },
+      styleOverrides: {
+        root: {
+          padding: `${tokens.space.sm} ${tokens.space.md}`,
+          gap: tokens.space.sm,
+          textTransform: "none",
+          fontWeight: 600,
+          fontSize: 14,
+          lineHeight: "20px",
+        },
+      },
+      variants: [
+        {
+          props: { variant: "outlined", color: "primary" },
+          style: {
+            color: tokens.color.heading,
+            borderColor: tokens.color.border,
+            backgroundColor: tokens.color.surface,
+            "&:hover": {
+              backgroundColor: tokens.color.tableHeader,
+              borderColor: tokens.color.border,
+            },
+            "&.Mui-disabled": { borderColor: tokens.color.disabled },
+          },
+        },
+        {
+          props: { variant: "text", color: "primary" },
+          style: {
+            color: tokens.color.heading,
+            "&:hover": { backgroundColor: tokens.color.tableHeader },
+          },
+        },
+      ],
+    },
     MuiTypography: {
       defaultProps: {
         variantMapping: {
