@@ -45,5 +45,5 @@ The Datasets page is the example: `src/features/datasets/`.
   before writing your own.
 - No colours, font sizes or spacing in your code. They come from the theme (`theme.palette`,
   `tokens`, the typography variants). A missing value is added to `design-system/theme.ts`
-  first; ESLint fails the build on a hand-written colour.
+  first; `npm run lint` (and CI) fails on a hand-written colour.
 - One orange (primary) button per screen.

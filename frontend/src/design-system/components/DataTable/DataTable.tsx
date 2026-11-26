@@ -24,7 +24,7 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
       initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
       pageSizeOptions={[PAGE_SIZE]}
       disableColumnMenu
-      disableRowSelectionOnClick={!onRowClick}
+      disableRowSelectionOnClick
       sx={{
         "--DataGrid-t-color-border-base": tokens.color.surfaceSecondary,
         borderColor: tokens.color.surfaceSecondary,
@@ -43,9 +43,6 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
           color: tokens.color.textSecondary,
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
-        "& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover": {
-          bgcolor: "primary.light",
-        },
         "& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus": { outline: "none" },
       }}
     />

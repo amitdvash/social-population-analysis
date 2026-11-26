@@ -1,7 +1,7 @@
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
 import {
@@ -20,6 +20,8 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
+  // uploadedAt is a date without a time: read as UTC, so show it as UTC, not shifted.
+  timeZone: "UTC",
 });
 const formatCount = (count: number | null) =>
   count === null ? "—" : count.toLocaleString("en-US");
@@ -84,19 +86,23 @@ const columns: GridColDef<Dataset>[] = [
 export function DatasetsPage() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
-  const fetchDatasets = useCallback(() => {
-    listDatasets().then(
-      (datasets) => setLoad({ state: "done", datasets }),
-      () => setLoad({ state: "error" }),
-    );
-  }, []);
+  const [attempt, setAttempt] = useState(0);
 
-  // The first load needs no reset: the state starts as "loading".
-  useEffect(fetchDatasets, [fetchDatasets]);
+  useEffect(() => {
+    // A newer load (or leaving the page) makes this response stale.
+    let isStale = false;
+    listDatasets().then(
+      (datasets) => !isStale && setLoad({ state: "done", datasets }),
+      () => !isStale && setLoad({ state: "error" }),
+    );
+    return () => {
+      isStale = true;
+    };
+  }, [attempt]);
 
   function retry() {
     setLoad({ state: "loading" });
-    fetchDatasets();
+    setAttempt((previous) => previous + 1);
   }
 
   return (

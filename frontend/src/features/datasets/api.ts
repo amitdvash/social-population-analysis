@@ -6,7 +6,7 @@ export type Dataset = {
   /** null until ingestion has counted them. */
   authorCount: number | null;
   postCount: number | null;
-  /** ISO 8601 date. */
+  /** Calendar date, YYYY-MM-DD, with no time (shown as that day in every timezone). */
   uploadedAt: string;
   status: DatasetStatus;
   /** Rows dropped during ingestion; shown next to "Ready" when above zero. */

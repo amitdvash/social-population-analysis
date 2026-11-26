@@ -110,3 +110,76 @@ test("Cancel calls onCancel", async () => {
 
   expect(onCancel).toHaveBeenCalledTimes(1);
 });
+
+test("when onFinish fails it says so, keeps the entries, and Try again runs it again", async () => {
+  const onFinish = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(undefined);
+  render(<Harness onFinish={onFinish} />);
+
+  await goToLastStep();
+  await userEvent.click(screen.getByRole("button", { name: "Upload dataset" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Nothing was saved");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(onFinish).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("Choose files")).toBeTruthy();
+});
+
+test("Back after a failure returns to the previous step with its entries", async () => {
+  render(<Harness onFinish={() => Promise.reject(new Error("offline"))} />);
+
+  await goToLastStep();
+  await userEvent.click(screen.getByRole("button", { name: "Upload dataset" }));
+  await screen.findByRole("alert");
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+  expect((screen.getByLabelText("Dataset name") as HTMLInputElement).value).toBe(
+    "Depression study",
+  );
+});
+
+test("if the page removes a step while on the last one, the wizard shows the new last step", async () => {
+  const steps = (count: number) =>
+    ["One", "Two", "Three"]
+      .slice(0, count)
+      .map((label) => ({ label, isValid: true, content: <p>{label} content</p> }));
+  const wizard = (count: number) => (
+    <ThemeProvider theme={theme}>
+      <FormWizard steps={steps(count)} onCancel={vi.fn()} onFinish={vi.fn()} finishLabel="Done" />
+    </ThemeProvider>
+  );
+  const { rerender } = render(wizard(3));
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByText("Three content")).toBeTruthy();
+
+  rerender(wizard(2));
+
+  expect(screen.getByText("Two content")).toBeTruthy();
+});
+
+test("a step's own state survives a failed finish", async () => {
+  const onFinish = vi.fn().mockRejectedValueOnce(new Error("offline"));
+  render(
+    <ThemeProvider theme={theme}>
+      <FormWizard
+        steps={[{ label: "Notes", isValid: true, content: <input aria-label="Notes" /> }]}
+        onCancel={vi.fn()}
+        onFinish={onFinish}
+        finishLabel="Save"
+      />
+    </ThemeProvider>,
+  );
+
+  await userEvent.type(screen.getByLabelText("Notes"), "keep me");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByRole("alert");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect((screen.getByLabelText("Notes") as HTMLInputElement).value).toBe("keep me");
+});

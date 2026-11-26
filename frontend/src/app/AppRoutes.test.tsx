@@ -35,3 +35,13 @@ test("/kit shows the component gallery while developing", async () => {
 
   expect(await screen.findByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
 });
+
+test("a page that doesn't exist says so, inside the shell, with a way back", async () => {
+  renderAt("/settings");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to Datasets" }).getAttribute("href")).toBe(
+    "/datasets",
+  );
+});

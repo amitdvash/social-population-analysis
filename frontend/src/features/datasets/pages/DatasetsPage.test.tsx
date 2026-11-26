@@ -1,6 +1,7 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
@@ -118,4 +119,35 @@ test("the header has one Upload dataset action, which goes to the upload page", 
 
   expect(upload).toHaveLength(1);
   expect(upload[0].getAttribute("href")).toBe("/datasets/upload");
+});
+
+test("a late response from an earlier load doesn't replace the current one", async () => {
+  let answerFirstLoad: (datasets: Dataset[]) => void = () => undefined;
+  vi.mocked(listDatasets)
+    .mockReturnValueOnce(new Promise((resolve) => (answerFirstLoad = resolve)))
+    .mockResolvedValueOnce(datasets);
+  // StrictMode runs the load twice, so the first one is stale by the time it answers.
+  render(
+    <StrictMode>
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <DatasetsPage />
+        </MemoryRouter>
+      </ThemeProvider>
+    </StrictMode>,
+  );
+
+  await screen.findByRole("gridcell", { name: "pandora_v1" });
+  await act(async () => answerFirstLoad([]));
+
+  expect(screen.getByRole("gridcell", { name: "pandora_v1" })).toBeTruthy();
+  expect(screen.queryByText("No datasets yet")).toBeNull();
+});
+
+test("a date without a time shows the same day for a viewer west of UTC", async () => {
+  // The tests run in America/New_York (vite.config.ts), where midnight UTC is the day before.
+  vi.mocked(listDatasets).mockResolvedValue([{ ...datasets[0], uploadedAt: "2026-11-12" }]);
+  renderPage();
+
+  expect(await screen.findByText("12 Nov 2026")).toBeTruthy();
 });

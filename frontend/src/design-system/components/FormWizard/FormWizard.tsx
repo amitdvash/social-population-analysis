@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import { useState } from "react";
 
 import { tokens } from "../../theme";
+import { ErrorState } from "../ErrorState/ErrorState";
 import { LoadingState } from "../LoadingState/LoadingState";
 
 const STEP_ICON_SIZE = 28;
@@ -25,6 +26,10 @@ export type WizardStep = {
 export type FormWizardProps = {
   steps: WizardStep[];
   onCancel: () => void;
+  /**
+   * Throwing or rejecting shows a generic "Couldn't finish" message. To tell the user
+   * something specific (e.g. a validation error), handle it inside `onFinish`.
+   */
   onFinish: () => void | Promise<void>;
   /** Says what the last step does, e.g. "Upload dataset". */
   finishLabel: string;
@@ -65,22 +70,33 @@ function WizardStepIcon({ active, completed, icon }: StepIconProps) {
  * only which step is current.
  */
 export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizardProps) {
-  const [current, setCurrent] = useState(0);
+  const [requested, setRequested] = useState(0);
   const [isFinishing, setIsFinishing] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
 
+  // The page may shorten `steps` while the wizard is on a later step.
+  const current = Math.min(requested, steps.length - 1);
   const isLast = current === steps.length - 1;
 
   async function handleNext() {
     if (!isLast) {
-      setCurrent(current + 1);
+      setRequested(current + 1);
       return;
     }
+    setHasFailed(false);
     setIsFinishing(true);
     try {
       await onFinish();
+    } catch {
+      setHasFailed(true);
     } finally {
       setIsFinishing(false);
     }
+  }
+
+  function handleBack() {
+    setHasFailed(false);
+    setRequested(current - 1);
   }
 
   return (
@@ -103,7 +119,7 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
       >
         {steps.map((step, index) => (
           <Step
-            key={step.label}
+            key={index}
             aria-current={index === current ? "step" : undefined}
             sx={{ px: 0, flex: "none" }}
           >
@@ -128,12 +144,21 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
           borderRadius: tokens.radius.md,
         }}
       >
-        {isFinishing ? <LoadingState /> : steps[current].content}
+        {isFinishing && <LoadingState />}
+        {hasFailed && (
+          <ErrorState
+            title="Couldn't finish"
+            description="Nothing was saved. Try again; if it keeps failing, tell the team."
+            onRetry={handleNext}
+          />
+        )}
+        {/* Hidden, not unmounted, so a step's own state survives a failed finish. */}
+        <Box hidden={isFinishing || hasFailed}>{steps[current].content}</Box>
       </Box>
 
       <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
         {current > 0 && (
-          <Button variant="outlined" disabled={isFinishing} onClick={() => setCurrent(current - 1)}>
+          <Button variant="outlined" disabled={isFinishing} onClick={handleBack}>
             Back
           </Button>
         )}

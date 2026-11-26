@@ -1,7 +1,8 @@
+import Button from "@mui/material/Button";
 import { lazy, Suspense } from "react";
-import { Navigate, Outlet, Route, Routes } from "react-router";
+import { Link, Navigate, Outlet, Route, Routes } from "react-router";
 
-import { AppShell, LoadingState, type NavItem } from "../design-system";
+import { AppShell, LoadingState, PageHeader, type NavItem } from "../design-system";
 
 // The DataGrid only loads on pages that use it, so every page is a lazy route.
 const DatasetsPage = lazy(() =>
@@ -29,6 +30,20 @@ function ProjectLayout() {
   );
 }
 
+function NotFound() {
+  return (
+    <PageHeader
+      title="Page not found"
+      description="This page doesn't exist, or hasn't been built yet."
+      action={
+        <Button variant="outlined" component={Link} to="/datasets">
+          Back to Datasets
+        </Button>
+      }
+    />
+  );
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -45,6 +60,7 @@ export function AppRoutes() {
       <Route element={<ProjectLayout />}>
         <Route index element={<Navigate to="/datasets" replace />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );

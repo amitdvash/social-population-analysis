@@ -48,3 +48,12 @@ test("pages hold 25 rows, so a 30-row list shows the first 25", () => {
   expect(screen.getByRole("gridcell", { name: "Study 24" })).toBeTruthy();
   expect(screen.queryByRole("gridcell", { name: "Study 25" })).toBeNull();
 });
+
+test("clicking a row doesn't leave it selected", async () => {
+  render(<DataTable rows={rows} columns={columns} onRowClick={vi.fn()} />, { wrapper });
+
+  await userEvent.click(screen.getByRole("gridcell", { name: "Anxiety study" }));
+
+  const row = screen.getByRole("gridcell", { name: "Anxiety study" }).closest("[role=row]");
+  expect(row?.getAttribute("aria-selected")).not.toBe("true");
+});
