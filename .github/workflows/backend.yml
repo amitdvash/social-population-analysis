@@ -19,6 +19,9 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      # The frontend hooks need frontend/node_modules; frontend.yml runs those checks.
       - run: uv run pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: eslint,prettier
       - run: uv run mypy src
       - run: uv run pytest
