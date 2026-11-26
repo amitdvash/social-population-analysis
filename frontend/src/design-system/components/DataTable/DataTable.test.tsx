@@ -1,0 +1,50 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test, vi } from "vitest";
+
+import { theme } from "../../theme";
+import { DataTable } from "./DataTable";
+
+const columns = [
+  { field: "name", headerName: "Name", flex: 1 },
+  { field: "posts", headerName: "Posts", type: "number" as const },
+];
+const rows = [
+  { id: "a", name: "Depression study", posts: 120 },
+  { id: "b", name: "Anxiety study", posts: 80 },
+];
+
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <ThemeProvider theme={theme}>{children}</ThemeProvider>
+);
+
+test("shows the column headers and the rows", () => {
+  render(<DataTable rows={rows} columns={columns} />, { wrapper });
+
+  expect(screen.getByRole("columnheader", { name: "Name" })).toBeTruthy();
+  expect(screen.getByRole("columnheader", { name: "Posts" })).toBeTruthy();
+  expect(screen.getByRole("gridcell", { name: "Depression study" })).toBeTruthy();
+  expect(screen.getByRole("gridcell", { name: "Anxiety study" })).toBeTruthy();
+});
+
+test("clicking a row reports which row", async () => {
+  const onRowClick = vi.fn();
+  render(<DataTable rows={rows} columns={columns} onRowClick={onRowClick} />, { wrapper });
+
+  await userEvent.click(screen.getByRole("gridcell", { name: "Anxiety study" }));
+
+  expect(onRowClick.mock.calls[0][0].row.name).toBe("Anxiety study");
+});
+
+test("pages hold 25 rows, so a 30-row list shows the first 25", () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({
+    id: String(index),
+    name: `Study ${index}`,
+    posts: index,
+  }));
+  render(<DataTable rows={many} columns={columns} />, { wrapper });
+
+  expect(screen.getByRole("gridcell", { name: "Study 24" })).toBeTruthy();
+  expect(screen.queryByRole("gridcell", { name: "Study 25" })).toBeNull();
+});
