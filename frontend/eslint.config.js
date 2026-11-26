@@ -26,9 +26,29 @@ export default defineConfig([
       "local/no-hardcoded-colors": "error",
     },
   },
+  // The config and the local rules are plain JS, and the pre-commit eslint hook matches
+  // .js too, so they get linted and the colour rule applies there as well.
+  {
+    files: ["**/*.js"],
+    plugins: { local: { rules: { "no-hardcoded-colors": noHardcodedColors } } },
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: globals.node,
+    },
+    rules: {
+      "local/no-hardcoded-colors": "error",
+    },
+  },
   // Only theme.ts may hold the real colour values; every other file takes them from it.
   {
     files: ["src/design-system/theme.ts"],
+    rules: {
+      "local/no-hardcoded-colors": "off",
+    },
+  },
+  // The rule's own tests contain colour literals as test input.
+  {
+    files: ["eslint-rules/*.test.js"],
     rules: {
       "local/no-hardcoded-colors": "off",
     },

@@ -7,10 +7,21 @@ test("primary colour is the Figma accent, with dark text per the design rule", (
   expect(theme.palette.primary.contrastText).toBe(tokens.color.text);
 });
 
-test("spacing maps the 6 Figma space tokens to positional arguments 1-6", () => {
-  expect(theme.spacing(1)).toBe(`${tokens.space.xs}px`);
-  expect(theme.spacing(3)).toBe(`${tokens.space.md}px`);
-  expect(theme.spacing(6)).toBe(`${tokens.space["2xl"]}px`);
+test("spacing uses the 8 px grid, so every space token is a whole or half step", () => {
+  expect(theme.spacing(0.5)).toBe(`${tokens.space.xs}px`);
+  expect(theme.spacing(1)).toBe(`${tokens.space.sm}px`);
+  expect(theme.spacing(2)).toBe(`${tokens.space.md}px`);
+  expect(theme.spacing(3)).toBe(`${tokens.space.lg}px`);
+  expect(theme.spacing(4)).toBe(`${tokens.space.xl}px`);
+  expect(theme.spacing(5)).toBe(`${tokens.space["2xl"]}px`);
+});
+
+test("spacing handles the fractional factors MUI's own components use", () => {
+  // An array-based spacing scale returned "" here and "-undefined" for negatives,
+  // which silently broke MUI internals such as DataGrid's padding.
+  expect(theme.spacing(0.5)).toBe("4px");
+  expect(theme.spacing(4.5)).toBe("36px");
+  expect(theme.spacing(-0.75)).toBe("-6px");
 });
 
 test("the 6 Figma text styles are defined as typography variants", () => {

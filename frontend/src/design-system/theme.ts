@@ -85,10 +85,14 @@ export const theme = createTheme({
       // so this overrides MUI's own contrast calculation.
       contrastText: tokens.color.text,
     },
-    success: { main: tokens.color.success, light: tokens.color.successTint },
-    warning: { main: tokens.color.warning, light: tokens.color.warningTint },
-    error: { main: tokens.color.error, light: tokens.color.errorTint },
-    info: { main: tokens.color.info, light: tokens.color.infoTint },
+    // The Figma *-tint colours are page backgrounds, not lighter shades of main, so
+    // they stay out of MUI's `light` slot: MUI derives Alert's text and background
+    // from `light` and would compute washed-out greys from a tint. Components that
+    // want a tint take it from tokens directly.
+    success: { main: tokens.color.success },
+    warning: { main: tokens.color.warning },
+    error: { main: tokens.color.error },
+    info: { main: tokens.color.info },
     text: {
       primary: tokens.color.text,
       secondary: tokens.color.textSecondary,
@@ -105,6 +109,9 @@ export const theme = createTheme({
   },
   typography: {
     fontFamily: '"Open Sans", sans-serif',
+    // Only 400/600/700 are bundled (main.tsx), so MUI's medium weight points at
+    // SemiBold instead of the default 500, which has no face to load.
+    fontWeightMedium: 600,
     pageTitle: {
       fontFamily: '"Open Sans", sans-serif',
       fontWeight: 700,
@@ -144,16 +151,39 @@ export const theme = createTheme({
       textTransform: "uppercase",
     },
   },
-  spacing: [
-    0,
-    tokens.space.xs,
-    tokens.space.sm,
-    tokens.space.md,
-    tokens.space.lg,
-    tokens.space.xl,
-    tokens.space["2xl"],
-  ],
+  // The 8 px grid as a base unit, so every Figma space token is a whole or half step:
+  // xs=0.5, sm=1, md=2, lg=3, xl=4, 2xl=5. An array here would make spacing index-based
+  // and break MUI's own fractional calls, e.g. DataGrid's spacing(0.5).
+  spacing: tokens.space.sm,
   shape: {
     borderRadius: tokens.radius.sm,
+  },
+  components: {
+    MuiTypography: {
+      defaultProps: {
+        // defaultProps replaces this map rather than merging into it, so MUI's own
+        // defaults are repeated here; without them every built-in variant would
+        // silently fall back to <span>.
+        variantMapping: {
+          h1: "h1",
+          h2: "h2",
+          h3: "h3",
+          h4: "h4",
+          h5: "h5",
+          h6: "h6",
+          subtitle1: "h6",
+          subtitle2: "h6",
+          body1: "p",
+          body2: "p",
+          inherit: "p",
+          pageTitle: "h1",
+          sectionTitle: "h2",
+          body: "p",
+          bodyStrong: "p",
+          small: "p",
+          label: "span",
+        },
+      },
+    },
   },
 });
