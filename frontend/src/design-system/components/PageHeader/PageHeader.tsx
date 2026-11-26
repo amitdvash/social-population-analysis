@@ -15,13 +15,13 @@ export type PageHeaderProps = {
 /** Title, optional description and the page's main action, at the top of every page. */
 export function PageHeader({ title, description, action }: PageHeaderProps) {
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: `${tokens.space.md}px` }}>
+    <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.md }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="pageTitle" sx={{ color: tokens.color.heading }}>
           {title}
         </Typography>
         {description && (
-          <Typography variant="body" sx={{ color: "text.secondary", mt: `${tokens.space.xs}px` }}>
+          <Typography variant="body" sx={{ color: "text.secondary", mt: tokens.space.xs }}>
             {description}
           </Typography>
         )}

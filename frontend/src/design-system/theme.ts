@@ -28,20 +28,24 @@ export const tokens = {
     disabled: "#e4e7e9",
     textDisabled: "#a7a9ac",
     overlay: "#2b2c2e",
+    errorDark: "#b3261e",
   },
   space: {
-    xs: 4,
-    sm: 8,
-    md: 16,
-    lg: 24,
-    xl: 32,
-    "2xl": 40,
+    xs: "4px",
+    sm: "8px",
+    md: "16px",
+    lg: "24px",
+    xl: "32px",
+    "2xl": "40px",
   },
   radius: {
-    sm: 6,
-    md: 8,
-    lg: 12,
-    pill: 999,
+    sm: "6px",
+    md: "8px",
+    lg: "12px",
+    pill: "999px",
+  },
+  shadow: {
+    raised: "0 4px 16px #2b2b2e29",
   },
 } as const;
 
@@ -72,6 +76,19 @@ declare module "@mui/material/Typography" {
     bodyStrong: true;
     small: true;
     label: true;
+    // The kit has six text styles; MUI's own variants are off so they can't be used by mistake.
+    h1: false;
+    h2: false;
+    h3: false;
+    h4: false;
+    h5: false;
+    h6: false;
+    subtitle1: false;
+    subtitle2: false;
+    body1: false;
+    body2: false;
+    caption: false;
+    overline: false;
   }
 }
 
@@ -91,7 +108,7 @@ export const theme = createTheme({
     // want a tint take it from tokens directly.
     success: { main: tokens.color.success },
     warning: { main: tokens.color.warning },
-    error: { main: tokens.color.error },
+    error: { main: tokens.color.error, dark: tokens.color.errorDark },
     info: { main: tokens.color.info },
     text: {
       primary: tokens.color.text,
@@ -154,28 +171,14 @@ export const theme = createTheme({
   // The 8 px grid as a base unit, so every Figma space token is a whole or half step:
   // xs=0.5, sm=1, md=2, lg=3, xl=4, 2xl=5. An array here would make spacing index-based
   // and break MUI's own fractional calls, e.g. DataGrid's spacing(0.5).
-  spacing: tokens.space.sm,
+  spacing: Number.parseInt(tokens.space.sm, 10),
   shape: {
     borderRadius: tokens.radius.sm,
   },
   components: {
     MuiTypography: {
       defaultProps: {
-        // defaultProps replaces this map rather than merging into it, so MUI's own
-        // defaults are repeated here; without them every built-in variant would
-        // silently fall back to <span>.
         variantMapping: {
-          h1: "h1",
-          h2: "h2",
-          h3: "h3",
-          h4: "h4",
-          h5: "h5",
-          h6: "h6",
-          subtitle1: "h6",
-          subtitle2: "h6",
-          body1: "p",
-          body2: "p",
-          inherit: "p",
           pageTitle: "h1",
           sectionTitle: "h2",
           body: "p",

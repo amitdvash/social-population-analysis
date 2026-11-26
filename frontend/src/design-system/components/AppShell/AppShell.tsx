@@ -41,8 +41,8 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
           flexShrink: 0,
           display: "flex",
           alignItems: "center",
-          gap: `${tokens.space.md}px`,
-          px: `${tokens.space.lg}px`,
+          gap: tokens.space.md,
+          px: tokens.space.lg,
           bgcolor: tokens.color.heading,
           color: "common.white",
         }}
@@ -53,7 +53,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
           sx={{
             display: "flex",
             alignItems: "center",
-            gap: `${tokens.space.sm}px`,
+            gap: tokens.space.sm,
             color: "inherit",
             textDecoration: "none",
           }}
@@ -63,7 +63,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
             sx={{
               width: tokens.space.lg,
               height: tokens.space.lg,
-              borderRadius: `${tokens.radius.sm}px`,
+              borderRadius: tokens.radius.sm,
               bgcolor: "primary.main",
             }}
           />
@@ -77,9 +77,9 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
             variant="bodyStrong"
             component="span"
             sx={{
-              px: `${tokens.space.sm}px`,
-              py: `${tokens.space.xs}px`,
-              borderRadius: `${tokens.radius.sm}px`,
+              px: tokens.space.sm,
+              py: tokens.space.xs,
+              borderRadius: tokens.radius.sm,
               bgcolor: tokens.color.topbarControl,
             }}
           >
@@ -90,7 +90,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
         <Box
           component="nav"
           aria-label="Main"
-          sx={{ ml: "auto", display: "flex", gap: `${tokens.space.lg}px` }}
+          sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
         >
           {GLOBAL_LINKS.map((link) => (
             <Typography
@@ -120,7 +120,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
               flexShrink: 0,
               display: "flex",
               flexDirection: "column",
-              pt: `${tokens.space.md}px`,
+              pt: tokens.space.md,
               borderRight: 1,
               borderColor: tokens.color.surfaceSecondary,
             }}
@@ -133,9 +133,9 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
                 sx={{
                   display: "flex",
                   alignItems: "center",
-                  gap: `${tokens.space.sm}px`,
-                  px: `${tokens.space.md}px`,
-                  py: `${tokens.space.sm}px`,
+                  gap: tokens.space.sm,
+                  px: tokens.space.md,
+                  py: tokens.space.sm,
                   borderLeft: 4,
                   borderLeftColor: "transparent",
                   color: tokens.color.heading,
@@ -155,8 +155,8 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
                     component="span"
                     sx={{
                       ml: "auto",
-                      px: `${tokens.space.sm}px`,
-                      borderRadius: `${tokens.radius.pill}px`,
+                      px: tokens.space.sm,
+                      borderRadius: tokens.radius.pill,
                       bgcolor: "primary.main",
                       color: "primary.contrastText",
                       typography: "small",
@@ -176,9 +176,9 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
           sx={{
             flex: 1,
             minWidth: 0,
-            pt: `${tokens.space.xl}px`,
-            pb: `${tokens.space.xl}px`,
-            px: `${tokens.space["2xl"]}px`,
+            pt: tokens.space.xl,
+            pb: tokens.space.xl,
+            px: tokens.space["2xl"],
           }}
         >
           {children}

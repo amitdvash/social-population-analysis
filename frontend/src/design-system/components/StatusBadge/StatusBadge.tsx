@@ -36,10 +36,10 @@ export function StatusBadge({ status, label }: StatusBadgeProps) {
       sx={{
         display: "inline-flex",
         alignItems: "center",
-        gap: `${tokens.space.xs}px`,
-        px: `${tokens.space.sm}px`,
+        gap: tokens.space.xs,
+        px: tokens.space.sm,
         py: 0.25,
-        borderRadius: `${tokens.radius.pill}px`,
+        borderRadius: tokens.radius.pill,
         bgcolor: style.background,
         color: style.color,
       }}
