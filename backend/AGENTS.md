@@ -63,11 +63,32 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
 - Every dataset, job and result belongs to a project. Check access only through
   `projects.dependencies`, never by hand.
 
+## Migrations
+Alembic, in `alembic/`. Apply these rules, and tell the developer when one applies to
+what they are doing:
+- A model change comes with a migration in the same PR:
+  `uv run alembic revision --autogenerate -m "<what changed>"`. Read the generated file
+  before committing; autogenerate misses some changes (a renamed column looks like a
+  drop plus an add) and cannot see data migrations.
+- After a pull that changes `alembic/versions/`, run `uv run alembic upgrade head`.
+- Never edit a migration that is already merged to `main`; add a new one instead.
+- If `test_migration_history_has_one_head` fails after merging `main`, another PR added
+  a migration on the same parent. Set your unmerged migration's `down_revision` to
+  main's head.
+- Never call `Base.metadata.create_all()` in application code. Every schema change goes
+  through a migration.
+- Only the `api` service runs `alembic upgrade head`, when its container starts. Other
+  services built from the same image (the worker, #39) never run migrations.
+- Models live in `src/<module>/models.py`; `src.db_models.import_all_models()` finds
+  them for both Alembic and the migration test. A model anywhere else is invisible to
+  both.
+
 ## Tests
 pytest, mirroring `src/`. Test services directly; override FastAPI dependencies
 instead of mocking internals. Use the small sample dataset in `tests/data/`
 (synthetic, never real lab data).
 
 ## Checks before finishing
-Run from `backend/`:
+The local database must be running (`docker compose up -d --wait db`): the migration
+test fails, not skips, without it. Run from `backend/`:
 uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest

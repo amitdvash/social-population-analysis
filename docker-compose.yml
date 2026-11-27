@@ -21,6 +21,11 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     env_file: .env
+    # Inside the compose network Postgres is the db service on its container port; the
+    # .env values point at the port published on the host for running outside Docker.
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
     volumes:
       - ./data:/app/data
     depends_on:

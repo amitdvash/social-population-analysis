@@ -11,6 +11,11 @@ All commands below run on the server from the repository root.
     git pull
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
+The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
+migration fails, the container exits and keeps restarting, so nginx returns 502 until
+the migration is fixed; new code never runs against an old schema. Check the reason
+with `docker compose logs api`.
+
 ## HTTPS certificate (Let's Encrypt)
 
 The certificate is issued and renewed by certbot installed on the host. `bgu.ac.il`
