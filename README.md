@@ -22,6 +22,12 @@ uv run pre-commit install
 Run `uv run alembic upgrade head` again after every pull that adds files under
 `backend/alembic/versions/`, or your local database falls behind the models.
 
+To log in locally, create an admin for yourself (it prompts for the password):
+
+```bash
+uv run python -m src.accounts.cli create-admin --email <you@example.com> --full-name "<name>"
+```
+
 ### Claude Code
 
 The project plugins are enabled in `.claude/settings.json`, but each developer

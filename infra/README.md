@@ -8,6 +8,11 @@ All commands below run on the server from the repository root.
 
 ## Start or update the stack
 
+Add `JWT_SECRET` to the server's `.env` before running `up -d --build`, or the `api`
+container exits at start-up. Generate it once with `openssl rand -base64 48`, keep it
+out of git, and never reuse the `.env.example` placeholder. Changing it later logs
+everyone out.
+
     git pull
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
@@ -15,6 +20,17 @@ The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
 with `docker compose logs api`.
+
+## First admin
+
+On a fresh database, create the first admin. The command prompts for the password
+without echoing it, so the password stays out of shell history:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.accounts.cli create-admin \
+        --email <email> --full-name "<full name>"
+
+It fails, and changes nothing, if a user with that email already exists.
 
 ## HTTPS certificate (Let's Encrypt)
 

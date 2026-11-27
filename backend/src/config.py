@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -21,6 +21,11 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+
+    # HS256 needs at least 32 bytes of key (RFC 7518); a short secret fails at start-up.
+    jwt_secret: SecretStr = Field(min_length=32)
+    # Browsers drop Secure cookies over plain HTTP, so local development turns it off.
+    session_cookie_secure: bool = True
 
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"

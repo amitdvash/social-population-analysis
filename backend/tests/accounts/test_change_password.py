@@ -1,0 +1,79 @@
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from src.accounts import security
+from src.accounts.constants import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+from tests.accounts.conftest import EMAIL, PASSWORD, log_in, make_user
+
+NEW_PASSWORD = "a brand new passphrase"
+
+
+def change_password(client: TestClient, current: str, new: str) -> int:
+    response = client.post(
+        "/api/auth/change-password", json={"current_password": current, "new_password": new}
+    )
+    return response.status_code
+
+
+def test_change_password_replaces_it_and_keeps_only_the_current_session(
+    app: FastAPI, client: TestClient, db_session: Session
+) -> None:
+    user = make_user(db_session, must_change_password=True)
+    other_device = TestClient(app, base_url="https://testserver")
+    log_in(other_device)
+    log_in(client)
+
+    assert change_password(client, PASSWORD, NEW_PASSWORD) == 204
+
+    assert security.verify_password(NEW_PASSWORD, user.password_hash)
+    assert user.must_change_password is False
+    assert client.get("/api/auth/me").status_code == 200
+    assert other_device.get("/api/auth/me").status_code == 401
+
+
+def test_after_changing_the_password_the_new_one_logs_in(
+    client: TestClient, db_session: Session
+) -> None:
+    make_user(db_session)
+    log_in(client)
+    change_password(client, PASSWORD, NEW_PASSWORD)
+
+    assert log_in(client, password=PASSWORD).status_code == 401
+    assert log_in(client, password=NEW_PASSWORD).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("current", "new", "code"),
+    [
+        ("wrong password", NEW_PASSWORD, "wrong_password"),
+        (PASSWORD, "x" * (PASSWORD_MIN_LENGTH - 1), "invalid_password"),
+        (PASSWORD, "x" * (PASSWORD_MAX_LENGTH + 1), "invalid_password"),
+        (PASSWORD, EMAIL.upper(), "invalid_password"),
+    ],
+    ids=["wrong current password", "too short", "too long", "same as email"],
+)
+def test_rejected_password_change_gets_400_and_changes_nothing(
+    client: TestClient, db_session: Session, current: str, new: str, code: str
+) -> None:
+    user = make_user(db_session, must_change_password=True)
+    log_in(client)
+    old_hash = user.password_hash
+
+    response = client.post(
+        "/api/auth/change-password", json={"current_password": current, "new_password": new}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["code"] == code
+    assert (user.password_hash, user.must_change_password, user.token_version) == (
+        old_hash,
+        True,
+        0,
+    )
+    assert client.get("/api/auth/me").status_code == 200
+
+
+def test_change_password_without_a_session_gets_401(client: TestClient) -> None:
+    assert change_password(client, PASSWORD, NEW_PASSWORD) == 401
