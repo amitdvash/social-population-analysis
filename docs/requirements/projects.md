@@ -171,7 +171,7 @@ erDiagram
         datetime created_at
     }
     project_members {
-        int project_id PK, FK "ON DELETE CASCADE"
+        int project_id PK, FK "projects.id"
         int user_id PK, FK "users.id"
         string role "owner | member"
         int added_by FK "users.id"
@@ -187,8 +187,7 @@ erDiagram
 - `role` is a string with a check constraint, like `users.role`.
 - Primary key `(project_id, user_id)`, plus an index on `user_id` for "my projects".
 - Users are never hard-deleted (`auth.md`), so the foreign keys to `users` always
-  resolve. `ON DELETE CASCADE` from `projects` prepares for project deletion, which is
-  out of scope here.
+  resolve.
 
 ## Parameters and validation
 
@@ -287,8 +286,8 @@ A removed member's row is deleted, so the history of past members is only in the
 - A member leaving a project on their own.
 - Email invitations; the person must already have an account (admin creates users,
   `auth.md`).
-- Frontend screens: the project switcher in the top bar and the member-management
-  screen (extension 1 in the team guide).
+- Frontend screens are a separate issue. The member-management screen is extension 1
+  in the team guide.
 
 ## Dependencies
 
