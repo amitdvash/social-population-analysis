@@ -40,8 +40,10 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
 - PEP 8, enforced by ruff. Do not fight the formatter.
 - Docstrings: PEP 257, Google style, on public functions and classes only.
   One summary line; add Args / Returns / Raises only when not obvious. Keep it short.
-- Errors: services raise subclasses of `AppError` (`src/exceptions.py`); the global
-  handler maps them to HTTP. No try/except in routers. Never swallow exceptions;
+- Errors: services raise subclasses of `AppError` (`src/exceptions.py`) that set
+  `status_code` and a stable `code`; the global handler returns them as
+  `ErrorResponse` (`code`, `message`). The message reaches the client, so never put
+  internal details in it. No try/except in routers. Never swallow exceptions;
   catch broad `Exception` only in `tasks.py` and `shared/pipeline.py`.
 - Database: SQL only inside `dao.py`. Schema change = Alembic migration in the same PR.
   Exception: `datasets/ingestion.py` runs its own DuckDB SQL directly. It is a
@@ -87,6 +89,10 @@ what they are doing:
 pytest, mirroring `src/`. Test services directly; override FastAPI dependencies
 instead of mocking internals. Use the small sample dataset in `tests/data/`
 (synthetic, never real lab data).
+
+Tests that need Postgres take the `db_session` fixture (`tests/conftest.py`): one
+throwaway database per run, migrated to head, and every test's writes rolled back,
+commits included.
 
 ## Checks before finishing
 The local database must be running (`docker compose up -d --wait db`): the migration
