@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 MAX_PAGE_SIZE = 100
 # Keeps (page - 1) * page_size far inside Postgres's BIGINT OFFSET; an absurd page
@@ -7,9 +7,20 @@ MAX_PAGE = 1_000_000
 
 
 class ErrorResponse(BaseModel):
-    """Body of every error the API returns for an ``AppError``."""
+    """Body of every error the API returns: domain errors, invalid input and HTTP errors."""
 
     code: str
+    message: str
+    # Structured data the frontend can show: the invalid fields of a validation error,
+    # or what a domain error attaches (e.g. an ingestion report).
+    details: JsonValue | None = None
+
+
+class FieldError(BaseModel):
+    """One invalid field in a request, as listed in a validation error's ``details``."""
+
+    location: str
+    field: str
     message: str
 
 

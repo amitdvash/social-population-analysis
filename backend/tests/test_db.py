@@ -1,6 +1,6 @@
 from sqlalchemy import Engine, text
 
-from tests.conftest import rolled_back_session
+from tests.db import rolled_back_session
 
 
 def table_exists(engine: Engine, name: str) -> bool:

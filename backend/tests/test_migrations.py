@@ -6,7 +6,7 @@ from sqlalchemy import Engine
 
 from src.clients.postgres import Base
 from src.db_models import import_all_models
-from tests.conftest import ALEMBIC_INI
+from tests.db import ALEMBIC_INI
 
 
 def test_migrations_apply_to_empty_database_and_match_models(migrated_engine: Engine) -> None:
