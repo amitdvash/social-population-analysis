@@ -28,6 +28,9 @@ side you are changing before writing code.
   content.
 - Do not change code unrelated to the task, including formatting.
 - No dead code, no commented-out code, no TODO without an issue number.
+- Do not duplicate code. The third time the same logic or layout appears, extract it:
+  into `shared/` or the design system across modules, into a private helper or
+  component inside one.
 - Names explain what the code does. Comments explain why, only when it is not obvious
   (a workaround, a constraint, a non-obvious decision). Never restate the code.
 - Never put secrets, API keys or lab data in the repo. Configuration comes from
