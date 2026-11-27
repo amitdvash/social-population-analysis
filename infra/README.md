@@ -10,8 +10,8 @@ All commands below run on the server from the repository root.
 
 Add `JWT_SECRET` to the server's `.env` before running `up -d --build`, or the `api`
 container exits at start-up. Generate it once with `openssl rand -base64 48`, keep it
-out of git, and never reuse the `.env.example` placeholder. Changing it later logs
-everyone out.
+out of git. The `api` refuses to start with the `.env.example` placeholder while
+`SESSION_COOKIE_SECURE` is `true` (the default). Changing it later logs everyone out.
 
     git pull
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build

@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -9,6 +10,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # The .env file sits at the repo root, shared with docker compose.
 ENV_FILE = REPO_ROOT / ".env"
+
+# The JWT_SECRET value in .env.example. It is public, so anyone with the repository could
+# sign an admin session with it; it is accepted only for local development over HTTP.
+EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
 
 
 class Settings(BaseSettings):
@@ -29,6 +34,18 @@ class Settings(BaseSettings):
 
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
+
+    @model_validator(mode="after")
+    def reject_example_jwt_secret_outside_local_http(self) -> Self:
+        # Secure cookies mean HTTPS, i.e. not a developer's machine.
+        if self.session_cookie_secure and (
+            self.jwt_secret.get_secret_value() == EXAMPLE_JWT_SECRET
+        ):
+            raise ValueError(
+                "JWT_SECRET is the public .env.example value; generate a real one with "
+                "`openssl rand -base64 48`"
+            )
+        return self
 
     @property
     def duckdb_temp_dir(self) -> Path:

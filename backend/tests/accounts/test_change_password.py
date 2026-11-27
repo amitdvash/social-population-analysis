@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -77,3 +79,16 @@ def test_rejected_password_change_gets_400_and_changes_nothing(
 
 def test_change_password_without_a_session_gets_401(client: TestClient) -> None:
     assert change_password(client, PASSWORD, NEW_PASSWORD) == 401
+
+
+def test_password_change_is_logged_with_the_user_and_client_ip(
+    client: TestClient, db_session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = make_user(db_session)
+    log_in(client)
+
+    with caplog.at_level(logging.INFO, logger="src.accounts.service"):
+        change_password(client, PASSWORD, NEW_PASSWORD)
+
+    # TestClient connects from the address "testclient".
+    assert f"Password changed by user {user.id} from testclient" in caplog.messages

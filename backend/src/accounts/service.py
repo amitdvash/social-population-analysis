@@ -65,7 +65,9 @@ def get_session_user(session: Session, claims: SessionClaims) -> User | None:
     return user
 
 
-def change_password(session: Session, user: User, current_password: str, new_password: str) -> User:
+def change_password(
+    session: Session, user: User, current_password: str, new_password: str, client_ip: str | None
+) -> User:
     """Replace the user's password and revoke every session issued before.
 
     Raises:
@@ -80,7 +82,7 @@ def change_password(session: Session, user: User, current_password: str, new_pas
     user.must_change_password = False
     user.token_version += 1
     session.commit()
-    logger.info("Password changed by user %s", user.id)
+    logger.info("Password changed by user %s from %s", user.id, client_ip)
     return user
 
 

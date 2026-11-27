@@ -29,10 +29,14 @@ def set_session_cookie(response: Response, user: User) -> None:
     )
 
 
+def client_ip(request: Request) -> str | None:
+    # Behind nginx this is the real client, because uvicorn runs with --proxy-headers.
+    return request.client.host if request.client else None
+
+
 @router.post("/login")
 def login(body: LoginIn, request: Request, response: Response, db: DB) -> ProfileOut:
-    client_ip = request.client.host if request.client else None
-    user = service.authenticate(db, body.email, body.password, client_ip)
+    user = service.authenticate(db, body.email, body.password, client_ip(request))
     set_session_cookie(response, user)
     return ProfileOut.model_validate(user)
 
@@ -55,7 +59,11 @@ def me(user: CurrentUser) -> ProfileOut:
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
-def change_password(body: ChangePasswordIn, user: CurrentUser, response: Response, db: DB) -> None:
-    user = service.change_password(db, user, body.current_password, body.new_password)
+def change_password(
+    body: ChangePasswordIn, user: CurrentUser, request: Request, response: Response, db: DB
+) -> None:
+    user = service.change_password(
+        db, user, body.current_password, body.new_password, client_ip(request)
+    )
     # The token version changed, so the current session needs a new token to stay in.
     set_session_cookie(response, user)
