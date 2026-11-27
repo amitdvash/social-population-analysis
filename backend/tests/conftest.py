@@ -1,6 +1,4 @@
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager
-from pathlib import Path
+from collections.abc import Iterator
 from uuid import uuid4
 
 import pytest
@@ -10,8 +8,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from src.config import settings
-
-ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+from tests.db import ALEMBIC_INI, rolled_back_session
 
 
 @pytest.fixture(scope="session")
@@ -39,25 +36,6 @@ def migrated_engine() -> Iterator[Engine]:
                 connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
     finally:
         admin_engine.dispose()
-
-
-@contextmanager
-def rolled_back_session(engine: Engine) -> Generator[Session]:
-    """Yield a session whose work, commits included, is rolled back at the end.
-
-    Commits only release a savepoint inside one outer transaction, so code under test
-    can call ``session.commit()`` as it does in production.
-    """
-    with engine.connect() as connection:
-        transaction = connection.begin()
-        session = Session(
-            bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False
-        )
-        try:
-            yield session
-        finally:
-            session.close()
-            transaction.rollback()
 
 
 @pytest.fixture

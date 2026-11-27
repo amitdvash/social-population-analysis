@@ -73,6 +73,7 @@ def test_failed_logins_all_get_the_same_401(
     assert response.json() == {
         "code": "invalid_credentials",
         "message": "Incorrect email or password.",
+        "details": None,
     }
     assert "set-cookie" not in response.headers
 

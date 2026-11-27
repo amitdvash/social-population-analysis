@@ -41,9 +41,10 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
 - Docstrings: PEP 257, Google style, on public functions and classes only.
   One summary line; add Args / Returns / Raises only when not obvious. Keep it short.
 - Errors: services raise subclasses of `AppError` (`src/exceptions.py`) that set
-  `status_code` and a stable `code`; the global handler returns them as
-  `ErrorResponse` (`code`, `message`). The message reaches the client, so never put
-  internal details in it. No try/except in routers. Never swallow exceptions;
+  `status_code` and a stable `code` (required; there is no default). The handlers in
+  `src/error_handlers.py` return every error, including invalid input and HTTP errors,
+  as `ErrorResponse` (`code`, `message`, optional `details`). The message and details
+  reach the client, so never put internal details in them. No try/except in routers. Never swallow exceptions;
   catch broad `Exception` only in `tasks.py` and `shared/pipeline.py`.
 - Database: SQL only inside `dao.py`. Schema change = Alembic migration in the same PR.
   Exception: `datasets/ingestion.py` runs its own DuckDB SQL directly. It is a
