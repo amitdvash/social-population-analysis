@@ -12,11 +12,15 @@ and Node.js.
 
 ```bash
 cp .env.example .env   # local-development defaults; change if needed
-docker compose up -d db
+docker compose up -d --wait db
 cd backend
 uv sync
+uv run alembic upgrade head
 uv run pre-commit install
 ```
+
+Run `uv run alembic upgrade head` again after every pull that adds files under
+`backend/alembic/versions/`, or your local database falls behind the models.
 
 ### Claude Code
 
