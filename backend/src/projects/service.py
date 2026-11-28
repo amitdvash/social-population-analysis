@@ -1,7 +1,5 @@
 import logging
 
-from psycopg.errors import UniqueViolation
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.accounts.constants import Role
@@ -16,14 +14,13 @@ from src.projects.exceptions import (
     MemberNotFoundError,
     ProjectAccessDeniedError,
     ProjectNotFoundError,
+    ProjectOwnerRequiredError,
     UserNotFoundError,
 )
 from src.projects.models import Project, ProjectMember
 from src.projects.types import ProjectAccess
 
 logger = logging.getLogger(__name__)
-
-MEMBERS_PRIMARY_KEY = "pk_project_members"
 
 
 def create_project(session: Session, user: User, name: str) -> Project:
@@ -91,32 +88,27 @@ def add_member(
 ) -> tuple[ProjectMember, User]:
     """Add the active user with this email to the project.
 
+    The project row stays locked until the commit, so two requests adding the same user
+    run one after the other and the second sees the first's row.
+
     Raises:
         UserNotFoundError: no account with this email, or it is deactivated; one error, so
             deactivation is not revealed.
+        ProjectOwnerRequiredError: the caller stopped being an owner while waiting for the lock.
         AlreadyMemberError: the user is already in the project.
     """
     user = UserDAO(session).get_by_email(normalize_email(email))
     if user is None or not user.is_active:
         raise UserNotFoundError()
+    lock_project_as_owner(session, access)
     members = ProjectMemberDAO(session)
-    if members.get((access.project_id, user.id)) is not None:
+    if members.get_member(access.project_id, user.id) is not None:
         raise AlreadyMemberError()
-    try:
-        with session.begin_nested():
-            member = members.create(
-                ProjectMember(
-                    project_id=access.project_id,
-                    user_id=user.id,
-                    role=role,
-                    added_by=access.user.id,
-                )
-            )
-    except IntegrityError as error:
-        # A concurrent request added the same user between the check and the insert.
-        if is_violation_of(error, MEMBERS_PRIMARY_KEY):
-            raise AlreadyMemberError() from error
-        raise
+    member = members.create(
+        ProjectMember(
+            project_id=access.project_id, user_id=user.id, role=role, added_by=access.user.id
+        )
+    )
     session.commit()
     logger.info(
         "User %s added user %s to project %s as %s",
@@ -135,11 +127,12 @@ def remove_member(session: Session, access: ProjectAccess, user_id: int) -> None
     the same time cannot both pass the owner check and leave the project with none.
 
     Raises:
+        ProjectOwnerRequiredError: the caller stopped being an owner while waiting for the lock.
         MemberNotFoundError: the user is not in the project.
         LastActiveOwnerError: the user is an owner and no other owner with an active
             account would remain.
     """
-    ProjectDAO(session).get_for_update(access.project_id)
+    lock_project_as_owner(session, access)
     members = ProjectMemberDAO(session)
     member = members.get_member(access.project_id, user_id)
     if member is None:
@@ -156,9 +149,15 @@ def remove_member(session: Session, access: ProjectAccess, user_id: int) -> None
     )
 
 
-def is_violation_of(error: IntegrityError, constraint_name: str) -> bool:
-    """Return whether the database rejected the statement for this unique constraint."""
-    return (
-        isinstance(error.orig, UniqueViolation)
-        and error.orig.diag.constraint_name == constraint_name
-    )
+def lock_project_as_owner(session: Session, access: ProjectAccess) -> None:
+    """Lock the project row, then check that the caller is still an owner or an admin.
+
+    The dependency checked ownership before the lock; a request that held the lock may
+    have removed the caller since.
+    """
+    ProjectDAO(session).get_for_update(access.project_id)
+    if access.user.role == Role.ADMIN:
+        return
+    caller = ProjectMemberDAO(session).get_member(access.project_id, access.user.id)
+    if caller is None or caller.role != ProjectRole.OWNER:
+        raise ProjectOwnerRequiredError()

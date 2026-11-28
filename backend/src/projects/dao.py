@@ -41,15 +41,16 @@ class ProjectMemberDAO(BaseDAO[ProjectMember]):
     model = ProjectMember
 
     def get_member(self, project_id: int, user_id: int) -> ProjectMember | None:
-        """Return the membership row, read from the database even if already loaded.
+        """Return the membership row as the database has it now, even if already loaded.
 
-        ``get`` answers from the session's identity map, which can still hold a row that
-        another transaction deleted after it was loaded.
+        ``get`` answers from the session's identity map, and a plain select reuses the
+        loaded object's old values; another transaction may have deleted or replaced the
+        row since.
         """
         return self.session.scalar(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id, ProjectMember.user_id == user_id
-            )
+            select(ProjectMember)
+            .where(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id)
+            .execution_options(populate_existing=True)
         )
 
     def roles_for(self, user_id: int, project_ids: Sequence[int]) -> dict[int, ProjectRole]:

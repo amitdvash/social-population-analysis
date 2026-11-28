@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.accounts.constants import Role
@@ -12,9 +13,10 @@ from src.projects.exceptions import (
     MemberNotFoundError,
     ProjectAccessDeniedError,
     ProjectNotFoundError,
+    ProjectOwnerRequiredError,
     UserNotFoundError,
 )
-from src.projects.models import Project
+from src.projects.models import Project, ProjectMember
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import make_user
 from tests.projects.helpers import add_to_project
@@ -170,22 +172,22 @@ def test_add_member_rejects_a_user_already_in_the_project(
         service.add_member(db_session, owner_access(project, owner), owner.email, ProjectRole.OWNER)
 
 
-def test_add_member_turns_a_concurrent_duplicate_insert_into_already_member(
-    db_session: Session, owner: User, project: Project, monkeypatch: pytest.MonkeyPatch
+def test_a_caller_who_lost_ownership_before_the_lock_cannot_change_members(
+    db_session: Session, owner: User, project: Project
 ) -> None:
-    colleague = make_user(db_session, email="colleague@lab.example")
-    add_to_project(db_session, project, colleague)
-    # The row exists, but the check before the insert misses it, as when another
-    # request inserts it in between; the insert itself must then fail as a 409.
-    monkeypatch.setattr(ProjectMemberDAO, "get", lambda self, id_: None)
-    db_session.expunge_all()
+    former_owner = make_user(db_session, email="former@lab.example")
+    add_to_project(db_session, project, former_owner)
+    # The dependency saw them as owner; another request demoted them before the lock.
+    stale_access = owner_access(project, former_owner)
 
-    with pytest.raises(AlreadyMemberError):
-        service.add_member(
-            db_session, owner_access(project, owner), colleague.email, ProjectRole.OWNER
-        )
+    make_user(db_session, email="colleague@lab.example")
 
-    assert member_ids(db_session, project)[colleague.id] == ProjectRole.MEMBER
+    with pytest.raises(ProjectOwnerRequiredError):
+        service.add_member(db_session, stale_access, "colleague@lab.example", ProjectRole.MEMBER)
+    with pytest.raises(ProjectOwnerRequiredError):
+        service.remove_member(db_session, stale_access, owner.id)
+
+    assert set(member_ids(db_session, project)) == {owner.id, former_owner.id}
 
 
 def test_remove_member_deletes_the_membership(
@@ -272,3 +274,24 @@ def test_a_deactivated_only_owner_is_removed_only_after_a_new_owner_is_added(
     service.remove_member(db_session, admin_access, owner.id)
 
     assert member_ids(db_session, project) == {successor.id: ProjectRole.OWNER}
+
+
+def test_remove_member_checks_the_role_in_the_database_not_a_stale_loaded_row(
+    db_session: Session, owner: User, project: Project
+) -> None:
+    admin = make_user(db_session, email="admin@lab.example", role=Role.ADMIN)
+    # Held, so the row stays in the session's identity map, which keeps only weak references.
+    loaded_row = add_to_project(db_session, project, admin)
+    # Another transaction makes the admin the only active owner after their row loaded.
+    db_session.execute(
+        update(ProjectMember)
+        .where(ProjectMember.project_id == project.id, ProjectMember.user_id == admin.id)
+        .values(role=ProjectRole.OWNER)
+        .execution_options(synchronize_session=False)
+    )
+    owner.is_active = False
+    admin_access = ProjectAccess(project_id=project.id, user=admin, role=ProjectRole.MEMBER)
+
+    with pytest.raises(LastActiveOwnerError):
+        service.remove_member(db_session, admin_access, admin.id)
+    assert loaded_row.role == ProjectRole.OWNER
