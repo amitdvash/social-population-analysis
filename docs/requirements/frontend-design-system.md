@@ -1,0 +1,300 @@
+# Requirements: frontend design system (C1–C6)
+
+Companion to [`adr`](../adr/frontend-design-system.md) (the C0 decisions). Covers
+the plan in PR #33: theme, shared components, the first real page and the `/kit`
+gallery. The Figma kit (issue #28) is the source of truth:
+https://www.figma.com/design/6fXinCKEcNeSksB65pUMzv. Names and values below are
+read from it; if they disagree, Figma wins and this file is updated.
+
+## User stories
+
+**As a teammate building a screen**, I want to copy a page template from the kit
+and build it from shared components with the same names, so that I never design
+anything and every page looks the same.
+
+**Given** I copied a template from the Figma page "2 · Page templates"
+**When** I build it in `frontend/src/features/<module>/pages/`
+**Then** every part of it has a component in `src/design-system/` (or an MUI
+component styled by the theme) with the name from the "From Figma to code" table
+on "1 · Start here", and I don't write any colour, size, spacing or radius myself.
+
+**Given** I write `color: "#f7941e"` or `sx={{ bgcolor: "#fff" }}` in a component
+**When** I run `npm run lint` locally or CI runs it
+**Then** lint fails and tells me to use a token from `theme.ts`.
+
+**Given** a page loads data
+**When** the data is loading, empty, or the request failed
+**Then** the page shows `LoadingState`, `EmptyState` or `ErrorState` in the content
+area, below the `PageHeader`, in place of the table.
+
+**Given** I want to check a component against Figma
+**When** I open `/kit` in the dev server
+**Then** I see every shared component in every state from the kit, side by side
+with its Figma name, and `/kit` doesn't exist in the production build.
+
+**Given** I add a new list page
+**When** I follow `frontend/README.md` "How to add a page in 5 minutes"
+**Then** I end up with a page like the Datasets list (C5), with its three states
+and a test, without opening any other file for reference.
+
+## C1: tokens (`src/design-system/theme.ts`)
+
+`theme.ts` exports `tokens` (plain values, Figma names in camelCase) and `theme`
+(the MUI theme built from them). Components read from `theme` through MUI
+(`sx`, `styled`, `useTheme`); `tokens` is for the rare value MUI has no slot for.
+
+Naming: `color/accent-dark` → `tokens.color.accentDark`, `space/md` →
+`tokens.space.md`, `radius/pill` → `tokens.radius.pill`. `space/2xl` keeps its
+name as `tokens.space["2xl"]`.
+
+### Colours
+
+| Figma | Token | Value | MUI slot |
+|---|---|---|---|
+| color/accent | `accent` | `#f7941e` | `palette.primary.main` |
+| color/accent-dark | `accentDark` | `#f37421` | `palette.primary.dark` (hover) |
+| color/accent-tint | `accentTint` | `#fef0df` | `palette.primary.light` (active nav, selected option) |
+| color/heading | `heading` | `#58595b` | top bar, page and section titles |
+| color/text | `text` | `#2b2c2e` | `palette.text.primary`, `palette.primary.contrastText` |
+| color/text-secondary | `textSecondary` | `#828487` | `palette.text.secondary` |
+| color/text-disabled | `textDisabled` | `#a7a9ac` | `palette.text.disabled` |
+| color/border | `border` | `#9b9da0` | `palette.divider`, input outlines |
+| color/surface | `surface` | `#ffffff` | `palette.background.paper` |
+| color/surface-secondary | `surfaceSecondary` | `#cfd6da` | |
+| color/table-header | `tableHeader` | `#eef1f3` | DataGrid header row, skeleton rows |
+| color/topbar-control | `topbarControl` | `#6d6e70` | project switcher in the top bar |
+| color/disabled | `disabled` | `#e4e7e9` | `palette.action.disabledBackground` |
+| color/overlay | `overlay` | `#2b2c2e` | dialog backdrop (opacity: see open questions) |
+| color/success, -tint | `success`, `successTint` | `#2e7d32`, `#e8f5e9` | `palette.success.main / light` |
+| color/warning, -tint | `warning`, `warningTint` | `#a35200`, `#fff4e5` | `palette.warning.main / light` |
+| color/error, -tint | `error`, `errorTint` | `#d32f2f`, `#fdecea` | `palette.error.main / light` |
+| color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
+| color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
+
+`primary.contrastText` is `color/text`, never white: text on orange is always dark.
+
+### Spacing, radius, shadow
+
+| Figma | Token | Value |
+|---|---|---|
+| space/xs, sm, md, lg, xl, 2xl | `space.xs` … `space["2xl"]` | 4, 8, 16, 24, 32, 40 px |
+| radius/sm | `radius.sm` | 6 px (buttons, inputs) |
+| radius/md | `radius.md` | 8 px (cards, tables, menus) |
+| radius/lg | `radius.lg` | 12 px (dialogs, panels) |
+| radius/pill | `radius.pill` | 999 px (badges) |
+| Shadow/Raised | `shadow.raised` | `0 4px 16px #2b2b2e29` (menus, dialogs, toasts) |
+
+Space and radius tokens are **px strings** (`"16px"`), not numbers. MUI's `sx`
+multiplies a bare number by `theme.spacing` for padding/margin/gap and by
+`shape.borderRadius` for `borderRadius`, so `borderRadius: 6` would render 24 px.
+`theme.shape.borderRadius` is `radius.sm`, so MUI's own components default to it.
+
+### Text styles
+
+Six MUI typography variants with the Figma names. The MUI defaults (`h1`–`h6`,
+`body1`, `body2`, `subtitle*`, `caption`, `overline`) are turned off in
+`variantMapping` and TypeScript, so `variant="h4"` doesn't compile.
+
+| Figma | Variant | Font | HTML element | Use |
+|---|---|---|---|---|
+| Page title | `pageTitle` | Bold 24/32 | `h1` | one per screen, in `PageHeader` |
+| Section title | `sectionTitle` | SemiBold 18/26 | `h2` | inside a page, cards, dialogs |
+| Body | `body` | Regular 14/20 | `p` | default text, table cells, inputs |
+| Body strong | `bodyStrong` | SemiBold 14/20 | `p` | buttons, field labels |
+| Small | `small` | Regular 12/16 | `p` | helper text, captions |
+| Label | `label` | Bold 12/16, caps | `span` | table headers, group labels |
+
+All Open Sans, from `@fontsource/open-sans` weights 400, 600 and 700 only.
+
+### ESLint rule
+
+A `no-restricted-syntax` rule in `eslint.config.js`, everywhere except
+`src/design-system/theme.ts`, fails on string literals matching `#rgb`, `#rrggbb`,
+`#rrggbbaa`, `rgb(`, `rgba(`, `hsl(`. Tests (`*.test.tsx`) are not exempt. The
+message says: "Use a colour from theme.ts (tokens.color / theme.palette). Missing?
+Add it to Figma first, then theme.ts."
+
+### Acceptance
+
+- Every variable and text style in the kit's Foundations has a token, with the
+  same value. A test compares `tokens` against a checked-in snapshot.
+- A `Button variant="contained"` renders orange with dark text.
+- Lint fails on a hex colour in any file except `theme.ts`.
+
+## C2–C4: components
+
+All live in `src/design-system/components/<Name>/<Name>.tsx` with a test next to
+them, and are exported from `src/design-system/index.ts`. Props are the minimum
+the Figma variants need; nothing for cases the kit doesn't show.
+
+### AppShell (C2) · Figma: Top bar + Left menu + Nav item
+
+```ts
+type NavItem = { label: string; to: string; badgeCount?: number };
+type AppShellProps = {
+  projectName?: string;        // top bar "Project: …" switcher; hidden outside a project
+  navItems?: NavItem[];        // left menu; omitted outside a project
+  children: React.ReactNode;   // the page
+};
+```
+
+- Top bar: 56 px, background `heading`, white app name, global links (Projects,
+  Questionnaire library, Settings, Admin), user avatar and name.
+- Left menu: 232 px, background `surface`. Active item (from the router, not a
+  prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
+  orange count badge (e.g. Runs · 2).
+- Content: padding `xl` top, `2xl` sides.
+- C2 renders the top bar's links and switcher; wiring them to real data (user,
+  projects, Admin only for admins) belongs to the platform module, not here.
+
+### PageHeader (C2) · Figma: Page header
+
+```ts
+type PageHeaderProps = {
+  title: string;               // Page title, rendered as the page's only h1
+  description?: string;        // one line, Body, textSecondary
+  action?: React.ReactNode;    // at most one primary Button, right-aligned
+};
+```
+
+### StatusBadge (C2) · Figma: Status badge
+
+```ts
+type StatusBadgeProps = {
+  status: "queued" | "running" | "done" | "doneWithSkipped" | "failed";
+  label?: string;              // overrides the default text, e.g. "Done · 37 skipped"
+};
+```
+
+| status | Default label | Colours (text / background) |
+|---|---|---|
+| queued | Queued | `textSecondary` / `tableHeader` |
+| running | Running | `info` / `infoTint` |
+| done | Done | `success` / `successTint` |
+| doneWithSkipped | Done with skipped | `warning` / `warningTint` |
+| failed | Failed | `error` / `errorTint` |
+
+Pill radius, Small text, dot before the label. Each module maps its own statuses
+to these five (a dataset that is ingesting is `running` with `label="Ingesting"`).
+Colour is never the only signal: the label is always there.
+
+### DataTable (C3) · Figma: Table, Table row
+
+A thin wrapper over MUI `DataGrid` that fixes the kit's look and the behaviour every
+list needs. It takes `DataGrid`'s `rows`, `columns`, `getRowId` and `onRowClick`
+and passes them through; it doesn't take `loading`/empty/error state, the page
+shows the State components instead.
+
+- Header row `tableHeader` background, Label text. Rows 37 px, Body text.
+- Hover and Selected row states from the kit (Selected: `accentTint`).
+- Sorting and paging on by default, 25 rows per page. No column menu, no checkbox
+  selection, no density toggle.
+- Border `border`, radius `md`.
+
+### EmptyState, LoadingState, ErrorState (C3) · Figma: State
+
+```ts
+type EmptyStateProps = { title: string; description: string; action?: React.ReactNode };
+type LoadingStateProps = { variant?: "table" | "spinner" };  // table = spinner + skeleton rows
+type ErrorStateProps = { title?: string; description: string; onRetry: () => void };
+```
+
+- Empty: inbox icon, Section title, Body text, optional primary Button.
+- Loading: orange spinner and "Loading…". `table` adds three skeleton rows
+  (`tableHeader`); `spinner` alone for short waits.
+- Error: `error` icon, title defaults to "Couldn't load this page", description
+  says what failed and what to do, secondary "Try again" button calls `onRetry`.
+- Each one has `role="status"` (Empty, Loading) or `role="alert"` (Error).
+
+### FormWizard (C4) · Figma: Template · Wizard
+
+```ts
+type WizardStep = {
+  label: string;
+  content: React.ReactNode;
+  isValid: boolean;            // Next is disabled until true
+};
+type FormWizardProps = {
+  steps: WizardStep[];
+  onCancel: () => void;
+  onFinish: () => void | Promise<void>;
+  finishLabel: string;         // says what the last step does, e.g. "Upload dataset"
+};
+```
+
+- Stepper on top: done steps show a green check (`success` on `successTint`), the
+  current one an orange number, later ones outlined grey.
+- The current step's content inside a card (`radius.md`, `border`).
+- Actions: Back (secondary, left, hidden on step 1); Cancel (text) and Next
+  (primary) on the right. On the last step Next shows `finishLabel` and calls
+  `onFinish`, with the Loading state while its promise runs.
+- Nothing is saved before `onFinish`. The wizard keeps the current step; the page
+  keeps the form values.
+- Going Back keeps what was entered.
+
+## C5: Datasets list page
+
+`src/features/datasets/pages/DatasetsPage.tsx`, built only from the kit: AppShell,
+PageHeader ("Datasets", "Posts and authors uploaded to this project.", primary
+action "Upload dataset"), DataTable with columns Name, Authors, Posts, Uploaded,
+Status. Data comes from `src/features/datasets/api.ts`, which returns mock data in
+the shape of the planned `GET /datasets` until that endpoint exists. Tests cover
+the table, the three states, and that "Upload dataset" is the only primary button.
+
+Plus `frontend/README.md`: "How to add a page in 5 minutes", using this page as the
+example.
+
+## C6: `/kit` gallery
+
+A route registered only when `import.meta.env.DEV`. One section per Figma component,
+each showing every state from the kit with its Figma name as the heading (e.g.
+"Status badge · Status=Done with skipped"). Also the colour swatches and the six
+text styles. No test beyond "renders without errors"; the gallery is for comparing
+by eye.
+
+## Non-functional
+
+- **Accessibility:** text contrast at least 4.5:1 (this is why primary buttons use
+  dark text on orange and why `warning` is the dark `#a35200`). Every interactive
+  element is reachable and usable with the keyboard, with a visible focus ring.
+- **Screen size:** desktop only, from 1280 px wide. The kit is drawn at 1440 px.
+- **Offline server:** no runtime requests to Google Fonts or any CDN.
+- **Bundle:** DataGrid loads only on pages that use it (lazy route).
+
+## Out of scope
+
+- Dark mode, right-to-left, mobile layouts.
+- Charts and `ChartCard` (they come with the first graph, per the team guide).
+- Real data behind the top bar (current user, project list), auth and routing guards.
+- A Storybook. `/kit` serves the same purpose at a fraction of the setup.
+
+## Gaps between the kit and the plan
+
+The kit has parts the plan (C1–C6) doesn't cover yet. Each needs a decision before
+the screen that uses it:
+
+| Kit part | Needed by | Proposal |
+|---|---|---|
+| File upload (5 states) | Datasets › Upload (wizard step 1) | `FileUpload` component; MUI has none. Add to C4 or a new C4b |
+| Card · Type=Stat | Template · Detail | `StatCard` (label + number), with C3 |
+| Toast (bottom-left, 5 s, errors stay) | every action with feedback | `useToast()` over MUI Snackbar, with C3 |
+| Dialog · Confirm / Destructive | delete dataset, stop run | `ConfirmDialog` with `destructive` flag; Cancel always left |
+| Nav item count badge | Runs in the left menu | `badgeCount` on `NavItem` (included above) |
+
+Button, Text input, Dropdown, Tabs, Progress bar and Card · Content are MUI
+components styled only by the theme (C1), as the kit's mapping table says.
+
+## Open questions (Figma)
+
+1. `color/error-dark` and `Shadow/Raised` are used by components but aren't on the
+   Foundations page. Add them there?
+2. `space/xl` (32 px) is on the Foundations page but isn't returned as a bound
+   variable. Is it a variable, or only a drawn sample?
+3. `Label` letter spacing is 8. If that's 8 %, the token is `0.08em`; if 8 px, it's
+   much wider than the screenshot suggests.
+4. `color/overlay` is the same hex as `color/text`. What opacity does the dialog
+   backdrop use?
+5. The content area in the templates is light grey (≈ `#f4f4f4`), but there is no
+   variable for it and the team guide says "white background". Which one?
+6. In "Datasets · Upload" the stepper shows step 2 active while the content is
+   "Choose files" (step 1).

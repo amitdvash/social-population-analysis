@@ -4,16 +4,18 @@ Population-analysis platform for a BGU research lab: researchers upload social-m
 datasets (mainly X/Twitter: authors + posts) and run LLM questionnaires, emotion
 analysis and topic modeling on them.
 
-Monorepo: `backend/` (FastAPI, Python 3.12, uv) now; `frontend/` (React + TypeScript)
-arrives in sprint 3 with its own `frontend/AGENTS.md`.
+Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScript,
+Vite, MUI).
 
 The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
-Side-specific rules: `backend/AGENTS.md`. Read it before writing backend code.
+Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
+side you are changing before writing code.
 
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
-   `backend/src/clients/`, and the other feature modules.
-2. If it exists in `shared/` or `clients/`, reuse it.
+   `backend/src/clients/`, `frontend/src/design-system/components/`,
+   `frontend/src/shared/`, and the other feature modules.
+2. If it exists in `shared/`, `clients/` or `design-system/components/`, reuse it.
 3. If it exists in another feature module, do not copy it. Tell the user and propose
    moving it to `shared/` instead.
 4. If the request is ambiguous, or conflicts with these rules or with
@@ -26,6 +28,9 @@ Side-specific rules: `backend/AGENTS.md`. Read it before writing backend code.
   content.
 - Do not change code unrelated to the task, including formatting.
 - No dead code, no commented-out code, no TODO without an issue number.
+- Do not duplicate code. The third time the same logic or layout appears, extract it:
+  into `shared/` or the design system across modules, into a private helper or
+  component inside one.
 - Names explain what the code does. Comments explain why, only when it is not obvious
   (a workaround, a constraint, a non-obvious decision). Never restate the code.
 - Never put secrets, API keys or lab data in the repo. Configuration comes from

@@ -13,12 +13,37 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Settings are read on import, and CI has no .env file.
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    # The migration test needs a real Postgres to migrate a throwaway database.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.2
         with:
           enable-cache: true
       - run: uv sync --locked
+      # The frontend hooks need frontend/node_modules; frontend.yml runs those checks.
       - run: uv run pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: eslint,prettier
       - run: uv run mypy src
       - run: uv run pytest
