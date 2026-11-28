@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from src.accounts import cli, security
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
-from tests.accounts.conftest import make_user
+from tests.auth_helpers import make_user
 
 ADMIN_PASSWORD = "an admin passphrase"
 CREATE_ADMIN = ["create-admin", "--email", " Admin@Lab.Example ", "--full-name", "Lab Admin"]

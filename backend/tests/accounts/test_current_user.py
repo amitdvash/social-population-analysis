@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from src.accounts import security
 from src.accounts.constants import JWT_ALGORITHM, SESSION_COOKIE_NAME
 from src.config import settings
-from tests.accounts.conftest import EMAIL, log_in, make_user
+from tests.auth_helpers import EMAIL, log_in, make_user
 
 
 def test_me_returns_the_logged_in_users_profile(client: TestClient, db_session: Session) -> None:

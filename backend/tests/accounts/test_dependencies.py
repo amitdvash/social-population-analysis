@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from src.accounts.constants import Role
 from src.accounts.dependencies import get_current_user, require_admin
 from src.accounts.models import User
-from tests.accounts.conftest import log_in, make_user
+from tests.auth_helpers import log_in, make_user
 
 
 @pytest.fixture

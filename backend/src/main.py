@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from src.accounts.router import router as auth_router
 from src.error_handlers import register_error_handlers
 from src.logging_setup import configure_logging
+from src.projects.router import router as projects_router
 
 configure_logging()
 
@@ -12,6 +13,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Social Population Analysis")
     register_error_handlers(app)
     app.include_router(auth_router)
+    app.include_router(projects_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
