@@ -63,17 +63,25 @@ def test_store_rejects_a_run_directory_with_other_metadata(
     tmp_path: Path, change: dict[str, object]
 ) -> None:
     ParquetResultStore(tmp_path, AUTHOR_RUN)
+    leftover = tmp_path / f"part-00001.parquet.{LEFTOVER_HEX}.tmp"
+    leftover.write_bytes(b"partial")
     other = RunMetadata.model_validate(AUTHOR_RUN.model_dump() | change)
 
     with pytest.raises(ValueError, match="belongs to another run"):
         ParquetResultStore(tmp_path, other)
 
+    assert leftover.is_file()
+
 
 def test_store_rejects_corrupted_metadata(tmp_path: Path) -> None:
     (tmp_path / "metadata.json").write_text('{"dataset_id": "sample-v1"')
+    leftover = tmp_path / f"part-00001.parquet.{LEFTOVER_HEX}.tmp"
+    leftover.write_bytes(b"partial")
 
     with pytest.raises(ValidationError):
         ParquetResultStore(tmp_path, POST_RUN)
+
+    assert leftover.is_file()
 
 
 @pytest.mark.parametrize(
@@ -175,6 +183,28 @@ def test_orphan_temporary_file_is_not_a_completed_result(tmp_path: Path) -> None
     (tmp_path / f"part-00002.parquet.{LEFTOVER_HEX}.tmp").write_bytes(b"partial")
 
     assert not store.is_complete(2)
+
+
+def test_reopening_a_run_removes_only_its_temporary_files(tmp_path: Path) -> None:
+    ParquetResultStore(tmp_path, POST_RUN).save(BatchResult(index=0, table=TABLE))
+    for name in [
+        f"part-00002.parquet.{LEFTOVER_HEX}.tmp",
+        f"metadata.json.{LEFTOVER_HEX}.tmp",
+        "part-00003.parquet.tmp",
+        "notes.txt",
+    ]:
+        (tmp_path / name).write_bytes(b"partial")
+
+    store = ParquetResultStore(tmp_path, POST_RUN)
+
+    assert _names(tmp_path) == [
+        "metadata.json",
+        "notes.txt",
+        "part-00000.parquet",
+        "part-00003.parquet.tmp",
+    ]
+    assert store.is_complete(0)
+    assert pq.read_table(tmp_path / "part-00000.parquet").equals(TABLE)
 
 
 def test_new_store_resumes_noncontiguous_indexes(tmp_path: Path) -> None:

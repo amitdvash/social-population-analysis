@@ -46,11 +46,11 @@ class RunMetadata(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    dataset_id: str
+    dataset_id: str = Field(min_length=1)
     batch_unit: Literal["POST", "AUTHOR"]
     batch_size: int = Field(gt=0, strict=True)
     authors_per_batch: int | None = Field(default=None, gt=0, strict=True)
-    processor_id: str
+    processor_id: str = Field(min_length=1)
 
     @model_validator(mode="after")
     def _authors_per_batch_matches_batch_unit(self) -> Self:

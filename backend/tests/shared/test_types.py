@@ -145,6 +145,8 @@ def test_run_metadata_for_post_has_no_authors_per_batch() -> None:
         {"batch_size": 0},
         {"batch_size": True},
         {"batch_unit": "USER"},
+        {"dataset_id": ""},
+        {"processor_id": ""},
     ],
 )
 def test_run_metadata_rejects_invalid_fields(invalid: dict[str, object]) -> None:

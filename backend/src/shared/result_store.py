@@ -23,6 +23,8 @@ class ParquetResultStore:
     def __init__(self, run_dir: Path, metadata: RunMetadata) -> None:
         """Resume the run in run_dir if its metadata matches, or start a new run there.
 
+        Resuming removes the temporary files that an interrupted publish left behind.
+
         Raises:
             ValueError: If metadata.json is invalid or differs, or run_dir has files but no
                 metadata.json.
@@ -34,6 +36,10 @@ class ParquetResultStore:
             stored = RunMetadata.model_validate_json(metadata_path.read_bytes())
             if stored != metadata:
                 raise ValueError(f"{run_dir} belongs to another run: {stored!r}, not {metadata!r}")
+            # Safe only with a single writer: another writer's in-progress file matches too.
+            for path in run_dir.iterdir():
+                if _TEMPORARY_FILE.fullmatch(path.name):
+                    path.unlink()
             return
         # Without metadata.json nothing proves that existing files belong to this run, so only
         # temporary files left by an interrupted publish are allowed.
