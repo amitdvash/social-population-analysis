@@ -1,0 +1,45 @@
+from collections.abc import Iterator
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.orm import Session
+
+from src.config import settings
+from tests.db import ALEMBIC_INI, rolled_back_session
+
+
+@pytest.fixture(scope="session")
+def migrated_engine() -> Iterator[Engine]:
+    """Engine for a throwaway database created for this test run and migrated to head.
+
+    The database sits next to the configured one, so the developer's data is untouched,
+    and it is dropped when the run ends.
+    """
+    name = f"test_{uuid4().hex}"
+    admin_engine = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
+    try:
+        with admin_engine.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{name}"'))
+        engine = create_engine(settings.database_url.set(database=name))
+        try:
+            with engine.begin() as connection:
+                config = Config(ALEMBIC_INI)
+                config.attributes["connection"] = connection
+                command.upgrade(config, "head")
+            yield engine
+        finally:
+            engine.dispose()
+            with admin_engine.connect() as connection:
+                connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    finally:
+        admin_engine.dispose()
+
+
+@pytest.fixture
+def db_session(migrated_engine: Engine) -> Iterator[Session]:
+    """A session on the migrated test database; nothing it writes outlives the test."""
+    with rolled_back_session(migrated_engine) as session:
+        yield session
