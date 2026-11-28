@@ -24,6 +24,10 @@ https://www.figma.com/design/6fXinCKEcNeSksB65pUMzv (read its "How to use" page 
 - Never write a colour, font size or spacing value in a component. Take it from the theme
   (`theme.palette`, `theme.spacing()`, the typography variants). A missing value is added to
   `theme.ts` first, with the Figma variable name.
+- Which colour name to use: the palette name when MUI has a slot for it (`"text.secondary"`,
+  `"divider"`, `"primary.main"`, `"error.main"`). `tokens.color.*` only for colours with no
+  slot (the tints, `heading`, `tableHeader`, `surfaceSecondary`, `topbarControl`) and where a
+  raw CSS string is needed, e.g. `` `2px solid ${tokens.color.accent}` ``.
 - Orange is only for highlights: one primary button per screen, the active menu item, the
   active tab. Text on orange is always dark.
 - Every screen that loads data shows the empty, loading and error states from the design
