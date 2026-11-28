@@ -8,10 +8,20 @@ All commands below run on the server from the repository root.
 
 ## Start or update the stack
 
-Add `JWT_SECRET` to the server's `.env` before running `up -d --build`, or the `api`
-container exits at start-up. Generate it once with `openssl rand -base64 48`, keep it
-out of git. The `api` refuses to start with the `.env.example` placeholder while
-`SESSION_COOKIE_SECURE` is `true` (the default). Changing it later logs everyone out.
+`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api`, which refuses to
+start with any public value from `.env.example`. Before running `up -d --build`, the
+server's `.env` needs:
+
+- `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
+  git. Changing it later logs everyone out.
+- `POSTGRES_PASSWORD`: not the `.env.example` value (`dev`). Postgres reads this
+  variable only when its volume is first created, so on an existing database change
+  the password inside Postgres first, then put the same value in `.env`:
+
+      docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+          psql -U <POSTGRES_USER> -d <POSTGRES_DB> -c "\password <POSTGRES_USER>"
+
+  `\password` prompts for the new password, so it stays out of shell history.
 
     git pull
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build

@@ -15,6 +15,8 @@ ENV_FILE = REPO_ROOT / ".env"
 # The JWT_SECRET value in .env.example. It is public, so anyone with the repository could
 # sign an admin session with it; it is accepted only for local development over HTTP.
 EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
+# The POSTGRES_PASSWORD value in .env.example, public for the same reason.
+EXAMPLE_POSTGRES_PASSWORD = "dev"
 
 
 class Environment(StrEnum):
@@ -56,6 +58,8 @@ class Settings(BaseSettings):
                 "JWT_SECRET is the public .env.example value; generate a real one with "
                 "`openssl rand -base64 48`"
             )
+        if self.postgres_password.get_secret_value() == EXAMPLE_POSTGRES_PASSWORD:
+            raise ValueError("POSTGRES_PASSWORD is the public .env.example value; set a real one")
         if not self.session_cookie_secure:
             raise ValueError("SESSION_COOKIE_SECURE must be true in production (HTTPS only)")
         return self

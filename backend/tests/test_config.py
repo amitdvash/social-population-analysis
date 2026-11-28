@@ -1,7 +1,13 @@
 import pytest
 from pydantic import ValidationError
 
-from src.config import EXAMPLE_JWT_SECRET, REPO_ROOT, Environment, Settings
+from src.config import (
+    EXAMPLE_JWT_SECRET,
+    EXAMPLE_POSTGRES_PASSWORD,
+    REPO_ROOT,
+    Environment,
+    Settings,
+)
 
 
 def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings:
@@ -43,10 +49,14 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
 @pytest.mark.parametrize(
     ("overrides", "error"),
     [
-        ({"JWT_SECRET": EXAMPLE_JWT_SECRET}, "public .env.example value"),
+        ({"JWT_SECRET": EXAMPLE_JWT_SECRET}, "JWT_SECRET is the public .env.example value"),
+        (
+            {"POSTGRES_PASSWORD": EXAMPLE_POSTGRES_PASSWORD},
+            "POSTGRES_PASSWORD is the public .env.example value",
+        ),
         ({"SESSION_COOKIE_SECURE": "false"}, "SESSION_COOKIE_SECURE must be true"),
     ],
-    ids=["example secret", "insecure cookie"],
+    ids=["example JWT secret", "example Postgres password", "insecure cookie"],
 )
 def test_production_refuses_development_values(
     monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], error: str
@@ -72,18 +82,22 @@ def test_production_accepts_a_real_secret_with_secure_cookies(
 
 
 @pytest.mark.parametrize("secure", ["true", "false"])
-def test_development_accepts_the_example_secret(
+def test_development_accepts_the_example_values(
     monkeypatch: pytest.MonkeyPatch, secure: str
 ) -> None:
     settings = load_settings(
-        monkeypatch, JWT_SECRET=EXAMPLE_JWT_SECRET, SESSION_COOKIE_SECURE=secure
+        monkeypatch,
+        JWT_SECRET=EXAMPLE_JWT_SECRET,
+        POSTGRES_PASSWORD=EXAMPLE_POSTGRES_PASSWORD,
+        SESSION_COOKIE_SECURE=secure,
     )
 
     assert settings.environment is Environment.DEVELOPMENT
 
 
-def test_example_secret_matches_the_value_in_env_example() -> None:
-    # If the two drift apart, the guard above stops recognizing the public value.
+def test_example_values_match_the_ones_in_env_example() -> None:
+    # If they drift apart, the production check stops recognizing the public values.
     env_example = (REPO_ROOT / ".env.example").read_text()
 
     assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
+    assert f"POSTGRES_PASSWORD={EXAMPLE_POSTGRES_PASSWORD}\n" in env_example
