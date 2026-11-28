@@ -17,9 +17,7 @@ export function PageHeader({ title, description, action }: PageHeaderProps) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.md }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
-        <Typography variant="pageTitle" sx={{ color: tokens.color.heading }}>
-          {title}
-        </Typography>
+        <Typography variant="pageTitle">{title}</Typography>
         {description && (
           <Typography variant="body" sx={{ color: "text.secondary", mt: tokens.space.xs }}>
             {description}

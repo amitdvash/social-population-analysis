@@ -135,12 +135,14 @@ export const theme = createTheme({
       fontWeight: 700,
       fontSize: 24,
       lineHeight: "32px",
+      color: tokens.color.heading,
     },
     sectionTitle: {
       fontFamily: '"Open Sans", sans-serif',
       fontWeight: 600,
       fontSize: 18,
       lineHeight: "26px",
+      color: tokens.color.heading,
     },
     body: {
       fontFamily: '"Open Sans", sans-serif',
@@ -182,14 +184,13 @@ export const theme = createTheme({
     MuiButton: {
       defaultProps: { disableElevation: true },
       styleOverrides: {
-        root: {
+        // The text is the Body strong style, taken from the theme so the two can't drift apart.
+        root: ({ theme }) => ({
+          ...theme.typography.bodyStrong,
           padding: `${tokens.space.sm} ${tokens.space.md}`,
           gap: tokens.space.sm,
           textTransform: "none",
-          fontWeight: 600,
-          fontSize: 14,
-          lineHeight: "20px",
-        },
+        }),
       },
       variants: [
         {

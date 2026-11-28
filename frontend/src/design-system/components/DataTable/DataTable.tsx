@@ -43,7 +43,12 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
           color: tokens.color.textSecondary,
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
+        // No ring for a mouse click, but a clear one when the keyboard moves between cells.
         "& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus": { outline: "none" },
+        "& .MuiDataGrid-cell:focus-visible, & .MuiDataGrid-columnHeader:focus-visible": {
+          outline: `2px solid ${tokens.color.accent}`,
+          outlineOffset: -2,
+        },
       }}
     />
   );

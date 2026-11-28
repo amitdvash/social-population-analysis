@@ -57,3 +57,14 @@ test("clicking a row doesn't leave it selected", async () => {
   const row = screen.getByRole("gridcell", { name: "Anxiety study" }).closest("[role=row]");
   expect(row?.getAttribute("aria-selected")).not.toBe("true");
 });
+
+test("a cell moved to with the keyboard gets a visible focus ring", () => {
+  render(<DataTable rows={rows} columns={columns} />, { wrapper });
+
+  // jsdom can't apply :focus-visible, so check the rule the table ships with.
+  const css = Array.from(document.querySelectorAll("style"))
+    .map((style) => style.textContent)
+    .join("");
+  expect(css).toMatch(/MuiDataGrid-cell:focus-visible[^{]*\{[^}]*outline:\s*2px solid/);
+  expect(css).toMatch(/MuiDataGrid-columnHeader:focus-visible[^{]*\{[^}]*outline:\s*2px solid/);
+});

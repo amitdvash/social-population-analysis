@@ -1,10 +1,10 @@
-import { ThemeProvider } from "@mui/material/styles";
+import { hexToRgb, ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
 
-import { theme } from "../../theme";
+import { theme, tokens } from "../../theme";
 import { AppShell, type NavItem } from "./AppShell";
 
 const NAV_ITEMS: NavItem[] = [
@@ -68,4 +68,12 @@ test("a menu item shows its count badge", () => {
 
   const menu = within(screen.getByRole("navigation", { name: "Project" }));
   expect(menu.getByRole("link", { name: "Runs 2" })).toBeTruthy();
+});
+
+test("the app name stays white on the dark top bar, not the grey of titles", () => {
+  renderAt("/", <AppShell>Page content</AppShell>);
+
+  const name = screen.getByText("Population Analysis");
+
+  expect(getComputedStyle(name).color).toBe(hexToRgb(tokens.color.surface));
 });

@@ -60,9 +60,7 @@ const figmaName = (key: string) => "color/" + key.replace(/[A-Z]/g, (c) => "-" +
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Box component="section" sx={{ mb: tokens.space["2xl"] }}>
-      <Typography variant="sectionTitle" sx={{ color: tokens.color.heading }}>
-        {title}
-      </Typography>
+      <Typography variant="sectionTitle">{title}</Typography>
       <Box sx={{ mt: tokens.space.md }}>{children}</Box>
     </Box>
   );

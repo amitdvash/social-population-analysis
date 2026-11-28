@@ -67,7 +67,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
               bgcolor: "primary.main",
             }}
           />
-          <Typography variant="sectionTitle" component="span">
+          <Typography variant="sectionTitle" component="span" sx={{ color: "inherit" }}>
             Population Analysis
           </Typography>
         </Box>

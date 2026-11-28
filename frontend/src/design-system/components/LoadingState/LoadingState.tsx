@@ -37,9 +37,7 @@ export function LoadingState({ variant = "spinner" }: LoadingStateProps) {
         />
         <CircularProgress size={SPINNER_SIZE} aria-hidden sx={{ position: "absolute" }} />
       </Box>
-      <Typography variant="sectionTitle" sx={{ color: tokens.color.heading }}>
-        Loading…
-      </Typography>
+      <Typography variant="sectionTitle">Loading…</Typography>
       {variant === "table" && (
         <Box
           aria-hidden

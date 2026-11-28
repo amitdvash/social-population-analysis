@@ -35,9 +35,7 @@ export function EmptyState({ title, description, action }: EmptyStateProps) {
       >
         <path d="M4 13 6.5 5h11L20 13v6H4zM4 13h4.5a3.5 3.5 0 0 0 7 0H20" />
       </SvgIcon>
-      <Typography variant="sectionTitle" sx={{ color: tokens.color.heading }}>
-        {title}
-      </Typography>
+      <Typography variant="sectionTitle">{title}</Typography>
       <Typography variant="body" sx={{ color: "text.secondary" }}>
         {description}
       </Typography>
