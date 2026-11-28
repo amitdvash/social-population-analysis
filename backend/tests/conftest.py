@@ -51,14 +51,14 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
         yield session
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(security, "_password_hash", FAST_PASSWORD_HASH)
     monkeypatch.setattr(security, "DUMMY_HASH", FAST_PASSWORD_HASH.hash("dummy"))
 
 
 @pytest.fixture
-def app(db_session: Session) -> FastAPI:
+def app(db_session: Session, fast_password_hashing: None) -> FastAPI:
     app = create_app()
     app.dependency_overrides[get_db] = lambda: db_session
     return app

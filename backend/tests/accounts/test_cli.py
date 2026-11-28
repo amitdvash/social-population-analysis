@@ -9,6 +9,9 @@ from src.accounts.dao import UserDAO
 from src.accounts.models import User
 from tests.auth_helpers import make_user
 
+# These tests hash passwords but do not use the app fixture, which turns fast hashing on.
+pytestmark = pytest.mark.usefixtures("fast_password_hashing")
+
 ADMIN_PASSWORD = "an admin passphrase"
 CREATE_ADMIN = ["create-admin", "--email", " Admin@Lab.Example ", "--full-name", "Lab Admin"]
 

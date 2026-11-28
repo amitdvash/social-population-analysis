@@ -21,6 +21,9 @@ from src.projects.types import ProjectAccess
 from tests.auth_helpers import make_user
 from tests.projects.helpers import add_to_project
 
+# These tests hash passwords but do not use the app fixture, which turns fast hashing on.
+pytestmark = pytest.mark.usefixtures("fast_password_hashing")
+
 MISSING_PROJECT_ID = 999_999
 
 
