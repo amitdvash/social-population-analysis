@@ -4,11 +4,17 @@ Module: `backend/src/datasets/`. Issue #46. User stories in Given/When/Then, per
 `docs/team-guide.md`'s requirements-doc template. Builds on
 [`canonical-schema-parquet-dao.md`](canonical-schema-parquet-dao.md) (what
 `build_dataset()` does) and [`auth.md`](auth.md) (`get_current_user`). Project
-membership comes from #38 (`docs/requirements/projects.md`, not written yet).
+membership comes from #38 ([`projects.md`](projects.md)).
 
 Decisions already taken and not reopened here:
 - Every dataset belongs to a project. Membership is checked only through
   `get_project_member` from `projects/dependencies.py`.
+- The project is in the URL path, `/api/projects/{project_id}/datasets`, because
+  `get_project_member` reads `project_id` from the path for every project-scoped
+  endpoint (decided in [`projects.md`](projects.md)).
+- Someone who is not a member gets `403`, whether or not the project exists, so the
+  response does not reveal which project ids exist. Only an admin, who may see every
+  project, gets `404` for a project that does not exist (`projects.md`).
 - Postgres holds the registry (name, path, counts, mapping). Posts and authors stay
   in Parquet.
 - Uploaded source data is never modified.
@@ -54,14 +60,17 @@ can upload again.
 
 | Method | Path | Who | Request | Success |
 |---|---|---|---|---|
-| POST | `/api/datasets` | project member | `multipart/form-data`, below | `201` `DatasetOut` |
-| GET | `/api/datasets?project_id=` | project member | query: `project_id`, `page`, `page_size` | `200` `Page[DatasetOut]` |
+| POST | `/api/projects/{project_id}/datasets` | project member | `multipart/form-data`, below | `201` `DatasetOut` |
+| GET | `/api/projects/{project_id}/datasets` | project member | query: `page`, `page_size` | `200` `Page[DatasetOut]` |
 
-`POST /api/datasets` form fields:
+The project comes from the path, not from a form field or a query parameter:
+`get_project_member` reads `project_id` from the path and returns the project access
+(see [`projects.md`](projects.md)).
+
+`POST /api/projects/{project_id}/datasets` form fields:
 
 | Field | Type | Rule |
 |---|---|---|
-| `project_id` | int | A project the user is a member of |
 | `name` | string | Trimmed, 1–100 chars, unique within the project |
 | `authors_file` | file | CSV with a header row |
 | `posts_file` | file | CSV with a header row |
@@ -147,7 +156,9 @@ nothing references it, and it is removed later (open question 4).
   `DUCKDB_MEMORY_LIMIT`, per the backend rule "never load a full dataset into memory".
 - **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. nginx
   currently has no `client_max_body_size`, so it rejects anything over its 1 MB
-  default; it needs raising for `/api/datasets` (#46, with Amit for `infra/`).
+  default; it needs raising for `POST /api/projects/{project_id}/datasets` (#46, with
+  Amit for `infra/`). The path has a variable segment, so the nginx `location` needs a
+  regex such as `~ ^/api/projects/[0-9]+/datasets$`.
 - **Time:** unknown for a real dataset (millions of posts); see open question 1.
 
 ## Error cases
@@ -155,7 +166,8 @@ nothing references it, and it is removed later (open question 4).
 | Case | Response |
 |---|---|
 | Not logged in | `401` |
-| Not a member of the project | `403` (from `get_project_member`) |
+| Not a member of the project, whether or not it exists | `403` (from `get_project_member`) |
+| An admin, who is not a member, uses a project id that does not exist | `404` (from `get_project_member`) |
 | `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` with the field |
 | A mapped column isn't in its file | `422`, the existing `UnknownColumnError` |
 | A file isn't a readable CSV | `422` "Couldn't read `<file>` as CSV" |
@@ -189,10 +201,13 @@ CSVs, which are not kept in this version (open question 3).
 
 ## Dependencies and open questions
 
-Dependencies: #34 (Alembic), #35 (`users`, `get_current_user`), #38 (`projects`,
-`get_project_member`). `POST /api/datasets` and the ingestion flow can be built
-before them; the table and its foreign keys can't. The backend also needs
-`python-multipart` for form uploads.
+Dependencies: #34 (Alembic, merged), #35 (`users`, `get_current_user`), #38 (`projects`,
+`get_project_member`), and #59, which provides the shared pieces this module uses:
+`BaseDAO` (the datasets DAO subclasses it), `Page[T]` (the list returns
+`Page[DatasetOut]`) and `ErrorResponse` with the global error handler (the errors in the
+table above use it). `POST /api/projects/{project_id}/datasets` and the ingestion flow
+can be built before the others; the table and its foreign keys can't. The backend also
+needs `python-multipart` for form uploads.
 
 1. **Inside the request, or a background job (#39)?** nginx closes a request after
    60 s by default (`proxy_read_timeout`). Proposal: measure `build_dataset()` on a
@@ -209,8 +224,3 @@ before them; the table and its foreign keys can't. The backend also needs
    version.
 4. **Leftover staging folders after a crash:** delete folders older than 24 hours at
    API start-up, or in a periodic cleanup with #39's stale-job check?
-5. **Project in the URL or in the body?** This doc sends `project_id` as a form field
-   and a query parameter. If #38 defines `get_project_member` to read it from the
-   path, the endpoints become `/api/projects/{project_id}/datasets`.
-6. **Not a member: `403` or `404`?** `404` would hide that the project exists. #38
-   decides this for every module.
