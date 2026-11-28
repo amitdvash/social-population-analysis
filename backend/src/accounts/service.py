@@ -76,11 +76,12 @@ def change_password(
     """
     if not security.verify_password(current_password, user.password_hash):
         raise WrongPasswordError()
+    if new_password == current_password:
+        # Otherwise the forced change of a temporary password could keep the same one.
+        raise InvalidPasswordError("The new password must differ from the current one.")
     validate_new_password(new_password, user.email)
 
-    user.password_hash = security.hash_password(new_password)
-    user.must_change_password = False
-    user.token_version += 1
+    UserDAO(session).replace_password(user, security.hash_password(new_password))
     session.commit()
     logger.info("Password changed by user %s from %s", user.id, client_ip)
     return user

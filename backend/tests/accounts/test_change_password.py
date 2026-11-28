@@ -3,9 +3,10 @@ import logging
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.accounts import security
+from src.accounts import security, service
 from src.accounts.constants import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from tests.accounts.conftest import EMAIL, PASSWORD, log_in, make_user
 
@@ -53,8 +54,9 @@ def test_after_changing_the_password_the_new_one_logs_in(
         (PASSWORD, "x" * (PASSWORD_MIN_LENGTH - 1), "invalid_password"),
         (PASSWORD, "x" * (PASSWORD_MAX_LENGTH + 1), "invalid_password"),
         (PASSWORD, EMAIL.upper(), "invalid_password"),
+        (PASSWORD, PASSWORD, "invalid_password"),
     ],
-    ids=["wrong current password", "too short", "too long", "same as email"],
+    ids=["wrong current password", "too short", "too long", "same as email", "same as current"],
 )
 def test_rejected_password_change_gets_400_and_changes_nothing(
     client: TestClient, db_session: Session, current: str, new: str, code: str
@@ -92,3 +94,22 @@ def test_password_change_is_logged_with_the_user_and_client_ip(
 
     # TestClient connects from the address "testclient".
     assert f"Password changed by user {user.id} from testclient" in caplog.messages
+
+
+def test_password_change_bumps_the_token_version_in_the_database_not_from_memory(
+    db_session: Session,
+) -> None:
+    user = make_user(db_session)
+    # Another change commits after this request loaded the user, so the loaded
+    # token_version (0) is stale.
+    db_session.execute(
+        text("UPDATE users SET token_version = token_version + 1 WHERE id = :id"),
+        {"id": user.id},
+    )
+
+    service.change_password(db_session, user, PASSWORD, NEW_PASSWORD, client_ip=None)
+
+    stored = db_session.scalar(
+        text("SELECT token_version FROM users WHERE id = :id"), {"id": user.id}
+    )
+    assert (user.token_version, stored) == (2, 2)

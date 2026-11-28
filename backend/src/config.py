@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
@@ -16,16 +17,27 @@ ENV_FILE = REPO_ROOT / ".env"
 EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
 
 
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    PRODUCTION = "production"
+
+
 class Settings(BaseSettings):
     """Environment-specific configuration, read from env vars and the root .env file."""
 
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+    # hide_input_in_errors: a validation error would otherwise print every setting it
+    # was given, secrets included, into the start-up log.
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", hide_input_in_errors=True)
 
     postgres_host: str
     postgres_port: int
     postgres_user: str
     postgres_password: SecretStr
     postgres_db: str
+
+    # docker-compose.prod.yml sets production on the api service itself, which overrides
+    # .env, so copying .env.example to the server cannot switch the checks below off.
+    environment: Environment = Environment.DEVELOPMENT
 
     # HS256 needs at least 32 bytes of key (RFC 7518); a short secret fails at start-up.
     jwt_secret: SecretStr = Field(min_length=32)
@@ -36,15 +48,16 @@ class Settings(BaseSettings):
     duckdb_memory_limit: str = "2GB"
 
     @model_validator(mode="after")
-    def reject_example_jwt_secret_outside_local_http(self) -> Self:
-        # Secure cookies mean HTTPS, i.e. not a developer's machine.
-        if self.session_cookie_secure and (
-            self.jwt_secret.get_secret_value() == EXAMPLE_JWT_SECRET
-        ):
+    def reject_development_values_in_production(self) -> Self:
+        if self.environment is not Environment.PRODUCTION:
+            return self
+        if self.jwt_secret.get_secret_value() == EXAMPLE_JWT_SECRET:
             raise ValueError(
                 "JWT_SECRET is the public .env.example value; generate a real one with "
                 "`openssl rand -base64 48`"
             )
+        if not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SECURE must be true in production (HTTPS only)")
         return self
 
     @property

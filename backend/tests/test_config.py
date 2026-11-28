@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from src.config import EXAMPLE_JWT_SECRET, REPO_ROOT, Settings
+from src.config import EXAMPLE_JWT_SECRET, REPO_ROOT, Environment, Settings
 
 
 def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings:
@@ -14,6 +14,7 @@ def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings
         "POSTGRES_DB": "analysis",
         "JWT_SECRET": "x" * 32,
         "SESSION_COOKIE_SECURE": "true",
+        "ENVIRONMENT": "development",
         **overrides,
     }
     for name, value in environment.items():
@@ -39,21 +40,46 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
         load_settings(monkeypatch, JWT_SECRET="x" * 31)
 
 
-def test_settings_reject_the_example_jwt_secret_when_cookies_are_secure(
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        ({"JWT_SECRET": EXAMPLE_JWT_SECRET}, "public .env.example value"),
+        ({"SESSION_COOKIE_SECURE": "false"}, "SESSION_COOKIE_SECURE must be true"),
+    ],
+    ids=["example secret", "insecure cookie"],
+)
+def test_production_refuses_development_values(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], error: str
+) -> None:
+    with pytest.raises(ValidationError, match=error):
+        load_settings(monkeypatch, ENVIRONMENT="production", **overrides)
+
+
+def test_settings_errors_do_not_print_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError) as error:
+        load_settings(monkeypatch, ENVIRONMENT="production", JWT_SECRET=EXAMPLE_JWT_SECRET)
+
+    assert EXAMPLE_JWT_SECRET not in str(error.value)
+    assert "p@ss:w/rd#1" not in str(error.value)
+
+
+def test_production_accepts_a_real_secret_with_secure_cookies(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    with pytest.raises(ValidationError, match="public .env.example value"):
-        load_settings(monkeypatch, JWT_SECRET=EXAMPLE_JWT_SECRET, SESSION_COOKIE_SECURE="true")
+    settings = load_settings(monkeypatch, ENVIRONMENT="production")
+
+    assert settings.environment is Environment.PRODUCTION
 
 
-def test_settings_accept_the_example_jwt_secret_for_local_http(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("secure", ["true", "false"])
+def test_development_accepts_the_example_secret(
+    monkeypatch: pytest.MonkeyPatch, secure: str
 ) -> None:
     settings = load_settings(
-        monkeypatch, JWT_SECRET=EXAMPLE_JWT_SECRET, SESSION_COOKIE_SECURE="false"
+        monkeypatch, JWT_SECRET=EXAMPLE_JWT_SECRET, SESSION_COOKIE_SECURE=secure
     )
 
-    assert settings.jwt_secret.get_secret_value() == EXAMPLE_JWT_SECRET
+    assert settings.environment is Environment.DEVELOPMENT
 
 
 def test_example_secret_matches_the_value_in_env_example() -> None:

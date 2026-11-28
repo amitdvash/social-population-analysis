@@ -103,3 +103,13 @@ def test_create_admin_with_a_bad_password_creates_nothing(
 def test_cli_does_not_accept_the_password_as_an_argument() -> None:
     with pytest.raises(SystemExit):
         cli.main([*CREATE_ADMIN, "--password", "x"])
+
+
+def test_cli_sets_up_logging_so_admin_creation_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[None] = []
+    monkeypatch.setattr(cli, "configure_logging", lambda: calls.append(None))
+    answer_prompts(monkeypatch, ADMIN_PASSWORD, ADMIN_PASSWORD)
+
+    cli.main(CREATE_ADMIN)
+
+    assert calls == [None]

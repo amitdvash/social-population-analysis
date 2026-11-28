@@ -1,4 +1,5 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.models import User
 from src.shared.dao import BaseDAO
@@ -10,3 +11,26 @@ class UserDAO(BaseDAO[User]):
     def get_by_email(self, email: str) -> User | None:
         """Return the user with this email; pass it already lowercased."""
         return self.session.scalar(select(User).where(User.email == email))
+
+    def replace_password(self, user: User, password_hash: str) -> None:
+        """Store a new password hash, clear ``must_change_password`` and bump the token version.
+
+        One UPDATE ... RETURNING, so two changes at the same moment get different token
+        versions and only the last one's session survives. Computing the version in
+        Python would let both write the same value and both keep their sessions.
+        """
+        token_version = self.session.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(
+                password_hash=password_hash,
+                must_change_password=False,
+                token_version=User.token_version + 1,
+            )
+            .returning(User.token_version)
+            # The values are copied onto the object below, from what the database wrote.
+            .execution_options(synchronize_session=False)
+        ).scalar_one()
+        set_committed_value(user, "password_hash", password_hash)
+        set_committed_value(user, "must_change_password", False)
+        set_committed_value(user, "token_version", token_version)

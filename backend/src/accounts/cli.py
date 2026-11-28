@@ -7,6 +7,7 @@ from getpass import getpass
 from src.accounts import service
 from src.clients.postgres import SessionLocal
 from src.exceptions import AppError
+from src.logging_setup import configure_logging
 
 
 def create_admin(email: str, full_name: str) -> int:
@@ -40,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("--full-name", required=True)
 
     args = parser.parse_args(argv)
+    configure_logging()
     return create_admin(args.email, args.full_name)
 
 
