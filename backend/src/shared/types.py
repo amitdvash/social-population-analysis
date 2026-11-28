@@ -1,5 +1,7 @@
+from typing import Literal, Self
+
 import pyarrow as pa
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class TextRecord(BaseModel):
@@ -37,3 +39,21 @@ class RunSummary(BaseModel):
 
     processed: int = Field(ge=0, strict=True)
     skipped: int = Field(ge=0, strict=True)
+
+
+class RunMetadata(BaseModel):
+    """What one run's results depend on; a stored run resumes only if every field matches."""
+
+    model_config = ConfigDict(frozen=True)
+
+    dataset_id: str = Field(min_length=1)
+    batch_unit: Literal["POST", "AUTHOR"]
+    batch_size: int = Field(gt=0, strict=True)
+    authors_per_batch: int | None = Field(default=None, gt=0, strict=True)
+    processor_id: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _authors_per_batch_matches_batch_unit(self) -> Self:
+        if (self.batch_unit == "AUTHOR") != (self.authors_per_batch is not None):
+            raise ValueError("authors_per_batch is required for AUTHOR and must be null for POST")
+        return self
