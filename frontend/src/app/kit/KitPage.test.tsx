@@ -1,0 +1,24 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { render, screen } from "@testing-library/react";
+import { expect, test } from "vitest";
+
+import { theme } from "../../design-system/theme";
+import { KitPage } from "./KitPage";
+
+test("renders every component under its Figma name", () => {
+  render(
+    <ThemeProvider theme={theme}>
+      <KitPage />
+    </ThemeProvider>,
+  );
+
+  for (const name of [
+    "color/accent-dark",
+    "Variant=Danger, State=Loading",
+    "Status=Done with skipped",
+    "Type=Error",
+  ]) {
+    expect(screen.getByText(name)).toBeTruthy();
+  }
+  expect(screen.getByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
+});
