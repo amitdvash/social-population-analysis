@@ -17,6 +17,10 @@ test("renders every component under its Figma name", () => {
     "Variant=Danger, State=Loading",
     "Status=Done with skipped",
     "Type=Error",
+    "Dropdown (SelectField)",
+    "Checkbox (CheckboxField)",
+    "File upload (FileUpload)",
+    "Card · Type=Stat (StatCard)",
   ]) {
     expect(screen.getByText(name)).toBeTruthy();
   }
