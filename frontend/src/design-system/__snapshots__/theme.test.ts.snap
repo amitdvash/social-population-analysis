@@ -1,0 +1,48 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the tokens match the checked-in snapshot 1`] = `
+{
+  "color": {
+    "accent": "#f7941e",
+    "accentDark": "#f37421",
+    "accentTint": "#fef0df",
+    "border": "#9b9da0",
+    "disabled": "#e4e7e9",
+    "error": "#d32f2f",
+    "errorDark": "#b3261e",
+    "errorTint": "#fdecea",
+    "heading": "#58595b",
+    "info": "#0277bd",
+    "infoTint": "#e5f6fd",
+    "overlay": "#2b2c2e",
+    "success": "#2e7d32",
+    "successTint": "#e8f5e9",
+    "surface": "#ffffff",
+    "surfaceSecondary": "#cfd6da",
+    "tableHeader": "#eef1f3",
+    "text": "#2b2c2e",
+    "textDisabled": "#a7a9ac",
+    "textSecondary": "#828487",
+    "topbarControl": "#6d6e70",
+    "warning": "#a35200",
+    "warningTint": "#fff4e5",
+  },
+  "radius": {
+    "lg": "12px",
+    "md": "8px",
+    "pill": "999px",
+    "sm": "6px",
+  },
+  "shadow": {
+    "raised": "0 4px 16px #2b2b2e29",
+  },
+  "space": {
+    "2xl": "40px",
+    "lg": "24px",
+    "md": "16px",
+    "sm": "8px",
+    "xl": "32px",
+    "xs": "4px",
+  },
+}
+`;
