@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -17,10 +19,6 @@ class NoPostsKeptError(AppError):
     code = "no_posts_kept"
 
 
-class ForgotItsCodeError(AppError):
-    status_code = 422
-
-
 class LoginIn(BaseModel):
     email: str
     password: str
@@ -35,7 +33,6 @@ def app() -> FastAPI:
         errors: dict[str, AppError] = {
             "taken": ProjectNameTakenError("A project with this name already exists."),
             "report": NoPostsKeptError("No posts were kept.", details={"posts_read": 3}),
-            "no-code": ForgotItsCodeError("Something went wrong."),
         }
         raise errors[name]
 
@@ -50,6 +47,18 @@ def app() -> FastAPI:
     @app.get("/forbidden")
     def forbidden() -> None:
         raise HTTPException(status_code=403, detail="Not your project.")
+
+    @app.get("/http/{status_code}")
+    def http_error(status_code: int) -> None:
+        raise HTTPException(status_code=status_code)
+
+    @app.get("/structured")
+    def structured() -> None:
+        raise HTTPException(status_code=400, detail={"rows": [3, 7]})
+
+    @app.get("/crash")
+    def crash() -> None:
+        raise RuntimeError("database password is hunter2")
 
     return app
 
@@ -77,9 +86,18 @@ def test_app_error_details_reach_the_client(client: TestClient) -> None:
     assert response.json()["details"] == {"posts_read": 3}
 
 
-def test_app_error_subclass_without_a_code_fails_loudly(client: TestClient) -> None:
-    with pytest.raises(AttributeError, match="code"):
-        client.get("/raises/no-code")
+def test_app_error_subclass_without_a_code_fails_when_defined() -> None:
+    with pytest.raises(TypeError, match="ForgotItsCodeError must set `code`"):
+
+        class ForgotItsCodeError(AppError):
+            status_code = 422
+
+
+def test_app_error_subclass_inherits_a_code_from_its_parent() -> None:
+    class ProjectNameStillTakenError(ProjectNameTakenError):
+        pass
+
+    assert ProjectNameStillTakenError.code == "project_name_taken"
 
 
 def test_invalid_body_lists_each_field_without_echoing_the_input(client: TestClient) -> None:
@@ -131,3 +149,51 @@ def test_wrong_method_keeps_the_allow_header(client: TestClient) -> None:
     assert response.status_code == 405
     assert response.json()["code"] == "method_not_allowed"
     assert response.headers["allow"] == "GET"
+
+
+@pytest.mark.parametrize(
+    ("status_code", "code"), [(413, "content_too_large"), (429, "too_many_requests")]
+)
+def test_http_error_codes_are_fixed_strings(
+    client: TestClient, status_code: int, code: str
+) -> None:
+    assert client.get(f"/http/{status_code}").json()["code"] == code
+
+
+def test_unknown_http_status_gets_the_fallback_code_and_message(client: TestClient) -> None:
+    response = client.get("/http/499")
+
+    assert response.status_code == 499
+    assert response.json() == {"code": "http_error", "message": "Request failed.", "details": None}
+
+
+def test_structured_http_exception_detail_goes_to_details(client: TestClient) -> None:
+    response = client.get("/structured")
+
+    assert response.json() == {
+        "code": "bad_request",
+        "message": "Request failed.",
+        "details": {"rows": [3, 7]},
+    }
+
+
+def test_unexpected_error_returns_a_fixed_message_and_logs_the_traceback(
+    app: FastAPI, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Starlette re-raises after the handler so the server can log it; the client still
+    # gets the handler's response.
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with caplog.at_level(logging.ERROR, logger="src.error_handlers"):
+        response = client.get("/crash")
+
+    assert response.status_code == 500
+    assert response.json() == {
+        "code": "internal_error",
+        "message": "Something went wrong.",
+        "details": None,
+    }
+    assert "hunter2" not in response.text
+    [record] = caplog.records
+    assert record.getMessage() == "Unhandled error on GET /crash"
+    assert record.exc_info is not None and record.exc_info[0] is RuntimeError
