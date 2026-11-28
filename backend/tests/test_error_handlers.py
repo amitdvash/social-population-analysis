@@ -1,5 +1,3 @@
-import logging
-
 import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -177,15 +175,12 @@ def test_structured_http_exception_detail_goes_to_details(client: TestClient) ->
     }
 
 
-def test_unexpected_error_returns_a_fixed_message_and_logs_the_traceback(
-    app: FastAPI, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_unexpected_error_returns_a_fixed_message(app: FastAPI) -> None:
     # Starlette re-raises after the handler so the server can log it; the client still
     # gets the handler's response.
     client = TestClient(app, raise_server_exceptions=False)
 
-    with caplog.at_level(logging.ERROR, logger="src.error_handlers"):
-        response = client.get("/crash")
+    response = client.get("/crash")
 
     assert response.status_code == 500
     assert response.json() == {
@@ -194,6 +189,3 @@ def test_unexpected_error_returns_a_fixed_message_and_logs_the_traceback(
         "details": None,
     }
     assert "hunter2" not in response.text
-    [record] = caplog.records
-    assert record.getMessage() == "Unhandled error on GET /crash"
-    assert record.exc_info is not None and record.exc_info[0] is RuntimeError

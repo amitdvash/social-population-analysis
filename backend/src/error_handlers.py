@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Mapping
 from http import HTTPStatus
 
@@ -9,8 +8,6 @@ from starlette.exceptions import HTTPException
 
 from src.exceptions import AppError
 from src.shared.schemas import ErrorResponse, FieldError
-
-logger = logging.getLogger(__name__)
 
 # Fixed codes the frontend can branch on. Not derived from Python's reason phrases,
 # which change between Python versions (3.13 renamed 413, 414, 416 and 422).
@@ -73,10 +70,8 @@ def handle_http_exception(request: Request, exc: HTTPException) -> JSONResponse:
 
 
 def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    # The client gets a fixed message, so nothing internal leaks; the log has the rest.
-    # exc_info is passed explicitly: this sync handler runs in a worker thread, where
-    # logger.exception() would find no active exception and log no traceback.
-    logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
+    # A fixed message, so nothing internal leaks. No logging here: Starlette re-raises
+    # the exception after this handler, and the server (uvicorn) logs the traceback.
     body = ErrorResponse(code="internal_error", message="Something went wrong.")
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, body)
 
