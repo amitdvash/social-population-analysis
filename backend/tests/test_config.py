@@ -1,16 +1,35 @@
 import pytest
+from pydantic import ValidationError
 
-from src.config import Settings
+from src.config import (
+    EXAMPLE_JWT_SECRET,
+    EXAMPLE_POSTGRES_PASSWORD,
+    REPO_ROOT,
+    Environment,
+    Settings,
+)
+
+
+def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings:
+    """Build Settings from environment variables only, ignoring any .env file."""
+    environment = {
+        "POSTGRES_HOST": "db.example",
+        "POSTGRES_PORT": "6543",
+        "POSTGRES_USER": "alice",
+        "POSTGRES_PASSWORD": "p@ss:w/rd#1",
+        "POSTGRES_DB": "analysis",
+        "JWT_SECRET": "x" * 32,
+        "SESSION_COOKIE_SECURE": "true",
+        "ENVIRONMENT": "development",
+        **overrides,
+    }
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    return Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
 
 def test_settings_load_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("POSTGRES_HOST", "db.example")
-    monkeypatch.setenv("POSTGRES_PORT", "6543")
-    monkeypatch.setenv("POSTGRES_USER", "alice")
-    monkeypatch.setenv("POSTGRES_PASSWORD", "p@ss:w/rd#1")
-    monkeypatch.setenv("POSTGRES_DB", "analysis")
-
-    url = Settings(_env_file=None).database_url  # pyright: ignore[reportCallIssue]
+    url = load_settings(monkeypatch).database_url
 
     assert url.drivername == "postgresql+psycopg"
     assert (url.username, url.password) == ("alice", "p@ss:w/rd#1")
@@ -18,3 +37,67 @@ def test_settings_load_from_environment(monkeypatch: pytest.MonkeyPatch) -> None
     assert url.render_as_string(hide_password=False) == (
         "postgresql+psycopg://alice:p%40ss%3Aw%2Frd%231@db.example:6543/analysis"
     )
+
+
+def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError, match="jwt_secret"):
+        load_settings(monkeypatch, JWT_SECRET="x" * 31)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        ({"JWT_SECRET": EXAMPLE_JWT_SECRET}, "JWT_SECRET is the public .env.example value"),
+        (
+            {"POSTGRES_PASSWORD": EXAMPLE_POSTGRES_PASSWORD},
+            "POSTGRES_PASSWORD is the public .env.example value",
+        ),
+        ({"SESSION_COOKIE_SECURE": "false"}, "SESSION_COOKIE_SECURE must be true"),
+    ],
+    ids=["example JWT secret", "example Postgres password", "insecure cookie"],
+)
+def test_production_refuses_development_values(
+    monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], error: str
+) -> None:
+    with pytest.raises(ValidationError, match=error):
+        load_settings(monkeypatch, ENVIRONMENT="production", **overrides)
+
+
+def test_settings_errors_do_not_print_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError) as error:
+        load_settings(monkeypatch, ENVIRONMENT="production", JWT_SECRET=EXAMPLE_JWT_SECRET)
+
+    assert EXAMPLE_JWT_SECRET not in str(error.value)
+    assert "p@ss:w/rd#1" not in str(error.value)
+
+
+def test_production_accepts_a_real_secret_with_secure_cookies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = load_settings(monkeypatch, ENVIRONMENT="production")
+
+    assert settings.environment is Environment.PRODUCTION
+
+
+@pytest.mark.parametrize("secure", ["true", "false"])
+def test_development_accepts_the_example_values(
+    monkeypatch: pytest.MonkeyPatch, secure: str
+) -> None:
+    settings = load_settings(
+        monkeypatch,
+        JWT_SECRET=EXAMPLE_JWT_SECRET,
+        POSTGRES_PASSWORD=EXAMPLE_POSTGRES_PASSWORD,
+        SESSION_COOKIE_SECURE=secure,
+    )
+
+    assert settings.environment is Environment.DEVELOPMENT
+
+
+def test_example_values_match_the_ones_in_env_example() -> None:
+    # If they drift apart, the production check stops recognizing the public values.
+    env_example = (REPO_ROOT / ".env.example").read_text()
+
+    assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
+    assert f"POSTGRES_PASSWORD={EXAMPLE_POSTGRES_PASSWORD}\n" in env_example

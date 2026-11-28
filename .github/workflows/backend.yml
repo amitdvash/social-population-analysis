@@ -20,6 +20,7 @@ jobs:
       POSTGRES_USER: test
       POSTGRES_PASSWORD: test
       POSTGRES_DB: test
+      JWT_SECRET: ci-only-placeholder-not-a-real-secret
     # The migration test needs a real Postgres to migrate a throwaway database.
     services:
       postgres:

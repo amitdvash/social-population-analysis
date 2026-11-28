@@ -202,7 +202,7 @@ erDiagram
 |---|---|
 | `email` | Valid email format, trimmed, stored and compared lowercase, max 254 chars. |
 | `full_name` | Trimmed, 1–100 chars. |
-| `password` (any new one) | 10–128 chars. No composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email. |
+| `password` (any new one) | 10–128 chars. No composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
 | `role` | `admin` or `user`. |
 | Session lifetime | 12 hours from login, fixed (no sliding renewal). Decided for this version. |
 | Reset link lifetime | 1 hour, single use. Requesting a new link invalidates older unused ones. |
@@ -218,8 +218,10 @@ erDiagram
   is inactive, login still verifies the password against a fixed dummy hash, so all
   failed logins take about as long as a wrong password for a real account. The same
   generic `401` alone is not enough, because the response time would give it away.
-- **Brute force:** nginx limits `/api/auth/login` and `/api/auth/forgot-password`
-  to about 5 requests per minute per IP. No account lockout, because lockout lets
+- **Brute force:** nginx limits `/api/auth/login`, `/api/auth/change-password` and
+  `/api/auth/forgot-password` to about 5 requests per minute per IP. Change-password
+  is included because it checks the current password: with a stolen session cookie it
+  would otherwise allow unlimited guesses. No account lockout, because lockout lets
   anyone lock out a known researcher.
 - **CSRF:** `SameSite=Lax` plus a JSON-only API covers the cross-site form case.
   The frontend is served from the same origin through nginx, so no CORS is enabled.
