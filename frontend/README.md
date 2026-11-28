@@ -15,6 +15,11 @@ Before you push: `npm run lint && npm run format:check && npm run typecheck && n
 
 The Datasets page is the example: `src/features/datasets/`.
 
+> **Reference only.** It shows the page pattern, not a finished screen. Its columns will change with
+> the real `DatasetOut`, its status column depends on an open question in
+> `docs/requirements/datasets-upload.md`, it has no Upload button, its empty state has no way
+> forward, and a row leads nowhere yet. The final UI comes with the datasets feature.
+
 1. **Make the page.** Create `src/features/<module>/pages/<Name>Page.tsx`. It starts with
    `PageHeader`, then your content. The top bar and left menu come from the app, so don't add them.
 
@@ -39,11 +44,8 @@ The Datasets page is the example: `src/features/datasets/`.
 5. **Test what the user sees.** Next to the page, `<Name>Page.test.tsx`: the rows, and each of the
    loading, empty and error states. Mock your `api.ts` with `vi.mock("../api")`.
 
-### Rules that keep every page looking the same
+### Rules
 
-- Build from `src/design-system/`. Need something it doesn't have? Check the Figma kit, then ask
-  before writing your own.
-- No colours, font sizes or spacing in your code. They come from the theme (`theme.palette`,
-  `tokens`, the typography variants). A missing value is added to `design-system/theme.ts`
-  first; `npm run lint` (and CI) fails on a hand-written colour.
-- One orange (primary) button per screen.
+Every page follows the rules in [AGENTS.md](AGENTS.md): build from the design system, take every
+colour, size and space from the theme, one orange button per screen. `npm run lint` (and CI) fails
+on a hand-written colour.

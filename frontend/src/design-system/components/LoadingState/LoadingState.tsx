@@ -1,8 +1,8 @@
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
-import Typography from "@mui/material/Typography";
 
 import { tokens } from "../../theme";
+import { StateLayout } from "../StateLayout/StateLayout";
 
 const SPINNER_SIZE = 36;
 const SKELETON_ROW_HEIGHT = 12;
@@ -17,27 +17,22 @@ export type LoadingStateProps = {
 /** Shown while a screen's data is loading. */
 export function LoadingState({ variant = "spinner" }: LoadingStateProps) {
   return (
-    <Box
+    <StateLayout
       role="status"
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: tokens.space.md,
-        py: tokens.space.xl,
-      }}
+      title="Loading…"
+      icon={
+        <Box sx={{ position: "relative", width: SPINNER_SIZE, height: SPINNER_SIZE }}>
+          <CircularProgress
+            variant="determinate"
+            value={100}
+            size={SPINNER_SIZE}
+            aria-hidden
+            sx={{ position: "absolute", color: "primary.light" }}
+          />
+          <CircularProgress size={SPINNER_SIZE} aria-hidden sx={{ position: "absolute" }} />
+        </Box>
+      }
     >
-      <Box sx={{ position: "relative", width: SPINNER_SIZE, height: SPINNER_SIZE }}>
-        <CircularProgress
-          variant="determinate"
-          value={100}
-          size={SPINNER_SIZE}
-          aria-hidden
-          sx={{ position: "absolute", color: "primary.light" }}
-        />
-        <CircularProgress size={SPINNER_SIZE} aria-hidden sx={{ position: "absolute" }} />
-      </Box>
-      <Typography variant="sectionTitle">Loading…</Typography>
       {variant === "table" && (
         <Box
           aria-hidden
@@ -62,6 +57,6 @@ export function LoadingState({ variant = "spinner" }: LoadingStateProps) {
           ))}
         </Box>
       )}
-    </Box>
+    </StateLayout>
   );
 }

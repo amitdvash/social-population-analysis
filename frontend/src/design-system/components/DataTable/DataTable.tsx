@@ -36,11 +36,11 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
         "& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader": { px: tokens.space.md },
         "& .MuiTablePagination-displayedRows": {
           typography: "small",
-          color: tokens.color.textSecondary,
+          color: "text.secondary",
         },
         "& .MuiDataGrid-columnHeaderTitle": {
           typography: "label",
-          color: tokens.color.textSecondary,
+          color: "text.secondary",
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
         // No ring for a mouse click, but a clear one when the keyboard moves between cells.

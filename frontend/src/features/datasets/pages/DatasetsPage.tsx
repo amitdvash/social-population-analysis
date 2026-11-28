@@ -8,38 +8,20 @@ import {
   ErrorState,
   LoadingState,
   PageHeader,
-  StatusBadge,
 } from "../../../design-system";
-import { listDatasets, type Dataset } from "../api";
+import { listDatasets, type DatasetOut } from "../api";
 
-type Load = { state: "loading" } | { state: "error" } | { state: "done"; datasets: Dataset[] };
+type Load = { state: "loading" } | { state: "error" } | { state: "done"; datasets: DatasetOut[] };
 
+// created_at has a time and a timezone, so the day shown is the user's own day.
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
   year: "numeric",
-  // uploadedAt is a date without a time: read as UTC, so show it as UTC, not shifted.
-  timeZone: "UTC",
 });
-const formatCount = (count: number | null) =>
-  count === null ? "—" : count.toLocaleString("en-US");
+const formatCount = (count: number) => count.toLocaleString("en-US");
 
-function DatasetStatus({ dataset }: { dataset: Dataset }) {
-  if (dataset.status === "uploading") {
-    return <StatusBadge status="running" label="Uploading" />;
-  }
-  if (dataset.status === "failed") {
-    return <StatusBadge status="failed" />;
-  }
-  if (dataset.skippedRows > 0) {
-    return (
-      <StatusBadge status="doneWithSkipped" label={`Ready · ${dataset.skippedRows} skipped`} />
-    );
-  }
-  return <StatusBadge status="done" label="Ready" />;
-}
-
-const columns: GridColDef<Dataset>[] = [
+const columns: GridColDef<DatasetOut>[] = [
   {
     field: "name",
     headerName: "Name",
@@ -54,29 +36,24 @@ const columns: GridColDef<Dataset>[] = [
     ),
   },
   {
-    field: "authorCount",
+    field: "authors",
     headerName: "Authors",
     width: 140,
+    valueGetter: (_value, row) => row.report.authors_kept,
     valueFormatter: formatCount,
   },
   {
-    field: "postCount",
+    field: "posts",
     headerName: "Posts",
     width: 160,
+    valueGetter: (_value, row) => row.report.posts_kept,
     valueFormatter: formatCount,
   },
   {
-    field: "uploadedAt",
+    field: "created_at",
     headerName: "Uploaded",
     width: 160,
     valueFormatter: (value: string) => dateFormat.format(new Date(value)),
-  },
-  {
-    field: "status",
-    headerName: "Status",
-    width: 200,
-    sortable: false,
-    renderCell: ({ row }) => <DatasetStatus dataset={row} />,
   },
 ];
 

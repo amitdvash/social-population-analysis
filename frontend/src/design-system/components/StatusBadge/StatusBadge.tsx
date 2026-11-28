@@ -15,17 +15,17 @@ export type StatusBadgeProps = {
 const STYLES: Record<Status, { label: string; color: string; background: string }> = {
   queued: {
     label: "Queued",
-    color: tokens.color.textSecondary,
+    color: "text.secondary",
     background: tokens.color.tableHeader,
   },
-  running: { label: "Running", color: tokens.color.info, background: tokens.color.infoTint },
-  done: { label: "Done", color: tokens.color.success, background: tokens.color.successTint },
+  running: { label: "Running", color: "info.main", background: tokens.color.infoTint },
+  done: { label: "Done", color: "success.main", background: tokens.color.successTint },
   doneWithSkipped: {
     label: "Done with skipped",
-    color: tokens.color.warning,
+    color: "warning.main",
     background: tokens.color.warningTint,
   },
-  failed: { label: "Failed", color: tokens.color.error, background: tokens.color.errorTint },
+  failed: { label: "Failed", color: "error.main", background: tokens.color.errorTint },
 };
 
 /** The state of a run or upload: a coloured pill whose text always names the state. */

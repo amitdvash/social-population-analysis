@@ -2,6 +2,12 @@ import { expect, test } from "vitest";
 
 import { theme, tokens } from "./theme";
 
+// Checked in on purpose: a changed value fails here, so a typo in a hex is a visible
+// diff in review. After a deliberate change in Figma, update it with `npm test -- -u`.
+test("the tokens match the checked-in snapshot", () => {
+  expect(tokens).toMatchSnapshot();
+});
+
 test("primary colour is the Figma accent, with dark text per the design rule", () => {
   expect(theme.palette.primary.main).toBe(tokens.color.accent);
   expect(theme.palette.primary.contrastText).toBe(tokens.color.text);
@@ -17,8 +23,6 @@ test("spacing uses the 8 px grid, so every space token is a whole or half step",
 });
 
 test("spacing handles the fractional factors MUI's own components use", () => {
-  // An array-based spacing scale returned "" here and "-undefined" for negatives,
-  // which silently broke MUI internals such as DataGrid's padding.
   expect(theme.spacing(0.5)).toBe("4px");
   expect(theme.spacing(4.5)).toBe("36px");
   expect(theme.spacing(-0.75)).toBe("-6px");

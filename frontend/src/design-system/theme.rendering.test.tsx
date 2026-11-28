@@ -41,3 +41,15 @@ test("a button's text is the Body strong style, so it follows if Body strong cha
 
   expect(getComputedStyle(screen.getByRole("button")).fontSize).toBe("17px");
 });
+
+test("a contained button is orange with dark text", () => {
+  render(
+    <ThemeProvider theme={theme}>
+      <Button variant="contained">Save</Button>
+    </ThemeProvider>,
+  );
+
+  const button = getComputedStyle(screen.getByRole("button"));
+  expect(button.backgroundColor).toBe(hexToRgb(tokens.color.accent));
+  expect(button.color).toBe(hexToRgb(tokens.color.text));
+});

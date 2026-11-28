@@ -47,8 +47,8 @@ function WizardStepIcon({ active, completed, icon }: StepIconProps) {
         justifyContent: "center",
         borderRadius: tokens.radius.pill,
         border: 1,
-        borderColor: upcoming ? tokens.color.border : "transparent",
-        color: completed ? tokens.color.success : upcoming ? "text.secondary" : "text.primary",
+        borderColor: upcoming ? "divider" : "transparent",
+        color: completed ? "success.main" : upcoming ? "text.secondary" : "text.primary",
         bgcolor: completed ? tokens.color.successTint : active ? "primary.main" : "transparent",
         typography: "bodyStrong",
       }}
@@ -140,7 +140,7 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
         sx={{
           p: tokens.space.lg,
           border: 1,
-          borderColor: tokens.color.border,
+          borderColor: "divider",
           borderRadius: tokens.radius.md,
         }}
       >

@@ -1,49 +1,78 @@
-export type DatasetStatus = "uploading" | "ready" | "failed";
+export type RejectedRows = Partial<Record<string, number>>;
 
-export type Dataset = {
-  id: string;
-  name: string;
-  /** null until ingestion has counted them. */
-  authorCount: number | null;
-  postCount: number | null;
-  /** Calendar date, YYYY-MM-DD, with no time (shown as that day in every timezone). */
-  uploadedAt: string;
-  status: DatasetStatus;
-  /** Rows dropped during ingestion; shown next to "Ready" when above zero. */
-  skippedRows: number;
+/** What ingestion did with the two files; the backend's IngestionReport. */
+export type IngestionReport = {
+  authors_read: number;
+  authors_kept: number;
+  posts_read: number;
+  posts_kept: number;
+  rejected_authors: RejectedRows;
+  rejected_posts: RejectedRows;
 };
 
-// Mock in the shape of the planned GET /datasets, until that endpoint exists.
-const MOCK_DATASETS: Dataset[] = [
+/** One dataset, as GET /api/datasets returns it (docs/requirements/datasets-upload.md). */
+export type DatasetOut = {
+  id: number;
+  project_id: number;
+  name: string;
+  uploaded_by: { id: number; full_name: string };
+  /** ISO 8601 date and time, with a timezone. */
+  created_at: string;
+  report: IngestionReport;
+};
+
+const MOCK_REPORT = {
+  rejected_authors: {},
+  rejected_posts: {},
+};
+
+// Mock of GET /api/datasets?project_id=, until the endpoint exists. The real one returns
+// Page[DatasetOut]; paging comes with it.
+const MOCK_DATASETS: DatasetOut[] = [
   {
-    id: "1",
+    id: 1,
+    project_id: 1,
     name: "pandora_v1",
-    authorCount: 10288,
-    postCount: 3104552,
-    uploadedAt: "2026-11-12",
-    status: "ready",
-    skippedRows: 0,
+    uploaded_by: { id: 1, full_name: "Omri" },
+    created_at: "2026-11-12T09:15:00Z",
+    report: {
+      ...MOCK_REPORT,
+      authors_read: 10310,
+      authors_kept: 10288,
+      posts_read: 3250018,
+      posts_kept: 3104552,
+    },
   },
   {
-    id: "2",
+    id: 2,
+    project_id: 1,
     name: "twitter_mh",
-    authorCount: 4120,
-    postCount: 2410907,
-    uploadedAt: "2026-11-03",
-    status: "ready",
-    skippedRows: 37,
+    uploaded_by: { id: 1, full_name: "Omri" },
+    created_at: "2026-11-03T18:40:00Z",
+    report: {
+      ...MOCK_REPORT,
+      authors_read: 4120,
+      authors_kept: 4120,
+      posts_read: 2410944,
+      posts_kept: 2410907,
+    },
   },
   {
-    id: "3",
+    id: 3,
+    project_id: 1,
     name: "reddit_sample",
-    authorCount: null,
-    postCount: null,
-    uploadedAt: "2026-11-14",
-    status: "uploading",
-    skippedRows: 0,
+    uploaded_by: { id: 2, full_name: "Dana" },
+    created_at: "2026-11-14T07:05:00Z",
+    report: {
+      ...MOCK_REPORT,
+      authors_read: 900,
+      authors_kept: 900,
+      posts_read: 52000,
+      posts_kept: 52000,
+    },
   },
 ];
 
-export async function listDatasets(): Promise<Dataset[]> {
+export async function listDatasets(): Promise<DatasetOut[]> {
   return MOCK_DATASETS;
 }
