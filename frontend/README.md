@@ -16,9 +16,9 @@ Before you push: `npm run lint && npm run format:check && npm run typecheck && n
 The Datasets page is the example: `src/features/datasets/`.
 
 > **Reference only.** It shows the page pattern, not a finished screen. Its columns will change with
-> the real `DatasetOut`, its status column depends on an open question in
-> `docs/requirements/datasets-upload.md`, it has no Upload button, its empty state has no way
-> forward, and a row leads nowhere yet. The final UI comes with the datasets feature.
+> the real `DatasetOut`, it has no status column yet (whether it gets one depends on an open
+> question in `docs/requirements/datasets-upload.md`), it has no Upload button, its empty state
+> has no way forward, and a row leads nowhere yet. The final UI comes with the datasets feature.
 
 1. **Make the page.** Create `src/features/<module>/pages/<Name>Page.tsx`. It starts with
    `PageHeader`, then your content. The top bar and left menu come from the app, so don't add them.
