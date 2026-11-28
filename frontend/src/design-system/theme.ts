@@ -215,6 +215,102 @@ export const theme = createTheme({
         },
       ],
     },
+    // The kit's Text input and Dropdown fields: a label above (FormLabel), the outlined
+    // field, and helper text below. Focus is a 2 px accent border, error a 2 px red one.
+    MuiFormLabel: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          ...theme.typography.bodyStrong,
+          color: tokens.color.heading,
+          marginBottom: tokens.space.xs,
+          "&.Mui-focused, &.Mui-error": { color: tokens.color.heading },
+          "&.Mui-disabled": { color: tokens.color.textDisabled },
+        }),
+        asterisk: { "&.Mui-error": { color: "inherit" } },
+      },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          ...theme.typography.body,
+          backgroundColor: tokens.color.surface,
+          borderRadius: tokens.radius.sm,
+          "& .MuiOutlinedInput-notchedOutline": { borderColor: tokens.color.border },
+          "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: tokens.color.border },
+          "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+            borderColor: tokens.color.accent,
+            borderWidth: 2,
+          },
+          "&.Mui-error .MuiOutlinedInput-notchedOutline": {
+            borderColor: tokens.color.error,
+            borderWidth: 2,
+          },
+          "&.Mui-disabled": {
+            backgroundColor: tokens.color.disabled,
+            "& .MuiOutlinedInput-notchedOutline": { borderColor: tokens.color.disabled },
+          },
+        }),
+        input: {
+          padding: `${tokens.space.sm} ${tokens.space.md}`,
+          height: "auto",
+        },
+      },
+    },
+    MuiSelect: {
+      styleOverrides: {
+        // Room on the right for the chevron: its 16 px, its md inset, and an sm gap.
+        select: { "&&": { paddingRight: `calc(${tokens.space.md} * 2 + ${tokens.space.sm})` } },
+        icon: { right: tokens.space.md, color: tokens.color.textSecondary },
+      },
+    },
+    MuiFormHelperText: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          ...theme.typography.small,
+          color: tokens.color.textSecondary,
+          margin: `${tokens.space.xs} 0 0`,
+          "&.Mui-disabled": { color: tokens.color.textDisabled },
+        }),
+      },
+    },
+    // The open Dropdown's option list.
+    MuiMenu: {
+      styleOverrides: {
+        paper: {
+          marginTop: tokens.space.xs,
+          border: `1px solid ${tokens.color.surfaceSecondary}`,
+          borderRadius: tokens.radius.md,
+          boxShadow: tokens.shadow.raised,
+        },
+        list: { paddingTop: tokens.space.xs, paddingBottom: tokens.space.xs },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: {
+        root: ({ theme }) => ({
+          ...theme.typography.body,
+          color: tokens.color.text,
+          minHeight: "auto",
+          padding: `${tokens.space.sm} ${tokens.space.md}`,
+          "&:hover": { backgroundColor: tokens.color.tableHeader },
+          "&.Mui-selected, &.Mui-selected:hover, &.Mui-selected.Mui-focusVisible": {
+            ...theme.typography.bodyStrong,
+            backgroundColor: tokens.color.accentTint,
+          },
+        }),
+      },
+    },
+    // The kit's Checkbox: the box and its label, sm apart, with no extra padding.
+    MuiFormControlLabel: {
+      styleOverrides: {
+        root: { marginLeft: 0, marginRight: 0, gap: tokens.space.sm },
+        label: ({ theme }) => ({ ...theme.typography.body, color: tokens.color.text }),
+      },
+    },
+    MuiCheckbox: {
+      defaultProps: { disableRipple: true },
+      styleOverrides: { root: { padding: 0 } },
+    },
     MuiTypography: {
       defaultProps: {
         variantMapping: {

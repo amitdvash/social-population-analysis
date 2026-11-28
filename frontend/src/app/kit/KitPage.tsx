@@ -4,12 +4,16 @@ import Typography from "@mui/material/Typography";
 import { useState } from "react";
 
 import {
+  CheckboxField,
   DataTable,
   EmptyState,
   ErrorState,
+  FileUpload,
   FormWizard,
   LoadingState,
   PageHeader,
+  SelectField,
+  StatCard,
   StatusBadge,
   type Status,
 } from "../../design-system";
@@ -109,6 +113,56 @@ function WizardExample() {
       onFinish={() => undefined}
     />
   );
+}
+
+// The widths the components have in the Figma kit.
+const FIELD_WIDTH = 320;
+const FILE_UPLOAD_WIDTH = 440;
+const STAT_CARD_WIDTH = 240;
+
+const QUESTIONNAIRES = [
+  { value: "phq9", label: "PHQ-9 · v2" },
+  { value: "gad7", label: "GAD-7 · v1" },
+  { value: "big5", label: "Big Five (demo) · v1" },
+];
+
+const SAMPLE_FILE = new File(["post_id,author_id,text\n1,7,hello\n"], "posts.csv", {
+  type: "text/csv",
+});
+
+function SelectExample() {
+  const [value, setValue] = useState("");
+  return (
+    <SelectField
+      label="Questionnaire"
+      value={value}
+      options={QUESTIONNAIRES}
+      onChange={setValue}
+      placeholder="Choose a questionnaire"
+      helperText="Private and public questionnaires."
+    />
+  );
+}
+
+function CheckboxExample() {
+  const [checked, setChecked] = useState({ country: false, mbti: true });
+  return (
+    <Box sx={{ display: "flex", gap: tokens.space.lg }}>
+      {(["country", "mbti"] as const).map((column) => (
+        <CheckboxField
+          key={column}
+          label={column}
+          checked={checked[column]}
+          onChange={(value) => setChecked((previous) => ({ ...previous, [column]: value }))}
+        />
+      ))}
+    </Box>
+  );
+}
+
+function FileUploadExample() {
+  const [file, setFile] = useState<File | null>(null);
+  return <FileUpload label="Authors CSV" file={file} onFileChange={setFile} />;
 }
 
 /** Every component in the kit, in every state it has, for comparing with Figma by eye. */
@@ -211,6 +265,73 @@ export function KitPage() {
 
         <Section title="Template · Wizard (FormWizard)">
           <WizardExample />
+        </Section>
+
+        <Section title="Dropdown (SelectField)">
+          <Box sx={{ width: FIELD_WIDTH }}>
+            <Example name="State=Closed (click it for State=Open)">
+              <SelectExample />
+            </Example>
+            <Example name="State=Error">
+              <SelectField
+                label="Questionnaire"
+                value=""
+                options={QUESTIONNAIRES}
+                onChange={() => undefined}
+                placeholder="Choose a questionnaire"
+                error="Choose a questionnaire to continue."
+                required
+              />
+            </Example>
+            <Example name="State=Disabled">
+              <SelectField
+                label="Questionnaire"
+                value=""
+                options={QUESTIONNAIRES}
+                onChange={() => undefined}
+                placeholder="Choose a questionnaire"
+                helperText="Private and public questionnaires."
+                disabled
+              />
+            </Example>
+          </Box>
+        </Section>
+
+        <Section title="Checkbox (CheckboxField)">
+          <CheckboxExample />
+        </Section>
+
+        <Section title="File upload (FileUpload)">
+          <Box sx={{ width: FILE_UPLOAD_WIDTH }}>
+            <Example name="State=Empty (drag a file onto it for State=Drag over)">
+              <FileUploadExample />
+            </Example>
+            <Example name="State=Uploading">
+              <FileUpload
+                label="Posts CSV"
+                file={SAMPLE_FILE}
+                uploadedBytes={SAMPLE_FILE.size / 2}
+                onFileChange={() => undefined}
+              />
+            </Example>
+            <Example name="State=Done">
+              <FileUpload label="Posts CSV" file={SAMPLE_FILE} onFileChange={() => undefined} />
+            </Example>
+            <Example name="State=Error">
+              <FileUpload
+                label="Posts CSV"
+                file={null}
+                error="This file isn't a CSV. Choose a .csv file."
+                onFileChange={() => undefined}
+              />
+            </Example>
+          </Box>
+        </Section>
+
+        <Section title="Card · Type=Stat (StatCard)">
+          <Box sx={{ width: STAT_CARD_WIDTH }}>
+            <StatCard label="Posts kept" value={3104552} caption="of 3,250,018 read" />
+          </Box>
         </Section>
       </Box>
     </Box>
