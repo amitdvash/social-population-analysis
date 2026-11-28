@@ -6,9 +6,19 @@ services:
     # Only the api service runs migrations, once, before uvicorn starts its workers.
     # Other services built from this image (e.g. the worker, #39) must not run them, so
     # two processes never migrate the same database at once.
+    # --proxy-headers: every request arrives from nginx, so take the client IP from
+    # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
+    # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
+    # client address (infra/nginx/default.conf).
+    # Set here, not in .env: these override .env, so a server .env copied from
+    # .env.example still runs with production checks and Secure cookies.
+    environment:
+      ENVIRONMENT: production
+      SESSION_COOKIE_SECURE: "true"
     command: >
       sh -c "uv run --no-sync alembic upgrade head
-      && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2"
+      && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
+      --proxy-headers --forwarded-allow-ips='*'"
     restart: unless-stopped
 
   nginx:

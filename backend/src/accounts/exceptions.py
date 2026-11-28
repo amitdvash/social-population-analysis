@@ -1,0 +1,75 @@
+from src.exceptions import AppError
+
+
+class InvalidCredentialsError(AppError):
+    """Wrong password, unknown email or deactivated account; deliberately one error."""
+
+    status_code = 401
+    code = "invalid_credentials"
+
+    def __init__(self) -> None:
+        super().__init__("Incorrect email or password.")
+
+
+class NotAuthenticatedError(AppError):
+    """No session cookie, or one that is invalid, expired or revoked."""
+
+    status_code = 401
+    code = "not_authenticated"
+
+    def __init__(self) -> None:
+        super().__init__("Not logged in, or the session has expired.")
+
+
+class PasswordChangeRequiredError(AppError):
+    """The user must change their temporary password before doing anything else."""
+
+    status_code = 403
+    code = "password_change_required"
+
+    def __init__(self) -> None:
+        super().__init__("Change your password to continue.")
+
+
+class AdminRequiredError(AppError):
+    """The endpoint is for admins only."""
+
+    status_code = 403
+    code = "admin_required"
+
+    def __init__(self) -> None:
+        super().__init__("Only an admin can do this.")
+
+
+class WrongPasswordError(AppError):
+    """The current password given to change the password is wrong."""
+
+    status_code = 400
+    code = "wrong_password"
+
+    def __init__(self) -> None:
+        super().__init__("The current password is incorrect.")
+
+
+class InvalidPasswordError(AppError):
+    """A new password breaks the password rules."""
+
+    status_code = 400
+    code = "invalid_password"
+
+
+class InvalidAccountFieldError(AppError):
+    """An email or full name for a new account breaks the field rules."""
+
+    status_code = 400
+    code = "invalid_field"
+
+
+class EmailTakenError(AppError):
+    """Another user already has this email."""
+
+    status_code = 409
+    code = "email_taken"
+
+    def __init__(self) -> None:
+        super().__init__("A user with this email already exists.")

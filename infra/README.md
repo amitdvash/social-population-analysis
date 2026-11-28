@@ -8,6 +8,21 @@ All commands below run on the server from the repository root.
 
 ## Start or update the stack
 
+`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api`, which refuses to
+start with any public value from `.env.example`. Before running `up -d --build`, the
+server's `.env` needs:
+
+- `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
+  git. Changing it later logs everyone out.
+- `POSTGRES_PASSWORD`: not the `.env.example` value (`dev`). Postgres reads this
+  variable only when its volume is first created, so on an existing database change
+  the password inside Postgres first, then put the same value in `.env`:
+
+      docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+          psql -U <POSTGRES_USER> -d <POSTGRES_DB> -c "\password <POSTGRES_USER>"
+
+  `\password` prompts for the new password, so it stays out of shell history.
+
     git pull
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
@@ -15,6 +30,17 @@ The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
 with `docker compose logs api`.
+
+## First admin
+
+On a fresh database, create the first admin. The command prompts for the password
+without echoing it, so the password stays out of shell history:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.accounts.cli create-admin \
+        --email <email> --full-name "<full name>"
+
+It fails, and changes nothing, if a user with that email already exists.
 
 ## HTTPS certificate (Let's Encrypt)
 

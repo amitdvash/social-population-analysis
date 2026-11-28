@@ -1,6 +1,8 @@
+from enum import StrEnum
 from pathlib import Path
+from typing import Self
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -10,11 +12,24 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # The .env file sits at the repo root, shared with docker compose.
 ENV_FILE = REPO_ROOT / ".env"
 
+# The JWT_SECRET value in .env.example. It is public, so anyone with the repository could
+# sign an admin session with it; it is accepted only for local development over HTTP.
+EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
+# The POSTGRES_PASSWORD value in .env.example, public for the same reason.
+EXAMPLE_POSTGRES_PASSWORD = "dev"
+
+
+class Environment(StrEnum):
+    DEVELOPMENT = "development"
+    PRODUCTION = "production"
+
 
 class Settings(BaseSettings):
     """Environment-specific configuration, read from env vars and the root .env file."""
 
-    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+    # hide_input_in_errors: a validation error would otherwise print every setting it
+    # was given, secrets included, into the start-up log.
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore", hide_input_in_errors=True)
 
     postgres_host: str
     postgres_port: int
@@ -22,8 +37,32 @@ class Settings(BaseSettings):
     postgres_password: SecretStr
     postgres_db: str
 
+    # docker-compose.prod.yml sets production on the api service itself, which overrides
+    # .env, so copying .env.example to the server cannot switch the checks below off.
+    environment: Environment = Environment.DEVELOPMENT
+
+    # HS256 needs at least 32 bytes of key (RFC 7518); a short secret fails at start-up.
+    jwt_secret: SecretStr = Field(min_length=32)
+    # Browsers drop Secure cookies over plain HTTP, so local development turns it off.
+    session_cookie_secure: bool = True
+
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
+
+    @model_validator(mode="after")
+    def reject_development_values_in_production(self) -> Self:
+        if self.environment is not Environment.PRODUCTION:
+            return self
+        if self.jwt_secret.get_secret_value() == EXAMPLE_JWT_SECRET:
+            raise ValueError(
+                "JWT_SECRET is the public .env.example value; generate a real one with "
+                "`openssl rand -base64 48`"
+            )
+        if self.postgres_password.get_secret_value() == EXAMPLE_POSTGRES_PASSWORD:
+            raise ValueError("POSTGRES_PASSWORD is the public .env.example value; set a real one")
+        if not self.session_cookie_secure:
+            raise ValueError("SESSION_COOKIE_SECURE must be true in production (HTTPS only)")
+        return self
 
     @property
     def duckdb_temp_dir(self) -> Path:
