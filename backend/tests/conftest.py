@@ -4,10 +4,16 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
+from src.accounts import security
+from src.clients.postgres import get_db
 from src.config import settings
+from src.main import create_app
+from tests.auth_helpers import FAST_PASSWORD_HASH
 from tests.db import ALEMBIC_INI, rolled_back_session
 
 
@@ -43,3 +49,22 @@ def db_session(migrated_engine: Engine) -> Iterator[Session]:
     """A session on the migrated test database; nothing it writes outlives the test."""
     with rolled_back_session(migrated_engine) as session:
         yield session
+
+
+@pytest.fixture
+def fast_password_hashing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(security, "_password_hash", FAST_PASSWORD_HASH)
+    monkeypatch.setattr(security, "DUMMY_HASH", FAST_PASSWORD_HASH.hash("dummy"))
+
+
+@pytest.fixture
+def app(db_session: Session, fast_password_hashing: None) -> FastAPI:
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    return app
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    # HTTPS, so the client sends the session cookie whatever SESSION_COOKIE_SECURE is.
+    return TestClient(app, base_url="https://testserver")

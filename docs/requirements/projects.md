@@ -206,9 +206,14 @@ two owners removing each other at the same time could both pass the check and le
 project with none. The check counts committed rows only, which is why an ownership
 handover adds the new owner and waits for its `201` before removing the old one.
 
-Adding a member is a single insert. If two requests add the same user at once, the
-second hits the `(project_id, user_id)` primary key, and that is returned as `409`,
-the same as the check before the insert. Any other failure leaves nothing changed.
+Adding a member takes the same project-row lock before its "already a member" check
+and insert. If two requests add the same user at once, the second waits for the first
+to commit, then sees its row and returns `409`. Any other failure leaves nothing
+changed.
+
+Both actions check, after taking the lock, that the caller is still an owner (or an
+admin). The dependency checked before the lock, and a request that held it may have
+removed the caller in between.
 
 ## Non-functional requirements
 

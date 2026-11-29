@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from src.accounts import security
 from src.accounts.constants import JWT_ALGORITHM, SESSION_COOKIE_NAME
 from src.config import settings
-from tests.accounts.conftest import EMAIL, PASSWORD, log_in, make_user
+from tests.auth_helpers import EMAIL, PASSWORD, log_in, make_user
 
 
 def test_login_with_correct_password_sets_the_cookie_and_returns_the_profile(
