@@ -1,0 +1,74 @@
+import pytest
+from fakeredis import FakeServer
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from src.jobs import runner
+from src.jobs.constants import JobQueue, JobStatus
+from src.jobs.exceptions import QueueUnavailableError
+from src.jobs.models import Job
+from src.projects.types import ProjectAccess
+from tests.jobs.helpers import PARAMS, PARAMS_JSON, queued_jobs
+
+pytestmark = pytest.mark.usefixtures("job_types")
+
+
+def test_enqueue_records_a_queued_job_and_puts_run_job_on_its_queue(
+    db_session: Session, access: ProjectAccess, redis_server: FakeServer
+) -> None:
+    job = runner.enqueue(db_session, access, "record", PARAMS)
+
+    db_session.refresh(job)
+    assert (job.project_id, job.requested_by, job.type) == (
+        access.project_id,
+        access.user.id,
+        "record",
+    )
+    assert job.params == PARAMS_JSON
+    assert (job.status, job.attempt, job.progress_done, job.progress_total) == (
+        JobStatus.QUEUED,
+        1,
+        0,
+        None,
+    )
+    [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
+    assert queued.func_name == "src.jobs.tasks.run_job"
+    assert queued.args == (job.id, 1)
+    assert queued.timeout == 60
+
+
+def test_enqueue_puts_a_job_on_its_type_s_queue(
+    db_session: Session, access: ProjectAccess, redis_server: FakeServer
+) -> None:
+    job = runner.enqueue(db_session, access, "heavy_record", PARAMS)
+
+    assert queued_jobs(redis_server, JobQueue.LIGHT) == []
+    [queued] = queued_jobs(redis_server, JobQueue.HEAVY)
+    assert (queued.args, queued.timeout) == ((job.id, 1), 3600)
+
+
+def test_enqueue_rejects_an_unknown_job_type_without_recording_it(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    with pytest.raises(ValueError, match="no_such_type"):
+        runner.enqueue(db_session, access, "no_such_type", PARAMS)
+
+    assert db_session.scalar(select(func.count()).select_from(Job)) == 0
+
+
+def test_enqueue_with_redis_unreachable_records_the_job_as_failed(
+    db_session: Session, access: ProjectAccess, redis_server: FakeServer
+) -> None:
+    redis_server.connected = False
+
+    with pytest.raises(QueueUnavailableError):
+        runner.enqueue(db_session, access, "record", PARAMS)
+
+    job = db_session.scalars(select(Job)).one()
+    db_session.refresh(job)
+    assert job.status == JobStatus.FAILED
+    assert (job.error_code, job.error_message) == (
+        QueueUnavailableError.code,
+        QueueUnavailableError.MESSAGE,
+    )
+    assert job.finished_at is not None

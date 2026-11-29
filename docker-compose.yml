@@ -1,3 +1,23 @@
+# What api and the workers share: they run the same image against the same services.
+x-backend: &backend
+  build:
+    context: ./backend
+  env_file: .env
+  # Inside the compose network Postgres and Redis are services on their container ports;
+  # the .env values point at the ports published on the host for running outside Docker.
+  environment: &backend-environment
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+  volumes:
+    - ./data:/app/data
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:18
@@ -15,22 +35,42 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:8
+    # AOF, so queued jobs survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   api:
-    build:
-      context: ./backend
+    <<: *backend
     ports:
       - "127.0.0.1:8000:8000"
-    env_file: .env
-    # Inside the compose network Postgres is the db service on its container port; the
-    # .env values point at the port published on the host for running outside Docker.
+
+  # One worker runs one job from start to end, so each queue has its own workers and a
+  # long job on one never delays a job on the other (docs/requirements/jobs.md).
+  # Workers never run migrations; only api does.
+  worker-light:
+    <<: *backend
+    command: uv run --no-sync rq worker --url redis://redis:6379/0 light
+    deploy:
+      replicas: ${LIGHT_WORKERS}
+
+  worker-heavy:
+    <<: *backend
+    command: uv run --no-sync rq worker --url redis://redis:6379/0 heavy
     environment:
-      POSTGRES_HOST: db
-      POSTGRES_PORT: "5432"
-    volumes:
-      - ./data:/app/data
-    depends_on:
-      db:
-        condition: service_healthy
+      <<: *backend-environment
+      # Leaves cores for the API, the database and the light workers.
+      OMP_NUM_THREADS: "6"
+    deploy:
+      replicas: ${HEAVY_WORKERS}
 
 volumes:
   postgres_data:
+  redis_data:

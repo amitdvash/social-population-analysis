@@ -1,0 +1,54 @@
+import logging
+
+from pydantic import BaseModel
+from redis.exceptions import RedisError
+from sqlalchemy.orm import Session
+
+from src.clients.redis import get_queue
+from src.jobs import service
+from src.jobs.constants import JOB_TYPES, JobStatus
+from src.jobs.exceptions import QueueUnavailableError
+from src.jobs.models import Job
+from src.jobs.tasks import run_job
+from src.projects.types import ProjectAccess
+
+logger = logging.getLogger(__name__)
+
+
+def enqueue(session: Session, access: ProjectAccess, job_type: str, params: BaseModel) -> Job:
+    """Record a job as queued and put it on its type's queue, for a worker to run.
+
+    Raises:
+        ValueError: ``job_type`` is not in ``JOB_TYPES``, a programming error.
+        QueueUnavailableError: Redis could not be reached; the job is recorded as failed,
+            so it does not stay queued with nothing to run it.
+    """
+    config = JOB_TYPES.get(job_type)
+    if config is None:
+        raise ValueError(f"Unknown job type {job_type!r}; add it to JOB_TYPES")
+    # Committed before enqueueing, so a worker that picks the job up at once finds the row.
+    job = service.create_job(session, access, job_type, params.model_dump(mode="json"))
+    try:
+        get_queue(config.queue).enqueue(
+            run_job, job.id, job.attempt, job_timeout=config.timeout_seconds
+        )
+    except RedisError as exc:
+        logger.exception("Could not enqueue job %s", job.id)
+        service.mark_failed(
+            session,
+            job.id,
+            job.attempt,
+            JobStatus.QUEUED,
+            QueueUnavailableError.code,
+            QueueUnavailableError.MESSAGE,
+        )
+        raise QueueUnavailableError() from exc
+    logger.info(
+        "Job %s enqueued on %s: project %s, type %s, requested by user %s",
+        job.id,
+        config.queue,
+        job.project_id,
+        job_type,
+        access.user.id,
+    )
+    return job

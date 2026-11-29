@@ -21,6 +21,23 @@ services:
       --proxy-headers --forwarded-allow-ips='*'"
     restart: unless-stopped
 
+  redis:
+    restart: unless-stopped
+
+  # Starting values for the BGU server (8 cores, 15 GiB), to tune with `docker stats`.
+  # Set here, not from .env, so a server .env copied from .env.example keeps them.
+  worker-light:
+    deploy:
+      replicas: 8
+    restart: unless-stopped
+
+  worker-heavy:
+    deploy:
+      replicas: 1
+    # The ML models must not take memory the API and the database need.
+    mem_limit: 6g
+    restart: unless-stopped
+
   nginx:
     image: nginx:alpine
     ports:
