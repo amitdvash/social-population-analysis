@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, text
 from sqlalchemy.orm import Session
 
 from src.accounts.dao import UserDAO
@@ -78,3 +78,23 @@ def test_two_requests_at_once_cannot_both_pass_the_limit(
             select(func.count()).select_from(Job).where(Job.requested_by == access.user.id)
         )
     assert active == 2
+
+
+def test_the_user_lock_does_not_block_inserts_that_reference_the_user(
+    migrated_engine: Engine, one_job_below_the_limit: ProjectAccess
+) -> None:
+    access = one_job_below_the_limit
+    with (
+        Session(migrated_engine) as first_request,
+        Session(migrated_engine) as second_request,
+    ):
+        UserDAO(first_request).get_for_update(access.user.id)
+        # Fails with LockNotAvailable instead of waiting, if the insert's foreign-key
+        # check on the user row conflicts with the lock.
+        second_request.execute(text("SET LOCAL lock_timeout = '2s'"))
+
+        # A project row and a membership row, both with a foreign key to the user.
+        project = projects_service.create_project(second_request, access.user, "While locked")
+        second_request.execute(delete(ProjectMember).where(ProjectMember.project_id == project.id))
+        second_request.execute(delete(Project).where(Project.id == project.id))
+        second_request.commit()

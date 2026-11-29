@@ -22,17 +22,14 @@ class JobDAO(BaseDAO[Job]):
 
     def count_active_for_user(self, user_id: int) -> int:
         """Count the user's jobs that are queued or running, in every project."""
-        return (
-            self.session.scalar(
-                select(func.count())
-                .select_from(Job)
-                .where(
-                    Job.requested_by == user_id,
-                    Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
-                )
+        return self.session.execute(
+            select(func.count())
+            .select_from(Job)
+            .where(
+                Job.requested_by == user_id,
+                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
             )
-            or 0
-        )
+        ).scalar_one()
 
     def update_if(
         self, job_id: int, attempt: int, status: JobStatus, values: dict[str, Any]
