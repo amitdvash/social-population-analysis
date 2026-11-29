@@ -22,6 +22,8 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
 
     Raises:
         ValueError: ``job_type`` is not in ``JOB_TYPES``, a programming error.
+        ActiveJobLimitError: the user already has the most active jobs allowed; nothing
+            is recorded or queued.
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed,
             so it does not stay queued with nothing to run it.
     """

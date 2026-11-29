@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from src.accounts.models import User
 from src.jobs.constants import JobStatus
@@ -19,6 +19,20 @@ class JobDAO(BaseDAO[Job]):
             .where(Job.id == job_id, Job.project_id == project_id)
         ).one_or_none()
         return None if row is None else (row[0], row[1])
+
+    def count_active_for_user(self, user_id: int) -> int:
+        """Count the user's jobs that are queued or running, in every project."""
+        return (
+            self.session.scalar(
+                select(func.count())
+                .select_from(Job)
+                .where(
+                    Job.requested_by == user_id,
+                    Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+                )
+            )
+            or 0
+        )
 
     def update_if(
         self, job_id: int, attempt: int, status: JobStatus, values: dict[str, Any]

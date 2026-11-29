@@ -57,6 +57,11 @@ wait for the work.
 **Then** its status becomes `failed`, `finished_at` is set, and `error` holds a message I
 can read. Internal details (stack trace, SQL, file paths) go only to the worker log.
 
+**Given** I already have 2 jobs `queued` or `running`, in any project
+**When** I start another analysis
+**Then** I get `409` `active_job_limit_reached`, nothing is recorded, and I can start it
+once one of my jobs finishes. Other members' jobs do not count toward my limit.
+
 **Given** Redis is unreachable
 **When** I start an analysis
 **Then** I get `503`, and the job is recorded as `failed` with "The job queue is
@@ -162,6 +167,9 @@ There are two queues, each with its own workers:
 - **Light workers never load ML libraries.** The registry holds each handler as an import
   path, and `run_job` imports it only when it runs that job, so the modules of a heavy
   job type are imported only by the heavy worker.
+- **One user cannot fill a queue.** A user can have at most `MAX_ACTIVE_JOBS_PER_USER`
+  (default 2) jobs `queued` or `running`, across all projects. Without it, eight long runs
+  from one person would take every light worker, and everyone else's job would wait.
 - The numbers are starting values, to be tuned after measuring with `docker stats`.
 
 ## Input and output
@@ -244,10 +252,16 @@ erDiagram
 | `job_type` | Must be in the registry; otherwise a programming error, not a user error. |
 | `params` | Validated by the calling module before `enqueue`. |
 | `job_timeout` | Per type, in the registry. Hours, never RQ's 3-minute default. |
+| `MAX_ACTIVE_JOBS_PER_USER` | Jobs one user may have `queued` or `running` at once, across projects. Default 2, at least 1. |
 | Heartbeat interval / stale after / stop after | 30 s / 15 min / 5 min (#67). |
 
 ## Flow and failure handling
 
+- **Per-user limit under concurrency:** `enqueue` locks the requesting user's row
+  (`SELECT ... FOR UPDATE`), counts their `queued` and `running` jobs, and inserts the new
+  one in the same transaction. Without the lock, two requests at once could both count
+  one job below the limit and both insert. The lock is per user, not per project, because
+  the limit spans projects.
 - **Enqueue order:** insert the row as `queued` and commit, then put `run_job` on the
   queue. Committing first means a fast worker always finds the row. If the enqueue
   fails, the row is marked `failed` and the endpoint returns `503`. If the API process
@@ -283,6 +297,7 @@ erDiagram
 |---|---|
 | Not a member of the project, or not logged in | `403` / `401` (from `projects` and `accounts`) |
 | Job id does not exist, or belongs to another project | `404` `job_not_found` |
+| The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
 | Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
 | Resume a job that is not `interrupted` or `failed` | `409` `job_not_resumable` (#67) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |

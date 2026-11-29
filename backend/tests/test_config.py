@@ -47,6 +47,11 @@ def test_redis_url_points_at_database_0_of_the_configured_host(
     assert load_settings(monkeypatch).redis_url == "redis://queue.example:6390/0"
 
 
+def test_settings_reject_an_active_job_limit_below_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="max_active_jobs_per_user"):
+        load_settings(monkeypatch, MAX_ACTIVE_JOBS_PER_USER="0")
+
+
 def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

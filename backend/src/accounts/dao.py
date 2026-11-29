@@ -12,6 +12,10 @@ class UserDAO(BaseDAO[User]):
         """Return the user with this email; pass it already lowercased."""
         return self.session.scalar(select(User).where(User.email == email))
 
+    def get_for_update(self, user_id: int) -> User | None:
+        """Return the user and lock their row until the transaction ends."""
+        return self.session.scalar(select(User).where(User.id == user_id).with_for_update())
+
     def replace_password(self, user: User, password_hash: str) -> None:
         """Store a new password hash, clear ``must_change_password`` and bump the token version.
 
