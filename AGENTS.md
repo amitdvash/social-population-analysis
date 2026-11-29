@@ -11,6 +11,21 @@ The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
 Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
 side you are changing before writing code.
 
+## Plan and pace
+`docs/roadmap.md` (Hebrew) lists what each team member must finish in each iteration to
+reach the hackathon on 7/1. At the start of every task:
+1. Read it and find the current iteration by today's date.
+2. Find who you are working with: look up their GitHub user (`gh api user --jq .login`)
+   in the table at the top of the file. If that fails, ask.
+3. If the requested task is not among their tasks in the current iteration, say so in
+   one line, then do what they asked. This is a heads-up, not a block.
+4. If the iteration ends within three days and some of their tasks are still open, tell
+   them how many days are left and which tasks remain.
+
+Change `docs/roadmap.md` only when the user asks; the plan is updated at the sprint
+meeting (`docs/sprint-cycle.md`). When a task is done, remind the user to update its
+issue status on the project board.
+
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
    `backend/src/clients/`, `frontend/src/design-system/components/`,
