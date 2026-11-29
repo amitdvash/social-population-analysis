@@ -15,7 +15,7 @@ services:
   # no Redis port.
   redis:
     ports:
-      - "127.0.0.1:${REDIS_PORT}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
 
   # RQ imports a job's code in a fresh process for every job, so with the source mounted
   # the next job runs the edited code without restarting the worker.

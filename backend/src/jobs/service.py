@@ -49,35 +49,26 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
     None is what a duplicate delivery from Redis gets, since the first copy already moved
     the job on.
     """
-    started = JobDAO(session).update_if(
+    job = JobDAO(session).update_if(
         job_id, attempt, JobStatus.QUEUED, {"status": JobStatus.RUNNING, "started_at": func.now()}
     )
     session.commit()
-    if not started:
-        return None
-    job = JobDAO(session).get(job_id)
     if job is not None:
-        logger.info(
-            "Job %s started: project %s, type %s, attempt %s",
-            job.id,
-            job.project_id,
-            job.type,
-            attempt,
-        )
+        log_transition(job, "started")
     return job
 
 
 def mark_succeeded(session: Session, job_id: int, attempt: int) -> None:
     """Move a running job to succeeded, if it is still running at this attempt."""
-    succeeded = JobDAO(session).update_if(
+    job = JobDAO(session).update_if(
         job_id,
         attempt,
         JobStatus.RUNNING,
         {"status": JobStatus.SUCCEEDED, "finished_at": func.now()},
     )
     session.commit()
-    if succeeded:
-        logger.info("Job %s succeeded, attempt %s", job_id, attempt)
+    if job is not None:
+        log_transition(job, "succeeded")
 
 
 def mark_failed(
@@ -89,7 +80,7 @@ def mark_failed(
     error_message: str,
 ) -> None:
     """Move a job to failed with an error safe to show users, if it is still at from_status."""
-    failed = JobDAO(session).update_if(
+    job = JobDAO(session).update_if(
         job_id,
         attempt,
         from_status,
@@ -101,8 +92,8 @@ def mark_failed(
         },
     )
     session.commit()
-    if failed:
-        logger.info("Job %s failed with %s, attempt %s", job_id, error_code, attempt)
+    if job is not None:
+        log_transition(job, f"failed with {error_code}")
 
 
 def record_progress(
@@ -113,3 +104,14 @@ def record_progress(
         job_id, attempt, JobStatus.RUNNING, {"progress_done": done, "progress_total": total}
     )
     session.commit()
+
+
+def log_transition(job: Job, event: str) -> None:
+    logger.info(
+        "Job %s %s: project %s, type %s, attempt %s",
+        job.id,
+        event,
+        job.project_id,
+        job.type,
+        job.attempt,
+    )

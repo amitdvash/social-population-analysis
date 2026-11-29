@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 def enqueue(session: Session, access: ProjectAccess, job_type: str, params: BaseModel) -> Job:
     """Record a job as queued and put it on its type's queue, for a worker to run.
 
+    Commits the session, so anything the caller added before is committed with the job.
+
     Raises:
         ValueError: ``job_type`` is not in ``JOB_TYPES``, a programming error.
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed,
@@ -44,11 +46,12 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
         )
         raise QueueUnavailableError() from exc
     logger.info(
-        "Job %s enqueued on %s: project %s, type %s, requested by user %s",
+        "Job %s enqueued on %s: project %s, type %s, attempt %s, requested by user %s",
         job.id,
         config.queue,
         job.project_id,
         job_type,
+        job.attempt,
         access.user.id,
     )
     return job

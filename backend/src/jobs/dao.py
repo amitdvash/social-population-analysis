@@ -22,16 +22,15 @@ class JobDAO(BaseDAO[Job]):
 
     def update_if(
         self, job_id: int, attempt: int, status: JobStatus, values: dict[str, Any]
-    ) -> bool:
+    ) -> Job | None:
         """Set ``values`` only if the job is still at this status and attempt.
 
-        Returns whether a row changed. False means another worker, or a newer attempt,
-        got there first, and the caller must stop.
+        Returns the updated job, or None if no row matched: another worker, or a newer
+        attempt, got there first, and the caller must stop.
         """
-        changed = self.session.scalar(
+        return self.session.scalar(
             update(Job)
             .where(Job.id == job_id, Job.status == status, Job.attempt == attempt)
             .values(values)
-            .returning(Job.id)
+            .returning(Job)
         )
-        return changed is not None

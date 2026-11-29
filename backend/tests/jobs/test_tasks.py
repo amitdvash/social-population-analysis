@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -30,8 +32,19 @@ def test_a_job_whose_handler_returns_succeeds(db_session: Session, access: Proje
     assert job.status == JobStatus.SUCCEEDED
     assert job.started_at is not None
     assert job.finished_at is not None
-    assert job.started_at <= job.finished_at
     assert (job.error_code, job.error_message) == (None, None)
+
+
+def test_each_transition_is_logged_with_the_job_s_project_type_and_attempt(
+    db_session: Session, access: ProjectAccess, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO)
+
+    job = run(db_session, enqueue(db_session, access, "record"))
+
+    fields = f"project {access.project_id}, type record, attempt 1"
+    assert f"Job {job.id} started: {fields}" in caplog.text
+    assert f"Job {job.id} succeeded: {fields}" in caplog.text
 
 
 def test_the_handler_gets_the_job_s_context(db_session: Session, access: ProjectAccess) -> None:

@@ -12,10 +12,21 @@ x-backend: &backend
     REDIS_PORT: "6379"
   volumes:
     - ./data:/app/data
-  depends_on:
+  depends_on: &backend-depends-on
     db:
       condition: service_healthy
     redis:
+      condition: service_healthy
+
+# One worker runs one job from start to end, so each queue has its own workers and a long
+# job on one never delays a job on the other (docs/requirements/jobs.md).
+x-worker: &worker
+  <<: *backend
+  depends_on:
+    <<: *backend-depends-on
+    # Workers never run migrations; api does, before it reports healthy. Queued jobs
+    # survive a deploy in Redis, so without this a worker could run one on the old schema.
+    api:
       condition: service_healthy
 
 services:
@@ -51,25 +62,38 @@ services:
     <<: *backend
     ports:
       - "127.0.0.1:8000:8000"
+    # Passes once uvicorn answers, which is after the migrations it runs first. A fresh
+    # container compiles every module on its first import, and in development reads the
+    # source through the bind mount, so the first start can take over a minute; failures
+    # during start_period do not count, and the first pass ends it.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
 
-  # One worker runs one job from start to end, so each queue has its own workers and a
-  # long job on one never delays a job on the other (docs/requirements/jobs.md).
-  # Workers never run migrations; only api does.
+  # The Redis URL is built from the same REDIS_HOST and REDIS_PORT the API enqueues with.
+  # The replica defaults keep an .env from before the job queues working.
   worker-light:
-    <<: *backend
-    command: uv run --no-sync rq worker --url redis://redis:6379/0 light
+    <<: *worker
+    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 light"]
     deploy:
-      replicas: ${LIGHT_WORKERS}
+      replicas: ${LIGHT_WORKERS:-2}
 
   worker-heavy:
-    <<: *backend
-    command: uv run --no-sync rq worker --url redis://redis:6379/0 heavy
+    <<: *worker
+    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 heavy"]
     environment:
       <<: *backend-environment
       # Leaves cores for the API, the database and the light workers.
       OMP_NUM_THREADS: "6"
     deploy:
-      replicas: ${HEAVY_WORKERS}
+      replicas: ${HEAVY_WORKERS:-1}
 
 volumes:
   postgres_data:
