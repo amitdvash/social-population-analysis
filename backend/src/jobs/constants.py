@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 
 JOB_TYPE_MAX_LENGTH = 50
@@ -10,6 +11,19 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+    INTERRUPTED = "interrupted"
+
+
+ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
+
+HEARTBEAT_INTERVAL = timedelta(seconds=30)
+# A running job with no heartbeat for this long has lost its worker and is interrupted.
+STALE_AFTER = timedelta(minutes=15)
+# A worker that has not written a heartbeat for this long stops before its next batch, well
+# before STALE_AFTER lets someone resume the job (ADR 0003: one writer per run directory).
+STOP_WITHOUT_HEARTBEAT_AFTER = timedelta(minutes=5)
+# A queued job this old was most likely never put on the queue, so it may be resumed.
+RESUMABLE_QUEUED_AFTER = timedelta(hours=1)
 
 
 class JobQueue(StrEnum):

@@ -1,9 +1,14 @@
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 
 from src.accounts.models import User
-from src.jobs.constants import JobStatus
+from src.jobs.constants import (
+    ACTIVE_JOB_STATUSES,
+    RESUMABLE_QUEUED_AFTER,
+    STALE_AFTER,
+    JobStatus,
+)
 from src.jobs.models import Job
 from src.shared.dao import BaseDAO
 
@@ -27,7 +32,7 @@ class JobDAO(BaseDAO[Job]):
             .select_from(Job)
             .where(
                 Job.requested_by == user_id,
-                Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]),
+                Job.status.in_(ACTIVE_JOB_STATUSES),
             )
         ).scalar_one()
 
@@ -43,5 +48,51 @@ class JobDAO(BaseDAO[Job]):
             update(Job)
             .where(Job.id == job_id, Job.status == status, Job.attempt == attempt)
             .values(values)
+            .returning(Job)
+        )
+
+    def interrupt_stale(self, user_id: int | None = None) -> list[Job]:
+        """Mark running jobs with no heartbeat for STALE_AFTER as interrupted and return them.
+
+        Args:
+            user_id: Only this user's jobs; every user's if None.
+        """
+        statement = (
+            update(Job)
+            .where(Job.status == JobStatus.RUNNING, Job.heartbeat_at < func.now() - STALE_AFTER)
+            .values(status=JobStatus.INTERRUPTED)
+            .returning(Job)
+        )
+        if user_id is not None:
+            statement = statement.where(Job.requested_by == user_id)
+        return list(self.session.scalars(statement))
+
+    def requeue_if_resumable(self, job_id: int, attempt: int) -> Job | None:
+        """Move the job back to queued at the next attempt, if it is resumable at this attempt.
+
+        Resumable: interrupted, failed, or queued for over RESUMABLE_QUEUED_AFTER. Returns
+        the updated job, or None if it is not resumable or another request moved it first.
+        """
+        return self.session.scalar(
+            update(Job)
+            .where(
+                Job.id == job_id,
+                Job.attempt == attempt,
+                or_(
+                    Job.status.in_([JobStatus.INTERRUPTED, JobStatus.FAILED]),
+                    and_(
+                        Job.status == JobStatus.QUEUED,
+                        Job.queued_at < func.now() - RESUMABLE_QUEUED_AFTER,
+                    ),
+                ),
+            )
+            .values(
+                status=JobStatus.QUEUED,
+                attempt=Job.attempt + 1,
+                error_code=None,
+                error_message=None,
+                finished_at=None,
+                queued_at=func.now(),
+            )
             .returning(Job)
         )

@@ -15,5 +15,8 @@ class JobContext(BaseModel):
     params: dict[str, Any]
     # The ParquetResultStore directory; the same on every attempt, so a resume finds it.
     run_dir: Path
-    # report_progress(done, total): batches finished, and the total once known.
+    # report_progress(done, total): batches finished, and the total once known. Handlers
+    # call it after every batch, by passing it to run_pipeline as on_batch_done. It raises
+    # JobSupersededError, which they must not catch, when this worker may no longer write
+    # results, so a fenced worker stops before its next batch.
     report_progress: Callable[[int, int | None], None]
