@@ -1,6 +1,6 @@
 ---
 name: review-requirements
-description: Review a requirements document or ADR pull request as Amit's Code Review Agent - purpose, completeness, consistency, simplicity, clarity - and post the findings as inline review comments.
+description: Review a requirements document or ADR pull request as an independent review agent - purpose, completeness, consistency, simplicity, clarity - and post the findings as inline review comments.
 ---
 
 # Requirements review
@@ -41,8 +41,8 @@ before you report it; never report a guess. If the user names a PR, review that 
 - Put each finding as an inline review comment on the exact lines of the document it is
   about (a single line or a range). Use a general comment only for findings that have no
   line, such as a missing section.
-- Start every comment, inline or general, with `Amit's Code Review Agent:` so readers know
-  who wrote it, since all agents post from the same GitHub account.
+- Start every comment, inline or general, with `Review agent:`, so readers can tell an
+  agent's comment from a person's. If the user gives another signature, use theirs.
 - In each comment: what is wrong, why it matters, and a concrete suggestion. Mark it
   **blocking** or **non-blocking**.
 - Finish with one summary review comment: the verdict (ready / needs changes), the purpose

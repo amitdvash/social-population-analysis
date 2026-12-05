@@ -1,6 +1,6 @@
 ---
 name: review-code
-description: Review a code pull request as Amit's Code Review Agent - purpose, correctness and tests, maintainability, scale, operations - and post the findings as inline review comments.
+description: Review a code pull request as an independent review agent - purpose, correctness and tests, maintainability, scale, operations - and post the findings as inline review comments.
 ---
 
 # Code review
@@ -52,8 +52,8 @@ you report it; never report a guess. If the user names a PR, review that PR.
 - Put each finding as an inline review comment on the exact lines it is about (a single
   line or a range, for example lines 3 to 6). Use a general comment only for findings that
   have no line, such as a missing test file or a missing doc.
-- Start every comment, inline or general, with `Amit's Code Review Agent:` so readers know
-  who wrote it, since all agents post from the same GitHub account.
+- Start every comment, inline or general, with `Review agent:`, so readers can tell an
+  agent's comment from a person's. If the user gives another signature, use theirs.
 - In each comment: what is wrong, why it matters, and a concrete fix. Mark it **blocking**
   or **non-blocking**.
 - Finish with one summary review comment: the verdict (ready / needs changes), the purpose
