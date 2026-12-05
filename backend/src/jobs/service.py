@@ -4,10 +4,12 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from src.accounts.dao import UserDAO
 from src.accounts.models import User
+from src.config import settings
 from src.jobs.constants import JobStatus
 from src.jobs.dao import JobDAO
-from src.jobs.exceptions import JobNotFoundError
+from src.jobs.exceptions import ActiveJobLimitError, JobNotFoundError
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 
@@ -17,7 +19,17 @@ logger = logging.getLogger(__name__)
 def create_job(
     session: Session, access: ProjectAccess, job_type: str, params: dict[str, Any]
 ) -> Job:
-    """Record a new job as queued, at attempt 1, and commit."""
+    """Record a new job as queued, at attempt 1, and commit.
+
+    Raises:
+        ActiveJobLimitError: the user already has ``max_active_jobs_per_user`` jobs queued
+            or running, in any project.
+    """
+    # The count and the insert run with the user's row locked. Without the lock, two
+    # requests at once could both count one job below the limit and both insert.
+    UserDAO(session).get_for_update(access.user.id)
+    if JobDAO(session).count_active_for_user(access.user.id) >= settings.max_active_jobs_per_user:
+        raise ActiveJobLimitError(settings.max_active_jobs_per_user)
     job = JobDAO(session).create(
         Job(
             project_id=access.project_id,

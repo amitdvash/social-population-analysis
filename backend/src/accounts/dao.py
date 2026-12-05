@@ -12,6 +12,17 @@ class UserDAO(BaseDAO[User]):
         """Return the user with this email; pass it already lowercased."""
         return self.session.scalar(select(User).where(User.email == email))
 
+    def get_for_update(self, user_id: int) -> User | None:
+        """Return the user and lock their row against other locks until the transaction ends.
+
+        FOR NO KEY UPDATE, not FOR UPDATE: inserting a row with a foreign key to the user
+        (a job, a membership) takes FOR KEY SHARE on it, which FOR UPDATE would block, and
+        with the project lock held elsewhere two requests could deadlock.
+        """
+        return self.session.scalar(
+            select(User).where(User.id == user_id).with_for_update(key_share=True)
+        )
+
     def replace_password(self, user: User, password_hash: str) -> None:
         """Store a new password hash, clear ``must_change_password`` and bump the token version.
 

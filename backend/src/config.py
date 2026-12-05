@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
 
+    # Jobs one user may have queued or running at once, so one person's long runs cannot
+    # take every light worker.
+    max_active_jobs_per_user: int = Field(default=2, ge=1)
+
     @model_validator(mode="after")
     def reject_development_values_in_production(self) -> Self:
         if self.environment is not Environment.PRODUCTION:
