@@ -1,0 +1,75 @@
+# Adds every new issue to the team's project board, in the iteration that is running today.
+# Runs on GitHub, so it works for everyone, including agents that cannot reach the
+# Projects API themselves. Projects v2 is GraphQL only, and the board is owned by a user,
+# so this needs a classic personal access token with the `project` and `repo` scopes,
+# stored as the PROJECT_TOKEN secret. The default GITHUB_TOKEN cannot write to it.
+name: project board
+
+on:
+  issues:
+    types: [opened]
+  # Run it by hand to add an issue that was opened before this workflow existed.
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Issue number to add
+        required: true
+
+permissions: {}
+
+jobs:
+  add-to-board:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      BOARD_OWNER: amitdvash
+      BOARD_TITLE: Social Analysis tasks dashboard
+      ITERATION_FIELD: Iteration
+    steps:
+      - name: Add the issue in the current iteration
+        env:
+          EVENT_ISSUE_ID: ${{ github.event.issue.node_id }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$INPUT_ISSUE_NUMBER" ]; then
+            issue_id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$INPUT_ISSUE_NUMBER" --jq .node_id)
+          else
+            issue_id="$EVENT_ISSUE_ID"
+          fi
+
+          project_id=$(gh api graphql \
+            -f query='query($login: String!) { user(login: $login) { projectsV2(first: 50) { nodes { id title } } } }' \
+            -f login="$BOARD_OWNER" \
+            | jq -r --arg title "$BOARD_TITLE" '.data.user.projectsV2.nodes[] | select(.title == $title) | .id')
+          if [ -z "$project_id" ]; then
+            echo "::error::No project named '$BOARD_TITLE' for $BOARD_OWNER"
+            exit 1
+          fi
+
+          item_id=$(gh api graphql \
+            -f query='mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) { item { id } } }' \
+            -f project="$project_id" -f content="$issue_id" \
+            --jq .data.addProjectV2ItemById.item.id)
+
+          # The iteration whose dates include today, if any.
+          read -r field_id iteration_id < <(gh api graphql \
+            -f query='query($project: ID!, $field: String!) { node(id: $project) { ... on ProjectV2 { field(name: $field) { ... on ProjectV2IterationField { id configuration { iterations { id startDate duration } } } } } } }' \
+            -f project="$project_id" -f field="$ITERATION_FIELD" \
+            | jq -r '.data.node.field as $f
+                | [$f.configuration.iterations[]
+                   | (.startDate | strptime("%Y-%m-%d") | mktime) as $start
+                   | select($start <= now and now < $start + .duration * 86400)]
+                | "\($f.id) \(.[0].id // "")"')
+
+          if [ -z "$iteration_id" ]; then
+            echo "::warning::Added to the board, but no iteration covers today; set it by hand."
+            exit 0
+          fi
+
+          gh api graphql \
+            -f query='mutation($project: ID!, $item: ID!, $field: ID!, $iteration: String!) { updateProjectV2ItemFieldValue(input: {projectId: $project, itemId: $item, fieldId: $field, value: {iterationId: $iteration}}) { projectV2Item { id } } }' \
+            -f project="$project_id" -f item="$item_id" -f field="$field_id" -f iteration="$iteration_id" \
+            > /dev/null
+          echo "Added to '$BOARD_TITLE' in the current iteration."
