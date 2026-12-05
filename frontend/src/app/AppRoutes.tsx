@@ -1,15 +1,79 @@
 import Button from "@mui/material/Button";
-import { lazy, Suspense } from "react";
-import { Link, Navigate, Outlet, Route, Routes } from "react-router";
+import { lazy, Suspense, type ComponentType } from "react";
+import { Link, Route, Routes } from "react-router";
 
-import { AppShell, LoadingState, PageHeader, type NavItem } from "../design-system";
+import { LoadingState, PageHeader } from "../design-system";
+import { GlobalLayout, ProjectLayout } from "./layouts";
 
 // The DataGrid only loads on pages that use it, so every page is a lazy route.
-const DatasetsPage = lazy(() =>
-  import("../features/datasets/pages/DatasetsPage").then((module) => ({
-    default: module.DatasetsPage,
-  })),
+function lazyPage<Name extends string>(
+  load: () => Promise<Record<Name, ComponentType>>,
+  name: Name,
+) {
+  return lazy(() => load().then((module) => ({ default: module[name] })));
+}
+
+const LoginPage = lazyPage(() => import("../features/accounts/pages/LoginPage"), "LoginPage");
+const ProjectsPage = lazyPage(
+  () => import("../features/projects/pages/ProjectsPage"),
+  "ProjectsPage",
 );
+const ProjectOverviewPage = lazyPage(
+  () => import("../features/projects/pages/ProjectOverviewPage"),
+  "ProjectOverviewPage",
+);
+const MembersPage = lazyPage(() => import("../features/projects/pages/MembersPage"), "MembersPage");
+const DatasetsPage = lazyPage(
+  () => import("../features/datasets/pages/DatasetsPage"),
+  "DatasetsPage",
+);
+
+const UploadDatasetPage = lazyPage(
+  () => import("../features/datasets/pages/UploadDatasetPage"),
+  "UploadDatasetPage",
+);
+const RunsPage = lazyPage(() => import("../features/jobs/pages/RunsPage"), "RunsPage");
+const RunDetailPage = lazyPage(
+  () => import("../features/jobs/pages/RunDetailPage"),
+  "RunDetailPage",
+);
+
+const QuestionnaireRunsPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireRunsPage"),
+  "QuestionnaireRunsPage",
+);
+const RunQuestionnairePage = lazyPage(
+  () => import("../features/questionnaires/pages/RunQuestionnairePage"),
+  "RunQuestionnairePage",
+);
+const QuestionnaireResultsPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireResultsPage"),
+  "QuestionnaireResultsPage",
+);
+const QuestionnaireLibraryPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireLibraryPage"),
+  "QuestionnaireLibraryPage",
+);
+const AddQuestionnairePage = lazyPage(
+  () => import("../features/questionnaires/pages/AddQuestionnairePage"),
+  "AddQuestionnairePage",
+);
+
+const EmotionsPage = lazyPage(
+  () => import("../features/emotions/pages/EmotionsPage"),
+  "EmotionsPage",
+);
+const TopicsPage = lazyPage(() => import("../features/topics/pages/TopicsPage"), "TopicsPage");
+const RunTopicModelingPage = lazyPage(
+  () => import("../features/topics/pages/RunTopicModelingPage"),
+  "RunTopicModelingPage",
+);
+
+const SettingsPage = lazyPage(
+  () => import("../features/accounts/pages/SettingsPage"),
+  "SettingsPage",
+);
+const UsersPage = lazyPage(() => import("../features/accounts/pages/UsersPage"), "UsersPage");
 
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
@@ -17,27 +81,14 @@ const KitPage = import.meta.env.DEV
   ? lazy(() => import("./kit/KitPage").then((module) => ({ default: module.KitPage })))
   : null;
 
-// One entry per project page. Add yours here when its page exists.
-const PROJECT_NAV: NavItem[] = [{ label: "Datasets", to: "/datasets" }];
-
-function ProjectLayout() {
-  return (
-    <AppShell navItems={PROJECT_NAV}>
-      <Suspense fallback={<LoadingState variant="table" />}>
-        <Outlet />
-      </Suspense>
-    </AppShell>
-  );
-}
-
 function NotFound() {
   return (
     <PageHeader
       title="Page not found"
       description="This page doesn't exist, or hasn't been built yet."
       action={
-        <Button variant="outlined" component={Link} to="/datasets">
-          Back to Datasets
+        <Button variant="outlined" component={Link} to="/">
+          Back to Projects
         </Button>
       }
     />
@@ -57,9 +108,35 @@ export function AppRoutes() {
           }
         />
       )}
-      <Route element={<ProjectLayout />}>
-        <Route index element={<Navigate to="/datasets" replace />} />
+      <Route
+        path="login"
+        element={
+          <Suspense fallback={<LoadingState />}>
+            <LoginPage />
+          </Suspense>
+        }
+      />
+      <Route path="projects/:projectId" element={<ProjectLayout />}>
+        <Route index element={<ProjectOverviewPage />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="datasets/upload" element={<UploadDatasetPage />} />
+        <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
+        <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
+        <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
+        <Route path="emotions" element={<EmotionsPage />} />
+        <Route path="topics" element={<TopicsPage />} />
+        <Route path="topics/new" element={<RunTopicModelingPage />} />
+        <Route path="runs" element={<RunsPage />} />
+        <Route path="runs/:runId" element={<RunDetailPage />} />
+        <Route path="members" element={<MembersPage />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+      <Route element={<GlobalLayout />}>
+        <Route index element={<ProjectsPage />} />
+        <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
+        <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="admin" element={<UsersPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

@@ -2,7 +2,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
@@ -125,4 +125,21 @@ test("a late response from an earlier load doesn't replace the current one", asy
 
   expect(screen.getByRole("gridcell", { name: "pandora_v1" })).toBeTruthy();
   expect(screen.queryByText("No datasets yet")).toBeNull();
+});
+
+test("Upload dataset opens the upload wizard", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  render(
+    <ThemeProvider theme={theme}>
+      <MemoryRouter initialEntries={["/projects/1/datasets"]}>
+        <Routes>
+          <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+
+  expect(screen.getByRole("link", { name: "Upload dataset" }).getAttribute("href")).toBe(
+    "/projects/1/datasets/upload",
+  );
 });

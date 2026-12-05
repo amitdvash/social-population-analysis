@@ -311,6 +311,27 @@ export const theme = createTheme({
       defaultProps: { disableRipple: true },
       styleOverrides: { root: { padding: 0 } },
     },
+    // The kit's Tabs: Body text, the current tab in Body strong over a 2 px accent line.
+    MuiTabs: {
+      styleOverrides: {
+        root: { minHeight: "auto", borderBottom: `1px solid ${tokens.color.surfaceSecondary}` },
+        indicator: { backgroundColor: tokens.color.accent, height: 2 },
+      },
+    },
+    MuiTab: {
+      defaultProps: { disableRipple: true },
+      styleOverrides: {
+        root: ({ theme }) => ({
+          ...theme.typography.body,
+          minHeight: "auto",
+          minWidth: 0,
+          padding: `${tokens.space.sm} ${tokens.space.md}`,
+          textTransform: "none",
+          color: tokens.color.heading,
+          "&.Mui-selected": { ...theme.typography.bodyStrong, color: tokens.color.heading },
+        }),
+      },
+    },
     MuiTypography: {
       defaultProps: {
         variantMapping: {
