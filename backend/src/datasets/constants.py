@@ -10,3 +10,10 @@ class RejectionReason(StrEnum):
     DUPLICATE_ID = "duplicate_id"
     MISSING_POST_ID = "missing_post_id"
     MISSING_AUTHOR_ID = "missing_author_id"
+
+
+DATASET_NAME_MAX_LENGTH = 100
+
+# Per file, as the upload screen promises ("CSV, up to 5 GB"). nginx allows twice this
+# per request, for the two files (infra/nginx/default.conf).
+MAX_UPLOAD_FILE_BYTES = 5 * 1024**3
