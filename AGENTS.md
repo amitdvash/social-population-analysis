@@ -83,6 +83,13 @@ as a source to copy.
   limit (migrations and cross-cutting changes can be larger).
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
 - Before opening a pull request, run `/code-review` on the change.
+- A pull request description is short, about 25 lines at most, and describes behavior,
+  not code (the diff shows the code):
+  - What and why, in one to three sentences, and `Closes #N`.
+  - Changes: a few bullets, one line each.
+  - Decisions for the reviewer: only the non-obvious ones, one line each.
+  - Tested: what you ran and any manual check, in one or two lines.
+  - Deploy: the steps the server needs (migration, new env var, nginx restart), or "none".
 - A requested review of someone's PR follows `.claude/skills/review-code` (code) or
   `.claude/skills/review-requirements` (requirements and ADRs).
 - An AI agent that posts a PR comment or review reply starts it with its role, for
