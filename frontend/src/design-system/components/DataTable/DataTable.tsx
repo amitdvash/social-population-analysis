@@ -10,13 +10,22 @@ const PAGE_SIZE = 25;
 export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId" | "onRowClick"> & {
   /** For a short summary table, e.g. on an overview: no page footer. */
   hideFooter?: boolean;
+  /** Taller rows for cells with a progress bar or a button; 37 px by default. */
+  rowHeight?: number;
 };
 
 /**
  * The kit's table: Label header, 37 px rows, sorting and 25-row pages.
  * Empty, loading and error states are the page's job, not the table's.
  */
-export function DataTable({ rows, columns, getRowId, onRowClick, hideFooter }: DataTableProps) {
+export function DataTable({
+  rows,
+  columns,
+  getRowId,
+  onRowClick,
+  hideFooter,
+  rowHeight = ROW_HEIGHT,
+}: DataTableProps) {
   return (
     <DataGrid
       rows={rows}
@@ -25,7 +34,7 @@ export function DataTable({ rows, columns, getRowId, onRowClick, hideFooter }: D
       onRowClick={onRowClick}
       hideFooter={hideFooter}
       autoHeight
-      rowHeight={ROW_HEIGHT}
+      rowHeight={rowHeight}
       columnHeaderHeight={ROW_HEIGHT}
       initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
       pageSizeOptions={[PAGE_SIZE]}

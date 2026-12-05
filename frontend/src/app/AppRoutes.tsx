@@ -28,6 +28,12 @@ const DatasetsPage = lazyPage(
   "DatasetsPage",
 );
 
+const RunsPage = lazyPage(() => import("../features/jobs/pages/RunsPage"), "RunsPage");
+const RunDetailPage = lazyPage(
+  () => import("../features/jobs/pages/RunDetailPage"),
+  "RunDetailPage",
+);
+
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
 const KitPage = import.meta.env.DEV
@@ -72,6 +78,8 @@ export function AppRoutes() {
       <Route path="projects/:projectId" element={<ProjectLayout />}>
         <Route index element={<ProjectOverviewPage />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="runs" element={<RunsPage />} />
+        <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="members" element={<MembersPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>

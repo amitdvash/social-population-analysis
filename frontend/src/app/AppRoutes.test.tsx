@@ -82,3 +82,10 @@ test("a page that doesn't exist says so, inside the shell, with a way back", asy
   const main = screen.getByRole("navigation", { name: "Main" });
   expect(within(main).getByRole("link", { name: "Projects" })).toBeTruthy();
 });
+
+test("the Runs menu item counts the project's active runs", async () => {
+  renderAt("/projects/1");
+
+  const runs = await screen.findByRole("link", { name: "Runs 2" });
+  expect(runs.getAttribute("href")).toBe("/projects/1/runs");
+});
