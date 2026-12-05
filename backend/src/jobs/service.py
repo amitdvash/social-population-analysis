@@ -65,16 +65,18 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
-        ActiveJobLimitError: the resuming user already has the most active jobs allowed.
+        ActiveJobLimitError: the user who started the job already has the most active
+            jobs allowed.
         JobNotResumableError: the job is in any other state.
     """
     interrupt_stale_jobs(session)
-    # The same lock as create_job, so resuming cannot get around the limit.
-    UserDAO(session).get_for_update(access.user.id)
     job, requester = _find_job(session, access.project_id, job_id)
+    # The job counts toward the user who started it, so their limit applies, under the same
+    # lock as create_job. A change to the job after this read fails the attempt condition.
+    UserDAO(session).get_for_update(job.requested_by)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
-        _check_active_job_limit(session, access.user.id)
+        _check_active_job_limit(session, job.requested_by)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
     if resumed is None:
         raise JobNotResumableError()

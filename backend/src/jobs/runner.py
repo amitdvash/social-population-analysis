@@ -54,7 +54,8 @@ def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, U
 
     Raises:
         JobNotFoundError: no such job in this project.
-        ActiveJobLimitError: the resuming user already has the most active jobs allowed.
+        ActiveJobLimitError: the user who started the job already has the most active
+            jobs allowed.
         JobNotResumableError: the job is not interrupted, failed or long queued.
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
     """

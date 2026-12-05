@@ -95,8 +95,9 @@ hour ago
 **When** I try to resume it
 **Then** I get `409`.
 
-**Given** I already have 2 jobs `queued` or `running`
-**When** I resume an `interrupted` or `failed` job, mine or another member's
+**Given** the member who started an `interrupted` or `failed` job already has 2 jobs
+`queued` or `running`
+**When** I resume that job, whether I started it or not
 **Then** I get `409` `active_job_limit_reached`, the same as starting a new job.
 
 ## Statuses and transitions
@@ -150,8 +151,9 @@ heartbeat matches no row (below).
 ### How a job is resumed (#67)
 
 `POST .../resume` first runs the stale check, so a `running` job whose worker died is
-resumable. It takes the same user lock as `enqueue` (on the user who resumes) and, for a
-job not already `queued`, checks that user's active-job limit. Then one conditional
+resumable. The limit is checked for the user who started the job, since the job counts
+toward them: resume takes the same lock as `enqueue` on that user's row and, for a job not
+already `queued`, checks their active-job limit. Then one conditional
 `UPDATE` accepts `interrupted`, `failed`, or `queued` with `queued_at` older than an hour,
 sets `status = 'queued'`, adds 1 to `attempt`, clears `error` and `finished_at`, sets
 `queued_at = now()`, and the job is enqueued again. `requested_by` does not change. The handler opens `ParquetResultStore` on the same run
@@ -326,7 +328,7 @@ erDiagram
 | The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
 | Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
 | Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
-| Resume while the resuming user has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
+| Resume while the user who started the job has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
 
 ## Permissions

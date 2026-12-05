@@ -16,6 +16,7 @@ from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.exceptions import ActiveJobLimitError, JobNotResumableError, QueueUnavailableError
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
+from src.projects.constants import ProjectRole
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
@@ -169,20 +170,43 @@ def test_resuming_over_the_active_job_limit_is_refused(
     assert (job.status, job.attempt) == (JobStatus.FAILED, 1)
 
 
-def test_the_limit_counts_the_resuming_user_s_jobs(
-    db_session: Session, access: ProjectAccess, project: Project
-) -> None:
-    job = failed_job(db_session, access)
-    enqueue(db_session, access)
-    enqueue(db_session, access)
+@pytest.fixture
+def colleague_access(db_session: Session, project: Project) -> ProjectAccess:
     colleague = make_user(db_session, email="colleague@lab.example")
     add_to_project(db_session, project, colleague)
-    colleague_access = ProjectAccess(project_id=project.id, user=colleague, role=access.role)
+    return ProjectAccess(project_id=project.id, user=colleague, role=ProjectRole.MEMBER)
+
+
+def test_resuming_another_member_s_job_is_refused_when_they_are_at_the_limit(
+    db_session: Session, access: ProjectAccess, colleague_access: ProjectAccess
+) -> None:
+    job = set_state(db_session, enqueue(db_session, access), JobStatus.INTERRUPTED)
+    enqueue(db_session, access)
+    enqueue(db_session, access)
+
+    with pytest.raises(ActiveJobLimitError):
+        runner.resume(db_session, colleague_access, job.id)
+
+    db_session.rollback()
+    db_session.refresh(job)
+    assert (job.status, job.attempt) == (JobStatus.INTERRUPTED, 1)
+
+
+def test_resuming_another_member_s_job_ignores_the_resuming_member_s_own_jobs(
+    db_session: Session, access: ProjectAccess, colleague_access: ProjectAccess
+) -> None:
+    job = set_state(db_session, enqueue(db_session, access), JobStatus.INTERRUPTED)
+    enqueue(db_session, colleague_access)
+    enqueue(db_session, colleague_access)
 
     resumed, requester = runner.resume(db_session, colleague_access, job.id)
 
-    # requested_by stays the user who started the job.
-    assert (resumed.status, requester.id) == (JobStatus.QUEUED, access.user.id)
+    # requested_by stays the user who started the job, whom the job counts toward.
+    assert (resumed.status, resumed.requested_by, requester.id) == (
+        JobStatus.QUEUED,
+        access.user.id,
+        access.user.id,
+    )
 
 
 def test_resuming_with_redis_unreachable_records_the_new_attempt_as_failed(
