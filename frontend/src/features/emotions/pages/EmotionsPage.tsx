@@ -162,7 +162,6 @@ export function EmotionsPage() {
                     label="Compare"
                     value={dataset.comparisons[0] ?? "all"}
                     onChange={() => undefined}
-                    disabled={dataset.comparisons.length < 2}
                     options={
                       dataset.comparisons.length > 0
                         ? dataset.comparisons.map((comparison) => ({

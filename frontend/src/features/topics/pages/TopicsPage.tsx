@@ -41,7 +41,7 @@ function topicColumns(populations: string[]): GridColDef<Topic>[] {
     ...populations.map((population, index): GridColDef<Topic> => ({
       field: population,
       headerName: population,
-      width: 96,
+      width: 110,
       align: "right",
       headerAlign: "right",
       valueGetter: (_value, row) => row.shares[index],
@@ -156,7 +156,6 @@ export function TopicsPage() {
                     label="Compare"
                     value={dataset.comparisons[0] ?? "all"}
                     onChange={() => undefined}
-                    disabled={dataset.comparisons.length < 2}
                     options={
                       dataset.comparisons.length > 0
                         ? dataset.comparisons.map((comparison) => ({

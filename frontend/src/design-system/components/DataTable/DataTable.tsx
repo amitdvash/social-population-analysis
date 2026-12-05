@@ -44,6 +44,8 @@ export function DataTable({
         "--DataGrid-t-color-border-base": tokens.color.surfaceSecondary,
         borderColor: tokens.color.surfaceSecondary,
         borderRadius: tokens.radius.md,
+        // autoHeight already fits the rows; growing would leave empty space in a tall card.
+        flex: "none",
         typography: "body",
         "& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader, & .MuiDataGrid-filler": {
           bgcolor: tokens.color.tableHeader,
