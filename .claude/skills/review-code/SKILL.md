@@ -30,6 +30,7 @@ you report it; never report a guess. If the user names a PR, review that PR.
 - Follows `AGENTS.md` and the area's AGENTS.md: layering (router, service, dao), reuse of
   `shared/` and `clients/`, no duplication.
 - Names say what the code does; comments explain why, only where it is not obvious.
+  Flag each comment that only restates the names or code (non-blocking).
 - Design patterns fit the problem and are not speculative; no unused parameters or flags.
 - Extensibility per the product principles: no special case for one module in shared code
   or shared screens.

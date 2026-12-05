@@ -71,6 +71,8 @@ as a source to copy.
   component inside one.
 - Names explain what the code does. Comments explain why, only when it is not obvious
   (a workaround, a constraint, a non-obvious decision). Never restate the code.
+  The test: if deleting a comment loses nothing that the names and code do not already
+  say, delete it. One comment per decision, not one per line.
 - Never put secrets, API keys or lab data in the repo. Configuration comes from
   environment variables; add new ones to `.env.example`. Real secrets never go in
   `.env.example`; local-development defaults are fine.
