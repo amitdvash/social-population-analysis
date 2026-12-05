@@ -18,6 +18,8 @@ def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings
         "POSTGRES_USER": "alice",
         "POSTGRES_PASSWORD": "p@ss:w/rd#1",
         "POSTGRES_DB": "analysis",
+        "REDIS_HOST": "queue.example",
+        "REDIS_PORT": "6390",
         "JWT_SECRET": "x" * 32,
         "SESSION_COOKIE_SECURE": "true",
         "ENVIRONMENT": "development",
@@ -37,6 +39,12 @@ def test_settings_load_from_environment(monkeypatch: pytest.MonkeyPatch) -> None
     assert url.render_as_string(hide_password=False) == (
         "postgresql+psycopg://alice:p%40ss%3Aw%2Frd%231@db.example:6543/analysis"
     )
+
+
+def test_redis_url_points_at_database_0_of_the_configured_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert load_settings(monkeypatch).redis_url == "redis://queue.example:6390/0"
 
 
 def test_settings_reject_a_jwt_secret_shorter_than_32_characters(

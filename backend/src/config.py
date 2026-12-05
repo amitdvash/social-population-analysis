@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     postgres_password: SecretStr
     postgres_db: str
 
+    redis_host: str
+    redis_port: int
+
     # docker-compose.prod.yml sets production on the api service itself, which overrides
     # .env, so copying .env.example to the server cannot switch the checks below off.
     environment: Environment = Environment.DEVELOPMENT
@@ -68,6 +71,11 @@ class Settings(BaseSettings):
     def duckdb_temp_dir(self) -> Path:
         """Scratch directory for DuckDB's out-of-core spill during large sorts."""
         return self.data_dir / "duckdb_tmp"
+
+    @property
+    def redis_url(self) -> str:
+        """URL of the Redis database that holds the job queues."""
+        return f"redis://{self.redis_host}:{self.redis_port}/0"
 
     @property
     def database_url(self) -> URL:
