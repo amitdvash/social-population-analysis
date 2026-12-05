@@ -87,6 +87,8 @@ as a source to copy.
   `.claude/skills/review-requirements` (requirements and ADRs).
 - An AI agent that posts a PR comment or review reply starts it with its role, for
   example `Review agent:` or `Implementer agent:`, so readers can tell it from a person.
+- A reply to a review comment is one or two lines: `Fixed in <commit>: <what changed>`
+  or `Skipped: <reason>`.
 
 ## Environment check
 Once per session, before the first code edit, run `claude plugin list` and check

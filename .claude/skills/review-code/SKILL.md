@@ -60,5 +60,10 @@ you report it; never report a guess. If the user names a PR, review that PR.
   in one or two sentences, what you ran and its result, and the blocking findings in order
   of severity.
 - Skip formatting nits that ruff handles.
+- Keep it short. An inline comment is at most about five lines: the problem, why it
+  matters, the fix. Point to the file and line instead of retelling the code.
+- The summary is at most about ten lines: verdict, what you ran and the result, and the
+  blocking findings in one line each. List an acceptance criterion only if it is not
+  met; do not restate the ones that are.
 - Post everything as one review (`gh api repos/{owner}/{repo}/pulls/{n}/reviews` with
   `event=COMMENT` and a `comments` array), not as separate issue comments.
