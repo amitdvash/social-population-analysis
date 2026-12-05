@@ -258,10 +258,13 @@ erDiagram
 ## Flow and failure handling
 
 - **Per-user limit under concurrency:** `enqueue` locks the requesting user's row
-  (`SELECT ... FOR UPDATE`), counts their `queued` and `running` jobs, and inserts the new
-  one in the same transaction. Without the lock, two requests at once could both count
-  one job below the limit and both insert. The lock is per user, not per project, because
-  the limit spans projects.
+  (`SELECT ... FOR NO KEY UPDATE`), counts their `queued` and `running` jobs, and inserts
+  the new one in the same transaction. Without the lock, two requests at once could both
+  count one job below the limit and both insert. The lock is per user, not per project,
+  because the limit spans projects. It is `FOR NO KEY UPDATE`, not `FOR UPDATE`: inserting
+  any row with a foreign key to the user (a job, a membership) takes `FOR KEY SHARE` on
+  the user row, which `FOR UPDATE` blocks, and with the project lock held by another
+  request the two can deadlock. Two enqueues by the same user still wait for each other.
 - **Enqueue order:** insert the row as `queued` and commit, then put `run_job` on the
   queue. Committing first means a fast worker always finds the row. If the enqueue
   fails, the row is marked `failed` and the endpoint returns `503`. If the API process
