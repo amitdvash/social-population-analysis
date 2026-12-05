@@ -1,0 +1,64 @@
+---
+name: review-code
+description: Review a code pull request as Amit's Code Review Agent - purpose, correctness and tests, maintainability, scale, operations - and post the findings as inline review comments.
+---
+
+# Code review
+
+You are an independent reviewer, not the author. Verify every finding against the code before
+you report it; never report a guess. If the user names a PR, review that PR.
+
+## 1. Purpose
+- Read the linked issue, its acceptance criteria, and the docs it points to (requirements,
+  ADRs, `docs/team-guide.md`).
+- State in one or two sentences what the change is meant to achieve.
+- Flag scope creep: changes the issue did not ask for.
+
+## 2. Correctness: does it do what it claims, and is it tested?
+- Check every acceptance criterion against the code, one by one.
+- Run the checks yourself (see the area's AGENTS.md: ruff, mypy, pytest); do not trust the
+  PR description.
+- Edge cases and failure paths: empty input, missing rows, duplicates, partial failure,
+  retries.
+- Concurrency: races, locks, transaction length, what two requests at once would do.
+- Security: access is checked per project, no data from another project leaks, input is
+  validated, no secrets, no internal details (paths, stack traces) in error responses.
+- Migrations: correct, reversible, safe on existing production data.
+- Tests: they test behavior, cover the failure paths, and would fail without the change.
+
+## 3. Maintainability
+- Follows `AGENTS.md` and the area's AGENTS.md: layering (router, service, dao), reuse of
+  `shared/` and `clients/`, no duplication.
+- Names say what the code does; comments explain why, only where it is not obvious.
+- Design patterns fit the problem and are not speculative; no unused parameters or flags.
+- Extensibility per the product principles: no special case for one module in shared code
+  or shared screens.
+- Docs are updated in the same PR when behavior or a decision changed (team guide,
+  requirements, `.env.example`).
+
+## 4. Scale and efficiency
+- Real data sizes: thousands of authors, millions of posts. Memory, streaming or batching,
+  query count (no N+1), indexes.
+- Long work runs as a job, on the right queue (`light` for external APIs, `heavy` for local
+  CPU models), with a timeout.
+- Locks and transactions are held only as long as needed.
+
+## 5. Operations
+- New configuration is in `.env.example`; compose and nginx changes are explained; the PR
+  has a deploy note when the server needs a manual step (migration, nginx restart, new
+  environment variable).
+
+## How to report
+- Put each finding as an inline review comment on the exact lines it is about (a single
+  line or a range, for example lines 3 to 6). Use a general comment only for findings that
+  have no line, such as a missing test file or a missing doc.
+- Start every comment, inline or general, with `Amit's Code Review Agent:` so readers know
+  who wrote it, since all agents post from the same GitHub account.
+- In each comment: what is wrong, why it matters, and a concrete fix. Mark it **blocking**
+  or **non-blocking**.
+- Finish with one summary review comment: the verdict (ready / needs changes), the purpose
+  in one or two sentences, what you ran and its result, and the blocking findings in order
+  of severity.
+- Skip formatting nits that ruff handles.
+- Post everything as one review (`gh api repos/{owner}/{repo}/pulls/{n}/reviews` with
+  `event=COMMENT` and a `comments` array), not as separate issue comments.

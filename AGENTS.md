@@ -83,6 +83,11 @@ as a source to copy.
   limit (migrations and cross-cutting changes can be larger).
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
 - Before opening a pull request, run `/code-review` on the change.
+- A requested review of someone's PR follows `.claude/skills/review-code` (code) or
+  `.claude/skills/review-requirements` (requirements and ADRs).
+- Agents post on GitHub from Amit's account, so every PR comment or review reply starts
+  with the agent's role: `Amit's Code Review Agent:`, `Amit's Implementer Agent:` or
+  `Amit's Manager Agent:`.
 
 ## Environment check
 Once per session, before the first code edit, run `claude plugin list` and check
