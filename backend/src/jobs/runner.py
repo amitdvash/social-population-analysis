@@ -4,9 +4,10 @@ from pydantic import BaseModel
 from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 
+from src.accounts.models import User
 from src.clients.redis import get_queue
 from src.jobs import service
-from src.jobs.constants import JOB_TYPES, JobStatus
+from src.jobs.constants import JOB_TYPES, JobStatus, JobTypeConfig
 from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
@@ -33,6 +34,37 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
         raise ValueError(f"Unknown job type {job_type!r}; add it to JOB_TYPES")
     # Committed before enqueueing, so a worker that picks the job up at once finds the row.
     job = service.create_job(session, access, job_type, params.model_dump(mode="json"))
+    _put_on_queue(session, job, config)
+    logger.info(
+        "Job %s enqueued on %s: project %s, type %s, attempt %s, requested by user %s",
+        job.id,
+        config.queue,
+        job.project_id,
+        job_type,
+        job.attempt,
+        access.user.id,
+    )
+    return job
+
+
+def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+    """Move a job back to queued at its next attempt and put it on its type's queue again.
+
+    Returns the job and the user who requested it.
+
+    Raises:
+        JobNotFoundError: no such job in this project.
+        ActiveJobLimitError: the resuming user already has the most active jobs allowed.
+        JobNotResumableError: the job is not interrupted, failed or long queued.
+        QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
+    """
+    job, requester = service.resume_job(session, access, job_id)
+    _put_on_queue(session, job, JOB_TYPES[job.type])
+    return job, requester
+
+
+def _put_on_queue(session: Session, job: Job, config: JobTypeConfig) -> None:
+    """Enqueue ``run_job`` for the job's current attempt; mark the job failed if Redis is down."""
     try:
         get_queue(config.queue).enqueue(
             run_job, job.id, job.attempt, job_timeout=config.timeout_seconds
@@ -48,13 +80,3 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
             QueueUnavailableError.MESSAGE,
         )
         raise QueueUnavailableError() from exc
-    logger.info(
-        "Job %s enqueued on %s: project %s, type %s, attempt %s, requested by user %s",
-        job.id,
-        config.queue,
-        job.project_id,
-        job_type,
-        job.attempt,
-        access.user.id,
-    )
-    return job

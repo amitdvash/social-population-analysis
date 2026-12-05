@@ -1,3 +1,5 @@
+import threading
+
 import fakeredis
 import pytest
 from sqlalchemy.orm import Session
@@ -20,6 +22,10 @@ TEST_JOB_TYPES = {
     "app_error": JobTypeConfig("tests.jobs.handlers.raise_app_error", JobQueue.LIGHT, 60),
     "crash": JobTypeConfig("tests.jobs.handlers.crash", JobQueue.LIGHT, 60),
     "time_out": JobTypeConfig("tests.jobs.handlers.time_out", JobQueue.LIGHT, 60),
+    "wait_for_heartbeat": JobTypeConfig(
+        "tests.jobs.handlers.wait_for_heartbeat", JobQueue.LIGHT, 60
+    ),
+    "write_batches": JobTypeConfig("tests.jobs.handlers.write_batches", JobQueue.LIGHT, 60),
 }
 
 
@@ -29,6 +35,9 @@ def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
     for name, config in TEST_JOB_TYPES.items():
         monkeypatch.setitem(JOB_TYPES, name, config)
     monkeypatch.setattr(handlers, "received", [])
+    monkeypatch.setattr(handlers, "heartbeat_written", threading.Event())
+    monkeypatch.setattr(handlers, "processed_batches", [])
+    monkeypatch.setattr(handlers, "crash_at_batch", None)
 
 
 @pytest.fixture

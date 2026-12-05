@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
 from src.config import settings
-from src.jobs.constants import JobStatus
+from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
-from src.jobs.exceptions import ActiveJobLimitError, JobNotFoundError
+from src.jobs.exceptions import ActiveJobLimitError, JobNotFoundError, JobNotResumableError
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 
@@ -28,8 +28,9 @@ def create_job(
     # The count and the insert run with the user's row locked. Without the lock, two
     # requests at once could both count one job below the limit and both insert.
     UserDAO(session).get_for_update(access.user.id)
-    if JobDAO(session).count_active_for_user(access.user.id) >= settings.max_active_jobs_per_user:
-        raise ActiveJobLimitError(settings.max_active_jobs_per_user)
+    # A job left running by a dead worker must not keep counting toward the limit.
+    interrupted = JobDAO(session).interrupt_stale(access.user.id)
+    _check_active_job_limit(session, access.user.id)
     job = JobDAO(session).create(
         Job(
             project_id=access.project_id,
@@ -40,19 +41,54 @@ def create_job(
         )
     )
     session.commit()
+    for stale in interrupted:
+        log_transition(stale, "interrupted")
     return job
 
 
 def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
-    """Return the job and the user who requested it.
+    """Return the job and the user who requested it, after marking stale jobs interrupted.
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
     """
-    row = JobDAO(session).get_in_project(project_id, job_id)
-    if row is None:
-        raise JobNotFoundError()
-    return row
+    interrupt_stale_jobs(session)
+    return _find_job(session, project_id, job_id)
+
+
+def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+    """Move a job back to queued at its next attempt, commit, and return it and its requester.
+
+    Resumable: interrupted, failed, or queued for over ``RESUMABLE_QUEUED_AFTER`` (never put
+    on the queue). Stale jobs are marked interrupted first, so a job whose worker died is
+    resumable. ``requested_by`` stays the user who started the job.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        ActiveJobLimitError: the resuming user already has the most active jobs allowed.
+        JobNotResumableError: the job is in any other state.
+    """
+    interrupt_stale_jobs(session)
+    # The same lock as create_job, so resuming cannot get around the limit.
+    UserDAO(session).get_for_update(access.user.id)
+    job, requester = _find_job(session, access.project_id, job_id)
+    # A queued job already counts, so resuming it adds no active job.
+    if job.status not in ACTIVE_JOB_STATUSES:
+        _check_active_job_limit(session, access.user.id)
+    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
+    if resumed is None:
+        raise JobNotResumableError()
+    session.commit()
+    log_transition(resumed, "resumed")
+    return resumed, requester
+
+
+def interrupt_stale_jobs(session: Session) -> None:
+    """Mark every running job with no heartbeat for ``STALE_AFTER`` as interrupted, and commit."""
+    interrupted = JobDAO(session).interrupt_stale()
+    session.commit()
+    for job in interrupted:
+        log_transition(job, "interrupted")
 
 
 def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
@@ -62,7 +98,11 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
     the job on.
     """
     job = JobDAO(session).update_if(
-        job_id, attempt, JobStatus.QUEUED, {"status": JobStatus.RUNNING, "started_at": func.now()}
+        job_id,
+        attempt,
+        JobStatus.QUEUED,
+        # The first heartbeat, so a worker that dies before its thread writes one is caught.
+        {"status": JobStatus.RUNNING, "started_at": func.now(), "heartbeat_at": func.now()},
     )
     session.commit()
     if job is not None:
@@ -118,6 +158,15 @@ def record_progress(
     session.commit()
 
 
+def record_heartbeat(session: Session, job_id: int, attempt: int) -> bool:
+    """Store that the worker is alive; False if the job is no longer running at this attempt."""
+    job = JobDAO(session).update_if(
+        job_id, attempt, JobStatus.RUNNING, {"heartbeat_at": func.now()}
+    )
+    session.commit()
+    return job is not None
+
+
 def log_transition(job: Job, event: str) -> None:
     logger.info(
         "Job %s %s: project %s, type %s, attempt %s",
@@ -127,3 +176,15 @@ def log_transition(job: Job, event: str) -> None:
         job.type,
         job.attempt,
     )
+
+
+def _find_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
+    row = JobDAO(session).get_in_project(project_id, job_id)
+    if row is None:
+        raise JobNotFoundError()
+    return row
+
+
+def _check_active_job_limit(session: Session, user_id: int) -> None:
+    if JobDAO(session).count_active_for_user(user_id) >= settings.max_active_jobs_per_user:
+        raise ActiveJobLimitError(settings.max_active_jobs_per_user)

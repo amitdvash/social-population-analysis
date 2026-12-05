@@ -1,12 +1,30 @@
 """Job handlers for tests; the ``job_types`` fixture registers them by import path."""
 
+import threading
+
+import pyarrow as pa
 from rq.timeouts import JobTimeoutException
 
 from src.exceptions import AppError
 from src.jobs.types import JobContext
+from src.shared.pipeline import run_pipeline
+from src.shared.result_store import ParquetResultStore
+from src.shared.types import Batch, BatchResult, RunMetadata
 
 # Every context record_context was called with; the job_types fixture empties it.
 received: list[JobContext] = []
+
+# Set by a test once the heartbeat thread has written; the job_types fixture replaces it.
+heartbeat_written = threading.Event()
+
+# Batch indexes write_batches processed, across runs; the job_types fixture empties it.
+processed_batches: list[int] = []
+# write_batches crashes on this batch if set; the job_types fixture clears it.
+crash_at_batch: int | None = None
+BATCH_COUNT = 3
+BATCHES_METADATA = RunMetadata(
+    dataset_id="dataset-7", batch_unit="POST", batch_size=1, processor_id="test-v1"
+)
 
 INTERNAL_DETAIL = "connection to /srv/secret/path refused"
 
@@ -36,3 +54,26 @@ def crash(context: JobContext) -> None:
 def time_out(context: JobContext) -> None:
     # What RQ raises inside the job when job_timeout passes.
     raise JobTimeoutException("Task exceeded maximum timeout value (60 seconds)")
+
+
+def wait_for_heartbeat(context: JobContext) -> None:
+    """Report progress once the heartbeat thread has written, as after a batch."""
+    if not heartbeat_written.wait(timeout=10):
+        raise AssertionError("The heartbeat thread never wrote.")
+    context.report_progress(1, None)
+    received.append(context)
+
+
+def write_batches(context: JobContext) -> None:
+    """Write BATCH_COUNT one-row batches through run_pipeline, resuming in run_dir."""
+
+    def process(batch: Batch) -> BatchResult:
+        if batch.index == crash_at_batch:
+            raise RuntimeError(INTERNAL_DETAIL)
+        processed_batches.append(batch.index)
+        return BatchResult(index=batch.index, table=batch.table)
+
+    batches = (Batch(index=i, table=pa.table({"post_id": [str(i)]})) for i in range(BATCH_COUNT))
+    store = ParquetResultStore(context.run_dir, BATCHES_METADATA)
+    summary = run_pipeline(batches, process, store)
+    context.report_progress(summary.processed + summary.skipped, BATCH_COUNT)

@@ -90,9 +90,14 @@ timestamps.
 batches that already have a result file are skipped (ADR 0003). Progress continues from
 where it stopped.
 
-**Given** a job is `queued`, `running` or `succeeded`
+**Given** a job is `running` with a recent heartbeat, `succeeded`, or `queued` less than an
+hour ago
 **When** I try to resume it
 **Then** I get `409`.
+
+**Given** I already have 2 jobs `queued` or `running`
+**When** I resume an `interrupted` or `failed` job, mine or another member's
+**Then** I get `409` `active_job_limit_reached`, the same as starting a new job.
 
 ## Statuses and transitions
 
@@ -101,6 +106,7 @@ stateDiagram-v2
     [*] --> queued: enqueue
     queued --> running: worker picks it up
     queued --> failed: Redis unreachable on enqueue
+    queued --> queued: resume, if queued over an hour ago
     running --> succeeded: handler returns
     running --> failed: handler raises, or job_timeout
     running --> interrupted: no heartbeat for 15 min
@@ -116,28 +122,39 @@ already `running` and exits without doing anything.
 
 `attempt` starts at 1 and goes up by one on every resume. The worker gets the attempt
 number with the job. A worker from an earlier attempt that is somehow still alive cannot
-move the job to `succeeded` or `failed`, and stops at its next heartbeat (below).
+move the job to `succeeded` or `failed`, and stops before its next batch once its
+heartbeat matches no row (below).
 
 ### What marks a job `interrupted` (#67)
 
 - While a job runs, the worker writes `heartbeat_at = now()` every 30 seconds from a
-  background thread, with the same `attempt` condition.
+  background thread with its own database session, with the same `attempt` and
+  `status = 'running'` condition. Moving the job to `running` writes the first one, so a
+  worker that dies before its first beat is still caught.
 - A `running` job whose `heartbeat_at` is older than 15 minutes is marked `interrupted`.
   The check is one `UPDATE` that runs before every read of a job (the status endpoint
-  and, later, the job list), and when a worker starts. No scheduler process is needed:
-  the status only matters when someone looks at it, and a worker that starts picks up
-  any crash before it.
+  and, later, the job list), before a resume, at the start of every run (`run_job`), and
+  in `enqueue` for the requesting user's jobs, under the user lock and before counting
+  them against the limit. No scheduler process is needed: the status only matters when
+  someone looks at it, and a run that starts picks up any crash before it. A dead job
+  never blocks its user's limit.
 - **Only one writer per run directory** (ADR 0003, decision 5). A worker that has not
   managed to write a heartbeat for 5 minutes, or whose heartbeat matched no row (a newer
-  attempt exists), stops before its next batch. By the time the 15-minute mark lets
-  someone resume, the old worker has stopped writing.
+  attempt exists), stops before its next batch: `report_progress` raises, and `run_job`
+  exits without changing the job, which the stale check or the newer attempt now owns.
+  This is why handlers must call `report_progress` after every batch. By the time the
+  15-minute mark lets someone resume, the old worker has stopped writing.
 - **This assumes one batch takes under 10 minutes.** A worker cannot stop in the middle
   of a batch. Job types with longer batches must use smaller ones.
 
 ### How a job is resumed (#67)
 
-Resume sets `status = 'queued'`, adds 1 to `attempt`, clears `error` and `finished_at`,
-and enqueues the job again. The handler opens `ParquetResultStore` on the same run
+`POST .../resume` first runs the stale check, so a `running` job whose worker died is
+resumable. It takes the same user lock as `enqueue` (on the user who resumes) and, for a
+job not already `queued`, checks that user's active-job limit. Then one conditional
+`UPDATE` accepts `interrupted`, `failed`, or `queued` with `queued_at` older than an hour,
+sets `status = 'queued'`, adds 1 to `attempt`, clears `error` and `finished_at`, sets
+`queued_at = now()`, and the job is enqueued again. `requested_by` does not change. The handler opens `ParquetResultStore` on the same run
 directory, `data/results/job_{id}/`, with the same `RunMetadata` built from the stored
 parameters. The store accepts it as the same run and `run_pipeline` skips every batch
 that has a part file. If the parameters or the processor version changed in the
@@ -194,6 +211,8 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
 run directory and a progress callback, then marks the job `succeeded` or `failed`.
+Handlers call the progress callback after every batch: it is also where a worker that
+may no longer write (see "What marks a job `interrupted`") is stopped.
 
 ### Endpoints
 
@@ -226,15 +245,17 @@ erDiagram
         int requested_by FK "users.id"
         string type
         jsonb params
-        string status "queued | running | succeeded | failed"
+        string status "queued | running | succeeded | failed | interrupted"
         int attempt "starts at 1"
         int progress_done "default 0"
         int progress_total "nullable"
         string error_code "nullable"
         string error_message "nullable"
         datetime created_at
+        datetime queued_at "on create and on every resume"
         datetime started_at "nullable"
         datetime finished_at "nullable"
+        datetime heartbeat_at "nullable"
     }
 ```
 
@@ -242,8 +263,9 @@ erDiagram
   needs no migration, and `enqueue` checks it against the registry.
 - Index on `(project_id, created_at)` for the job list that comes with the jobs screen.
 - `started_at` is the latest attempt's start.
-- #67's migration adds `heartbeat_at` and the `interrupted` status value. A column or
-  status value enters the table with the first code that uses it.
+- `queued_at` is when the job last became `queued`, so an old enqueue does not make a
+  freshly resumed job resumable again. `heartbeat_at` is the running worker's last
+  heartbeat. Both, and the `interrupted` status value, came with #67's migration.
 
 ## Parameters and validation
 
@@ -253,7 +275,7 @@ erDiagram
 | `params` | Validated by the calling module before `enqueue`. |
 | `job_timeout` | Per type, in the registry. Hours, never RQ's 3-minute default. |
 | `MAX_ACTIVE_JOBS_PER_USER` | Jobs one user may have `queued` or `running` at once, across projects. Default 2, at least 1. |
-| Heartbeat interval / stale after / stop after | 30 s / 15 min / 5 min (#67). |
+| Heartbeat interval / stale after / stop after / resumable queued after | 30 s / 15 min / 5 min / 1 hour (#67), constants in `jobs/constants.py`. |
 
 ## Flow and failure handling
 
@@ -269,8 +291,8 @@ erDiagram
   queue. Committing first means a fast worker always finds the row. If the enqueue
   fails, the row is marked `failed` and the endpoint returns `503`. If the API process
   dies between the commit and the enqueue, the row stays `queued` with no queue entry.
-  This is rare enough to leave to #67: resume will also accept a `queued` job older than
-  an hour.
+  This is rare enough to leave to resume, which also accepts a job `queued` over an hour
+  ago (by `queued_at`).
 - **Worker restart during a deploy:** `docker compose` sends SIGTERM and kills the
   worker 10 seconds later. RQ's warm shutdown cannot finish an hours-long job in that
   time, so the job becomes `interrupted` and the user resumes it. Nothing is lost:
@@ -287,7 +309,8 @@ erDiagram
 
 - **Scale:** ~5 users, a few jobs at a time. More capacity is more workers on a queue,
   or, for example for the GPU machine, a worker service on a queue of its own.
-- **Cost per status poll:** one lookup by `(project_id, id)`, after the access check.
+- **Cost per status poll:** the stale check (one `UPDATE` over `running` jobs, a handful
+  at this scale) and one lookup by `(project_id, id)`, after the access check.
 - **Redis:** AOF on a volume, so queued jobs survive a Redis restart. No port published
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.
@@ -302,7 +325,8 @@ erDiagram
 | Job id does not exist, or belongs to another project | `404` `job_not_found` |
 | The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
 | Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
-| Resume a job that is not `interrupted` or `failed` | `409` `job_not_resumable` (#67) |
+| Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
+| Resume while the resuming user has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
 
 ## Permissions
@@ -340,7 +364,8 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 
 ## Decisions
 
-1. **The interruption check runs on read and at worker start, not on a schedule.**
+1. **The interruption check runs on read and at the start of every run, not on a
+   schedule.**
    A schedule needs its own process or RQ's scheduler, for a status that matters only
    when someone looks at it. A job that died unseen is marked the next time anyone
    opens it.
