@@ -1,13 +1,12 @@
 """Resuming an interrupted, failed or long-queued job (#67)."""
 
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fakeredis import FakeServer
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.config import settings
@@ -21,7 +20,7 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
 from tests.jobs import handlers
-from tests.jobs.helpers import PARAMS, queued_jobs
+from tests.jobs.helpers import db_now, enqueue, queued_jobs
 from tests.projects.helpers import add_to_project
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
@@ -30,15 +29,6 @@ pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
 @pytest.fixture(autouse=True)
 def limit_of_two(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "max_active_jobs_per_user", 2)
-
-
-def enqueue(session: Session, access: ProjectAccess, job_type: str = "record") -> Job:
-    return runner.enqueue(session, access, job_type, PARAMS)
-
-
-def db_now(session: Session) -> datetime:
-    """The database's now(): the test's transaction start, so it is the same all test long."""
-    return session.execute(select(func.now())).scalar_one()
 
 
 def set_state(session: Session, job: Job, status: JobStatus, **values: object) -> Job:

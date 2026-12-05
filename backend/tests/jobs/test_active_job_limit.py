@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from src.accounts.models import User
 from src.config import settings
-from src.jobs import runner
 from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.exceptions import ActiveJobLimitError
 from src.jobs.models import Job
@@ -14,7 +13,7 @@ from src.projects.constants import ProjectRole
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import make_user
-from tests.jobs.helpers import PARAMS, queued_jobs
+from tests.jobs.helpers import enqueue, queued_jobs
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
 
@@ -22,10 +21,6 @@ pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
 @pytest.fixture(autouse=True)
 def limit_of_two(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "max_active_jobs_per_user", 2)
-
-
-def enqueue(session: Session, access: ProjectAccess) -> Job:
-    return runner.enqueue(session, access, "record", PARAMS)
 
 
 def set_status(session: Session, job: Job, status: JobStatus) -> None:

@@ -65,7 +65,7 @@ def wait_for_heartbeat(context: JobContext) -> None:
 
 
 def write_batches(context: JobContext) -> None:
-    """Write BATCH_COUNT one-row batches through run_pipeline, resuming in run_dir."""
+    """Write BATCH_COUNT one-row batches through run_pipeline as a real handler would."""
 
     def process(batch: Batch) -> BatchResult:
         if batch.index == crash_at_batch:
@@ -75,5 +75,4 @@ def write_batches(context: JobContext) -> None:
 
     batches = (Batch(index=i, table=pa.table({"post_id": [str(i)]})) for i in range(BATCH_COUNT))
     store = ParquetResultStore(context.run_dir, BATCHES_METADATA)
-    summary = run_pipeline(batches, process, store)
-    context.report_progress(summary.processed + summary.skipped, BATCH_COUNT)
+    run_pipeline(batches, process, store, lambda done: context.report_progress(done, BATCH_COUNT))

@@ -4,13 +4,12 @@ from sqlalchemy.orm import Session
 
 from src.accounts.constants import Role
 from src.accounts.models import User
-from src.jobs import runner
 from src.jobs.models import Job
 from src.projects import service as projects_service
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
-from tests.jobs.helpers import PARAMS, PARAMS_JSON
+from tests.jobs.helpers import PARAMS_JSON, enqueue
 from tests.projects.helpers import add_to_project
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
@@ -21,7 +20,7 @@ MISSING_JOB_ID = 999_999
 
 @pytest.fixture
 def job(db_session: Session, access: ProjectAccess) -> Job:
-    return runner.enqueue(db_session, access, "record", PARAMS)
+    return enqueue(db_session, access)
 
 
 @pytest.fixture

@@ -3,33 +3,25 @@
 import logging
 import threading
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
+from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.config import settings
-from src.jobs import runner, service, tasks
+from src.jobs import service, tasks
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
 from tests.jobs import handlers
-from tests.jobs.helpers import PARAMS
+from tests.jobs.helpers import db_now, enqueue
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server", "task_sessions")
 
 HeartbeatWriter = Callable[[Session, int, int], bool]
-
-
-def enqueue(session: Session, access: ProjectAccess, job_type: str = "record") -> Job:
-    return runner.enqueue(session, access, job_type, PARAMS)
-
-
-def db_now(session: Session) -> datetime:
-    """The database's now(): the test's transaction start, so it is the same all test long."""
-    return session.execute(select(func.now())).scalar_one()
 
 
 def make_running(session: Session, job: Job, heartbeat_age: timedelta) -> Job:
@@ -203,3 +195,19 @@ def test_a_worker_with_no_heartbeat_for_5_minutes_stops_without_a_transition(
 
     db_session.refresh(job)
     assert (job.status, job.progress_done, job.finished_at) == (JobStatus.RUNNING, 0, None)
+
+
+def test_a_fenced_worker_stops_inside_run_pipeline_before_its_next_batch(
+    db_session: Session, access: ProjectAccess, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(tasks, "STOP_WITHOUT_HEARTBEAT_AFTER", timedelta(0))
+    job = enqueue(db_session, access, "write_batches")
+
+    run_job(job.id, 1)
+
+    run_dir = tmp_path / "results" / f"job_{job.id}"
+    assert sorted(path.name for path in run_dir.glob("part-*.parquet")) == ["part-00000.parquet"]
+    assert handlers.processed_batches == [0]
+    db_session.refresh(job)
+    assert (job.status, job.finished_at) == (JobStatus.RUNNING, None)

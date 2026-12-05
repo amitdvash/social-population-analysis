@@ -1,11 +1,18 @@
 """Job test helpers; the fixtures live in ``conftest.py``."""
 
+from datetime import datetime
+
 import fakeredis
 from pydantic import BaseModel
 from rq import Queue
 from rq.job import Job as RQJob
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from src.jobs import runner
 from src.jobs.constants import JobQueue
+from src.jobs.models import Job
+from src.projects.types import ProjectAccess
 
 
 class RunParams(BaseModel):
@@ -22,3 +29,13 @@ PARAMS_JSON = {"dataset_id": 7, "questions": ["Is this post political?"]}
 def queued_jobs(server: fakeredis.FakeServer, queue: JobQueue) -> list[RQJob]:
     """Return the RQ jobs waiting on this queue of the fake Redis server."""
     return Queue(queue, connection=fakeredis.FakeRedis(server=server)).jobs
+
+
+def enqueue(session: Session, access: ProjectAccess, job_type: str = "record") -> Job:
+    """Start a job of a test type with PARAMS, as an analysis module's endpoint would."""
+    return runner.enqueue(session, access, job_type, PARAMS)
+
+
+def db_now(session: Session) -> datetime:
+    """The database's now(): the test's transaction start, so it is the same all test long."""
+    return session.execute(select(func.now())).scalar_one()

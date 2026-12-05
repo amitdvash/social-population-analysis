@@ -32,7 +32,8 @@ room for them; their columns come with #67's migration.
 | `redis`, the `light` and `heavy` queues and their workers, `clients/redis.py` | #39 |
 | `jobs` table, enqueue, the task entry point, `queued → running → succeeded / failed` | #39 |
 | `GET /api/projects/{project_id}/jobs/{job_id}` | #39 |
-| Progress reporting from `run_pipeline` | #16, with the first job type |
+| `run_pipeline`'s per-batch hook (`on_batch_done`) | #67 |
+| Passing `report_progress` to that hook | #16, with the first job type |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 
 ## User stories
@@ -143,7 +144,8 @@ heartbeat matches no row (below).
   managed to write a heartbeat for 5 minutes, or whose heartbeat matched no row (a newer
   attempt exists), stops before its next batch: `report_progress` raises, and `run_job`
   exits without changing the job, which the stale check or the newer attempt now owns.
-  This is why handlers must call `report_progress` after every batch. By the time the
+  This is why handlers must call `report_progress` after every batch: they pass it to
+  `run_pipeline` as `on_batch_done`, which runs after every saved or skipped batch. By the time the
   15-minute mark lets someone resume, the old worker has stopped writing.
 - **This assumes one batch takes under 10 minutes.** A worker cannot stop in the middle
   of a batch. Job types with longer batches must use smaller ones.
@@ -213,8 +215,9 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
 run directory and a progress callback, then marks the job `succeeded` or `failed`.
-Handlers call the progress callback after every batch: it is also where a worker that
-may no longer write (see "What marks a job `interrupted`") is stopped.
+Handlers call the progress callback after every batch, by passing it to `run_pipeline`
+as `on_batch_done`: it is also where a worker that may no longer write (see "What marks a
+job `interrupted`") is stopped.
 
 ### Endpoints
 
