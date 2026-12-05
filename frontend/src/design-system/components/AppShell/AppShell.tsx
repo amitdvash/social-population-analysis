@@ -1,5 +1,9 @@
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Typography from "@mui/material/Typography";
+import { useState } from "react";
 import { Link, NavLink } from "react-router";
 
 import { tokens } from "../../theme";
@@ -7,6 +11,7 @@ import { tokens } from "../../theme";
 // Layout sizes from the Figma kit's app shell (page "2 · Page templates").
 const TOP_BAR_HEIGHT = 56;
 const MENU_WIDTH = 232;
+const AVATAR_SIZE = 28;
 
 const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
@@ -20,18 +25,32 @@ export type NavItem = {
   to: string;
   /** Orange count next to the label, e.g. running jobs on "Runs". */
   badgeCount?: number;
+  /** Active only on exactly `to`, not its sub-pages, e.g. a project's Overview. */
+  end?: boolean;
 };
 
 export type AppShellProps = {
   /** Shown as "Project: …" in the top bar; omit outside a project. */
   projectName?: string;
+  /** The projects the switcher next to the project name opens, e.g. the user's projects. */
+  projectLinks?: { label: string; to: string }[];
+  /** The logged-in user, shown at the right of the top bar. */
+  userName?: string;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
   children: React.ReactNode;
 };
 
 /** The frame of every screen: the top bar, the project's left menu and the page. */
-export function AppShell({ projectName, navItems, children }: AppShellProps) {
+export function AppShell({
+  projectName,
+  projectLinks,
+  userName,
+  navItems,
+  children,
+}: AppShellProps) {
+  const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
       <Box
@@ -73,18 +92,46 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
         </Box>
 
         {projectName && (
-          <Typography
-            variant="bodyStrong"
-            component="span"
-            sx={{
-              px: tokens.space.sm,
-              py: tokens.space.xs,
-              borderRadius: tokens.radius.sm,
-              bgcolor: tokens.color.topbarControl,
-            }}
-          >
-            Project: {projectName}
-          </Typography>
+          <>
+            <ButtonBase
+              aria-haspopup="menu"
+              aria-expanded={switcherAnchor !== null}
+              disabled={!projectLinks}
+              onClick={(event) => setSwitcherAnchor(event.currentTarget)}
+              sx={{
+                px: tokens.space.sm,
+                py: tokens.space.xs,
+                gap: tokens.space.xs,
+                borderRadius: tokens.radius.sm,
+                bgcolor: tokens.color.topbarControl,
+                typography: "bodyStrong",
+                "&.Mui-disabled": { color: "inherit" },
+                "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
+              }}
+            >
+              Project: {projectName}
+              {projectLinks && <span aria-hidden>▾</span>}
+            </ButtonBase>
+            {projectLinks && (
+              <Menu
+                anchorEl={switcherAnchor}
+                open={switcherAnchor !== null}
+                onClose={() => setSwitcherAnchor(null)}
+              >
+                {projectLinks.map((project) => (
+                  <MenuItem
+                    key={project.to}
+                    component={Link}
+                    to={project.to}
+                    selected={project.label === projectName}
+                    onClick={() => setSwitcherAnchor(null)}
+                  >
+                    {project.label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            )}
+          </>
         )}
 
         <Box
@@ -108,6 +155,23 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
             </Typography>
           ))}
         </Box>
+
+        {userName && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
+            <Box
+              aria-hidden
+              sx={{
+                width: AVATAR_SIZE,
+                height: AVATAR_SIZE,
+                borderRadius: "50%",
+                bgcolor: tokens.color.surfaceSecondary,
+              }}
+            />
+            <Typography variant="bodyStrong" component="span">
+              {userName}
+            </Typography>
+          </Box>
+        )}
       </Box>
 
       <Box sx={{ flex: 1, display: "flex" }}>
@@ -131,6 +195,7 @@ export function AppShell({ projectName, navItems, children }: AppShellProps) {
                 key={item.to}
                 component={NavLink}
                 to={item.to}
+                end={item.end}
                 sx={{
                   display: "flex",
                   alignItems: "center",
