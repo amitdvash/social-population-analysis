@@ -14,7 +14,6 @@ class JobStatus(StrEnum):
     INTERRUPTED = "interrupted"
 
 
-# Jobs that count toward a user's MAX_ACTIVE_JOBS_PER_USER.
 ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
 
 HEARTBEAT_INTERVAL = timedelta(seconds=30)
