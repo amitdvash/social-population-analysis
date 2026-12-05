@@ -21,6 +21,11 @@ export type WizardStep = {
   content: React.ReactNode;
   /** Next is disabled until this is true. */
   isValid: boolean;
+  /**
+   * Saves when leaving this step, e.g. an upload whose result the next step shows. Next is
+   * named `label`; once `run` succeeds, Back and Cancel are gone, since the data is saved.
+   */
+  submit?: { label: string; run: () => Promise<void> };
 };
 
 export type FormWizardProps = {
@@ -66,8 +71,8 @@ function WizardStepIcon({ active, completed, icon }: StepIconProps) {
 
 /**
  * A multi-step form: a stepper, the current step in a card, and Back / Cancel / Next.
- * Nothing is saved before `onFinish`; the page keeps the form values, the wizard keeps
- * only which step is current.
+ * Nothing is saved before a step's `submit` or `onFinish`; the page keeps the form values,
+ * the wizard keeps only which step is current.
  */
 export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizardProps) {
   const [requested, setRequested] = useState(0);
@@ -77,16 +82,19 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
   // The page may shorten `steps` while the wizard is on a later step.
   const current = Math.min(requested, steps.length - 1);
   const isLast = current === steps.length - 1;
+  const submit = isLast ? { label: finishLabel, run: onFinish } : steps[current].submit;
+  const isSubmitted = steps.slice(0, current).some((step) => step.submit);
 
   async function handleNext() {
-    if (!isLast) {
+    if (!submit) {
       setRequested(current + 1);
       return;
     }
     setHasFailed(false);
     setIsFinishing(true);
     try {
-      await onFinish();
+      await submit.run();
+      if (!isLast) setRequested(current + 1);
     } catch {
       setHasFailed(true);
     } finally {
@@ -157,21 +165,23 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
       </Box>
 
       <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
-        {current > 0 && (
+        {current > 0 && !isSubmitted && (
           <Button variant="outlined" disabled={isFinishing} onClick={handleBack}>
             Back
           </Button>
         )}
         <Box sx={{ ml: "auto", display: "flex", gap: tokens.space.sm }}>
-          <Button variant="text" disabled={isFinishing} onClick={onCancel}>
-            Cancel
-          </Button>
+          {!isSubmitted && (
+            <Button variant="text" disabled={isFinishing} onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
           <Button
             variant="contained"
             disabled={!steps[current].isValid || isFinishing}
             onClick={handleNext}
           >
-            {isLast ? finishLabel : "Next"}
+            {submit?.label ?? "Next"}
           </Button>
         </Box>
       </Box>

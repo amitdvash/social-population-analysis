@@ -1,4 +1,13 @@
-export type RejectedRows = Partial<Record<string, number>>;
+/** Why ingestion dropped a row; the backend's RejectionReason. */
+export type RejectionReason =
+  | "unknown_author"
+  | "empty_text"
+  | "invalid_timestamp"
+  | "duplicate_id"
+  | "missing_post_id"
+  | "missing_author_id";
+
+export type RejectedRows = Partial<Record<RejectionReason, number>>;
 
 /** What ingestion did with the two files; the backend's IngestionReport. */
 export type IngestionReport = {
@@ -75,4 +84,51 @@ const MOCK_DATASETS: DatasetOut[] = [
 
 export async function listDatasets(): Promise<DatasetOut[]> {
   return MOCK_DATASETS;
+}
+
+/** Which column of each file holds each field; the backend's ColumnMapping (datasets/types.py). */
+export type ColumnMapping = {
+  authors: { author_id: string; username: string | null; metadata_columns: string[] };
+  posts: {
+    post_id: string;
+    author_id: string;
+    text: string;
+    created_at: string;
+    lang: string | null;
+    metadata_columns: string[];
+  };
+};
+
+export type DatasetUpload = {
+  name: string;
+  authorsFile: File;
+  postsFile: File;
+  mapping: ColumnMapping;
+};
+
+// Mock of POST /api/projects/{project_id}/datasets, until the endpoint exists (#46). The
+// real one sends the files and the mapping as multipart/form-data.
+export async function uploadDataset(upload: DatasetUpload): Promise<DatasetOut> {
+  return {
+    id: MOCK_DATASETS.length + 1,
+    project_id: 1,
+    name: upload.name,
+    uploaded_by: { id: 1, full_name: "Omri" },
+    created_at: new Date().toISOString(),
+    report: {
+      authors_read: 10310,
+      authors_kept: 10288,
+      posts_read: 3250018,
+      posts_kept: 3104552,
+      rejected_authors: { duplicate_id: 12, missing_author_id: 10 },
+      rejected_posts: {
+        unknown_author: 1203,
+        empty_text: 8914,
+        invalid_timestamp: 37,
+        duplicate_id: 2055,
+        missing_post_id: 120004,
+        missing_author_id: 13253,
+      },
+    },
+  };
 }

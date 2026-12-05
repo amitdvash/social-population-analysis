@@ -183,3 +183,48 @@ test("a step's own state survives a failed finish", async () => {
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect((screen.getByLabelText("Notes") as HTMLInputElement).value).toBe("keep me");
 });
+
+function SubmitHarness({ run }: { run: () => Promise<void> }) {
+  return (
+    <ThemeProvider theme={theme}>
+      <FormWizard
+        steps={[
+          {
+            label: "Map",
+            isValid: true,
+            content: <p>Map content</p>,
+            submit: { label: "Upload", run },
+          },
+          { label: "Report", isValid: true, content: <p>Report content</p> },
+        ]}
+        onCancel={vi.fn()}
+        onFinish={vi.fn()}
+        finishLabel="Done"
+      />
+    </ThemeProvider>
+  );
+}
+
+test("a step's submit names its button and runs before the next step, which can't go back", async () => {
+  const run = vi.fn().mockResolvedValue(undefined);
+  render(<SubmitHarness run={run} />);
+
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText("Report content")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+test("when a step's submit fails it stays on that step and says nothing was saved", async () => {
+  render(<SubmitHarness run={() => Promise.reject(new Error("offline"))} />);
+
+  await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+  expect((await screen.findByRole("alert")).textContent).toContain("Nothing was saved");
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(screen.queryByText("Report content")).toBeNull();
+});

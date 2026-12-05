@@ -6,7 +6,8 @@ import { tokens } from "../../theme";
 export type StatCardProps = {
   /** What the number counts, e.g. "Posts kept". */
   label: string;
-  value: number;
+  /** A count, shown with thousands separators, or text such as "30%" or "Free". */
+  value: number | string;
   /** One line of context under the number, e.g. "95.5% of posts read". */
   caption?: string;
 };
@@ -32,7 +33,7 @@ export function StatCard({ label, value, caption }: StatCardProps) {
       </Typography>
       {/* The Page title style, but not the page's h1. */}
       <Typography variant="pageTitle" component="p">
-        {value.toLocaleString("en-US")}
+        {typeof value === "number" ? value.toLocaleString("en-US") : value}
       </Typography>
       {caption && (
         <Typography variant="small" sx={{ color: "text.secondary" }}>
