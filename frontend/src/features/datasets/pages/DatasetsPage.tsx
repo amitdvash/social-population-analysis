@@ -1,4 +1,6 @@
+import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
+import { Link } from "react-router";
 
 import { DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
 import { formatCount, formatDate } from "../../../shared/format";
@@ -41,7 +43,15 @@ export function DatasetsPage() {
 
   return (
     <>
-      <PageHeader title="Datasets" description="Posts and authors uploaded to this project." />
+      <PageHeader
+        title="Datasets"
+        description="Posts and authors uploaded to this project."
+        action={
+          <Button variant="contained" component={Link} to="upload">
+            Upload dataset
+          </Button>
+        }
+      />
       <Loaded load={load} onRetry={retry} errorMessage="The datasets didn't load.">
         {(datasets) =>
           datasets.length === 0 ? (

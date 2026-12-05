@@ -100,3 +100,10 @@ test.each([
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(heading);
   expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
 });
+
+test("the upload wizard opens inside the project, with Datasets still current", async () => {
+  renderAt("/projects/1/datasets/upload");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Upload dataset");
+  expect(currentMenuItem()).toBe("Datasets");
+});
