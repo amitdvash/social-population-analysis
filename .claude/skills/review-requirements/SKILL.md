@@ -47,5 +47,9 @@ before you report it; never report a guess. If the user names a PR, review that 
   **blocking** or **non-blocking**.
 - Finish with one summary review comment: the verdict (ready / needs changes), the purpose
   in one or two sentences, and the blocking findings in order of severity.
+- Keep it short. An inline comment is at most about five lines: the problem, why it
+  matters, the fix. Point to the section instead of retelling the document.
+- The summary is at most about ten lines: verdict, purpose, and the blocking findings in
+  one line each. Do not restate the parts of the document that are fine.
 - Post everything as one review (`gh api repos/{owner}/{repo}/pulls/{n}/reviews` with
   `event=COMMENT` and a `comments` array), not as separate issue comments.
