@@ -126,3 +126,12 @@ test("a late response from an earlier load doesn't replace the current one", asy
   expect(screen.getByRole("gridcell", { name: "pandora_v1" })).toBeTruthy();
   expect(screen.queryByText("No datasets yet")).toBeNull();
 });
+
+test("Upload dataset opens the upload wizard", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  renderPage();
+
+  expect(screen.getByRole("link", { name: "Upload dataset" }).getAttribute("href")).toBe(
+    "/datasets/upload",
+  );
+});

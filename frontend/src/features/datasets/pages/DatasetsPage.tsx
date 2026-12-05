@@ -1,6 +1,8 @@
+import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 
 import {
   DataTable,
@@ -82,7 +84,15 @@ export function DatasetsPage() {
 
   return (
     <>
-      <PageHeader title="Datasets" description="Posts and authors uploaded to this project." />
+      <PageHeader
+        title="Datasets"
+        description="Posts and authors uploaded to this project."
+        action={
+          <Button variant="contained" component={Link} to="/datasets/upload">
+            Upload dataset
+          </Button>
+        }
+      />
       <div>
         {load.state === "loading" && <LoadingState variant="table" />}
         {load.state === "error" && (

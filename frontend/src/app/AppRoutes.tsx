@@ -10,6 +10,11 @@ const DatasetsPage = lazy(() =>
     default: module.DatasetsPage,
   })),
 );
+const UploadDatasetPage = lazy(() =>
+  import("../features/datasets/pages/UploadDatasetPage").then((module) => ({
+    default: module.UploadDatasetPage,
+  })),
+);
 
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
@@ -60,6 +65,7 @@ export function AppRoutes() {
       <Route element={<ProjectLayout />}>
         <Route index element={<Navigate to="/datasets" replace />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="datasets/upload" element={<UploadDatasetPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

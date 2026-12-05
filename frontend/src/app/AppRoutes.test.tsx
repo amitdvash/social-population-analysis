@@ -45,3 +45,11 @@ test("a page that doesn't exist says so, inside the shell, with a way back", asy
     "/datasets",
   );
 });
+
+test("/datasets/upload shows the upload wizard, with Datasets still the current menu item", async () => {
+  renderAt("/datasets/upload");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Upload dataset");
+  const menu = screen.getByRole("navigation", { name: "Project" });
+  expect(menu.querySelector("[aria-current=page]")?.textContent).toBe("Datasets");
+});
