@@ -89,3 +89,14 @@ test("the Runs menu item counts the project's active runs", async () => {
   const runs = await screen.findByRole("link", { name: "Runs 2" });
   expect(runs.getAttribute("href")).toBe("/projects/1/runs");
 });
+
+test.each([
+  ["/settings", "Settings"],
+  ["/admin", "Users"],
+  ["/questionnaires", "Questionnaire library"],
+])("%s opens %s outside any project", async (path, heading) => {
+  renderAt(path);
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(heading);
+  expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+});
