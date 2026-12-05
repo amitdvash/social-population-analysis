@@ -34,6 +34,27 @@ const RunDetailPage = lazyPage(
   "RunDetailPage",
 );
 
+const QuestionnaireRunsPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireRunsPage"),
+  "QuestionnaireRunsPage",
+);
+const RunQuestionnairePage = lazyPage(
+  () => import("../features/questionnaires/pages/RunQuestionnairePage"),
+  "RunQuestionnairePage",
+);
+const QuestionnaireResultsPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireResultsPage"),
+  "QuestionnaireResultsPage",
+);
+const QuestionnaireLibraryPage = lazyPage(
+  () => import("../features/questionnaires/pages/QuestionnaireLibraryPage"),
+  "QuestionnaireLibraryPage",
+);
+const AddQuestionnairePage = lazyPage(
+  () => import("../features/questionnaires/pages/AddQuestionnairePage"),
+  "AddQuestionnairePage",
+);
+
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
 const KitPage = import.meta.env.DEV
@@ -78,6 +99,9 @@ export function AppRoutes() {
       <Route path="projects/:projectId" element={<ProjectLayout />}>
         <Route index element={<ProjectOverviewPage />} />
         <Route path="datasets" element={<DatasetsPage />} />
+        <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
+        <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
+        <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
         <Route path="runs" element={<RunsPage />} />
         <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="members" element={<MembersPage />} />
@@ -85,6 +109,8 @@ export function AppRoutes() {
       </Route>
       <Route element={<GlobalLayout />}>
         <Route index element={<ProjectsPage />} />
+        <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
+        <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

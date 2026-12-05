@@ -34,3 +34,5 @@ export { KeyValueList } from "./components/KeyValueList/KeyValueList";
 export type { KeyValueListProps } from "./components/KeyValueList/KeyValueList";
 export { ProgressBar } from "./components/ProgressBar/ProgressBar";
 export type { ProgressBarProps } from "./components/ProgressBar/ProgressBar";
+export { ChartLegend } from "./components/ChartLegend/ChartLegend";
+export type { ChartLegendProps, ChartSeries } from "./components/ChartLegend/ChartLegend";

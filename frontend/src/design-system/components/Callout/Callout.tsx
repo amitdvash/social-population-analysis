@@ -25,7 +25,7 @@ export function Callout({ tone = "info", children }: CalloutProps) {
       sx={{
         px: tokens.space.md,
         py: tokens.space.sm,
-        borderRadius: tokens.radius.sm,
+        borderRadius: tokens.radius.md,
         bgcolor: style.background,
         color: style.color,
       }}
