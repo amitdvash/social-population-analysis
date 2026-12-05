@@ -27,7 +27,7 @@ class Job(Base):
     # No check constraint, so a new job type needs no migration; enqueue checks the registry.
     type: Mapped[str] = mapped_column(String(JOB_TYPE_MAX_LENGTH))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    status: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(20))
     # Every transition matches on it, so a worker from an earlier attempt changes nothing.
     attempt: Mapped[int] = mapped_column(server_default="1")
     progress_done: Mapped[int] = mapped_column(server_default="0")

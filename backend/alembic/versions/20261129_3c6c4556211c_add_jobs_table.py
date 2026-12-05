@@ -26,7 +26,7 @@ def upgrade() -> None:
         sa.Column("requested_by", sa.Integer(), nullable=False),
         sa.Column("type", sa.String(length=50), nullable=False),
         sa.Column("params", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("status", sa.String(length=10), nullable=False),
+        sa.Column("status", sa.String(length=20), nullable=False),
         sa.Column("attempt", sa.Integer(), server_default="1", nullable=False),
         sa.Column("progress_done", sa.Integer(), server_default="0", nullable=False),
         sa.Column("progress_total", sa.Integer(), nullable=True),
