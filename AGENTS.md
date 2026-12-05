@@ -11,6 +11,16 @@ The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
 Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
 side you are changing before writing code.
 
+## Product principles
+- The platform compares populations of authors. An analysis may run per post or per
+  author (`batch_unit`), but its results must be traceable to authors, so modules and
+  populations can be compared.
+- Extensibility is a requirement: a new analysis, a replacement model or a new LLM
+  provider is added by implementing an interface and registering it. Never
+  special-case one module in shared code or shared screens.
+- Scores are research estimates of traits in text, never a diagnosis. UI text and
+  docs must say so.
+
 ## Plan and pace
 `docs/roadmap.md` (Hebrew) lists what each team member must finish in each iteration to
 reach the hackathon on 7/1. At the start of every task:
@@ -35,6 +45,19 @@ issue status on the project board.
    moving it to `shared/` instead.
 4. If the request is ambiguous, or conflicts with these rules or with
    `docs/team-guide.md`, ask before writing.
+5. When work follows a decision that differs from `docs/team-guide.md`, update the
+   guide in the same PR, or tell the user which section is out of date.
+
+## 4CAT as a reference
+4CAT (MPL-2.0) is an open-source research tool close to ours. Use it for ideas, never
+as a source to copy.
+- Only when designing a new subsystem or a cross-module interface (not for bug fixes
+  or small features), read `docs/references/4cat.md`.
+- Open a 4CAT source file only if that page links it for the subject at hand. Never
+  browse or clone their whole repository.
+- Present it to the user as a suggestion: "4CAT does X; for us I suggest Y, because
+  Z", and let the user decide.
+- Never copy their code or documentation text, not even adapted.
 
 ## How to write code
 - Implement exactly what was asked. No speculative abstractions, unused parameters,

@@ -1,3 +1,8 @@
+# Set on every service that loads the backend settings, so the production checks run in
+# each. Here, not in .env, so a server .env copied from .env.example cannot turn them off.
+x-production-environment: &production-environment
+  ENVIRONMENT: production
+
 services:
   db:
     restart: unless-stopped
@@ -13,12 +18,31 @@ services:
     # Set here, not in .env: these override .env, so a server .env copied from
     # .env.example still runs with production checks and Secure cookies.
     environment:
-      ENVIRONMENT: production
+      <<: *production-environment
       SESSION_COOKIE_SECURE: "true"
     command: >
       sh -c "uv run --no-sync alembic upgrade head
       && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
       --proxy-headers --forwarded-allow-ips='*'"
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped
+
+  # Starting values for the BGU server (8 cores, 15 GiB), to tune with `docker stats`.
+  # Set here, not from .env, so a server .env copied from .env.example keeps them.
+  worker-light:
+    environment: *production-environment
+    deploy:
+      replicas: 8
+    restart: unless-stopped
+
+  worker-heavy:
+    environment: *production-environment
+    deploy:
+      replicas: 1
+    # The ML models must not take memory the API and the database need.
+    mem_limit: 6g
     restart: unless-stopped
 
   nginx:

@@ -1,0 +1,352 @@
+# Requirements: background jobs
+
+Module: `backend/src/jobs/`. Issue #39. Builds on [`projects.md`](projects.md) (every
+job belongs to a project; access only through `get_project_member`) and on
+[ADR 0003](../adr/result-store-resume.md) (`ParquetResultStore`, which lets a run
+continue without redoing finished batches).
+
+Decisions already taken in `docs/team-guide.md` ("משימות רקע וטבלת jobs", "תור המשימות:
+RQ") and not reopened here: RQ on Redis, worker containers built from the `api` image,
+Redis persisted with AOF, a `job_timeout` per job type, and a crashed job is marked
+interrupted and resumed by the user, never automatically.
+
+## Summary
+
+**As a researcher**, I want a long analysis run to happen in the background, to see
+its status and progress while it runs, and to continue it after a crash without paying
+again for the batches that already finished.
+
+**As a module developer** (questionnaires, emotions, topics), I want one way to start a
+job and report its progress, so my module only says what to do with the job's
+parameters.
+
+## Delivery
+
+#39 builds the queue, the table and the status endpoint. Interruption detection and
+resume (#67, sprint 4) need a job type that runs long enough to be interrupted; the
+first one is the questionnaire run (#16). They are specified here so #39's design leaves
+room for them; their columns come with #67's migration.
+
+| Part | Issue |
+|---|---|
+| `redis`, the `light` and `heavy` queues and their workers, `clients/redis.py` | #39 |
+| `jobs` table, enqueue, the task entry point, `queued → running → succeeded / failed` | #39 |
+| `GET /api/projects/{project_id}/jobs/{job_id}` | #39 |
+| Progress reporting from `run_pipeline` | #16, with the first job type |
+| Heartbeat, `interrupted`, `POST .../resume` | #67 |
+
+## User stories
+
+### Running a job
+
+**Given** I am a member of a project
+**When** I start an analysis (through that module's own endpoint)
+**Then** I get the job back with status `queued` immediately, and the request does not
+wait for the work.
+
+**Given** a job is `queued`
+**When** a worker picks it up
+**Then** its status becomes `running` and `started_at` is set.
+
+**Given** a job is `running`
+**When** its handler returns
+**Then** its status becomes `succeeded` and `finished_at` is set.
+
+**Given** a job is `running`
+**When** its handler raises, or the job exceeds its type's timeout
+**Then** its status becomes `failed`, `finished_at` is set, and `error` holds a message I
+can read. Internal details (stack trace, SQL, file paths) go only to the worker log.
+
+**Given** I already have 2 jobs `queued` or `running`, in any project
+**When** I start another analysis
+**Then** I get `409` `active_job_limit_reached`, nothing is recorded, and I can start it
+once one of my jobs finishes. Other members' jobs do not count toward my limit.
+
+**Given** Redis is unreachable
+**When** I start an analysis
+**Then** I get `503`, and the job is recorded as `failed` with "The job queue is
+unavailable", so it does not sit in `queued` forever.
+
+### Watching a job
+
+**Given** I am a member of the job's project, or an admin
+**When** I open the job
+**Then** I get its type, parameters, status, progress, error, who started it, and its
+timestamps.
+
+**Given** a job belongs to project A
+**When** I open it under project B's path, even as a member of B or as an admin
+**Then** I get `404`.
+
+### Interruption and resume (#67)
+
+**Given** a job is `running`
+**When** its worker dies (container restart, deploy, out of memory, server reboot)
+**Then** within 15 minutes the job is marked `interrupted`.
+
+**Given** a job is `interrupted` or `failed`
+**When** a project member resumes it
+**Then** it goes back to `queued` with the same id and parameters, and when it runs,
+batches that already have a result file are skipped (ADR 0003). Progress continues from
+where it stopped.
+
+**Given** a job is `queued`, `running` or `succeeded`
+**When** I try to resume it
+**Then** I get `409`.
+
+## Statuses and transitions
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: enqueue
+    queued --> running: worker picks it up
+    queued --> failed: Redis unreachable on enqueue
+    running --> succeeded: handler returns
+    running --> failed: handler raises, or job_timeout
+    running --> interrupted: no heartbeat for 15 min
+    interrupted --> queued: resume
+    failed --> queued: resume
+    succeeded --> [*]
+```
+
+Every transition is one conditional `UPDATE ... WHERE id = :id AND status = :from AND
+attempt = :attempt`. If it matches no row, the transition did not happen, and the caller
+stops. This makes a duplicate delivery from Redis harmless: the second copy finds the job
+already `running` and exits without doing anything.
+
+`attempt` starts at 1 and goes up by one on every resume. The worker gets the attempt
+number with the job. A worker from an earlier attempt that is somehow still alive cannot
+move the job to `succeeded` or `failed`, and stops at its next heartbeat (below).
+
+### What marks a job `interrupted` (#67)
+
+- While a job runs, the worker writes `heartbeat_at = now()` every 30 seconds from a
+  background thread, with the same `attempt` condition.
+- A `running` job whose `heartbeat_at` is older than 15 minutes is marked `interrupted`.
+  The check is one `UPDATE` that runs before every read of a job (the status endpoint
+  and, later, the job list), and when a worker starts. No scheduler process is needed:
+  the status only matters when someone looks at it, and a worker that starts picks up
+  any crash before it.
+- **Only one writer per run directory** (ADR 0003, decision 5). A worker that has not
+  managed to write a heartbeat for 5 minutes, or whose heartbeat matched no row (a newer
+  attempt exists), stops before its next batch. By the time the 15-minute mark lets
+  someone resume, the old worker has stopped writing.
+- **This assumes one batch takes under 10 minutes.** A worker cannot stop in the middle
+  of a batch. Job types with longer batches must use smaller ones.
+
+### How a job is resumed (#67)
+
+Resume sets `status = 'queued'`, adds 1 to `attempt`, clears `error` and `finished_at`,
+and enqueues the job again. The handler opens `ParquetResultStore` on the same run
+directory, `data/results/job_{id}/`, with the same `RunMetadata` built from the stored
+parameters. The store accepts it as the same run and `run_pipeline` skips every batch
+that has a part file. If the parameters or the processor version changed in the
+meantime, the store rejects the metadata, and the job fails with that reason instead of
+mixing results from two configurations.
+
+## Queues
+
+**A new job starts right away, and under load it runs slower instead of waiting behind
+long runs.** An RQ worker runs one job from start to end, so with a single worker one
+multi-day questionnaire run on a free-tier model would hold up every job behind it.
+
+There are two queues, each with its own workers:
+
+| Queue | For | Examples | Workers (development / server) |
+|---|---|---|---|
+| `light` | I/O-bound jobs: the work happens elsewhere and the worker mostly waits | LLM questionnaire | `LIGHT_WORKERS`: 2 / 8 |
+| `heavy` | CPU-bound jobs | emotion model, BERTopic | `HEAVY_WORKERS`: 1 / 1 |
+
+- **Routing:** the job type decides the queue. Each registry entry names its queue, and
+  `enqueue` puts the job there. Nobody picks a queue per job.
+- **Why eight light workers on an 8-core server:** a light job spends its time waiting
+  for the provider, so eight of them barely use the CPU. A heavy job uses every core it
+  is given, so one runs at a time.
+- **The heavy worker cannot starve the API and the database:** it has a memory limit in
+  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses.
+- **Light workers never load ML libraries.** The registry holds each handler as an import
+  path, and `run_job` imports it only when it runs that job, so the modules of a heavy
+  job type are imported only by the heavy worker.
+- **One user cannot fill a queue.** A user can have at most `MAX_ACTIVE_JOBS_PER_USER`
+  (default 2) jobs `queued` or `running`, across all projects. Without it, eight long runs
+  from one person would take every light worker, and everyone else's job would wait.
+- The numbers are starting values, to be tuned after measuring with `docker stats`.
+
+## Input and output
+
+### Starting a job (for module developers)
+
+There is no generic "create job" endpoint. Each analysis module has its own endpoint
+under its project path, validates its own parameters, and calls:
+
+```python
+job = runner.enqueue(session, access, job_type="questionnaire", params=run_params)
+```
+
+- `access` is the `ProjectAccess` from `get_project_member`; the job records its
+  `project_id` and the requesting user.
+- `params` is the module's Pydantic model, stored as JSON. It is everything the handler
+  needs, so the job can run, and be resumed, from the row alone.
+- `job_type` must be in the registry in `jobs/constants.py`, which maps each type to its
+  handler (an import path string, so `jobs` never imports an analysis module), its queue
+  and its `job_timeout`. #39 ships the registry empty; #16 adds the first entry.
+
+The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
+`running`, imports the type's handler, calls it with the job's id, project, parameters,
+run directory and a progress callback, then marks the job `succeeded` or `failed`.
+
+### Endpoints
+
+| Method | Path | Who | Success |
+|---|---|---|---|
+| GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobOut` |
+| POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
+
+`JobOut`: `id`, `project_id`, `type`, `params`, `status`, `progress`, `error`,
+`requested_by` (`user_id`, `full_name`), `created_at`, `started_at`, `finished_at`.
+
+- `progress` is `{done, total}`. `done` counts finished batches, including ones skipped
+  on resume. `total` is `null` until the handler knows it: an AUTHOR-batched run cannot
+  know in advance how many batches have posts.
+- `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
+  `code` and `message`. For anything else they are `internal_error` and "The job failed
+  unexpectedly.", the same rule as the API's error handler.
+
+The UI polls this endpoint every few seconds while a job is `queued` or `running`.
+
+### Data model
+
+```mermaid
+erDiagram
+    projects ||--o{ jobs : has
+    users ||--o{ jobs : requested
+    jobs {
+        int id PK
+        int project_id FK "projects.id"
+        int requested_by FK "users.id"
+        string type
+        jsonb params
+        string status "queued | running | succeeded | failed"
+        int attempt "starts at 1"
+        int progress_done "default 0"
+        int progress_total "nullable"
+        string error_code "nullable"
+        string error_message "nullable"
+        datetime created_at
+        datetime started_at "nullable"
+        datetime finished_at "nullable"
+    }
+```
+
+- `status` has a check constraint, like `users.role`. `type` does not: a new job type
+  needs no migration, and `enqueue` checks it against the registry.
+- Index on `(project_id, created_at)` for the job list that comes with the jobs screen.
+- `started_at` is the latest attempt's start.
+- #67's migration adds `heartbeat_at` and the `interrupted` status value. A column or
+  status value enters the table with the first code that uses it.
+
+## Parameters and validation
+
+| Field | Rule |
+|---|---|
+| `job_type` | Must be in the registry; otherwise a programming error, not a user error. |
+| `params` | Validated by the calling module before `enqueue`. |
+| `job_timeout` | Per type, in the registry. Hours, never RQ's 3-minute default. |
+| `MAX_ACTIVE_JOBS_PER_USER` | Jobs one user may have `queued` or `running` at once, across projects. Default 2, at least 1. |
+| Heartbeat interval / stale after / stop after | 30 s / 15 min / 5 min (#67). |
+
+## Flow and failure handling
+
+- **Per-user limit under concurrency:** `enqueue` locks the requesting user's row
+  (`SELECT ... FOR NO KEY UPDATE`), counts their `queued` and `running` jobs, and inserts
+  the new one in the same transaction. Without the lock, two requests at once could both
+  count one job below the limit and both insert. The lock is per user, not per project,
+  because the limit spans projects. It is `FOR NO KEY UPDATE`, not `FOR UPDATE`: inserting
+  any row with a foreign key to the user (a job, a membership) takes `FOR KEY SHARE` on
+  the user row, which `FOR UPDATE` blocks, and with the project lock held by another
+  request the two can deadlock. Two enqueues by the same user still wait for each other.
+- **Enqueue order:** insert the row as `queued` and commit, then put `run_job` on the
+  queue. Committing first means a fast worker always finds the row. If the enqueue
+  fails, the row is marked `failed` and the endpoint returns `503`. If the API process
+  dies between the commit and the enqueue, the row stays `queued` with no queue entry.
+  This is rare enough to leave to #67: resume will also accept a `queued` job older than
+  an hour.
+- **Worker restart during a deploy:** `docker compose` sends SIGTERM and kills the
+  worker 10 seconds later. RQ's warm shutdown cannot finish an hours-long job in that
+  time, so the job becomes `interrupted` and the user resumes it. Nothing is lost:
+  finished batches are on disk.
+- **Database connections across fork:** RQ forks a child process for every job. The
+  worker's parent process never opens a database connection before forking, or it
+  disposes the engine first, so a child never shares a pooled connection with its
+  parent.
+- **Exceptions:** `tasks.py` is one of the two places allowed to catch `Exception`
+  (`backend/AGENTS.md`). It logs the traceback, records the safe error, and does not
+  re-raise. The `jobs` table is the source of truth, not RQ's failed-job registry.
+
+## Non-functional requirements
+
+- **Scale:** ~5 users, a few jobs at a time. More capacity is more workers on a queue,
+  or, for example for the GPU machine, a worker service on a queue of its own.
+- **Cost per status poll:** one lookup by `(project_id, id)`, after the access check.
+- **Redis:** AOF on a volume, so queued jobs survive a Redis restart. No port published
+  in production; in development, bound to `127.0.0.1` for running the worker outside
+  Docker.
+- **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted
+  and resumed, each with the job id, project id, type and attempt.
+
+## Error cases
+
+| Case | Response |
+|---|---|
+| Not a member of the project, or not logged in | `403` / `401` (from `projects` and `accounts`) |
+| Job id does not exist, or belongs to another project | `404` `job_not_found` |
+| The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
+| Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
+| Resume a job that is not `interrupted` or `failed` | `409` `job_not_resumable` (#67) |
+| Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
+
+## Permissions
+
+| Action | Not a member | Member | Owner | Admin |
+|---|---|---|---|---|
+| Start a job (through a module's endpoint) | no | yes | yes | yes |
+| See a job's status | no | yes | yes | yes |
+| Resume a job (#67) | no | yes | yes | yes |
+
+Any member can resume any job in the project, not only the one who started it: members
+share the project's data and runs.
+
+## Reproducibility
+
+The row keeps the job's type, full parameters, who ran it and when. Each handler stores
+its processor and prompt versions in `RunMetadata` and with its results (ADR 0003 and
+`backend/AGENTS.md`). The parameters plus the dataset version reproduce the run's input.
+
+## Out of scope
+
+- Cancelling a job (`POST .../cancel` in the team guide). Separate issue.
+- The job list endpoint and the jobs screen.
+- Automatic resume, and automatic retry of a failed job. Retries of transient errors
+  inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
+- Deleting jobs or their result files.
+- Ingestion as a job: decided in `datasets-upload.md`, open question 1.
+- Concurrency inside one run, and a provider rate limit shared by all workers through
+  Redis: they come with the LLM client (#69).
+
+## Dependencies
+
+#38 (`projects`, `get_project_member`), #47 (`ParquetResultStore`). New packages: `rq`,
+`redis`; `fakeredis` for tests, so CI needs no Redis service.
+
+## Decisions
+
+1. **The interruption check runs on read and at worker start, not on a schedule.**
+   A schedule needs its own process or RQ's scheduler, for a status that matters only
+   when someone looks at it. A job that died unseen is marked the next time anyone
+   opens it.
+2. **A `failed` job can be resumed too, not only an `interrupted` one.** A run that
+   stopped on an outage the retries did not outlast still has its finished batches. If
+   the failure was a bug, resuming fails again at no extra cost.
+3. **`attempt` fences old workers.** Without it, a worker that lost its connection but
+   kept running could write results alongside the resumed one, against ADR 0003's
+   single-writer rule.

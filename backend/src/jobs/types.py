@@ -1,0 +1,19 @@
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+
+class JobContext(BaseModel):
+    """What ``run_job`` passes to a job type's handler."""
+
+    model_config = ConfigDict(frozen=True)
+
+    job_id: int
+    project_id: int
+    params: dict[str, Any]
+    # The ParquetResultStore directory; the same on every attempt, so a resume finds it.
+    run_dir: Path
+    # report_progress(done, total): batches finished, and the total once known.
+    report_progress: Callable[[int, int | None], None]

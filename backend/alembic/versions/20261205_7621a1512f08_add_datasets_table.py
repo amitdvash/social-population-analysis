@@ -1,7 +1,7 @@
 """add datasets table
 
 Revision ID: 7621a1512f08
-Revises: 9cd1bd0d5fb0
+Revises: 3c6c4556211c
 Create Date: 2026-12-05 15:30:57.146431
 
 """
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "7621a1512f08"
-down_revision: str | Sequence[str] | None = "9cd1bd0d5fb0"
+down_revision: str | Sequence[str] | None = "3c6c4556211c"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,3 +1,34 @@
+# What api and the workers share: they run the same image against the same services.
+x-backend: &backend
+  build:
+    context: ./backend
+  env_file: .env
+  # Inside the compose network Postgres and Redis are services on their container ports;
+  # the .env values point at the ports published on the host for running outside Docker.
+  environment: &backend-environment
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+  volumes:
+    - ./data:/app/data
+  depends_on: &backend-depends-on
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+# One worker runs one job from start to end, so each queue has its own workers and a long
+# job on one never delays a job on the other (docs/requirements/jobs.md).
+x-worker: &worker
+  <<: *backend
+  depends_on:
+    <<: *backend-depends-on
+    # Workers never run migrations; api does, before it reports healthy. Queued jobs
+    # survive a deploy in Redis, so without this a worker could run one on the old schema.
+    api:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:18
@@ -15,22 +46,55 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:8
+    # AOF, so queued jobs survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   api:
-    build:
-      context: ./backend
+    <<: *backend
     ports:
       - "127.0.0.1:8000:8000"
-    env_file: .env
-    # Inside the compose network Postgres is the db service on its container port; the
-    # .env values point at the port published on the host for running outside Docker.
+    # Passes once uvicorn answers, which is after the migrations it runs first. A fresh
+    # container compiles every module on its first import, and in development reads the
+    # source through the bind mount, so the first start can take over a minute; failures
+    # during start_period do not count, and the first pass ends it.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
+  # The Redis URL is built from the same REDIS_HOST and REDIS_PORT the API enqueues with.
+  # The replica defaults keep an .env from before the job queues working.
+  worker-light:
+    <<: *worker
+    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 light"]
+    deploy:
+      replicas: ${LIGHT_WORKERS:-2}
+
+  worker-heavy:
+    <<: *worker
+    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 heavy"]
     environment:
-      POSTGRES_HOST: db
-      POSTGRES_PORT: "5432"
-    volumes:
-      - ./data:/app/data
-    depends_on:
-      db:
-        condition: service_healthy
+      <<: *backend-environment
+      # Leaves cores for the API, the database and the light workers.
+      OMP_NUM_THREADS: "6"
+    deploy:
+      replicas: ${HEAVY_WORKERS:-1}
 
 volumes:
   postgres_data:
+  redis_data:

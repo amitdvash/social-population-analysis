@@ -4,13 +4,12 @@
 would not see them. Each test commits its own rows and deletes them at the end.
 """
 
-import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import pytest
-from sqlalchemy import Engine, delete, select, text
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from src.accounts.models import User
@@ -21,9 +20,8 @@ from src.projects.exceptions import ProjectOwnerRequiredError
 from src.projects.models import Project, ProjectMember
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import make_user
+from tests.db import LOCK_WAIT_TIMEOUT_SECONDS, wait_until_a_connection_waits_for_a_lock
 from tests.projects.helpers import add_to_project
-
-LOCK_WAIT_TIMEOUT_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -59,22 +57,6 @@ def owner_access(project_id: int, owner: User) -> ProjectAccess:
 def remove_in_own_session(engine: Engine, access: ProjectAccess, user_id: int) -> None:
     with Session(engine) as session:
         service.remove_member(session, access, user_id)
-
-
-def wait_until_a_connection_waits_for_a_lock(engine: Engine) -> None:
-    deadline = time.monotonic() + LOCK_WAIT_TIMEOUT_SECONDS
-    with engine.connect() as connection:
-        while time.monotonic() < deadline:
-            waiting = connection.scalar(
-                text(
-                    "SELECT count(*) FROM pg_stat_activity"
-                    " WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                )
-            )
-            if waiting:
-                return
-            time.sleep(0.01)
-    pytest.fail("The second request never waited for the project lock.")
 
 
 def test_two_owners_removing_each_other_at_once_leave_one_owner(
