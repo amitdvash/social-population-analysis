@@ -1,3 +1,5 @@
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
 import { DataGrid, type DataGridProps } from "@mui/x-data-grid";
 
 import { tokens } from "../../theme";
@@ -5,19 +7,23 @@ import { tokens } from "../../theme";
 const ROW_HEIGHT = 37;
 const PAGE_SIZE = 25;
 
-export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId" | "onRowClick">;
+export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId" | "onRowClick"> & {
+  /** For a short summary table, e.g. on an overview: no page footer. */
+  hideFooter?: boolean;
+};
 
 /**
  * The kit's table: Label header, 37 px rows, sorting and 25-row pages.
  * Empty, loading and error states are the page's job, not the table's.
  */
-export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProps) {
+export function DataTable({ rows, columns, getRowId, onRowClick, hideFooter }: DataTableProps) {
   return (
     <DataGrid
       rows={rows}
       columns={columns}
       getRowId={getRowId}
       onRowClick={onRowClick}
+      hideFooter={hideFooter}
       autoHeight
       rowHeight={ROW_HEIGHT}
       columnHeaderHeight={ROW_HEIGHT}
@@ -43,6 +49,7 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
           color: "text.secondary",
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
+        ...(onRowClick && { "& .MuiDataGrid-row": { cursor: "pointer" } }),
         // No ring for a mouse click, but a clear one when the keyboard moves between cells.
         "& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus": { outline: "none" },
         "& .MuiDataGrid-cell:focus-visible, & .MuiDataGrid-columnHeader:focus-visible": {
@@ -52,4 +59,18 @@ export function DataTable({ rows, columns, getRowId, onRowClick }: DataTableProp
       }}
     />
   );
+}
+
+/** A cell's text in Body strong, e.g. the row's name, centred in the 37 px row. */
+export function StrongCell({ children }: { children: React.ReactNode }) {
+  return (
+    <Typography variant="bodyStrong" sx={{ display: "flex", alignItems: "center", height: "100%" }}>
+      {children}
+    </Typography>
+  );
+}
+
+/** Centres a cell's content that isn't plain text, e.g. a badge or a button. */
+export function CellBox({ children }: { children: React.ReactNode }) {
+  return <Box sx={{ display: "flex", alignItems: "center", height: "100%" }}>{children}</Box>;
 }

@@ -1,5 +1,6 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { expect, test } from "vitest";
 
@@ -16,18 +17,56 @@ function renderAt(path: string) {
   );
 }
 
-test("/datasets shows the Datasets page inside the shell, with its menu item current", async () => {
-  renderAt("/datasets");
+const currentMenuItem = () =>
+  screen.getByRole("navigation", { name: "Project" }).querySelector("[aria-current=page]")
+    ?.textContent;
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Datasets");
-  const menu = screen.getByRole("navigation", { name: "Project" });
-  expect(menu.querySelector("[aria-current=page]")?.textContent).toBe("Datasets");
-});
-
-test("the home page goes to Datasets", async () => {
+test("the home page is the projects list, with no project menu", async () => {
   renderAt("/");
 
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Projects");
+  expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+  expect(await screen.findByText("Omri")).toBeTruthy();
+});
+
+test("a project's address opens its Overview, with the project in the top bar", async () => {
+  renderAt("/projects/1");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
+  expect(screen.getByRole("button", { name: /Project: Depression study/ })).toBeTruthy();
+  expect(currentMenuItem()).toBe("Overview");
+});
+
+test("a project page marks only its own menu item as current", async () => {
+  renderAt("/projects/1/datasets");
+
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Datasets");
+  expect(currentMenuItem()).toBe("Datasets");
+});
+
+test("the project switcher lists the user's projects and opens the one chosen", async () => {
+  renderAt("/projects/1");
+
+  await userEvent.click(await screen.findByRole("button", { name: /Project: Depression study/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Wildfire firefighters" }));
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+    "Wildfire firefighters",
+  );
+});
+
+test("a project that doesn't exist says so, with a way back", async () => {
+  renderAt("/projects/99");
+
+  expect(await screen.findByText("Project not found")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to Projects" }).getAttribute("href")).toBe("/");
+});
+
+test("/login shows the login page without the app shell", async () => {
+  renderAt("/login");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Log in" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
 });
 
 test("/kit shows the component gallery while developing", async () => {
@@ -37,11 +76,9 @@ test("/kit shows the component gallery while developing", async () => {
 });
 
 test("a page that doesn't exist says so, inside the shell, with a way back", async () => {
-  renderAt("/settings");
+  renderAt("/nowhere");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
-  expect(screen.getByRole("navigation", { name: "Project" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Back to Datasets" }).getAttribute("href")).toBe(
-    "/datasets",
-  );
+  const main = screen.getByRole("navigation", { name: "Main" });
+  expect(within(main).getByRole("link", { name: "Projects" })).toBeTruthy();
 });
