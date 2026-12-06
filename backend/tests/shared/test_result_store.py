@@ -13,7 +13,7 @@ from src.datasets.mapping_loader import load_mapping
 from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.pipeline import run_pipeline
-from src.shared.result_store import ParquetResultStore
+from src.shared.result_store import ParquetResultStore, RunMetadataMismatchError
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
@@ -57,6 +57,7 @@ def test_new_run_writes_metadata_that_a_new_store_accepts(tmp_path: Path) -> Non
         {"batch_size": 2},
         {"authors_per_batch": 2},
         {"processor_id": "echo-v2"},
+        {"config": {"params": {"threshold": 0.9}}},
     ],
 )
 def test_store_rejects_a_run_directory_with_other_metadata(
@@ -67,7 +68,7 @@ def test_store_rejects_a_run_directory_with_other_metadata(
     leftover.write_bytes(b"partial")
     other = RunMetadata.model_validate(AUTHOR_RUN.model_dump() | change)
 
-    with pytest.raises(ValueError, match="belongs to another run"):
+    with pytest.raises(RunMetadataMismatchError, match="belongs to another run"):
         ParquetResultStore(tmp_path, other)
 
     assert leftover.is_file()
@@ -90,9 +91,10 @@ def test_store_rejects_corrupted_metadata(tmp_path: Path) -> None:
 def test_store_rejects_files_without_metadata(tmp_path: Path, name: str) -> None:
     (tmp_path / name).write_bytes(b"")
 
-    with pytest.raises(ValueError, match="no metadata.json"):
+    with pytest.raises(ValueError, match="no metadata.json") as raised:
         ParquetResultStore(tmp_path, POST_RUN)
 
+    assert not isinstance(raised.value, RunMetadataMismatchError)
     assert not (tmp_path / "metadata.json").exists()
 
 

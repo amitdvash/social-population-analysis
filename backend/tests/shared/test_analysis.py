@@ -1,0 +1,319 @@
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+import pytest
+from pydantic import JsonValue, ValidationError
+
+from src.datasets.ingestion import build_dataset
+from src.datasets.mapping_loader import load_mapping
+from src.jobs.exceptions import JobSupersededError
+from src.shared.analysis import AnalysisModule, AnalysisParams, run_analysis
+from src.shared.exceptions import RunConfigChangedError
+from src.shared.pipeline import Processor
+from src.shared.result_store import RunMetadataMismatchError
+from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
+
+FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
+
+AUTHOR_ID = pa.field("author_id", pa.string(), nullable=False)
+POST_ID = pa.field("post_id", pa.string(), nullable=False)
+SCORE = pa.field("score", pa.float32())
+
+
+class ThresholdParams(AnalysisParams):
+    threshold: float = 0.5
+
+
+POST_MODULE = AnalysisModule(
+    name="example",
+    version="1",
+    params_model=ThresholdParams,
+    batch_unit="POST",
+    batch_size=100,
+    result_schema=pa.schema([POST_ID, AUTHOR_ID, SCORE]),
+)
+
+
+def test_processor_id_is_name_at_version() -> None:
+    assert POST_MODULE.processor_id == "example@1"
+
+
+def test_module_is_immutable() -> None:
+    with pytest.raises(FrozenInstanceError):
+        POST_MODULE.version = "2"  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("schema", [[AUTHOR_ID, SCORE], [AUTHOR_ID, POST_ID, SCORE]])
+def test_author_module_may_omit_post_id(schema: list[pa.Field]) -> None:
+    module = replace(
+        POST_MODULE, batch_unit="AUTHOR", authors_per_batch=10, result_schema=pa.schema(schema)
+    )
+
+    assert module.authors_per_batch == 10
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"batch_unit": "USER"},
+        {"batch_size": 0},
+        {"batch_size": -1},
+        {"authors_per_batch": 1},
+        {"batch_unit": "AUTHOR"},
+        {"batch_unit": "AUTHOR", "authors_per_batch": 0},
+        {"result_schema": pa.schema([POST_ID, SCORE])},
+        {"result_schema": pa.schema([POST_ID, AUTHOR_ID.with_nullable(True)])},
+        {"result_schema": pa.schema([POST_ID, AUTHOR_ID.with_type(pa.int64())])},
+        {"result_schema": pa.schema([AUTHOR_ID, SCORE])},
+        {"result_schema": pa.schema([POST_ID.with_nullable(True), AUTHOR_ID])},
+        {"result_schema": pa.schema([POST_ID.with_type(pa.large_string()), AUTHOR_ID])},
+        {"result_schema": pa.schema([POST_ID, AUTHOR_ID, SCORE, SCORE])},
+        {"result_schema": pa.schema([POST_ID, AUTHOR_ID, AUTHOR_ID])},
+    ],
+)
+def test_invalid_declaration_fails_at_construction(change: dict[str, object]) -> None:
+    with pytest.raises(ValueError):
+        replace(POST_MODULE, **change)  # type: ignore[arg-type]
+
+
+def test_module_params_keep_dataset_id_and_reject_unknown_fields() -> None:
+    params = ThresholdParams.model_validate({"dataset_id": 7, "threshold": 0.9})
+
+    assert (params.dataset_id, params.threshold) == (7, 0.9)
+    with pytest.raises(ValidationError):
+        ThresholdParams.model_validate({"dataset_id": 7, "batch_size": 10})
+    with pytest.raises(ValidationError):
+        ThresholdParams.model_validate({"threshold": 0.9})
+    with pytest.raises(ValidationError):
+        params.threshold = 0.1  # type: ignore[misc]
+
+
+AUTHOR_MODULE = AnalysisModule(
+    name="post_count",
+    version="1",
+    params_model=AnalysisParams,
+    batch_unit="AUTHOR",
+    batch_size=100,
+    authors_per_batch=1,
+    result_schema=pa.schema([AUTHOR_ID, pa.field("post_count", pa.int64())]),
+)
+PARAMS = ThresholdParams(dataset_id=7, threshold=0.9)
+PROVENANCE: dict[str, JsonValue] = {"models": {"org/model": "abc123"}}
+
+
+@pytest.fixture
+def dataset_dir(tmp_path: Path) -> Path:
+    """The sample dataset: a1 keeps p1 and p2, a2 keeps p4, and a3 keeps no posts."""
+    dataset_dir = tmp_path / "0123abcd"
+    mapping = load_mapping(FIXTURES / "mapping.json")
+    build_dataset(FIXTURES / "authors.csv", FIXTURES / "posts.csv", mapping, dataset_dir)
+    return dataset_dir
+
+
+def _text_length(batch: Batch) -> BatchResult:
+    table = pa.table(
+        {
+            "post_id": batch.table["post_id"],
+            "author_id": batch.table["author_id"],
+            "score": pc.cast(pc.utf8_length(batch.table["text"]), pa.float32()),
+        },
+        schema=POST_MODULE.result_schema,
+    )
+    return BatchResult(index=batch.index, table=table)
+
+
+def _post_count(batch: Batch) -> BatchResult:
+    counts = batch.table.group_by("author_id").aggregate([("post_seq", "count")])
+    table = pa.table(
+        {"author_id": counts["author_id"], "post_count": counts["post_seq_count"]},
+        schema=AUTHOR_MODULE.result_schema,
+    )
+    return BatchResult(index=batch.index, table=table)
+
+
+def _returning(table: pa.Table) -> Processor:
+    return lambda batch: BatchResult(index=batch.index, table=table)
+
+
+class Run:
+    def __init__(self, dataset_dir: Path, run_dir: Path) -> None:
+        self.dataset_dir = dataset_dir
+        self.run_dir = run_dir
+        self.progress: list[tuple[int, int | None]] = []
+
+    def __call__(
+        self,
+        module: AnalysisModule = POST_MODULE,
+        process: Processor = _text_length,
+        params: AnalysisParams = PARAMS,
+        provenance: dict[str, JsonValue] = PROVENANCE,
+    ) -> RunSummary:
+        return run_analysis(
+            module,
+            params,
+            self.dataset_dir,
+            provenance,
+            process,
+            self.run_dir,
+            lambda done, total: self.progress.append((done, total)),
+        )
+
+    def parts(self) -> list[str]:
+        return sorted(path.name for path in self.run_dir.glob("part-*.parquet"))
+
+
+@pytest.fixture
+def run(dataset_dir: Path, tmp_path: Path) -> Run:
+    return Run(dataset_dir, tmp_path / "run")
+
+
+@pytest.mark.parametrize(("batch_size", "batches"), [(1, 3), (2, 2)])
+def test_post_module_runs_one_batch_per_dao_batch(
+    run: Run, dataset_dir: Path, batch_size: int, batches: int
+) -> None:
+    module = replace(POST_MODULE, batch_size=batch_size)
+
+    summary = run(module)
+
+    assert summary == RunSummary(processed=batches, skipped=0)
+    assert run.progress == [(done, batches) for done in range(1, batches + 1)]
+    assert len(run.parts()) == batches
+    rows = pa.concat_tables(pq.read_table(run.run_dir / part) for part in run.parts()).to_pylist()
+    assert rows == [
+        {"post_id": "p1", "author_id": "a1", "score": 11.0},
+        {"post_id": "p2", "author_id": "a1", "score": 11.0},
+        {"post_id": "p4", "author_id": "a2", "score": 10.0},
+    ]
+    stored = RunMetadata.model_validate_json((run.run_dir / "metadata.json").read_bytes())
+    assert stored == RunMetadata(
+        dataset_id=dataset_dir.name,
+        batch_unit="POST",
+        batch_size=batch_size,
+        processor_id="example@1",
+        config={"params": {"dataset_id": 7, "threshold": 0.9}, "provenance": PROVENANCE},
+    )
+
+
+def test_author_module_runs_whole_authors_without_a_total(run: Run) -> None:
+    summary = run(AUTHOR_MODULE, _post_count, AnalysisParams(dataset_id=7))
+
+    # a3 has no posts, so there is no batch 2.
+    assert summary == RunSummary(processed=2, skipped=0)
+    assert run.progress == [(1, None), (2, None)]
+    assert run.parts() == ["part-00000.parquet", "part-00001.parquet"]
+    rows = [pq.read_table(run.run_dir / part).to_pylist() for part in run.parts()]
+    assert rows == [[{"author_id": "a1", "post_count": 2}], [{"author_id": "a2", "post_count": 1}]]
+    stored = RunMetadata.model_validate_json((run.run_dir / "metadata.json").read_bytes())
+    assert (stored.batch_unit, stored.batch_size, stored.authors_per_batch) == ("AUTHOR", 100, 1)
+
+
+def test_an_empty_result_in_the_declared_schema_completes_the_batch(run: Run) -> None:
+    module = replace(POST_MODULE, batch_size=1)
+
+    summary = run(module, _returning(POST_MODULE.result_schema.empty_table()))
+
+    assert summary.processed == 3
+    assert all(pq.read_table(run.run_dir / part).num_rows == 0 for part in run.parts())
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        pa.schema([POST_ID, AUTHOR_ID]),
+        pa.schema([POST_ID, AUTHOR_ID, SCORE, pa.field("extra", pa.int8())]),
+        pa.schema([POST_ID, AUTHOR_ID, SCORE.with_type(pa.float64())]),
+        pa.schema([AUTHOR_ID, POST_ID, SCORE]),
+        pa.schema([POST_ID, AUTHOR_ID.with_nullable(True), SCORE]),
+    ],
+    ids=["missing", "extra", "type", "order", "nullable"],
+)
+def test_a_result_in_another_schema_fails_before_it_is_saved(run: Run, schema: pa.Schema) -> None:
+    with pytest.raises(ValueError, match="returned schema"):
+        run(process=_returning(schema.empty_table()))
+
+    assert run.parts() == []
+
+
+@pytest.mark.parametrize("column", ["author_id", "post_id"])
+def test_a_null_identity_fails_before_it_is_saved(run: Run, column: str) -> None:
+    row = {"post_id": "p1", "author_id": "a1", "score": 1.0} | {column: None}
+    table = pa.Table.from_pylist([row], schema=POST_MODULE.result_schema)
+
+    with pytest.raises(ValueError, match=f"nulls in {column}"):
+        run(process=_returning(table))
+
+    assert run.parts() == []
+
+
+def test_a_resumed_run_skips_saved_batches_and_continues_the_progress(run: Run) -> None:
+    def failing_on_batch_1(batch: Batch) -> BatchResult:
+        if batch.index == 1:
+            raise RuntimeError("processor failed")
+        return _text_length(batch)
+
+    with pytest.raises(RuntimeError, match="processor failed"):
+        run(replace(POST_MODULE, batch_size=1), failing_on_batch_1)
+    run.progress.clear()
+    processed: list[int] = []
+
+    def recording(batch: Batch) -> BatchResult:
+        processed.append(batch.index)
+        return _text_length(batch)
+
+    summary = run(replace(POST_MODULE, batch_size=1), recording)
+
+    assert summary == RunSummary(processed=2, skipped=1)
+    assert processed == [1, 2]
+    assert run.progress == [(1, 3), (2, 3), (3, 3)]
+    assert run.parts() == ["part-00000.parquet", "part-00001.parquet", "part-00002.parquet"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"module": replace(POST_MODULE, version="2")},
+        {"module": replace(POST_MODULE, batch_size=2)},
+        {"params": ThresholdParams(dataset_id=7, threshold=0.1)},
+        {"provenance": {"models": {"org/model": "def456"}}},
+    ],
+    ids=["version", "batch_size", "params", "provenance"],
+)
+def test_resuming_with_other_settings_fails_as_a_config_change(
+    run: Run, change: dict[str, object]
+) -> None:
+    run(process=_returning(POST_MODULE.result_schema.empty_table()))
+
+    with pytest.raises(RunConfigChangedError) as raised:
+        run(**change)  # type: ignore[arg-type]
+
+    assert isinstance(raised.value.__cause__, RunMetadataMismatchError)
+    assert str(run.run_dir) not in raised.value.message
+
+
+def test_corrupted_metadata_is_not_a_config_change(run: Run) -> None:
+    run.run_dir.mkdir()
+    (run.run_dir / "metadata.json").write_text('{"dataset_id": ')
+
+    with pytest.raises(ValidationError):
+        run()
+
+
+def test_a_superseded_worker_stops_before_the_next_batch(run: Run) -> None:
+    def superseded(done: int, total: int | None) -> None:
+        raise JobSupersededError("a newer attempt owns the job")
+
+    with pytest.raises(JobSupersededError):
+        run_analysis(
+            replace(POST_MODULE, batch_size=1),
+            PARAMS,
+            run.dataset_dir,
+            {},
+            _text_length,
+            run.run_dir,
+            superseded,
+        )
+
+    assert run.parts() == ["part-00000.parquet"]

@@ -13,6 +13,10 @@ _METADATA_FILE = "metadata.json"
 _TEMPORARY_FILE = re.compile(r"(metadata\.json|part-\d+\.parquet)\.[0-9a-f]{32}\.tmp")
 
 
+class RunMetadataMismatchError(ValueError):
+    """The run directory holds a valid metadata.json that belongs to another run."""
+
+
 class ParquetResultStore:
     """Saves each batch result as one Parquet file in a run directory, so a later run can resume.
 
@@ -26,8 +30,8 @@ class ParquetResultStore:
         Resuming removes the temporary files that an interrupted publish left behind.
 
         Raises:
-            ValueError: If metadata.json is invalid or differs, or run_dir has files but no
-                metadata.json.
+            RunMetadataMismatchError: If metadata.json is valid but differs.
+            ValueError: If metadata.json is invalid, or run_dir has files but no metadata.json.
         """
         run_dir.mkdir(parents=True, exist_ok=True)
         self._run_dir = run_dir
@@ -35,7 +39,9 @@ class ParquetResultStore:
         if metadata_path.exists():
             stored = RunMetadata.model_validate_json(metadata_path.read_bytes())
             if stored != metadata:
-                raise ValueError(f"{run_dir} belongs to another run: {stored!r}, not {metadata!r}")
+                raise RunMetadataMismatchError(
+                    f"{run_dir} belongs to another run: {stored!r}, not {metadata!r}"
+                )
             # Safe only with a single writer: another writer's in-progress file matches too.
             for path in run_dir.iterdir():
                 if _TEMPORARY_FILE.fullmatch(path.name):

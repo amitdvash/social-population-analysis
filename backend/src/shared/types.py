@@ -1,7 +1,7 @@
 from typing import Literal, Self
 
 import pyarrow as pa
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 
 class TextRecord(BaseModel):
@@ -51,6 +51,8 @@ class RunMetadata(BaseModel):
     batch_size: int = Field(gt=0, strict=True)
     authors_per_batch: int | None = Field(default=None, gt=0, strict=True)
     processor_id: str = Field(min_length=1)
+    # Params and provenance (ADR 0005). Empty by default, so older metadata.json files load.
+    config: dict[str, JsonValue] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _authors_per_batch_matches_batch_unit(self) -> Self:
