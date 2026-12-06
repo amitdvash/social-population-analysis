@@ -21,7 +21,8 @@ export class ApiError extends Error {
 
 export const api = createClient<paths>({
   baseUrl: import.meta.env.VITE_API_URL || window.location.origin,
-  // Sends the session cookie also when VITE_API_URL is another origin.
+  // Sends the session cookie. Only the page's own origin works: the backend enables no
+  // CORS and the cookie is SameSite=Lax.
   credentials: "include",
 });
 

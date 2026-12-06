@@ -33,6 +33,12 @@ describe("api client", () => {
     await expect(unwrap(api.GET("/api/health"))).resolves.toEqual({ status: "ok" });
   });
 
+  it("resolves a call with no body (204) to undefined", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(unwrap(api.POST("/api/auth/logout"))).resolves.toBeUndefined();
+  });
+
   it("sends the session cookie", async () => {
     respond(200, { status: "ok" });
 
