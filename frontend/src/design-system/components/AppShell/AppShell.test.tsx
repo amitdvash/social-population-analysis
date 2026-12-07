@@ -80,12 +80,13 @@ test("the app name stays white on the dark top bar, not the grey of titles", () 
   expect(getComputedStyle(name).color).toBe(hexToRgb(tokens.color.surface));
 });
 
-test("the top bar shows the user's name, and Log out calls onLogOut", async () => {
+test("the top bar shows the user's name, whose menu has Log out", async () => {
   const onLogOut = vi.fn();
   renderAt("/", <AppShell user={{ ...ADMIN, onLogOut }}>Page</AppShell>);
 
   expect(screen.getByText("Omri")).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
   expect(onLogOut).toHaveBeenCalledOnce();
 });
 

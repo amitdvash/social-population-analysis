@@ -1,10 +1,8 @@
-import Box from "@mui/material/Box";
+import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 import { useEffect, useState } from "react";
 
 import { ApiError, onLoggedOut, onPasswordChangeRequired } from "../../api/client";
-import { Callout } from "../../design-system";
-import { tokens } from "../../design-system/theme";
 import * as accountsApi from "./api";
 import { SessionContext, type Session } from "./session";
 
@@ -90,10 +88,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return (
     <SessionContext value={{ session, logIn, logOut, changePassword, retry }}>
       {children}
-      <Snackbar open={hasLogOutFailed} onClose={() => setHasLogOutFailed(false)}>
-        <Box role="alert" sx={{ boxShadow: tokens.shadow.raised }}>
-          <Callout tone="warning">Couldn't log out. Check your connection and try again.</Callout>
-        </Box>
+      {/* Moves to the kit's useToast when #55 task 4 adds it. */}
+      <Snackbar open={hasLogOutFailed}>
+        <Alert severity="error" onClose={() => setHasLogOutFailed(false)}>
+          Couldn't log out. Check your connection and try again.
+        </Alert>
       </Snackbar>
     </SessionContext>
   );

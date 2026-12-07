@@ -1,5 +1,4 @@
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
@@ -43,7 +42,7 @@ export type AppShellProps = {
   projectName?: string;
   /** The projects the switcher next to the project name opens, e.g. the user's projects. */
   projectLinks?: { label: string; to: string }[];
-  /** The logged-in user, shown at the right of the top bar with a Log out button. */
+  /** The logged-in user, shown at the right of the top bar; clicking it opens Log out. */
   user?: AppShellUser;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
@@ -53,6 +52,7 @@ export type AppShellProps = {
 /** The frame of every screen: the top bar, the project's left menu and the page. */
 export function AppShell({ projectName, projectLinks, user, navItems, children }: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
+  const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
@@ -160,23 +160,45 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
         </Box>
 
         {user && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
-            <Box
-              aria-hidden
+          <>
+            <ButtonBase
+              aria-haspopup="menu"
+              aria-expanded={userMenuAnchor !== null}
+              onClick={(event) => setUserMenuAnchor(event.currentTarget)}
               sx={{
-                width: AVATAR_SIZE,
-                height: AVATAR_SIZE,
-                borderRadius: "50%",
-                bgcolor: tokens.color.surfaceSecondary,
+                gap: tokens.space.sm,
+                borderRadius: tokens.radius.sm,
+                "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
               }}
-            />
-            <Typography variant="bodyStrong" component="span">
-              {user.name}
-            </Typography>
-            <Button color="inherit" size="small" onClick={user.onLogOut}>
-              Log out
-            </Button>
-          </Box>
+            >
+              <Box
+                aria-hidden
+                sx={{
+                  width: AVATAR_SIZE,
+                  height: AVATAR_SIZE,
+                  borderRadius: "50%",
+                  bgcolor: tokens.color.surfaceSecondary,
+                }}
+              />
+              <Typography variant="bodyStrong" component="span">
+                {user.name}
+              </Typography>
+            </ButtonBase>
+            <Menu
+              anchorEl={userMenuAnchor}
+              open={userMenuAnchor !== null}
+              onClose={() => setUserMenuAnchor(null)}
+            >
+              <MenuItem
+                onClick={() => {
+                  setUserMenuAnchor(null);
+                  user.onLogOut();
+                }}
+              >
+                Log out
+              </MenuItem>
+            </Menu>
+          </>
         )}
       </Box>
 

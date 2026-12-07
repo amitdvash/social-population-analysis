@@ -108,7 +108,8 @@ export function ChangePasswordForm({ fullWidthButton = false }: ChangePasswordFo
           type="submit"
           variant="contained"
           fullWidth={fullWidthButton}
-          disabled={!canSave || isSaving}
+          disabled={!canSave}
+          loading={isSaving}
         >
           Change password
         </Button>

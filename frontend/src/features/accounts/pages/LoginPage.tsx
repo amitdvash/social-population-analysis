@@ -10,6 +10,15 @@ import { tokens } from "../../../design-system/theme";
 import { AuthCard } from "../components/AuthCard";
 import { returnPath, useSession } from "../session";
 
+function failureMessage(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return "Couldn't reach the server. Check your connection and try again.";
+  }
+  return error.code === "invalid_credentials"
+    ? "Email or password is wrong. Check both and try again."
+    : error.message;
+}
+
 /** Email and password, then back to the page the user was sent away from. */
 export function LoginPage() {
   const { session, logIn } = useSession();
@@ -29,11 +38,7 @@ export function LoginPage() {
     try {
       await logIn(email, password);
     } catch (error) {
-      setFailure(
-        error instanceof ApiError
-          ? error.message
-          : "Couldn't reach the server. Check your connection and try again.",
-      );
+      setFailure(failureMessage(error));
       setIsLoggingIn(false);
     }
   }
@@ -64,7 +69,7 @@ export function LoginPage() {
             error={failure ?? undefined}
           />
         </Box>
-        <Button type="submit" variant="contained" fullWidth disabled={isLoggingIn}>
+        <Button type="submit" variant="contained" fullWidth loading={isLoggingIn}>
           Log in
         </Button>
       </Box>

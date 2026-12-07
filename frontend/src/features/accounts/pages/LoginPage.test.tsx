@@ -46,7 +46,7 @@ test("logging in sends the email and password and opens the projects list", asyn
   });
 });
 
-test("a wrong email or password shows the API's message and stays on the page", async () => {
+test("a wrong email or password says so and stays on the page", async () => {
   fakeApi({
     "GET /api/auth/me": notLoggedIn,
     "POST /api/auth/login": {
@@ -58,7 +58,9 @@ test("a wrong email or password shows the API's message and stays on the page", 
 
   await logInAs("omri.h@example.com", "wrong");
 
-  expect(await screen.findByText("Incorrect email or password.")).toBeTruthy();
+  expect(
+    await screen.findByText("Email or password is wrong. Check both and try again."),
+  ).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Log in" })).toBeTruthy();
   expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("omri.h@example.com");
 });

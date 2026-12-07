@@ -217,7 +217,8 @@ test("Log out ends the session and opens the login page", async () => {
   const requests = fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 204 } });
   renderAt("/settings");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
 
   expect(await heading()).toBe("Log in");
   expect(requests.map((request) => request.url)).toContainEqual(
@@ -255,7 +256,8 @@ test("a failed Log out says so and keeps the user logged in", async () => {
   fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 502 } });
   renderAt("/settings");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
 
   expect(
     await screen.findByText("Couldn't log out. Check your connection and try again."),
