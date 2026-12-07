@@ -17,5 +17,10 @@ JWT_ALGORITHM = "HS256"
 
 PASSWORD_MIN_LENGTH = 10
 PASSWORD_MAX_LENGTH = 128
+# A password saved while the keyboard was on another layout (e.g. Hebrew) cannot be typed
+# on the English layout later, which locks the user out.
+PASSWORD_ASCII_ONLY_MESSAGE = (
+    "Use English letters, numbers and symbols only. Check that your keyboard is set to English."
+)
 EMAIL_MAX_LENGTH = 254
 FULL_NAME_MAX_LENGTH = 100

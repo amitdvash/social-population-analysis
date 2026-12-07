@@ -6,7 +6,12 @@ import { useState } from "react";
 import { ApiError } from "../../../api/client";
 import { Callout, TextInputField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "../api";
+import {
+  NOT_PRINTABLE_ASCII,
+  PASSWORD_ASCII_ONLY_MESSAGE,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from "../api";
 import { useSession } from "../session";
 
 type ChangePasswordFormProps = {
@@ -32,8 +37,9 @@ export function ChangePasswordForm({ fullWidthButton = false }: ChangePasswordFo
   const [isSaving, setIsSaving] = useState(false);
 
   const failureFor = (code: string) => (failure?.code === code ? failure.message : undefined);
-  const nextError =
-    next !== "" && next.length < PASSWORD_MIN_LENGTH
+  const nextError = NOT_PRINTABLE_ASCII.test(next)
+    ? PASSWORD_ASCII_ONLY_MESSAGE
+    : next !== "" && next.length < PASSWORD_MIN_LENGTH
       ? `Use at least ${PASSWORD_MIN_LENGTH} characters.`
       : failureFor("invalid_password");
   const repeatError =
