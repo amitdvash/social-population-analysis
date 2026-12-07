@@ -31,6 +31,24 @@ migration fails, the container exits and keeps restarting, so nginx returns 502 
 the migration is fixed; new code never runs against an old schema. Check the reason
 with `docker compose logs api`.
 
+## Frontend
+
+`nginx` is built from `frontend/Dockerfile`: a Node build stage runs `npm ci` and
+`npm run build`, and the `dist/` output is copied into the nginx image. So the same
+`up -d --build` builds and deploys the page; there is no build step on the server. The
+first build downloads the npm packages and takes longer, later ones reuse the cache
+unless `package-lock.json` changes.
+
+nginx serves the page at `/` and falls back to `index.html` for client-side routes such
+as `/projects/123`. `/api/` still goes to the API. Files under `/assets/` are named by
+their content hash and cached for a year; `index.html` is sent with `no-cache`, so a
+deploy shows up on the next load. A missing file under `/assets/` is a 404, not the
+page. The page calls `/api` on its own origin, so `VITE_API_URL` stays empty.
+
+The four security headers are in `infra/nginx/security-headers.conf`, mounted into the
+container and included in every place that sets its own `add_header`. Add a new header
+there, not in a location.
+
 ## First admin
 
 On a fresh database, create the first admin. The command prompts for the password
