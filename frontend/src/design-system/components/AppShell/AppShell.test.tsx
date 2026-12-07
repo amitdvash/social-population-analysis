@@ -2,7 +2,7 @@ import { hexToRgb, ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { theme, tokens } from "../../theme";
 import { AppShell, type NavItem } from "./AppShell";
@@ -21,8 +21,10 @@ function renderAt(url: string, ui: React.ReactElement) {
   );
 }
 
+const ADMIN = { name: "Omri", isAdmin: true, onLogOut: () => undefined };
+
 test("shows the app name, the global links and the page inside main", () => {
-  renderAt("/", <AppShell>Page content</AppShell>);
+  renderAt("/", <AppShell user={ADMIN}>Page content</AppShell>);
 
   expect(screen.getByRole("link", { name: "Population Analysis" })).toBeTruthy();
   const main = within(screen.getByRole("navigation", { name: "Main" }));
@@ -76,4 +78,21 @@ test("the app name stays white on the dark top bar, not the grey of titles", () 
   const name = screen.getByText("Population Analysis");
 
   expect(getComputedStyle(name).color).toBe(hexToRgb(tokens.color.surface));
+});
+
+test("the top bar shows the user's name, and Log out calls onLogOut", async () => {
+  const onLogOut = vi.fn();
+  renderAt("/", <AppShell user={{ ...ADMIN, onLogOut }}>Page</AppShell>);
+
+  expect(screen.getByText("Omri")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+  expect(onLogOut).toHaveBeenCalledOnce();
+});
+
+test("a user who is not an admin sees no Admin link", () => {
+  renderAt("/", <AppShell user={{ ...ADMIN, isAdmin: false }}>Page</AppShell>);
+
+  const main = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(main.getByRole("link", { name: "Settings" })).toBeTruthy();
+  expect(main.queryByRole("link", { name: "Admin" })).toBeNull();
 });

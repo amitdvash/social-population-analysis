@@ -2,8 +2,14 @@ import Button from "@mui/material/Button";
 import { Suspense } from "react";
 import { Link, Outlet } from "react-router";
 
-import { AppShell, EmptyState, LoadingState, type NavItem } from "../design-system";
-import { getCurrentUser } from "../features/accounts/api";
+import {
+  AppShell,
+  EmptyState,
+  LoadingState,
+  type AppShellUser,
+  type NavItem,
+} from "../design-system";
+import { useCurrentUser, useSession } from "../features/accounts/session";
 import { countActiveRuns } from "../features/jobs/api";
 import { listProjects } from "../features/projects/api";
 import { Loaded } from "../shared/Loaded";
@@ -13,9 +19,14 @@ import { useProjectId } from "../shared/useProjectId";
 // The first name, as the top bar shows it ("Omri").
 const firstName = (fullName: string) => fullName.split(" ")[0];
 
-function useUserName() {
-  const { load } = useLoad(getCurrentUser);
-  return load.state === "done" ? firstName(load.data.full_name) : undefined;
+function useShellUser(): AppShellUser {
+  const user = useCurrentUser();
+  const { logOut } = useSession();
+  return {
+    name: firstName(user.full_name),
+    isAdmin: user.role === "admin",
+    onLogOut: () => void logOut(),
+  };
 }
 
 function Page() {
@@ -29,7 +40,7 @@ function Page() {
 /** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
 export function GlobalLayout() {
   return (
-    <AppShell userName={useUserName()}>
+    <AppShell user={useShellUser()}>
       <Page />
     </AppShell>
   );
@@ -38,7 +49,7 @@ export function GlobalLayout() {
 /** Pages inside a project, `/projects/:projectId/…`, with the project's left menu. */
 export function ProjectLayout() {
   const projectId = useProjectId();
-  const userName = useUserName();
+  const user = useShellUser();
   const { load, retry } = useLoad(listProjects);
   const activeRuns = useLoad(() => countActiveRuns(projectId), String(projectId)).load;
   const base = `/projects/${projectId}`;
@@ -60,7 +71,7 @@ export function ProjectLayout() {
 
   return (
     <AppShell
-      userName={userName}
+      user={user}
       projectName={project?.name}
       projectLinks={projects.map((candidate) => ({
         label: candidate.name,

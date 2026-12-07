@@ -1,4 +1,5 @@
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
@@ -17,7 +18,7 @@ const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
   { label: "Questionnaire library", to: "/questionnaires" },
   { label: "Settings", to: "/settings" },
-  { label: "Admin", to: "/admin" },
+  { label: "Admin", to: "/admin", adminOnly: true },
 ];
 
 export type NavItem = {
@@ -29,26 +30,28 @@ export type NavItem = {
   end?: boolean;
 };
 
+export type AppShellUser = {
+  /** As the top bar shows it, e.g. the first name. */
+  name: string;
+  /** Shows the Admin link. */
+  isAdmin: boolean;
+  onLogOut: () => void;
+};
+
 export type AppShellProps = {
   /** Shown as "Project: …" in the top bar; omit outside a project. */
   projectName?: string;
   /** The projects the switcher next to the project name opens, e.g. the user's projects. */
   projectLinks?: { label: string; to: string }[];
-  /** The logged-in user, shown at the right of the top bar. */
-  userName?: string;
+  /** The logged-in user, shown at the right of the top bar with a Log out button. */
+  user?: AppShellUser;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
   children: React.ReactNode;
 };
 
 /** The frame of every screen: the top bar, the project's left menu and the page. */
-export function AppShell({
-  projectName,
-  projectLinks,
-  userName,
-  navItems,
-  children,
-}: AppShellProps) {
+export function AppShell({ projectName, projectLinks, user, navItems, children }: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
 
   return (
@@ -139,7 +142,7 @@ export function AppShell({
           aria-label="Main"
           sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
         >
-          {GLOBAL_LINKS.map((link) => (
+          {GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin).map((link) => (
             <Typography
               key={link.to}
               variant="body"
@@ -156,7 +159,7 @@ export function AppShell({
           ))}
         </Box>
 
-        {userName && (
+        {user && (
           <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
             <Box
               aria-hidden
@@ -168,8 +171,11 @@ export function AppShell({
               }}
             />
             <Typography variant="bodyStrong" component="span">
-              {userName}
+              {user.name}
             </Typography>
+            <Button color="inherit" size="small" onClick={user.onLogOut}>
+              Log out
+            </Button>
           </Box>
         )}
       </Box>
