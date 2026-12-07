@@ -20,6 +20,7 @@ export function getCurrentUser(): Promise<Profile> {
 // Same limits as the backend (accounts/constants.py).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
+export const NOT_PRINTABLE_ASCII = /[^\x20-\x7E]/;
 export const PASSWORD_ASCII_ONLY_MESSAGE =
   "Use English letters, numbers and symbols only. Check that your keyboard is set to English.";
 
