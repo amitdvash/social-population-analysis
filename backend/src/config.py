@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # Browsers drop Secure cookies over plain HTTP, so local development turns it off.
     session_cookie_secure: bool = True
 
+    # Optional: only a run that uses the Hugging Face provider needs it.
+    hf_token: SecretStr | None = None
+    ollama_url: str = "http://127.0.0.1:11434"
+
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
 
