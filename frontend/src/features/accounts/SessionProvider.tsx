@@ -1,6 +1,10 @@
+import Box from "@mui/material/Box";
+import Snackbar from "@mui/material/Snackbar";
 import { useEffect, useState } from "react";
 
 import { ApiError, onLoggedOut, onPasswordChangeRequired } from "../../api/client";
+import { Callout } from "../../design-system";
+import { tokens } from "../../design-system/theme";
 import * as accountsApi from "./api";
 import { SessionContext, type Session } from "./session";
 
@@ -8,6 +12,7 @@ import { SessionContext, type Session } from "./session";
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [hasLogOutFailed, setHasLogOutFailed] = useState(false);
 
   useEffect(() => {
     let isStale = false;
@@ -52,11 +57,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function logOut() {
+    setHasLogOutFailed(false);
     try {
       await accountsApi.logOut();
-    } finally {
-      setSession({ status: "loggedOut", byUser: true });
+    } catch (error) {
+      // A 401 means the session had already ended; anything else leaves the cookie valid,
+      // so the user is still logged in.
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setHasLogOutFailed(true);
+        return;
+      }
     }
+    setSession({ status: "loggedOut", byUser: true });
   }
 
   async function changePassword(currentPassword: string, newPassword: string) {
@@ -78,6 +90,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return (
     <SessionContext value={{ session, logIn, logOut, changePassword, retry }}>
       {children}
+      <Snackbar open={hasLogOutFailed} onClose={() => setHasLogOutFailed(false)}>
+        <Box role="alert" sx={{ boxShadow: tokens.shadow.raised }}>
+          <Callout tone="warning">Couldn't log out. Check your connection and try again.</Callout>
+        </Box>
+      </Snackbar>
     </SessionContext>
   );
 }

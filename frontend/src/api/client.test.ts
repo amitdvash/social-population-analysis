@@ -74,6 +74,17 @@ describe("api client", () => {
     });
   });
 
+  it("turns nginx's bare 429 into a message that says to wait", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("<html>Too Many Requests</html>", { status: 429 }),
+    );
+
+    await expect(getProject()).rejects.toMatchObject({
+      status: 429,
+      message: "Too many attempts. Wait a minute and try again.",
+    });
+  });
+
   it("reports a 401 as logged out", async () => {
     const listener = vi.fn();
     const unsubscribe = onLoggedOut(listener);

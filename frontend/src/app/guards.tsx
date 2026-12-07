@@ -1,8 +1,8 @@
-import { Navigate, Outlet, useLocation } from "react-router";
+import Button from "@mui/material/Button";
+import { Link, Navigate, Outlet, useLocation } from "react-router";
 
-import { ErrorState, LoadingState } from "../design-system";
+import { EmptyState, ErrorState, LoadingState } from "../design-system";
 import { returnState, useCurrentUser, useSession } from "../features/accounts/session";
-import { NoAccess } from "../shared/NoAccess";
 
 /** Routes for a logged-in user; anyone else goes to the login page and comes back after. */
 export function RequireSession() {
@@ -35,6 +35,20 @@ export function RequirePasswordChanged() {
     return <Navigate to="/change-password" replace state={returnState(location)} />;
   }
   return <Outlet />;
+}
+
+function NoAccess({ description }: { description: string }) {
+  return (
+    <EmptyState
+      title="No access"
+      description={description}
+      action={
+        <Button variant="outlined" component={Link} to="/">
+          Back to Projects
+        </Button>
+      }
+    />
+  );
 }
 
 export function RequireAdmin() {

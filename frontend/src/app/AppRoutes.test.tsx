@@ -234,3 +234,31 @@ test("a normal user sees no Admin link, and /admin says they have no access", as
   const main = within(screen.getByRole("navigation", { name: "Main" }));
   expect(main.queryByRole("link", { name: "Admin" })).toBeNull();
 });
+
+test("when the login check fails, the page says so and Try again checks again", async () => {
+  let attempts = 0;
+  fakeApi({
+    "GET /api/auth/me": () =>
+      ++attempts === 1
+        ? { status: 500, body: { code: "internal_error", message: "Internal server error." } }
+        : { status: 200, body: aProfile() },
+  });
+  renderAt("/settings");
+
+  expect(await screen.findByText("Couldn't check your login")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await heading()).toBe("Settings");
+});
+
+test("a failed Log out says so and keeps the user logged in", async () => {
+  fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 502 } });
+  renderAt("/settings");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
+
+  expect(
+    await screen.findByText("Couldn't log out. Check your connection and try again."),
+  ).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
+});
