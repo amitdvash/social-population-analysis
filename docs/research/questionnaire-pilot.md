@@ -1,6 +1,7 @@
 # PANDORA pilot: Estimating Big Five traits from Reddit comments
 
-**Author:** Tamara Tsur  
+**Author:** Tamara Tsur
+
 **Pilot period:** November 2026
 
 ## Research question
