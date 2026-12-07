@@ -90,8 +90,12 @@ def test_create_admin_with_an_invalid_field_creates_nothing(
 
 @pytest.mark.parametrize(
     "answers",
-    [(ADMIN_PASSWORD, "a different passphrase"), ("short", "short")],
-    ids=["passwords differ", "password too short"],
+    [
+        (ADMIN_PASSWORD, "a different passphrase"),
+        ("short", "short"),
+        ("סיסמה-ארוכה-בעברית", "סיסמה-ארוכה-בעברית"),
+    ],
+    ids=["passwords differ", "password too short", "password not ASCII"],
 )
 def test_create_admin_with_a_bad_password_creates_nothing(
     db_session: Session, monkeypatch: pytest.MonkeyPatch, answers: tuple[str, str]

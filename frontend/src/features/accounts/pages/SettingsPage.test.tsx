@@ -90,6 +90,25 @@ test("changing the password checks the new one and says when it's done", async (
   });
 });
 
+test("a new password with non-English characters is flagged while typing and cannot be submitted", async () => {
+  const requests = fakeApi({ ...loggedIn, "POST /api/auth/change-password": { status: 204 } });
+  renderPage();
+  await userEvent.click(await screen.findByRole("tab", { name: "Password" }));
+
+  await userEvent.type(screen.getByLabelText("Current password"), "old-password");
+  await userEvent.type(screen.getByLabelText("New password"), "סיסמה-ארוכה-בעברית");
+  await userEvent.type(screen.getByLabelText("Repeat the new password"), "סיסמה-ארוכה-בעברית");
+
+  expect(
+    screen.getByText(
+      "Use English letters, numbers and symbols only. Check that your keyboard is set to English.",
+    ),
+  ).toBeTruthy();
+  const button = screen.getByRole("button", { name: "Change password" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(0);
+});
+
 test("a wrong current password shows the API's message", async () => {
   failChangePassword("wrong_password", "The current password is incorrect.");
   renderPage();

@@ -202,7 +202,7 @@ erDiagram
 |---|---|
 | `email` | Valid email format, trimmed, stored and compared lowercase, max 254 chars. |
 | `full_name` | Trimmed, 1–100 chars. |
-| `password` (any new one) | 10–128 chars. No composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
+| `password` (any new one) | 10–128 chars of printable ASCII only (0x20–0x7E: English letters, digits, symbols, space). A password saved while the keyboard was on Hebrew could not be typed on the English layout, and only an admin can reset it, so that would lock the user out. The check applies only where a new password is set (password change, first-admin CLI); login accepts every existing password. No other composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
 | `role` | `admin` or `user`. |
 | Session lifetime | 12 hours from login, fixed (no sliding renewal). Decided for this version. |
 | Reset link lifetime | 1 hour, single use. Requesting a new link invalidates older unused ones. |

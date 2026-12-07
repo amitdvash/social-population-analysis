@@ -20,6 +20,8 @@ export function getCurrentUser(): Promise<Profile> {
 // Same limits as the backend (accounts/constants.py).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
+export const PASSWORD_ASCII_ONLY_MESSAGE =
+  "Use English letters, numbers and symbols only. Check that your keyboard is set to English.";
 
 /** A wrong current password or a new one that breaks the rules is a 400 with the reason. */
 export function changePassword(currentPassword: string, newPassword: string): Promise<void> {
