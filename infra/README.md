@@ -85,8 +85,9 @@ is done in order:
 
        sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 
-4. Check out `main` again (HTTPS server block, redirect from port 80) and restart
-   nginx.
+4. Check out `main` again (HTTPS server block, redirect from port 80) and run the
+   usual `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
+   Restarting the old container would not do: it lacks port 443 and the new mounts.
 
 ### Renewal
 
