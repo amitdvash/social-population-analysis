@@ -26,15 +26,30 @@ export const api = createClient<paths>({
   credentials: "include",
 });
 
-const loggedOutListeners = new Set<() => void>();
-
-/** Calls `listener` on every 401 from the API. Returns a function that unsubscribes it. */
-export function onLoggedOut(listener: () => void): () => void {
-  loggedOutListeners.add(listener);
-  return () => {
-    loggedOutListeners.delete(listener);
+function listeners() {
+  const set = new Set<() => void>();
+  return {
+    subscribe(listener: () => void): () => void {
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
+    },
+    notify: () => set.forEach((listener) => listener()),
   };
 }
+
+const loggedOut = listeners();
+const passwordChangeRequired = listeners();
+
+/** Calls `listener` on every 401 from the API. Returns a function that unsubscribes it. */
+export const onLoggedOut = loggedOut.subscribe;
+
+/**
+ * Calls `listener` on every 403 that asks the user to change their temporary password
+ * first. Returns a function that unsubscribes it.
+ */
+export const onPasswordChangeRequired = passwordChangeRequired.subscribe;
 
 /**
  * Returns the data of an `api` call, or throws an `ApiError` if the API answered with an
@@ -45,10 +60,15 @@ export async function unwrap<Data>(
 ): Promise<Data> {
   const { data, error, response } = await call;
   if (!response.ok) {
-    if (response.status === 401) {
-      loggedOutListeners.forEach((listener) => listener());
+    const apiError = new ApiError(
+      response.status,
+      isErrorBody(error) ? error : unexpectedError(response),
+    );
+    if (apiError.status === 401) loggedOut.notify();
+    if (apiError.status === 403 && apiError.code === "password_change_required") {
+      passwordChangeRequired.notify();
     }
-    throw new ApiError(response.status, isErrorBody(error) ? error : unexpectedError(response));
+    throw apiError;
   }
   // undefined only for an answer with no body (204), whose Data type is undefined too.
   return data as Data;
@@ -56,6 +76,13 @@ export async function unwrap<Data>(
 
 // An error that did not come from the API itself, e.g. an HTML 502 page from nginx.
 function unexpectedError(response: Response): ErrorBody {
+  // nginx answers its rate limit on login and change password with a bare 429.
+  if (response.status === 429) {
+    return {
+      code: "too_many_requests",
+      message: "Too many attempts. Wait a minute and try again.",
+    };
+  }
   return { code: "http_error", message: `Request failed with status ${response.status}.` };
 }
 

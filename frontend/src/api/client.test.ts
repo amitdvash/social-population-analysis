@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, api, onLoggedOut, unwrap } from "./client";
+import { ApiError, api, onLoggedOut, onPasswordChangeRequired, unwrap } from "./client";
 
 // openapi-fetch reads globalThis.fetch when the client is created, on import.
 const fetchMock = vi.hoisted(() => {
@@ -74,6 +74,17 @@ describe("api client", () => {
     });
   });
 
+  it("turns nginx's bare 429 into a message that says to wait", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response("<html>Too Many Requests</html>", { status: 429 }),
+    );
+
+    await expect(getProject()).rejects.toMatchObject({
+      status: 429,
+      message: "Too many attempts. Wait a minute and try again.",
+    });
+  });
+
   it("reports a 401 as logged out", async () => {
     const listener = vi.fn();
     const unsubscribe = onLoggedOut(listener);
@@ -95,6 +106,19 @@ describe("api client", () => {
 
     await expect(getProject()).rejects.toMatchObject({ status: 403 });
     expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("reports a 403 that asks for a password change, and no other 403", async () => {
+    const listener = vi.fn();
+    const unsubscribe = onPasswordChangeRequired(listener);
+    respond(403, { code: "admin_required", message: "Only an admin can do this." });
+    await expect(getProject()).rejects.toMatchObject({ status: 403 });
+    expect(listener).not.toHaveBeenCalled();
+
+    respond(403, { code: "password_change_required", message: "Change your password." });
+    await expect(getProject()).rejects.toMatchObject({ code: "password_change_required" });
+    expect(listener).toHaveBeenCalledOnce();
     unsubscribe();
   });
 });

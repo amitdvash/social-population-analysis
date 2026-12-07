@@ -1,39 +1,33 @@
-/** The logged-in user, as GET /api/auth/me returns it (backend accounts/schemas.py ProfileOut). */
-export type Profile = {
-  id: number;
-  email: string;
-  full_name: string;
-  role: "admin" | "user";
-  must_change_password: boolean;
-};
+import { api, unwrap } from "../../api/client";
+import type { components } from "../../api/schema";
 
-const MOCK_PROFILE: Profile = {
-  id: 2,
-  email: "omri.h@example.com",
-  full_name: "Omri Hershkovich",
-  role: "admin",
-  must_change_password: false,
-};
+/** The logged-in user, as login and GET /api/auth/me return it. */
+export type Profile = components["schemas"]["ProfileOut"];
 
-// Mocks of POST /api/auth/login and GET /api/auth/me, until the frontend uses the real
-// endpoints (#55). The real login sets a session cookie; a wrong email or password is 401.
-export async function logIn(email: string, password: string): Promise<Profile> {
-  if (!email.trim() || !password) throw new Error("401");
-  return MOCK_PROFILE;
+/** Sets the session cookie. A wrong email or password is a 401 `invalid_credentials`. */
+export function logIn(email: string, password: string): Promise<Profile> {
+  return unwrap(api.POST("/api/auth/login", { body: { email, password } }));
 }
 
-export async function getCurrentUser(): Promise<Profile> {
-  return MOCK_PROFILE;
+export function logOut(): Promise<void> {
+  return unwrap(api.POST("/api/auth/logout"));
+}
+
+export function getCurrentUser(): Promise<Profile> {
+  return unwrap(api.GET("/api/auth/me"));
 }
 
 // Same limits as the backend (accounts/constants.py).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
 
-/** Mock of POST /api/auth/change-password; a wrong current password is 400. */
-export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  if (!currentPassword) throw new Error("400");
-  if (newPassword.length < PASSWORD_MIN_LENGTH) throw new Error("400");
+/** A wrong current password or a new one that breaks the rules is a 400 with the reason. */
+export function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  return unwrap(
+    api.POST("/api/auth/change-password", {
+      body: { current_password: currentPassword, new_password: newPassword },
+    }),
+  );
 }
 
 /** The user's own OpenRouter key, as Settings shows it; the key itself never comes back. */

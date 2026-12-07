@@ -1,8 +1,9 @@
 import Button from "@mui/material/Button";
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Link, Route, Routes } from "react-router";
 
 import { LoadingState, PageHeader } from "../design-system";
+import { RequireAdmin, RequirePasswordChanged, RequireSession } from "./guards";
 import { GlobalLayout, ProjectLayout } from "./layouts";
 
 // The DataGrid only loads on pages that use it, so every page is a lazy route.
@@ -14,6 +15,10 @@ function lazyPage<Name extends string>(
 }
 
 const LoginPage = lazyPage(() => import("../features/accounts/pages/LoginPage"), "LoginPage");
+const ChangePasswordPage = lazyPage(
+  () => import("../features/accounts/pages/ChangePasswordPage"),
+  "ChangePasswordPage",
+);
 const ProjectsPage = lazyPage(
   () => import("../features/projects/pages/ProjectsPage"),
   "ProjectsPage",
@@ -81,6 +86,9 @@ const KitPage = import.meta.env.DEV
   ? lazy(() => import("./kit/KitPage").then((module) => ({ default: module.KitPage })))
   : null;
 
+// A page outside the app shell, which has no Suspense of its own.
+const standalone = (page: ReactNode) => <Suspense fallback={<LoadingState />}>{page}</Suspense>;
+
 function NotFound() {
   return (
     <PageHeader
@@ -98,46 +106,37 @@ function NotFound() {
 export function AppRoutes() {
   return (
     <Routes>
-      {KitPage && (
-        <Route
-          path="kit"
-          element={
-            <Suspense fallback={<LoadingState />}>
-              <KitPage />
-            </Suspense>
-          }
-        />
-      )}
-      <Route
-        path="login"
-        element={
-          <Suspense fallback={<LoadingState />}>
-            <LoginPage />
-          </Suspense>
-        }
-      />
-      <Route path="projects/:projectId" element={<ProjectLayout />}>
-        <Route index element={<ProjectOverviewPage />} />
-        <Route path="datasets" element={<DatasetsPage />} />
-        <Route path="datasets/upload" element={<UploadDatasetPage />} />
-        <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
-        <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
-        <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
-        <Route path="emotions" element={<EmotionsPage />} />
-        <Route path="topics" element={<TopicsPage />} />
-        <Route path="topics/new" element={<RunTopicModelingPage />} />
-        <Route path="runs" element={<RunsPage />} />
-        <Route path="runs/:runId" element={<RunDetailPage />} />
-        <Route path="members" element={<MembersPage />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-      <Route element={<GlobalLayout />}>
-        <Route index element={<ProjectsPage />} />
-        <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
-        <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="admin" element={<UsersPage />} />
-        <Route path="*" element={<NotFound />} />
+      {KitPage && <Route path="kit" element={standalone(<KitPage />)} />}
+      <Route path="login" element={standalone(<LoginPage />)} />
+      <Route element={<RequireSession />}>
+        <Route path="change-password" element={standalone(<ChangePasswordPage />)} />
+        <Route element={<RequirePasswordChanged />}>
+          <Route path="projects/:projectId" element={<ProjectLayout />}>
+            <Route index element={<ProjectOverviewPage />} />
+            <Route path="datasets" element={<DatasetsPage />} />
+            <Route path="datasets/upload" element={<UploadDatasetPage />} />
+            <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
+            <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
+            <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
+            <Route path="emotions" element={<EmotionsPage />} />
+            <Route path="topics" element={<TopicsPage />} />
+            <Route path="topics/new" element={<RunTopicModelingPage />} />
+            <Route path="runs" element={<RunsPage />} />
+            <Route path="runs/:runId" element={<RunDetailPage />} />
+            <Route path="members" element={<MembersPage />} />
+            <Route path="*" element={<NotFound />} />
+          </Route>
+          <Route element={<GlobalLayout />}>
+            <Route index element={<ProjectsPage />} />
+            <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
+            <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route element={<RequireAdmin />}>
+              <Route path="admin" element={<UsersPage />} />
+            </Route>
+            <Route path="*" element={<NotFound />} />
+          </Route>
+        </Route>
       </Route>
     </Routes>
   );

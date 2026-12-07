@@ -274,7 +274,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 
 - **הטיפוסים נוצרים מהשרת.** `npm run api:generate` (מתוך `frontend/`) מייצר את `frontend/src/api/schema.d.ts` מה־OpenAPI של אפליקציית FastAPI, בלי להריץ שרת ובלי מסד נתונים. אסור לערוך את הקובץ ביד. מי שמשנה endpoint, את הקלט שלו או את הפלט שלו, מריץ את הפקודה ומעלה את הקובץ באותה בקשת מיזוג. ה־CI מייצר אותו מחדש ונכשל אם הוא לא מעודכן.
 - **כל שגיאה היא `ErrorResponse`.** ה־OpenAPI מצהיר עליו כתשובת ברירת המחדל לשגיאה של כל endpoint, כך שגם לשגיאות יש טיפוס בממשק.
-- **לקוח ה־API הוא `frontend/src/api/client.ts`,** מבוסס openapi-fetch. `unwrap` מחזיר את הנתונים בטיפוס הנכון או זורק `ApiError` (סטטוס, `code`, `message`, `details`), ו־`onLoggedOut` מודיע על כל `401`, כדי שהממשק יעביר למסך ההתחברות.
+- **לקוח ה־API הוא `frontend/src/api/client.ts`,** מבוסס openapi-fetch. `unwrap` מחזיר את הנתונים בטיפוס הנכון או זורק `ApiError` (סטטוס, `code`, `message`, `details`), ו־`onLoggedOut` מודיע על כל `401`, כדי שהממשק יעביר למסך ההתחברות, ו־`onPasswordChangeRequired` מודיע על `403` עם הקוד `password_change_required`, כדי שיעביר למסך החלפת הסיסמה.
 - openapi-typescript מבקש TypeScript 5, ולכן `overrides` ב־`package.json` נותן לו להשתמש ב־TypeScript 6 שלנו.
 
 ## עקרונות ארכיטקטורה
