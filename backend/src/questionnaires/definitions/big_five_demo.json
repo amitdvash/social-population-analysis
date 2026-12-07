@@ -1,0 +1,76 @@
+{
+  "questionnaire_id": "big_five_demo",
+  "version": 1,
+  "language": "en",
+  "title": "Big Five – Development Demo",
+  "scale": {
+    "1": "Very inaccurate",
+    "2": "Somewhat inaccurate",
+    "3": "Neither accurate nor inaccurate",
+    "4": "Somewhat accurate",
+    "5": "Very accurate"
+  },
+  "exclude_posts_matching": "(?i)\\b(?:[IE][NS][TF][JP]|MBTI|big[ -]?five|IPIP|NEO[ -]?(?:PI|FFI)|personality\\s+(?:test|type|score|result)s?|(?:openness|conscientiousness|extraversion|agreeableness|neuroticism)\\s*(?:score|[:=]|\\d))",
+  "items": [
+    {
+      "item_id": "O01",
+      "trait": "openness",
+      "direction": "direct",
+      "text": "I enjoy exploring unfamiliar ideas even when they have no immediate practical use."
+    },
+    {
+      "item_id": "O02",
+      "trait": "openness",
+      "direction": "reverse",
+      "text": "When I have a choice, I usually stick to topics I already know well."
+    },
+    {
+      "item_id": "C01",
+      "trait": "conscientiousness",
+      "direction": "direct",
+      "text": "Before starting a busy week, I make a plan for what needs to get done."
+    },
+    {
+      "item_id": "C02",
+      "trait": "conscientiousness",
+      "direction": "reverse",
+      "text": "I often put routine tasks aside until the last possible moment."
+    },
+    {
+      "item_id": "E01",
+      "trait": "extraversion",
+      "direction": "direct",
+      "text": "In a group of people I have just met, I usually start a conversation."
+    },
+    {
+      "item_id": "E02",
+      "trait": "extraversion",
+      "direction": "reverse",
+      "text": "After a busy day, I usually prefer spending the evening on my own."
+    },
+    {
+      "item_id": "A01",
+      "trait": "agreeableness",
+      "direction": "direct",
+      "text": "When someone disagrees with me, I try to understand their point of view."
+    },
+    {
+      "item_id": "A02",
+      "trait": "agreeableness",
+      "direction": "reverse",
+      "text": "In a disagreement, I tend to dismiss the other person's concerns quickly."
+    },
+    {
+      "item_id": "N01",
+      "trait": "neuroticism",
+      "direction": "direct",
+      "text": "After a minor setback, I keep worrying about what might go wrong next."
+    },
+    {
+      "item_id": "N02",
+      "trait": "neuroticism",
+      "direction": "reverse",
+      "text": "When plans change unexpectedly, I usually stay calm."
+    }
+  ]
+}

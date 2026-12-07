@@ -1,0 +1,5 @@
+TEXT:
+$posts
+
+QUESTIONS (answer about yourself as the author and return a single json with all the answers for all questionnaire items):
+$items
