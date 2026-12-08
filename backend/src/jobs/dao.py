@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select, update
@@ -24,6 +25,30 @@ class JobDAO(BaseDAO[Job]):
             .where(Job.id == job_id, Job.project_id == project_id)
         ).one_or_none()
         return None if row is None else (row[0], row[1])
+
+    def list_in_project(
+        self, project_id: int, statuses: Sequence[JobStatus] | None, page: int, page_size: int
+    ) -> tuple[list[tuple[Job, User]], int]:
+        """Return one page of the project's jobs with their requesters, newest first, and the total.
+
+        Args:
+            statuses: Only jobs in any of these statuses; every status if None.
+        """
+        conditions = [Job.project_id == project_id]
+        if statuses is not None:
+            conditions.append(Job.status.in_(statuses))
+        total = self.session.execute(
+            select(func.count()).select_from(Job).where(*conditions)
+        ).scalar_one()
+        rows = self.session.execute(
+            select(Job, User)
+            .join(User, User.id == Job.requested_by)
+            .where(*conditions)
+            .order_by(Job.created_at.desc(), Job.id.desc())
+            .limit(page_size)
+            .offset((page - 1) * page_size)
+        )
+        return [(job, user) for job, user in rows], total
 
     def count_active_for_user(self, user_id: int) -> int:
         """Count the user's jobs that are queued or running, in every project."""
