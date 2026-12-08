@@ -142,14 +142,25 @@ def job_with_status(session: Session, access: ProjectAccess, status: str) -> Job
 def test_jobs_are_listed_newest_first_with_their_requester(
     client: TestClient, db_session: Session, owner: User, project: Project, access: ProjectAccess
 ) -> None:
-    jobs = [job_with_status(db_session, access, "succeeded") for _ in range(3)]
+    newest_lowest_id, oldest, tied_low_id, tied_high_id = (
+        job_with_status(db_session, access, "succeeded") for _ in range(4)
+    )
+    now = db_now(db_session)
+    newest_lowest_id.created_at = now + timedelta(hours=1)
+    oldest.created_at = now - timedelta(hours=1)
+    db_session.flush()
     log_in(client, OWNER_EMAIL)
 
     body = client.get(jobs_url(project.id)).json()
 
-    # The jobs share one created_at (the test's transaction start), so the id decides.
-    assert [item["id"] for item in body["items"]] == [job.id for job in reversed(jobs)]
-    assert body["total"] == 3
+    # created_at decides, not the id; the two jobs that share one are ordered by id.
+    assert [item["id"] for item in body["items"]] == [
+        newest_lowest_id.id,
+        tied_high_id.id,
+        tied_low_id.id,
+        oldest.id,
+    ]
+    assert body["total"] == 4
     assert (body["page"], body["page_size"]) == (1, 20)
     assert body["items"][0]["requested_by"] == {"user_id": owner.id, "full_name": owner.full_name}
 
