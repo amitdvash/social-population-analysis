@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-export type Load<T> = { state: "loading" } | { state: "error" } | { state: "done"; data: T };
+export type Load<T> =
+  { state: "loading" } | { state: "error"; error: unknown } | { state: "done"; data: T };
 
 type Settled<T> = { request: string; load: Load<T> };
 
@@ -24,7 +25,7 @@ export function useLoad<T>(fetch: () => Promise<T>, key = "") {
     let isStale = false;
     fetchRef.current().then(
       (data) => !isStale && setSettled({ request, load: { state: "done", data } }),
-      () => !isStale && setSettled({ request, load: { state: "error" } }),
+      (error: unknown) => !isStale && setSettled({ request, load: { state: "error", error } }),
     );
     return () => {
       isStale = true;

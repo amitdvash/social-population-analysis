@@ -2,31 +2,34 @@ import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
+import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import type { components } from "../../../api/schema";
 import { theme } from "../../../design-system/theme";
-import { createProject, listProjects, type ProjectSummary } from "../api";
 import { ProjectsPage } from "./ProjectsPage";
 
-vi.mock("../api");
+type Project = components["schemas"]["ProjectOut"];
 
-const project: ProjectSummary = {
+const project: Project = {
   id: 1,
   name: "Depression study",
   created_at: "2026-10-12T09:00:00Z",
   my_role: "member",
-  owner_name: "Noa Tal",
-  member_count: 4,
-  dataset_count: 2,
-  last_activity_at: "2026-11-28T15:00:00Z",
 };
+
+const projectsPage = (items: Project[]) => ({
+  status: 200,
+  body: { items, total: items.length, page: 1, page_size: 100 },
+});
 
 function OpenedProject() {
   return <h1>Project {useParams().projectId}</h1>;
 }
 
-function renderPage() {
-  return render(
+function renderPage(routes: FakeRoutes) {
+  const requests = fakeApi(routes);
+  render(
     <ThemeProvider theme={theme}>
       <MemoryRouter>
         <Routes>
@@ -36,16 +39,16 @@ function renderPage() {
       </MemoryRouter>
     </ThemeProvider>,
   );
+  return requests;
 }
 
-beforeEach(() => {
-  vi.mocked(listProjects).mockReset();
-  vi.mocked(createProject).mockReset();
-});
-
-test("lists each project with its owner, counts and last activity", async () => {
-  vi.mocked(listProjects).mockResolvedValue([project]);
-  renderPage();
+test("lists each project with its created date and my role, and nothing invented", async () => {
+  renderPage({
+    "GET /api/projects": projectsPage([
+      project,
+      { ...project, id: 2, name: "Pilot", my_role: null },
+    ]),
+  });
 
   const row = (await screen.findByRole("gridcell", { name: "Depression study" })).closest(
     "[role=row]",
@@ -54,12 +57,15 @@ test("lists each project with its owner, counts and last activity", async () => 
     within(row as HTMLElement)
       .getAllByRole("gridcell")
       .map((cell) => cell.textContent),
-  ).toEqual(["Depression study", "Noa Tal", "4", "2", "28 Nov 2026"]);
+  ).toEqual(["Depression study", "12 Oct 2026", "Member"]);
+  const adminRow = screen.getByRole("gridcell", { name: "Pilot" }).closest("[role=row]");
+  expect(within(adminRow as HTMLElement).getByText("No role")).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Owner" })).toBeNull();
+  expect(screen.queryByRole("columnheader", { name: "Datasets" })).toBeNull();
 });
 
 test("clicking a project opens it", async () => {
-  vi.mocked(listProjects).mockResolvedValue([project]);
-  renderPage();
+  renderPage({ "GET /api/projects": projectsPage([project]) });
 
   await userEvent.click(await screen.findByRole("gridcell", { name: "Depression study" }));
 
@@ -67,24 +73,56 @@ test("clicking a project opens it", async () => {
 });
 
 test("shows the empty state when the user has no projects", async () => {
-  vi.mocked(listProjects).mockResolvedValue([]);
-  renderPage();
+  renderPage({ "GET /api/projects": projectsPage([]) });
 
   expect(await screen.findByText("No projects yet")).toBeTruthy();
 });
 
-test("New project asks for a name, creates the project and opens it", async () => {
-  vi.mocked(listProjects).mockResolvedValue([project]);
-  vi.mocked(createProject).mockResolvedValue({ ...project, id: 7, name: "Nurses burnout" });
-  renderPage();
+test("shows the error state, and Try again loads the list", async () => {
+  let attempts = 0;
+  renderPage({
+    "GET /api/projects": () =>
+      ++attempts === 1
+        ? { status: 500, body: { code: "internal_error", message: "Internal server error." } }
+        : projectsPage([project]),
+  });
 
-  await userEvent.click(screen.getByRole("button", { name: "New project" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect(await screen.findByRole("gridcell", { name: "Depression study" })).toBeTruthy();
+});
+
+test("New project asks for a name, creates the project and opens it", async () => {
+  const requests = renderPage({
+    "GET /api/projects": projectsPage([project]),
+    "POST /api/projects": {
+      status: 201,
+      body: { id: 7, name: "Nurses burnout", created_at: "2026-12-08T09:00:00Z", my_role: "owner" },
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "New project" }));
   const dialog = screen.getByRole("dialog", { name: "New project" });
   const create = within(dialog).getByRole("button", { name: "Create project" });
   expect((create as HTMLButtonElement).disabled).toBe(true);
   await userEvent.type(within(dialog).getByLabelText("Project name"), "Nurses burnout");
   await userEvent.click(create);
 
-  expect(createProject).toHaveBeenCalledWith("Nurses burnout");
   expect(await screen.findByRole("heading", { name: "Project 7" })).toBeTruthy();
+  const post = requests.find((request) => request.method === "POST");
+  expect(await post?.json()).toEqual({ name: "Nurses burnout" });
+});
+
+test("a failed create keeps the dialog open and says so", async () => {
+  renderPage({
+    "GET /api/projects": projectsPage([project]),
+    "POST /api/projects": { status: 500, body: { code: "internal_error", message: "Oops." } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "New project" }));
+  const dialog = screen.getByRole("dialog", { name: "New project" });
+  await userEvent.type(within(dialog).getByLabelText("Project name"), "Nurses burnout");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Create project" }));
+
+  expect(await screen.findByText(/The project wasn't created/)).toBeTruthy();
 });

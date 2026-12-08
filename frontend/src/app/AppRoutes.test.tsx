@@ -10,7 +10,36 @@ import { theme } from "../design-system/theme";
 import { SessionProvider } from "../features/accounts/SessionProvider";
 import { AppRoutes } from "./AppRoutes";
 
-const loggedIn: FakeRoutes = { "GET /api/auth/me": { status: 200, body: aProfile() } };
+const depression = {
+  id: 1,
+  name: "Depression study",
+  created_at: "2026-10-12T09:00:00Z",
+  my_role: "member",
+};
+const wildfire = {
+  id: 3,
+  name: "Wildfire firefighters",
+  created_at: "2026-11-20T09:00:00Z",
+  my_role: "owner",
+};
+
+const loggedIn: FakeRoutes = {
+  "GET /api/auth/me": { status: 200, body: aProfile() },
+  "GET /api/projects": {
+    status: 200,
+    body: { items: [depression, wildfire], total: 2, page: 1, page_size: 100 },
+  },
+  "GET /api/projects/1": { status: 200, body: depression },
+  "GET /api/projects/3": { status: 200, body: wildfire },
+  "GET /api/projects/98": {
+    status: 403,
+    body: { code: "project_access_denied", message: "You do not have access to this project." },
+  },
+  "GET /api/projects/99": {
+    status: 404,
+    body: { code: "project_not_found", message: "Project not found." },
+  },
+};
 
 function renderAt(path: string) {
   return render(
@@ -79,13 +108,25 @@ test("the project switcher lists the user's projects and opens the one chosen", 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
     "Wildfire firefighters",
   );
+  expect(screen.getByText(/Your role: Owner/)).toBeTruthy();
 });
 
-test("a project that doesn't exist says so, with a way back", async () => {
+test("a project that doesn't exist says so, with no project data shown", async () => {
   renderAt("/projects/99");
 
   expect(await screen.findByText("Project not found")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Back to Projects" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+});
+
+test("a project I have no access to says so, and Try again asks again", async () => {
+  const requests = fakeApi({ ...loggedIn });
+  renderAt("/projects/98");
+
+  expect(await screen.findByText("No access to this project")).toBeTruthy();
+  expect(screen.queryByText("Overview", { selector: "h1" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("No access to this project");
+  expect(requests.filter((request) => request.url.endsWith("/api/projects/98"))).toHaveLength(2);
 });
 
 test("/login shows the login page without the app shell", async () => {
@@ -137,6 +178,7 @@ test("the upload wizard opens inside the project, with Datasets still current", 
 
 test("a logged-out user goes to the login page, and back to their page after logging in", async () => {
   fakeApi({
+    ...loggedIn,
     "GET /api/auth/me": notLoggedIn,
     "POST /api/auth/login": { status: 200, body: aProfile() },
   });
