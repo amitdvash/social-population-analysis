@@ -8,8 +8,8 @@ Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScr
 Vite, MUI).
 
 The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
-Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
-side you are changing before writing code.
+Side-specific rules: `backend/AGENTS.md`, `frontend/AGENTS.md` and `infra/AGENTS.md` (nginx,
+Docker and server changes). Read the one for the side you are changing before writing code.
 
 ## Product principles
 - The platform compares populations of authors. An analysis may run per post or per
