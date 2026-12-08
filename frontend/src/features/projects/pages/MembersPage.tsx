@@ -45,7 +45,7 @@ export function MembersPage() {
   const project = useProject();
   const currentUser = useCurrentUser();
   const navigate = useNavigate();
-  const canManage = project.my_role === "owner";
+  const canManage = project.my_role === "owner" || currentUser.role === "admin";
   const [version, setVersion] = useState(0);
   const { load, retry } = useLoad(() => listMembers(project.id), `${project.id}:${version}`);
   const [isAdding, setIsAdding] = useState(false);
@@ -137,7 +137,7 @@ export function MembersPage() {
     <>
       <PageHeader
         title="Members"
-        description="People who can see this project and its data. Only an owner adds or removes members."
+        description="People who can see this project and its data. Only an owner or the admin adds or removes members."
         action={
           canManage ? (
             <Button variant="contained" onClick={() => setIsAdding(true)}>

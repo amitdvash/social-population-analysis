@@ -40,9 +40,14 @@ function WhenLoggedIn({ children }: { children: ReactNode }) {
   return useSession().session.status === "loggedIn" ? children : null;
 }
 
-function renderPage(routes: FakeRoutes, myRole: Project["my_role"] = "owner", userId = 2) {
+function renderPage(
+  routes: FakeRoutes,
+  myRole: Project["my_role"] = "owner",
+  userId = 2,
+  platformRole: "admin" | "user" = "user",
+) {
   const requests = fakeApi({
-    "GET /api/auth/me": { status: 200, body: aProfile({ id: userId, role: "user" }) },
+    "GET /api/auth/me": { status: 200, body: aProfile({ id: userId, role: platformRole }) },
     "GET /api/projects/1/members": { status: 200, body: [owner, member] },
     ...routes,
   });
@@ -97,15 +102,20 @@ test("an owner sees the members with their role and date, and can add and remove
   expect(screen.getByRole("button", { name: "Add member" })).toBeTruthy();
 });
 
-test.each([
-  ["a member", "member" as const],
-  ["an admin who is not a member", null],
-])("%s sees the list without add and remove", async (_who, myRole) => {
-  renderPage({}, myRole);
+test("a member sees the list without add and remove", async () => {
+  renderPage({}, "member");
 
   await rowOf("Dana Levi");
   expect(screen.queryByRole("button", { name: "Add member" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+});
+
+test("an admin who is not a member can add and remove members", async () => {
+  renderPage({}, null, 9, "admin");
+
+  const memberRow = await rowOf("Dana Levi");
+  expect(within(memberRow).getByRole("button", { name: "Remove" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Add member" })).toBeTruthy();
 });
 
 test("Add member sends the email and the chosen role, then reloads the list", async () => {

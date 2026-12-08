@@ -1,8 +1,10 @@
+import Button from "@mui/material/Button";
 import { Suspense } from "react";
-import { Outlet } from "react-router";
+import { Link, Outlet } from "react-router";
 
 import {
   AppShell,
+  EmptyState,
   ErrorState,
   LoadingState,
   type AppShellUser,
@@ -82,7 +84,7 @@ export function ProjectLayout() {
     >
       {projectLoad.load.state === "loading" && <LoadingState variant="table" />}
       {projectLoad.load.state === "error" && (
-        <ErrorState {...projectErrorText(projectLoad.load.error)} onRetry={projectLoad.retry} />
+        <ProjectError error={projectLoad.load.error} onRetry={projectLoad.retry} />
       )}
       {project && (
         <ProjectContext.Provider value={project}>
@@ -93,19 +95,36 @@ export function ProjectLayout() {
   );
 }
 
-function projectErrorText(error: unknown): { title?: string; description: string } {
-  if (error instanceof ApiError && error.code === "project_access_denied") {
-    return {
-      title: "No access to this project",
-      description:
-        "You aren't a member of this project, or it doesn't exist. Ask a project owner to add you, or choose another project.",
-    };
+// Asking again cannot fix these two, so they offer a way back instead of a retry.
+function ProjectError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const code = error instanceof ApiError ? error.code : undefined;
+  const backToProjects = (
+    <Button variant="outlined" component={Link} to="/">
+      Back to Projects
+    </Button>
+  );
+  if (code === "project_access_denied") {
+    return (
+      <EmptyState
+        title="No access to this project"
+        description="You aren't a member of this project, or it doesn't exist. Ask a project owner to add you, or choose another project."
+        action={backToProjects}
+      />
+    );
   }
-  if (error instanceof ApiError && error.code === "project_not_found") {
-    return {
-      title: "Project not found",
-      description: "This project doesn't exist. Check the address or choose another project.",
-    };
+  if (code === "project_not_found") {
+    return (
+      <EmptyState
+        title="Project not found"
+        description="This project doesn't exist. Check the address or choose another project."
+        action={backToProjects}
+      />
+    );
   }
-  return { description: "The project didn't load. Check your connection and try again." };
+  return (
+    <ErrorState
+      description="The project didn't load. Check your connection and try again."
+      onRetry={onRetry}
+    />
+  );
 }

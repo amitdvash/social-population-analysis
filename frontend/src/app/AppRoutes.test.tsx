@@ -111,22 +111,37 @@ test("the project switcher lists the user's projects and opens the one chosen", 
   expect(screen.getByText(/Your role: Owner/)).toBeTruthy();
 });
 
-test("a project that doesn't exist says so, with no project data shown", async () => {
+test("a project that doesn't exist says so, with a way back and no project data", async () => {
   renderAt("/projects/99");
 
   expect(await screen.findByText("Project not found")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Back to Projects" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 });
 
-test("a project I have no access to says so, and Try again asks again", async () => {
-  const requests = fakeApi({ ...loggedIn });
+test("a project I have no access to says so, with a way back", async () => {
   renderAt("/projects/98");
 
   expect(await screen.findByText("No access to this project")).toBeTruthy();
-  expect(screen.queryByText("Overview", { selector: "h1" })).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await screen.findByText("No access to this project");
-  expect(requests.filter((request) => request.url.endsWith("/api/projects/98"))).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Back to Projects" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a project that fails to load for another reason offers Try again", async () => {
+  let attempts = 0;
+  fakeApi({
+    ...loggedIn,
+    "GET /api/projects/1": () =>
+      ++attempts === 1
+        ? { status: 500, body: { code: "internal_error", message: "Internal server error." } }
+        : { status: 200, body: depression },
+  });
+  renderAt("/projects/1");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
 });
 
 test("/login shows the login page without the app shell", async () => {
