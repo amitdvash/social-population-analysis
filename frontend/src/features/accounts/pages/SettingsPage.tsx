@@ -17,16 +17,9 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
-import {
-  changePassword,
-  getCurrentUser,
-  getLlmAccount,
-  PASSWORD_MAX_LENGTH,
-  PASSWORD_MIN_LENGTH,
-  removeLlmKey,
-  saveLlmKey,
-  type LlmAccount,
-} from "../api";
+import { getLlmAccount, removeLlmKey, saveLlmKey, type LlmAccount } from "../api";
+import { ChangePasswordForm } from "../components/ChangePasswordForm";
+import { useCurrentUser } from "../session";
 
 // The cards' width in the Figma screen.
 const CARD_WIDTH = 720;
@@ -38,103 +31,16 @@ function Actions({ children }: { children: React.ReactNode }) {
 }
 
 function ProfileTab() {
-  const { load, retry } = useLoad(getCurrentUser);
+  const profile = useCurrentUser();
   return (
-    <Loaded
-      load={load}
-      onRetry={retry}
-      errorMessage="Your profile didn't load."
-      loadingVariant="spinner"
-    >
-      {(profile) => (
-        <SectionCard
-          title="Profile"
-          description="Only the admin can change your name, email or role."
-        >
-          <KeyValueList
-            items={[
-              { label: "Name", value: profile.full_name },
-              { label: "Email", value: profile.email },
-              { label: "Role", value: profile.role === "admin" ? "Admin" : "User" },
-            ]}
-          />
-        </SectionCard>
-      )}
-    </Loaded>
-  );
-}
-
-function PasswordTab() {
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [outcome, setOutcome] = useState<"saved" | "failed" | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-
-  const nextError =
-    next !== "" && next.length < PASSWORD_MIN_LENGTH
-      ? `Use at least ${PASSWORD_MIN_LENGTH} characters.`
-      : undefined;
-  const repeatError =
-    repeat !== "" && repeat !== next ? "The two passwords don't match." : undefined;
-  const canSave = current !== "" && next !== "" && repeat !== "" && !nextError && !repeatError;
-
-  async function save() {
-    setIsSaving(true);
-    setOutcome(null);
-    try {
-      await changePassword(current, next);
-      setCurrent("");
-      setNext("");
-      setRepeat("");
-      setOutcome("saved");
-    } catch {
-      setOutcome("failed");
-    } finally {
-      setIsSaving(false);
-    }
-  }
-
-  return (
-    <SectionCard title="Change password" description="You stay logged in on this device.">
-      <TextInputField
-        label="Current password"
-        type="password"
-        autoComplete="current-password"
-        maxLength={PASSWORD_MAX_LENGTH}
-        value={current}
-        onChange={setCurrent}
-        error={
-          outcome === "failed"
-            ? "The current password is wrong. Check it and try again."
-            : undefined
-        }
+    <SectionCard title="Profile" description="Only the admin can change your name, email or role.">
+      <KeyValueList
+        items={[
+          { label: "Name", value: profile.full_name },
+          { label: "Email", value: profile.email },
+          { label: "Role", value: profile.role === "admin" ? "Admin" : "User" },
+        ]}
       />
-      <TextInputField
-        label="New password"
-        type="password"
-        autoComplete="new-password"
-        maxLength={PASSWORD_MAX_LENGTH}
-        helperText={`At least ${PASSWORD_MIN_LENGTH} characters.`}
-        value={next}
-        onChange={setNext}
-        error={nextError}
-      />
-      <TextInputField
-        label="Repeat the new password"
-        type="password"
-        autoComplete="new-password"
-        maxLength={PASSWORD_MAX_LENGTH}
-        value={repeat}
-        onChange={setRepeat}
-        error={repeatError}
-      />
-      {outcome === "saved" && <Callout tone="success">Your password is changed.</Callout>}
-      <Actions>
-        <Button variant="contained" disabled={!canSave || isSaving} onClick={save}>
-          Change password
-        </Button>
-      </Actions>
     </SectionCard>
   );
 }
@@ -246,7 +152,11 @@ export function SettingsPage() {
         sx={{ width: CARD_WIDTH, display: "flex", flexDirection: "column", gap: tokens.space.lg }}
       >
         {tab === "Profile" && <ProfileTab />}
-        {tab === "Password" && <PasswordTab />}
+        {tab === "Password" && (
+          <SectionCard title="Change password" description="You stay logged in on this device.">
+            <ChangePasswordForm />
+          </SectionCard>
+        )}
         {tab === "LLM account" && <LlmAccountTab />}
       </Box>
     </>

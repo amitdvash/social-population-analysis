@@ -96,6 +96,11 @@ Tests that need Postgres take the `db_session` fixture (`tests/conftest.py`): on
 throwaway database per run, migrated to head, and every test's writes rolled back,
 commits included.
 
+## API changes
+After changing an API endpoint, its input or its output, run `npm run api:generate` from
+`frontend/` and commit `src/api/schema.d.ts`. If the frontend no longer builds, fix the
+frontend code that uses the changed fields in the same PR, then run the frontend checks.
+
 ## Checks before finishing
 The local database must be running (`docker compose up -d --wait db`): the migration
 test fails, not skips, without it. Run from `backend/`:

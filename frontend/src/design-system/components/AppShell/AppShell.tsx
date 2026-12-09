@@ -17,7 +17,7 @@ const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
   { label: "Questionnaire library", to: "/questionnaires" },
   { label: "Settings", to: "/settings" },
-  { label: "Admin", to: "/admin" },
+  { label: "Admin", to: "/admin", adminOnly: true },
 ];
 
 export type NavItem = {
@@ -29,27 +29,30 @@ export type NavItem = {
   end?: boolean;
 };
 
+export type AppShellUser = {
+  /** As the top bar shows it, e.g. the first name. */
+  name: string;
+  /** Shows the Admin link. */
+  isAdmin: boolean;
+  onLogOut: () => void;
+};
+
 export type AppShellProps = {
   /** Shown as "Project: …" in the top bar; omit outside a project. */
   projectName?: string;
   /** The projects the switcher next to the project name opens, e.g. the user's projects. */
   projectLinks?: { label: string; to: string }[];
-  /** The logged-in user, shown at the right of the top bar. */
-  userName?: string;
+  /** The logged-in user, shown at the right of the top bar; clicking it opens Log out. */
+  user?: AppShellUser;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
   children: React.ReactNode;
 };
 
 /** The frame of every screen: the top bar, the project's left menu and the page. */
-export function AppShell({
-  projectName,
-  projectLinks,
-  userName,
-  navItems,
-  children,
-}: AppShellProps) {
+export function AppShell({ projectName, projectLinks, user, navItems, children }: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
+  const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
@@ -139,7 +142,7 @@ export function AppShell({
           aria-label="Main"
           sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
         >
-          {GLOBAL_LINKS.map((link) => (
+          {GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin).map((link) => (
             <Typography
               key={link.to}
               variant="body"
@@ -156,21 +159,46 @@ export function AppShell({
           ))}
         </Box>
 
-        {userName && (
-          <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
-            <Box
-              aria-hidden
+        {user && (
+          <>
+            <ButtonBase
+              aria-haspopup="menu"
+              aria-expanded={userMenuAnchor !== null}
+              onClick={(event) => setUserMenuAnchor(event.currentTarget)}
               sx={{
-                width: AVATAR_SIZE,
-                height: AVATAR_SIZE,
-                borderRadius: "50%",
-                bgcolor: tokens.color.surfaceSecondary,
+                gap: tokens.space.sm,
+                borderRadius: tokens.radius.sm,
+                "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
               }}
-            />
-            <Typography variant="bodyStrong" component="span">
-              {userName}
-            </Typography>
-          </Box>
+            >
+              <Box
+                aria-hidden
+                sx={{
+                  width: AVATAR_SIZE,
+                  height: AVATAR_SIZE,
+                  borderRadius: "50%",
+                  bgcolor: tokens.color.surfaceSecondary,
+                }}
+              />
+              <Typography variant="bodyStrong" component="span">
+                {user.name}
+              </Typography>
+            </ButtonBase>
+            <Menu
+              anchorEl={userMenuAnchor}
+              open={userMenuAnchor !== null}
+              onClose={() => setUserMenuAnchor(null)}
+            >
+              <MenuItem
+                onClick={() => {
+                  setUserMenuAnchor(null);
+                  user.onLogOut();
+                }}
+              >
+                Log out
+              </MenuItem>
+            </Menu>
+          </>
         )}
       </Box>
 

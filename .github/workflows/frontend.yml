@@ -1,13 +1,17 @@
 name: frontend
 
+# backend/** too: src/api/schema.d.ts is generated from the backend's OpenAPI, so a
+# backend change can make it out of date or break the frontend build.
 on:
   push:
     paths:
       - "frontend/**"
+      - "backend/**"
       - ".github/workflows/frontend.yml"
   pull_request:
     paths:
       - "frontend/**"
+      - "backend/**"
       - ".github/workflows/frontend.yml"
 
 permissions:
@@ -26,7 +30,16 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: backend
       - run: npm ci
+      - name: Check that src/api/schema.d.ts matches the backend
+        run: |
+          npm run api:generate
+          git diff --exit-code -- src/api/schema.d.ts
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck

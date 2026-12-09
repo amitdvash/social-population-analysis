@@ -8,6 +8,7 @@ from src.accounts import security
 from src.accounts.constants import (
     EMAIL_MAX_LENGTH,
     FULL_NAME_MAX_LENGTH,
+    PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
     Role,
@@ -140,7 +141,12 @@ def validate_full_name(full_name: str) -> str:
 
 
 def validate_new_password(password: str, email: str) -> None:
-    """Raise ``InvalidPasswordError`` if a new password breaks the password rules."""
+    """Raise ``InvalidPasswordError`` if a new password breaks the password rules.
+
+    Only new passwords are checked; login accepts whatever was saved before.
+    """
+    if not all(" " <= char <= "~" for char in password):
+        raise InvalidPasswordError(PASSWORD_ASCII_ONLY_MESSAGE)
     if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         raise InvalidPasswordError(
             f"The password must be {PASSWORD_MIN_LENGTH}-{PASSWORD_MAX_LENGTH} characters."
