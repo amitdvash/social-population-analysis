@@ -13,7 +13,11 @@ from src.datasets.mapping_loader import load_mapping
 from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.pipeline import run_pipeline
-from src.shared.result_store import ParquetResultStore, RunMetadataMismatchError
+from src.shared.result_store import (
+    ParquetResultStore,
+    RunMetadataMismatchError,
+    read_run_metadata,
+)
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
@@ -286,3 +290,25 @@ def test_new_store_resumes_an_interrupted_run_over_a_real_dataset(
     ]
     for batch in resumed:
         assert pq.read_table(run_dir / f"part-{batch.index:05d}.parquet").equals(batch.table)
+
+
+def test_read_run_metadata_returns_what_the_store_saved(tmp_path: Path) -> None:
+    ParquetResultStore(tmp_path, POST_RUN)
+
+    assert read_run_metadata(tmp_path) == POST_RUN
+
+
+@pytest.mark.parametrize("files", [[], ["part-00000.parquet"]])
+def test_read_run_metadata_is_none_where_no_run_started(tmp_path: Path, files: list[str]) -> None:
+    for name in files:
+        (tmp_path / name).write_bytes(b"")
+
+    assert read_run_metadata(tmp_path) is None
+    assert read_run_metadata(tmp_path / "missing") is None
+
+
+def test_read_run_metadata_rejects_corrupted_metadata(tmp_path: Path) -> None:
+    (tmp_path / "metadata.json").write_text('{"dataset_id": ')
+
+    with pytest.raises(ValidationError):
+        read_run_metadata(tmp_path)

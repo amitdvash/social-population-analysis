@@ -1,16 +1,20 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import pyarrow as pa
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.exceptions import RunConfigChangedError
 from src.shared.pipeline import Processor, run_pipeline
-from src.shared.result_store import ParquetResultStore, RunMetadataMismatchError
+from src.shared.result_store import (
+    ParquetResultStore,
+    RunMetadataMismatchError,
+    read_run_metadata,
+)
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
 
 _IDENTITY_COLUMNS = ("author_id", "post_id")
@@ -63,18 +67,41 @@ class AnalysisModule:
         return f"{self.name}@{self.version}"
 
 
-def run_analysis(
+def parse_run_params[P: AnalysisParams](
+    params_model: type[P], raw: dict[str, Any], run_dir: Path
+) -> P:
+    """Validate a job's stored params, as a handler does before run_analysis.
+
+    Raises:
+        RunConfigChangedError: They no longer validate, but the run in run_dir started with
+            exactly these params, so params_model changed since.
+        ValidationError: They are invalid for any other reason, or run_dir's metadata.json is.
+    """
+    try:
+        return params_model.model_validate(raw)
+    except ValidationError as exc:
+        # Only a run's own metadata proves these params once validated; without it a
+        # deployment cannot be told from corrupted params.
+        stored = read_run_metadata(run_dir)
+        if stored is not None and stored.config.get("params") == raw:
+            raise RunConfigChangedError() from exc
+        raise
+
+
+def run_analysis[P: AnalysisParams](
     module: AnalysisModule,
-    params: AnalysisParams,
+    params: P,
     dataset_dir: Path,
     provenance: dict[str, JsonValue],
-    process: Processor,
+    build_processor: Callable[[P], Processor],
     run_dir: Path,
     report_progress: Callable[[int, int | None], None],
 ) -> RunSummary:
     """Run a module's processor over a dataset and save each batch's result in run_dir.
 
     Resumes the run already in run_dir, skipping the batches it saved. Calls
+    build_processor once, only after run_dir accepted the run's metadata, so a run that
+    cannot resume fails before any model or provider is loaded. Calls
     report_progress(done, total) after every batch; total is None for AUTHOR. An
     exception it raises stops the run before the next batch.
 
@@ -94,6 +121,7 @@ def run_analysis(
         store = ParquetResultStore(run_dir, metadata)
     except RunMetadataMismatchError as exc:
         raise RunConfigChangedError() from exc
+    process = build_processor(params)
     dao = ParquetDAO(dataset_dir, module.batch_size)
     source: PostBatchSource | AuthorBatchSource
     total: int | None

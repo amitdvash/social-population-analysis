@@ -10,7 +10,7 @@ from pydantic import JsonValue, ValidationError
 from src.datasets.ingestion import build_dataset
 from src.datasets.mapping_loader import load_mapping
 from src.jobs.exceptions import JobSupersededError
-from src.shared.analysis import AnalysisModule, AnalysisParams, run_analysis
+from src.shared.analysis import AnalysisModule, AnalysisParams, parse_run_params, run_analysis
 from src.shared.exceptions import RunConfigChangedError
 from src.shared.pipeline import Processor
 from src.shared.result_store import RunMetadataMismatchError
@@ -134,6 +134,10 @@ def _post_count(batch: Batch) -> BatchResult:
     return BatchResult(index=batch.index, table=table)
 
 
+def _no_progress(done: int, total: int | None) -> None:
+    pass
+
+
 def _returning(table: pa.Table) -> Processor:
     return lambda batch: BatchResult(index=batch.index, table=table)
 
@@ -143,6 +147,7 @@ class Run:
         self.dataset_dir = dataset_dir
         self.run_dir = run_dir
         self.progress: list[tuple[int, int | None]] = []
+        self.built: list[AnalysisParams] = []
 
     def __call__(
         self,
@@ -151,12 +156,16 @@ class Run:
         params: AnalysisParams = PARAMS,
         provenance: dict[str, JsonValue] = PROVENANCE,
     ) -> RunSummary:
+        def build_processor(params: AnalysisParams) -> Processor:
+            self.built.append(params)
+            return process
+
         return run_analysis(
             module,
             params,
             self.dataset_dir,
             provenance,
-            process,
+            build_processor,
             self.run_dir,
             lambda done, total: self.progress.append((done, total)),
         )
@@ -179,6 +188,7 @@ def test_post_module_runs_one_batch_per_dao_batch(
     summary = run(module)
 
     assert summary == RunSummary(processed=batches, skipped=0)
+    assert run.built == [PARAMS]
     assert run.progress == [(done, batches) for done in range(1, batches + 1)]
     assert len(run.parts()) == batches
     rows = pa.concat_tables(pq.read_table(run.run_dir / part) for part in run.parts()).to_pylist()
@@ -202,6 +212,7 @@ def test_author_module_runs_whole_authors_without_a_total(run: Run) -> None:
 
     # a3 has no posts, so there is no batch 2.
     assert summary == RunSummary(processed=2, skipped=0)
+    assert run.built == [AnalysisParams(dataset_id=7)]
     assert run.progress == [(1, None), (2, None)]
     assert run.parts() == ["part-00000.parquet", "part-00001.parquet"]
     rows = [pq.read_table(run.run_dir / part).to_pylist() for part in run.parts()]
@@ -266,6 +277,7 @@ def test_a_resumed_run_skips_saved_batches_and_continues_the_progress(run: Run) 
     summary = run(replace(POST_MODULE, batch_size=1), recording)
 
     assert summary == RunSummary(processed=2, skipped=1)
+    assert len(run.built) == 2
     assert processed == [1, 2]
     assert run.progress == [(1, 3), (2, 3), (3, 3)]
     assert run.parts() == ["part-00000.parquet", "part-00001.parquet", "part-00002.parquet"]
@@ -290,6 +302,7 @@ def test_resuming_with_other_settings_fails_as_a_config_change(
         run(**change)  # type: ignore[arg-type]
 
     assert isinstance(raised.value.__cause__, RunMetadataMismatchError)
+    assert len(run.built) == 1
     assert str(run.run_dir) not in raised.value.message
 
 
@@ -299,6 +312,8 @@ def test_corrupted_metadata_is_not_a_config_change(run: Run) -> None:
 
     with pytest.raises(ValidationError):
         run()
+
+    assert run.built == []
 
 
 def test_a_superseded_worker_stops_before_the_next_batch(run: Run) -> None:
@@ -311,9 +326,145 @@ def test_a_superseded_worker_stops_before_the_next_batch(run: Run) -> None:
             PARAMS,
             run.dataset_dir,
             {},
-            _text_length,
+            lambda params: _text_length,
             run.run_dir,
             superseded,
         )
 
     assert run.parts() == ["part-00000.parquet"]
+
+
+def test_the_processor_is_built_after_the_run_metadata_is_saved(run: Run) -> None:
+    saved_when_built: list[bool] = []
+
+    def build_processor(params: ThresholdParams) -> Processor:
+        saved_when_built.append((run.run_dir / "metadata.json").is_file())
+        return _text_length
+
+    run_analysis(
+        POST_MODULE, PARAMS, run.dataset_dir, PROVENANCE, build_processor, run.run_dir, _no_progress
+    )
+
+    assert saved_when_built == [True]
+
+
+def test_a_processor_that_fails_to_build_leaves_a_run_that_resumes(run: Run) -> None:
+    def failing(params: ThresholdParams) -> Processor:
+        raise RuntimeError("model download failed")
+
+    with pytest.raises(RuntimeError, match="model download failed"):
+        run_analysis(
+            POST_MODULE, PARAMS, run.dataset_dir, PROVENANCE, failing, run.run_dir, _no_progress
+        )
+
+    assert run.parts() == []
+    assert run() == RunSummary(processed=1, skipped=0)
+
+
+def test_the_first_fencing_check_comes_after_the_build_and_the_first_batch(run: Run) -> None:
+    """report_progress is the only fencing check, so the build and batch 0 run unchecked.
+
+    That is why ADR 0005 (decision 3) counts build_processor in the first batch's time limit.
+    """
+    events: list[str] = []
+
+    def build_processor(params: ThresholdParams) -> Processor:
+        events.append("build")
+
+        def process(batch: Batch) -> BatchResult:
+            events.append(f"process {batch.index}")
+            return _text_length(batch)
+
+        return process
+
+    def superseded(done: int, total: int | None) -> None:
+        events.append(f"check {done}")
+        raise JobSupersededError("a newer attempt owns the job")
+
+    with pytest.raises(JobSupersededError):
+        run_analysis(
+            replace(POST_MODULE, batch_size=1),
+            PARAMS,
+            run.dataset_dir,
+            PROVENANCE,
+            build_processor,
+            run.run_dir,
+            superseded,
+        )
+
+    assert events == ["build", "process 0", "check 1"]
+    assert run.parts() == ["part-00000.parquet"]
+
+
+class ThresholdParamsWithoutThreshold(AnalysisParams):
+    pass
+
+
+class ThresholdParamsWithRequiredModel(ThresholdParams):
+    model: str
+
+
+STORED_PARAMS = PARAMS.model_dump(mode="json")
+
+
+def test_valid_stored_params_parse_to_the_module_s_model(run: Run) -> None:
+    assert parse_run_params(ThresholdParams, STORED_PARAMS, run.run_dir) == PARAMS
+
+
+@pytest.mark.parametrize(
+    "params_model", [ThresholdParamsWithoutThreshold, ThresholdParamsWithRequiredModel]
+)
+def test_params_the_run_started_with_that_no_longer_validate_are_a_config_change(
+    run: Run, params_model: type[AnalysisParams]
+) -> None:
+    run(process=_returning(POST_MODULE.result_schema.empty_table()))
+
+    with pytest.raises(RunConfigChangedError) as raised:
+        parse_run_params(params_model, STORED_PARAMS, run.run_dir)
+
+    assert isinstance(raised.value.__cause__, ValidationError)
+
+
+def test_invalid_params_before_the_run_started_stay_a_validation_error(run: Run) -> None:
+    with pytest.raises(ValidationError):
+        parse_run_params(ThresholdParamsWithoutThreshold, STORED_PARAMS, run.run_dir)
+
+
+def test_invalid_params_the_run_did_not_start_with_stay_a_validation_error(run: Run) -> None:
+    run(process=_returning(POST_MODULE.result_schema.empty_table()))
+
+    with pytest.raises(ValidationError):
+        parse_run_params(ThresholdParams, {"dataset_id": "seven"}, run.run_dir)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        '{"dataset_id": ',
+        RunMetadata(
+            dataset_id="0123abcd", batch_unit="POST", batch_size=100, processor_id="example@1"
+        ).model_dump_json(),
+    ],
+    ids=["corrupted", "without_config"],
+)
+def test_invalid_params_with_metadata_that_proves_nothing_stay_a_validation_error(
+    run: Run, metadata: str
+) -> None:
+    run.run_dir.mkdir()
+    (run.run_dir / "metadata.json").write_text(metadata)
+
+    with pytest.raises(ValidationError):
+        parse_run_params(ThresholdParamsWithoutThreshold, STORED_PARAMS, run.run_dir)
+
+
+def test_a_new_param_with_a_default_after_the_run_started_is_a_config_change(run: Run) -> None:
+    class ThresholdParamsWithModel(ThresholdParams):
+        model: str = "org/model"
+
+    run(process=_returning(POST_MODULE.result_schema.empty_table()))
+    params = parse_run_params(ThresholdParamsWithModel, STORED_PARAMS, run.run_dir)
+
+    with pytest.raises(RunConfigChangedError):
+        run(params=params)
+
+    assert len(run.built) == 1
