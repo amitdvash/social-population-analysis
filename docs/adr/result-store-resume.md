@@ -27,8 +27,12 @@
 6. **`metadata.json` (`RunMetadata`):** `dataset_id`, `batch_unit`, `batch_size`, `authors_per_batch` (null
    ב-POST) ו-`processor_id`. ממשיכים ריצה רק אם כל השדות שווים. מטא-דאטה פגום או שונה נדחה. אם אין
    `metadata.json`, ריצה חדשה מתחילה רק אם בתיקייה יש לכל היותר קבצים זמניים בתבנית שלנו.
+   עודכן ב-ADR 0005 (`docs/adr/analysis-module-contract.md`, החלטות 5 ו-7): `RunMetadata` כולל גם
+   `config` (פרמטרים ו-provenance), ומשווים גם אותו. metadata תקין ושונה נדחה ב-
+   `RunMetadataMismatchError`, ו-metadata פגום נשאר `ValueError`.
 7. **האחריות על המזהים היא של הקורא.** `dataset_id` מזהה גרסת דאטהסט שלא משתנה, ו-`processor_id` כולל
    גרסה של כל תצורה שמשפיעה על הפלט. ה-Store משווה מחרוזות ולא יכול לזהות שינוי שלא שינה מזהה.
+   ב-ADR 0005 התצורה נשמרת ב-`config`, ו-`processor_id` הוא `name@version` של המודול.
 8. **תוצאה ריקה תקינה** נשמרת ונחשבת גמורה.
 9. **חורים באינדקסים** (AUTHOR, כותב בלי פוסטים) לא מפריעים. `is_complete` נשאל רק על קבוצות שנוצרו,
    ואין הסקה של סיום הריצה מהאינדקס הגבוה ביותר.
