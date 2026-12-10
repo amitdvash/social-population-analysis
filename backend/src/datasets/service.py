@@ -15,6 +15,7 @@ from src.datasets.constants import MAX_UPLOAD_FILE_BYTES
 from src.datasets.dao import DatasetDAO
 from src.datasets.exceptions import (
     DatasetNameTakenError,
+    DatasetNotFoundError,
     FileTooLargeError,
     NoPostsKeptError,
     UnreadableCsvError,
@@ -86,6 +87,18 @@ def list_datasets(
 ) -> tuple[list[tuple[Dataset, User]], int]:
     """Return one page of the project's datasets, newest first, with their uploaders."""
     return DatasetDAO(session).list_page_with_uploaders(project_id, page, page_size)
+
+
+def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
+    """Return the folder of the project's dataset, the input of an analysis run.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+    """
+    dataset = DatasetDAO(session).get(dataset_id)
+    if dataset is None or dataset.project_id != project_id:
+        raise DatasetNotFoundError()
+    return settings.data_dir / dataset.storage_dir
 
 
 def build_in_staging(
