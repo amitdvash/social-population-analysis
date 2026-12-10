@@ -17,6 +17,9 @@ export type IngestionReport = {
   posts_kept: number;
   rejected_authors: RejectedRows;
   rejected_posts: RejectedRows;
+  /** Kept authors per population value; null, like the next field, when no column was chosen. */
+  population_counts: Record<string, number> | null;
+  authors_without_population: number | null;
 };
 
 /** One dataset, as GET /api/datasets returns it (docs/requirements/datasets-upload.md). */
@@ -24,7 +27,7 @@ export type DatasetOut = {
   id: number;
   project_id: number;
   name: string;
-  uploaded_by: { id: number; full_name: string };
+  uploaded_by: { user_id: number; full_name: string };
   /** ISO 8601 date and time, with a timezone. */
   created_at: string;
   report: IngestionReport;
@@ -33,6 +36,8 @@ export type DatasetOut = {
 const MOCK_REPORT = {
   rejected_authors: {},
   rejected_posts: {},
+  population_counts: null,
+  authors_without_population: null,
 };
 
 // Mock of GET /api/datasets?project_id=, until the endpoint exists. The real one returns
@@ -42,7 +47,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 1,
     project_id: 1,
     name: "pandora_v1",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-12T09:15:00Z",
     report: {
       ...MOCK_REPORT,
@@ -56,7 +61,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 2,
     project_id: 1,
     name: "twitter_mh",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-03T18:40:00Z",
     report: {
       ...MOCK_REPORT,
@@ -70,7 +75,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 3,
     project_id: 1,
     name: "reddit_sample",
-    uploaded_by: { id: 2, full_name: "Dana" },
+    uploaded_by: { user_id: 2, full_name: "Dana" },
     created_at: "2026-11-14T07:05:00Z",
     report: {
       ...MOCK_REPORT,
@@ -88,7 +93,12 @@ export async function listDatasets(): Promise<DatasetOut[]> {
 
 /** Which column of each file holds each field; the backend's ColumnMapping (datasets/types.py). */
 export type ColumnMapping = {
-  authors: { author_id: string; username: string | null; metadata_columns: string[] };
+  authors: {
+    author_id: string;
+    username: string | null;
+    population: string | null;
+    metadata_columns: string[];
+  };
   posts: {
     post_id: string;
     author_id: string;
@@ -113,7 +123,7 @@ export async function uploadDataset(upload: DatasetUpload): Promise<DatasetOut> 
     id: MOCK_DATASETS.length + 1,
     project_id: 1,
     name: upload.name,
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: new Date().toISOString(),
     report: {
       authors_read: 10310,
@@ -129,6 +139,12 @@ export async function uploadDataset(upload: DatasetUpload): Promise<DatasetOut> 
         missing_post_id: 120004,
         missing_author_id: 13253,
       },
+      ...(upload.mapping.authors.population
+        ? {
+            population_counts: { doctor: 6120, nurse: 3906 },
+            authors_without_population: 262,
+          }
+        : { population_counts: null, authors_without_population: null }),
     },
   };
 }

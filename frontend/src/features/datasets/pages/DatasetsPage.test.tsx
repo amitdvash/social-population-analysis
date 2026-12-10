@@ -18,6 +18,8 @@ const report = {
   posts_kept: 3104552,
   rejected_authors: {},
   rejected_posts: {},
+  population_counts: null,
+  authors_without_population: null,
 };
 
 const datasets: DatasetOut[] = [
@@ -25,7 +27,7 @@ const datasets: DatasetOut[] = [
     id: 1,
     project_id: 1,
     name: "pandora_v1",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-12T09:15:00Z",
     report,
   },
@@ -33,7 +35,7 @@ const datasets: DatasetOut[] = [
     id: 2,
     project_id: 1,
     name: "twitter_mh",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-03T18:40:00Z",
     report: { ...report, authors_kept: 4120, posts_kept: 2410907 },
   },

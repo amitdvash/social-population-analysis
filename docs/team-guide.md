@@ -270,6 +270,13 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 - **אסור שסודות ייכנסו לאימג'.** אסור `COPY .env` ב־Dockerfile.
 - **ב־CI:** GitHub Secrets. מקום מוצפן לסודות שרק GitHub Actions משתמש בהם, למשל מפתח SSH לפריסה. אחרי השמירה אי אפשר לקרוא אותם, רק להחליף, והם מוסתרים בלוגים. הם לא זמינים לאפליקציה בזמן ריצה, ולכן אין צורך במערכת כמו Vault.
 
+### החוזה בין השרת לממשק
+
+- **הטיפוסים נוצרים מהשרת.** `npm run api:generate` (מתוך `frontend/`) מייצר את `frontend/src/api/schema.d.ts` מה־OpenAPI של אפליקציית FastAPI, בלי להריץ שרת ובלי מסד נתונים. אסור לערוך את הקובץ ביד. מי שמשנה endpoint, את הקלט שלו או את הפלט שלו, מריץ את הפקודה ומעלה את הקובץ באותה בקשת מיזוג. ה־CI מייצר אותו מחדש ונכשל אם הוא לא מעודכן.
+- **כל שגיאה היא `ErrorResponse`.** ה־OpenAPI מצהיר עליו כתשובת ברירת המחדל לשגיאה של כל endpoint, כך שגם לשגיאות יש טיפוס בממשק.
+- **לקוח ה־API הוא `frontend/src/api/client.ts`,** מבוסס openapi-fetch. `unwrap` מחזיר את הנתונים בטיפוס הנכון או זורק `ApiError` (סטטוס, `code`, `message`, `details`), ו־`onLoggedOut` מודיע על כל `401`, כדי שהממשק יעביר למסך ההתחברות, ו־`onPasswordChangeRequired` מודיע על `403` עם הקוד `password_change_required`, כדי שיעביר למסך החלפת הסיסמה.
+- openapi-typescript מבקש TypeScript 5, ולכן `overrides` ב־`package.json` נותן לו להשתמש ב־TypeScript 6 שלנו.
+
 ## עקרונות ארכיטקטורה
 
 העקרונות האלה מאפשרים לארבעה אנשים לעבוד במקביל בלי לדרוך זה על זה.
@@ -279,7 +286,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 הנתונים מגיעים בשתי ישויות: כותבים (כמה אלפים) וציוצים או פוסטים (כמה מיליונים), מכל פלטפורמה
 (טוויטר/X, Reddit וכו'). כל קובץ שעולה מתורגם לשתי טבלאות פנימיות אחידות, כלל-פלטפורמיות:
 
-    authors: author_seq | author_id | username | num_posts | metadata (JSON)
+    authors: author_seq | author_id | username | population | num_posts | metadata (JSON)
     posts:   post_seq | post_id | author_id | author_seq | text | created_at (UTC) | lang | metadata (JSON)
 
 בזמן ההעלאה המשתמש ממפה את העמודות שלו, למשל "העמודה content היא הטקסט". מכאן כל מודולי הניתוח קוראים רק מהסכמה הזו, ולא יודעים מאיפה הנתונים הגיעו. השדות הקבועים משמשים את כל המודולים, ושדות ייעודיים לפלטפורמה, כמו `is_retweet` ו-`metrics` בטוויטר או `subreddit` ב-Reddit, נשמרים ב-`metadata`. את רשימת השדות הסופית קובעים מקבצי הדוגמה ומול נעה.
@@ -289,7 +296,9 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 קריאה בקבוצות (`datasets/parquet_dao.py`) מסננת טווח של `*_seq`, ולכן קבוצה k מחזירה
 תמיד את אותן שורות, וכותב לא יכול להתפצל בין שתי קבוצות. `num_posts` מחושב מהפוסטים
 שנקלטו בפועל, ולא ממופה משדה מקור שיכול לייצג ספירה כוללת אחרת (כמו `num_comments`
-ב-Reddit). פרטים נוספים ב-`docs/adr/canonical-schema-parquet-dao.md`.
+ב-Reddit). `population` היא תווית האוכלוסייה (FR-6): עמודה אופציונלית מקובץ הכותבים, עם
+ארבעה ערכים שונים לכל היותר, ו-null כשאין ערך או כשלא נבחרה עמודה (`docs/requirements/datasets-upload.md`).
+פרטים נוספים ב-`docs/adr/canonical-schema-parquet-dao.md`.
 
 ### ניקוי ועיבוד מקדים
 
@@ -501,7 +510,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 | `accounts/`                             | התחברות, משתמשים, מסכי אדמין, מפתחות API של משתמשים.                                                                                                                                                  |
 | `projects/`                             | פרויקטים, חברים והרשאות בתוך פרויקט. כל דאטהסט וכל ריצה שייכים לפרויקט.                                                                                                                               |
 | `jobs/`                                 | טבלת המשימות, סטטוס, ביטול, וה־runner שמריץ אותן. נקודות קצה לדוגמה: `GET /api/projects/{project_id}/jobs/17`, `POST /api/projects/{project_id}/jobs/17/resume`.                                                                             |
-| `datasets/`                             | העלאה, מיפוי לסכמה, אחסון, ויזואליזציות בסיסיות, ומקור הטקסטים לשאר המודולים. נקודות קצה לדוגמה: `POST /datasets`, `GET /datasets/3/stats`.                                                           |
+| `datasets/`                             | העלאה, מיפוי לסכמה, אחסון, ויזואליזציות בסיסיות, ומקור הטקסטים לשאר המודולים. נקודות קצה לדוגמה: `POST /api/projects/3/datasets` (העלאה, ההחלטות ב־`docs/adr/dataset-upload.md`), `GET /api/projects/3/datasets/5/stats`.                                                           |
 | `questionnaires/` `emotions/` `topics/` | מודולי הניתוח.                                                                                                                                                                                        |
 | `notebooks/`                            | ניסויים והערכת איכות. מייבאים פונקציות מ־`src`, ולא מחזיקים לוגיקה.                                                                                                                                   |
 

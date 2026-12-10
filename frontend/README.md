@@ -11,6 +11,25 @@ npm run dev     # http://localhost:5173
 
 Before you push: `npm run lint && npm run format:check && npm run typecheck && npm test && npm run build`
 
+## Calling the API
+
+`npm run dev` proxies `/api` to the backend on port 8000 (`docker compose up`). Call it from your
+module's `api.ts` with the typed client in `src/api/`:
+
+```ts
+import { api, unwrap } from "../../api/client";
+
+export function getProject(projectId: number) {
+  return unwrap(
+    api.GET("/api/projects/{project_id}", { params: { path: { project_id: projectId } } }),
+  );
+}
+```
+
+`unwrap` returns the typed data or throws an `ApiError` (`status`, `code`, `message`, `details`).
+The types come from `src/api/schema.d.ts`; after a backend change to the API, run
+`npm run api:generate` (needs `uv`) and commit the result. CI fails if it is out of date.
+
 ## How to add a page in 5 minutes
 
 The Datasets page is the example: `src/features/datasets/`.

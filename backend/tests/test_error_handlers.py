@@ -189,3 +189,15 @@ def test_unexpected_error_returns_a_fixed_message(app: FastAPI) -> None:
         "details": None,
     }
     assert "hunter2" not in response.text
+
+
+def test_openapi_declares_error_response_for_every_operation() -> None:
+    openapi = create_app().openapi()
+
+    error_ref = {"$ref": "#/components/schemas/ErrorResponse"}
+    for path in openapi["paths"].values():
+        for operation in path.values():
+            default = operation["responses"]["default"]
+            assert default["content"]["application/json"]["schema"] == error_ref
+            # FastAPI's own 422 schema is not what the error handlers return.
+            assert "422" not in operation["responses"]

@@ -59,6 +59,10 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
   helpers in `shared/text.py`.
 - Long work (anything over a few seconds) runs as a job: `tasks.py` + `run_pipeline`.
   Never inside a request.
+  Exception: dataset upload (`POST /api/projects/{project_id}/datasets`) ingests inside
+  the request. 3M posts took about 3 s to convert, so it stays well under nginx's 300 s
+  on that path. Re-measure on a real dataset before relying on it for larger ones
+  (`docs/adr/dataset-upload.md`).
 - Analysis results are written only by `run_pipeline` (one Parquet part file per
   batch). Never write result files by hand.
 - LLM calls only through `clients.llm.get_provider()`. Never call a vendor SDK
@@ -95,6 +99,11 @@ instead of mocking internals. Use the small sample dataset in `tests/data/`
 Tests that need Postgres take the `db_session` fixture (`tests/conftest.py`): one
 throwaway database per run, migrated to head, and every test's writes rolled back,
 commits included.
+
+## API changes
+After changing an API endpoint, its input or its output, run `npm run api:generate` from
+`frontend/` and commit `src/api/schema.d.ts`. If the frontend no longer builds, fix the
+frontend code that uses the changed fields in the same PR, then run the frontend checks.
 
 ## Checks before finishing
 The local database must be running (`docker compose up -d --wait db`): the migration

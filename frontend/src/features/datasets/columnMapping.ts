@@ -9,7 +9,7 @@ export type FieldSpec<Key extends string> = {
   helperText?: string;
 };
 
-type AuthorField = "author_id" | "username";
+type AuthorField = "author_id" | "username" | "population";
 type PostField = "post_id" | "author_id" | "text" | "created_at" | "lang";
 
 export const AUTHOR_FIELDS: FieldSpec<AuthorField>[] = [
@@ -26,6 +26,14 @@ export const AUTHOR_FIELDS: FieldSpec<AuthorField>[] = [
     required: false,
     holds: "username",
     helperText: "Leave empty if the file has no usernames.",
+  },
+  {
+    key: "population",
+    label: "Population (optional)",
+    required: false,
+    holds: "population",
+    helperText:
+      "Groups authors to compare, e.g. doctor and nurse. Up to 4 values; leave empty for one population.",
   },
 ];
 
@@ -113,6 +121,7 @@ export function toColumnMapping(
     authors: {
       author_id: authors.fields.author_id,
       username: authors.fields.username || null,
+      population: authors.fields.population || null,
       metadata_columns: keptMetadata(authorColumns, authors),
     },
     posts: {

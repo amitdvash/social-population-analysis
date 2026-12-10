@@ -44,6 +44,42 @@ const columns: GridColDef<ReasonRow>[] = [
   { field: "posts", headerName: "Posts", width: 160, valueFormatter: formatOptionalCount },
 ];
 
+/** `value` is null for the authors with no population; no real value is ever empty. */
+type PopulationRow = { value: string | null; authors: number; share: string };
+
+const populationColumns: GridColDef<PopulationRow>[] = [
+  {
+    field: "value",
+    headerName: "Population",
+    flex: 1,
+    renderCell: ({ row }) => (
+      <Typography
+        variant="bodyStrong"
+        sx={{ display: "flex", alignItems: "center", height: "100%" }}
+      >
+        {row.value ?? "No population"}
+      </Typography>
+    ),
+  },
+  { field: "authors", headerName: "Authors", width: 140, valueFormatter: formatCount },
+  { field: "share", headerName: "Share", width: 160 },
+];
+
+function populationRows(report: IngestionReport): PopulationRow[] | null {
+  if (report.population_counts === null || report.authors_without_population === null) {
+    return null;
+  }
+  const counts: [string | null, number][] = Object.entries(report.population_counts).sort(
+    ([a], [b]) => a.localeCompare(b),
+  );
+  counts.push([null, report.authors_without_population]);
+  return counts.map(([value, authors]) => ({
+    value,
+    authors,
+    share: percentOf(authors, report.authors_kept),
+  }));
+}
+
 type IngestionReportStepProps = {
   report: IngestionReport;
   authorsFileName: string;
@@ -66,6 +102,7 @@ export function IngestionReportStep({
       posts: report.rejected_posts[reason],
     }))
     .filter((row) => row.authors !== undefined || row.posts !== undefined);
+  const populations = populationRows(report);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}>
@@ -110,6 +147,18 @@ export function IngestionReportStep({
           <StatusBadge status="done" />
         )}
       </Box>
+      {populations && (
+        <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.sm }}>
+          <Typography variant="bodyStrong" component="h3" sx={{ color: tokens.color.heading }}>
+            Authors per population
+          </Typography>
+          <DataTable
+            rows={populations}
+            columns={populationColumns}
+            getRowId={(row) => row.value ?? ""}
+          />
+        </Box>
+      )}
       {rows.length > 0 && (
         <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.sm }}>
           <Typography variant="bodyStrong" component="h3" sx={{ color: tokens.color.heading }}>

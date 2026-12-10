@@ -1,0 +1,41 @@
+name: nginx
+
+# Production nginx is built from frontend/Dockerfile and reads infra/nginx/. A broken
+# image or config puts nginx in a restart loop, which takes the API down with it, and
+# nothing else builds the image before a deploy.
+on:
+  push:
+    paths:
+      - "frontend/**"
+      - "infra/nginx/**"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/nginx.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "infra/nginx/**"
+      - "docker-compose.prod.yml"
+      - ".github/workflows/nginx.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  image-and-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag nginx-under-test frontend
+      - name: Throwaway certificate where nginx expects the real one
+        run: |
+          mkdir "$RUNNER_TEMP/cert"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=social-analysis.cis.bgu.ac.il \
+            -keyout "$RUNNER_TEMP/cert/privkey.pem" -out "$RUNNER_TEMP/cert/fullchain.pem"
+      - name: nginx -t with the production mounts
+        run: |
+          docker run --rm \
+            -v "$PWD/infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$PWD/infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro" \
+            -v "$RUNNER_TEMP/cert:/etc/letsencrypt/live/social-analysis.cis.bgu.ac.il:ro" \
+            nginx-under-test nginx -t
