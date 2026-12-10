@@ -56,6 +56,22 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     return _find_job(session, project_id, job_id)
 
 
+def list_jobs(
+    session: Session,
+    project_id: int,
+    statuses: list[JobStatus] | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[tuple[Job, User]], int]:
+    """Return one page of the project's jobs with their requesters, newest first, and the total.
+
+    Stale jobs are marked interrupted first. ``statuses`` limits the list to jobs in any of
+    them; None lists every status.
+    """
+    interrupt_stale_jobs(session)
+    return JobDAO(session).list_in_project(project_id, statuses, page, page_size)
+
+
 def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
     """Move a job back to queued at its next attempt, commit, and return it and its requester.
 

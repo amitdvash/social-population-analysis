@@ -32,6 +32,7 @@ room for them; their columns come with #67's migration.
 | `redis`, the `light` and `heavy` queues and their workers, `clients/redis.py` | #39 |
 | `jobs` table, enqueue, the task entry point, `queued → running → succeeded / failed` | #39 |
 | `GET /api/projects/{project_id}/jobs/{job_id}` | #39 |
+| `GET /api/projects/{project_id}/jobs`, with a `status` filter | #105 |
 | `run_pipeline`'s per-batch hook (`on_batch_done`) | #67 |
 | Passing `report_progress` to that hook | #16, with the first job type |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
@@ -223,8 +224,16 @@ job `interrupted`") is stopped.
 
 | Method | Path | Who | Success |
 |---|---|---|---|
+| GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobOut]` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
+
+The list is the project's jobs only, newest first (`created_at`, then `id`, both
+descending), paginated with `page` and `page_size` like the other lists. `status` is
+optional and repeatable (`?status=queued&status=running`): only jobs in any of the given
+statuses are returned, and `total` counts only those, so the menu can count active runs
+with one request. An unknown status is `422`; no `status` means every status. The stale
+check runs first, as for a single job.
 
 `JobOut`: `id`, `project_id`, `type`, `params`, `status`, `progress`, `error`,
 `requested_by` (`user_id`, `full_name`), `created_at`, `started_at`, `finished_at`.
@@ -266,7 +275,7 @@ erDiagram
 
 - `status` has a check constraint, like `users.role`. `type` does not: a new job type
   needs no migration, and `enqueue` checks it against the registry.
-- Index on `(project_id, created_at)` for the job list that comes with the jobs screen.
+- Index on `(project_id, created_at)` for the job list.
 - `started_at` is the latest attempt's start.
 - `queued_at` is when the job last became `queued`, so an old enqueue does not make a
   freshly resumed job resumable again. `heartbeat_at` is the running worker's last
@@ -354,7 +363,7 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 ## Out of scope
 
 - Cancelling a job (`POST .../cancel` in the team guide). Separate issue.
-- The job list endpoint and the jobs screen.
+- The jobs screen (#106).
 - Automatic resume, and automatic retry of a failed job. Retries of transient errors
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
 - Deleting jobs or their result files.
