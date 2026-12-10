@@ -6,6 +6,7 @@ import { DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-s
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
+import { useProjectId } from "../../../shared/useProjectId";
 import { listDatasets, type DatasetOut } from "../api";
 
 const columns: GridColDef<DatasetOut>[] = [
@@ -39,7 +40,8 @@ const columns: GridColDef<DatasetOut>[] = [
 
 /** The project's datasets: a table, with the kit's loading, empty and error states. */
 export function DatasetsPage() {
-  const { load, retry } = useLoad(listDatasets);
+  const projectId = useProjectId();
+  const { load, retry } = useLoad(() => listDatasets(projectId), String(projectId));
 
   return (
     <>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
+import { ApiError } from "../../../api/client";
 import { FormWizard, PageHeader } from "../../../design-system";
 import { uploadDataset, type IngestionReport } from "../api";
 import {
@@ -24,6 +25,16 @@ const NO_HEADER =
 const UNREADABLE = "This file couldn't be read. Check that it's a CSV and choose it again.";
 
 type ReadyCsv = { file: File; columns: string[] };
+
+// The API's own message says what to fix: a taken name, a file over 5 GB, a mapped column
+// missing from its file. A server error, or an answer that didn't come from the API (e.g.
+// nginx's limit), keeps the wizard's generic message.
+function describeUploadError(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.status >= 500 || error.code === "http_error") {
+    return undefined;
+  }
+  return `${error.message} Nothing was saved.`;
+}
 
 function isReady(csv: ChosenCsv | null): csv is ReadyCsv & ChosenCsv {
   return csv !== null && csv.columns !== null && csv.columns.length > 0 && !csv.error;
@@ -89,7 +100,7 @@ export function UploadDatasetPage() {
 
   async function upload() {
     if (!mapping) return;
-    const dataset = await uploadDataset({
+    const dataset = await uploadDataset(projectId, {
       name: trimmedName,
       authorsFile: mapping.authorsCsv.file,
       postsFile: mapping.postsCsv.file,
@@ -164,6 +175,7 @@ export function UploadDatasetPage() {
         onCancel={backToDatasets}
         onFinish={backToDatasets}
         finishLabel="Done"
+        describeError={describeUploadError}
       />
     </>
   );

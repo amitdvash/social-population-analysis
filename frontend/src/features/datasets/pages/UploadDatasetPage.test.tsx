@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { ApiError } from "../../../api/client";
 import { theme } from "../../../design-system/theme";
 import { uploadDataset, type DatasetOut } from "../api";
 import { UploadDatasetPage } from "./UploadDatasetPage";
@@ -118,7 +119,7 @@ test("Upload dataset sends the mapping and shows the ingestion report; Done goes
   await userEvent.click(screen.getByLabelText("subreddit"));
   await userEvent.click(button("Upload dataset"));
 
-  expect(uploadDataset).toHaveBeenCalledWith({
+  expect(uploadDataset).toHaveBeenCalledWith(1, {
     name: "pandora_v1",
     authorsFile: AUTHORS,
     postsFile: POSTS,
@@ -159,7 +160,7 @@ test("Select all keeps every extra column", async () => {
   await userEvent.click(screen.getAllByRole("button", { name: "Select all" })[0]);
   await userEvent.click(button("Upload dataset"));
 
-  expect(vi.mocked(uploadDataset).mock.calls[0][0].mapping.authors.metadata_columns).toEqual([
+  expect(vi.mocked(uploadDataset).mock.calls[0][1].mapping.authors.metadata_columns).toEqual([
     "country",
     "mbti",
   ]);
@@ -185,9 +186,47 @@ test("a population column is sent, leaves the extra columns, and the report coun
 
   await userEvent.click(button("Upload dataset"));
 
-  expect(vi.mocked(uploadDataset).mock.calls[0][0].mapping.authors.population).toBe("country");
+  expect(vi.mocked(uploadDataset).mock.calls[0][1].mapping.authors.population).toBe("country");
   expect(await screen.findByText("Authors per population")).toBeTruthy();
   expect(cellTexts("doctor")).toEqual(["doctor", "6,120", "59.5%"]);
   expect(cellTexts("nurse")).toEqual(["nurse", "3,906", "38.0%"]);
   expect(cellTexts("No population")).toEqual(["No population", "262", "2.5%"]);
+});
+
+async function uploadWithTimestamp() {
+  renderPage();
+  await chooseFiles();
+  await vi.waitFor(() => expect(button("Next").disabled).toBe(false));
+  await userEvent.click(button("Next"));
+  await choose("Timestamp", "created_utc");
+  await userEvent.click(button("Upload dataset"));
+}
+
+test("a name the project already uses shows the API's message, and Back lets you change it", async () => {
+  vi.mocked(uploadDataset).mockRejectedValue(
+    new ApiError(409, {
+      code: "dataset_name_taken",
+      message: "This project already has a dataset with this name.",
+    }),
+  );
+  await uploadWithTimestamp();
+
+  expect(
+    await screen.findByText(
+      "This project already has a dataset with this name. Nothing was saved.",
+    ),
+  ).toBeTruthy();
+  await userEvent.click(button("Back"));
+  expect(screen.getByLabelText("Dataset name")).toBeTruthy();
+});
+
+test("a server error keeps the generic message", async () => {
+  vi.mocked(uploadDataset).mockRejectedValue(
+    new ApiError(500, { code: "internal_error", message: "Internal server error." }),
+  );
+  await uploadWithTimestamp();
+
+  expect(
+    await screen.findByText("Nothing was saved. Try again; if it keeps failing, tell the team."),
+  ).toBeTruthy();
 });

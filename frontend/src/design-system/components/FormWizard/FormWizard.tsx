@@ -38,6 +38,11 @@ export type FormWizardProps = {
   onFinish: () => void | Promise<void>;
   /** Says what the last step does, e.g. "Upload dataset". */
   finishLabel: string;
+  /**
+   * What to tell the user about a failed `submit` or `onFinish`, e.g. the API's own message
+   * for a name that is taken. `undefined` keeps the generic message.
+   */
+  describeError?: (error: unknown) => string | undefined;
 };
 
 function WizardStepIcon({ active, completed, icon }: StepIconProps) {
@@ -74,10 +79,17 @@ function WizardStepIcon({ active, completed, icon }: StepIconProps) {
  * Nothing is saved before a step's `submit` or `onFinish`; the page keeps the form values,
  * the wizard keeps only which step is current.
  */
-export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizardProps) {
+export function FormWizard({
+  steps,
+  onCancel,
+  onFinish,
+  finishLabel,
+  describeError,
+}: FormWizardProps) {
   const [requested, setRequested] = useState(0);
   const [isFinishing, setIsFinishing] = useState(false);
-  const [hasFailed, setHasFailed] = useState(false);
+  const [failure, setFailure] = useState<{ description?: string } | null>(null);
+  const hasFailed = failure !== null;
 
   // The page may shorten `steps` while the wizard is on a later step.
   const current = Math.min(requested, steps.length - 1);
@@ -90,20 +102,20 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
       setRequested(current + 1);
       return;
     }
-    setHasFailed(false);
+    setFailure(null);
     setIsFinishing(true);
     try {
       await submit.run();
       if (!isLast) setRequested(current + 1);
-    } catch {
-      setHasFailed(true);
+    } catch (error) {
+      setFailure({ description: describeError?.(error) });
     } finally {
       setIsFinishing(false);
     }
   }
 
   function handleBack() {
-    setHasFailed(false);
+    setFailure(null);
     setRequested(current - 1);
   }
 
@@ -153,10 +165,13 @@ export function FormWizard({ steps, onCancel, onFinish, finishLabel }: FormWizar
         }}
       >
         {isFinishing && <LoadingState />}
-        {hasFailed && (
+        {failure && (
           <ErrorState
             title="Couldn't finish"
-            description="Nothing was saved. Try again; if it keeps failing, tell the team."
+            description={
+              failure.description ??
+              "Nothing was saved. Try again; if it keeps failing, tell the team."
+            }
             onRetry={handleNext}
           />
         )}

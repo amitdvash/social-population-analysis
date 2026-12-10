@@ -219,6 +219,7 @@ type FormWizardProps = {
   onCancel: () => void;
   onFinish: () => void | Promise<void>;
   finishLabel: string;         // says what the last step does, e.g. "Upload dataset"
+  describeError?: (error: unknown) => string | undefined; // replaces the generic failure text
 };
 ```
 
@@ -231,14 +232,16 @@ type FormWizardProps = {
 - Nothing is saved before `onFinish`. The wizard keeps the current step; the page
   keeps the form values.
 - Going Back keeps what was entered.
+- A failed save shows "Couldn't finish" with Try again. The text is generic unless
+  `describeError` returns one, e.g. the API's message for a dataset name that is taken.
 
 ## C5: Datasets list page
 
 `src/features/datasets/pages/DatasetsPage.tsx`, built only from the kit: AppShell,
 PageHeader ("Datasets", "Posts and authors uploaded to this project.", primary
 action "Upload dataset"), DataTable with columns Name, Authors, Posts, Uploaded,
-Status. Data comes from `src/features/datasets/api.ts`, which returns mock data in
-the shape of the planned `GET /datasets` until that endpoint exists. Tests cover
+Status. Data comes from `src/features/datasets/api.ts`, which calls
+`GET /api/projects/{project_id}/datasets`. Tests cover
 the table, the three states, and that "Upload dataset" is the only primary button.
 
 Plus `frontend/README.md`: "How to add a page in 5 minutes", using this page as the
