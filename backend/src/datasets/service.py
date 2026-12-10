@@ -51,7 +51,7 @@ def upload_dataset(
         FileTooLargeError: a file is over ``MAX_UPLOAD_FILE_BYTES``.
         UnknownColumnError: a mapped column is not in its file.
         UnreadableCsvError: a file could not be parsed as CSV.
-        TooManyPopulationsError: the population column has more than four values.
+        TooManyPopulationsError: the population column has more than ``MAX_POPULATIONS`` values.
         NoPostsKeptError: validation rejected every post.
     """
     # Checked before ingesting, so a taken name fails without converting the files. The

@@ -321,17 +321,16 @@ def _count_populations(
     Raises:
         TooManyPopulationsError: more than MAX_POPULATIONS distinct values.
     """
+    authors = f"read_parquet({quote_literal(str(authors_scratch))})"
+    # Counted first, so a column with many values (an id, free text) is refused without
+    # fetching a group per value.
+    distinct_values = _count(conn, f"SELECT count(DISTINCT population) FROM {authors}")
+    if distinct_values > MAX_POPULATIONS:
+        raise TooManyPopulationsError(column, distinct_values)
     rows = conn.execute(
-        f"""
-        SELECT population, count(*)
-        FROM read_parquet({quote_literal(str(authors_scratch))})
-        GROUP BY population
-        ORDER BY population
-        """
+        f"SELECT population, count(*) FROM {authors} GROUP BY population"
     ).fetchall()
     counts = {value: int(count) for value, count in rows if value is not None}
-    if len(counts) > MAX_POPULATIONS:
-        raise TooManyPopulationsError(column, len(counts))
     without = next((int(count) for value, count in rows if value is None), 0)
     return counts, without
 

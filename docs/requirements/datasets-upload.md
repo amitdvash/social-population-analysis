@@ -104,7 +104,8 @@ the same shape. The mapping isn't returned, and storage paths never are.
 - **Stored:** `authors.parquet` always has a `population` column (string). The value is
   trimmed and kept case-sensitive (`Nurse` and `nurse` are two populations). An empty
   value, or no population column at all, is stored as null. An author with no population
-  is kept, not rejected.
+  is kept, not rejected. Datasets uploaded before #115 have no `population` column in
+  `authors.parquet` and `null` report fields; a reader treats the missing column as null.
 - **Limit:** at most `MAX_POPULATIONS` = 4 distinct values among the **kept** authors, so
   a rejected row (a duplicate or a missing `author_id`) never counts. More is `422`
   `too_many_populations`, checked right after the authors are built, before the posts.
