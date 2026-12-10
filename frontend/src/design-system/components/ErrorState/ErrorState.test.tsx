@@ -37,3 +37,9 @@ test("Try again calls onRetry", async () => {
 
   expect(onRetry).toHaveBeenCalledTimes(1);
 });
+
+test("without onRetry there is no Try again", () => {
+  render(<ErrorState description="This name is taken. Choose another." />, { wrapper });
+
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});

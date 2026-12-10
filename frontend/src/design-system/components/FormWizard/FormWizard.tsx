@@ -39,8 +39,9 @@ export type FormWizardProps = {
   /** Says what the last step does, e.g. "Upload dataset". */
   finishLabel: string;
   /**
-   * What to tell the user about a failed `submit` or `onFinish`, e.g. the API's own message
-   * for a name that is taken. `undefined` keeps the generic message.
+   * What to tell the user about a failed `submit` or `onFinish` that trying again won't fix,
+   * e.g. the API's message for a name that is taken; it shows no Try again, and Back leads
+   * to the entry to change. `undefined` keeps the generic message and Try again.
    */
   describeError?: (error: unknown) => string | undefined;
 };
@@ -88,8 +89,8 @@ export function FormWizard({
 }: FormWizardProps) {
   const [requested, setRequested] = useState(0);
   const [isFinishing, setIsFinishing] = useState(false);
-  const [failure, setFailure] = useState<{ description?: string } | null>(null);
-  const hasFailed = failure !== null;
+  // null while nothing failed; `described` is describeError's answer.
+  const [failure, setFailure] = useState<{ described: string | undefined } | null>(null);
 
   // The page may shorten `steps` while the wizard is on a later step.
   const current = Math.min(requested, steps.length - 1);
@@ -108,7 +109,7 @@ export function FormWizard({
       await submit.run();
       if (!isLast) setRequested(current + 1);
     } catch (error) {
-      setFailure({ description: describeError?.(error) });
+      setFailure({ described: describeError?.(error) });
     } finally {
       setIsFinishing(false);
     }
@@ -169,14 +170,14 @@ export function FormWizard({
           <ErrorState
             title="Couldn't finish"
             description={
-              failure.description ??
+              failure.described ??
               "Nothing was saved. Try again; if it keeps failing, tell the team."
             }
-            onRetry={handleNext}
+            onRetry={failure.described === undefined ? handleNext : undefined}
           />
         )}
         {/* Hidden, not unmounted, so a step's own state survives a failed finish. */}
-        <Box hidden={isFinishing || hasFailed}>{steps[current].content}</Box>
+        <Box hidden={isFinishing || failure !== null}>{steps[current].content}</Box>
       </Box>
 
       <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>

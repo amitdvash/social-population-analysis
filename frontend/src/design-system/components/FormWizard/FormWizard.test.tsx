@@ -234,7 +234,7 @@ test("when a step's submit fails it stays on that step and says nothing was save
   expect(screen.queryByText("Report content")).toBeNull();
 });
 
-test("a failure the page can describe shows its description instead of the generic one", async () => {
+test("a failure the page describes shows its description, with no Try again", async () => {
   const onFinish = vi.fn().mockRejectedValue(new Error("This name is taken."));
   render(
     <Harness
@@ -248,4 +248,6 @@ test("a failure the page can describe shows its description instead of the gener
 
   expect(await screen.findByText("This name is taken.")).toBeTruthy();
   expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
 });

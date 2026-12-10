@@ -232,8 +232,9 @@ type FormWizardProps = {
 - Nothing is saved before `onFinish`. The wizard keeps the current step; the page
   keeps the form values.
 - Going Back keeps what was entered.
-- A failed save shows "Couldn't finish" with Try again. The text is generic unless
-  `describeError` returns one, e.g. the API's message for a dataset name that is taken.
+- A failed save shows "Couldn't finish" with Try again. When `describeError` returns a
+  text, e.g. the API's message for a dataset name that is taken, that text replaces the
+  generic one and Try again is hidden, since only changing an entry can fix it.
 
 ## C5: Datasets list page
 

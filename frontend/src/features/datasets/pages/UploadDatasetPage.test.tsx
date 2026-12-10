@@ -216,17 +216,34 @@ test("a name the project already uses shows the API's message, and Back lets you
       "This project already has a dataset with this name. Nothing was saved.",
     ),
   ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   await userEvent.click(button("Back"));
   expect(screen.getByLabelText("Dataset name")).toBeTruthy();
 });
 
-test("a server error keeps the generic message", async () => {
+test("files over nginx's 10 GB limit say so", async () => {
   vi.mocked(uploadDataset).mockRejectedValue(
-    new ApiError(500, { code: "internal_error", message: "Internal server error." }),
+    new ApiError(413, { code: "http_error", message: "Request failed with status 413." }),
   );
+  await uploadWithTimestamp();
+
+  expect(
+    await screen.findByText("The two files together are larger than 10 GB. Nothing was saved."),
+  ).toBeTruthy();
+});
+
+test.each([
+  [
+    "a server error",
+    new ApiError(500, { code: "internal_error", message: "Internal server error." }),
+  ],
+  ["an ended session", new ApiError(401, { code: "not_authenticated", message: "Not logged in." })],
+])("%s keeps the generic message and Try again", async (_case, error) => {
+  vi.mocked(uploadDataset).mockRejectedValue(error);
   await uploadWithTimestamp();
 
   expect(
     await screen.findByText("Nothing was saved. Try again; if it keeps failing, tell the team."),
   ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
