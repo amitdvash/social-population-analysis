@@ -4,9 +4,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from src.datasets.constants import RejectionReason
-from src.datasets.exceptions import UnknownColumnError
+from src.datasets.exceptions import TooManyPopulationsError, UnknownColumnError
 from src.datasets.ingestion import build_dataset
-from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMapping
+from src.datasets.types import (
+    AuthorColumnMapping,
+    ColumnMapping,
+    IngestionReport,
+    PostColumnMapping,
+)
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
 
@@ -290,3 +295,68 @@ def test_build_dataset_join_is_not_broken_by_type_sniffing(tmp_path: Path) -> No
     assert report.rejected_posts == {}
     authors = pq.read_table(output_dir / "authors.parquet").to_pylist()
     assert authors[0]["author_id"] == "007"
+
+
+def _build_with_population(
+    tmp_path: Path, authors_rows: str, population: str | None = "role"
+) -> tuple[IngestionReport, list[dict[str, object]]]:
+    """Ingest authors with a role column and one post; return the report and the authors."""
+    authors_csv = tmp_path / "authors.csv"
+    posts_csv = tmp_path / "posts.csv"
+    authors_csv.write_text("author_id,role\n" + authors_rows)
+    posts_csv.write_text("id,author,body,created_utc\np1,a1,Hello,1000000000\n")
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", population=population),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    output_dir = tmp_path / "out"
+    report = build_dataset(authors_csv, posts_csv, mapping, output_dir)
+    return report, pq.read_table(output_dir / "authors.parquet").to_pylist()
+
+
+def test_build_dataset_keeps_the_population_and_counts_kept_authors(tmp_path: Path) -> None:
+    # a1's duplicate row and the id-less row are rejected, so their values ("nurse",
+    # "chef") count toward neither the counts nor the four-value limit.
+    report, authors = _build_with_population(
+        tmp_path, "a1, doctor \na1,nurse\na2,doctor\na3,\na4,  \n,chef\n"
+    )
+
+    assert {a["author_id"]: a["population"] for a in authors} == {
+        "a1": "doctor",
+        "a2": "doctor",
+        "a3": None,
+        "a4": None,
+    }
+    assert report.population_counts == {"doctor": 2}
+    assert report.authors_without_population == 2
+
+
+def test_build_dataset_treats_population_values_as_case_sensitive(tmp_path: Path) -> None:
+    report, _ = _build_with_population(tmp_path, "a1,Nurse\na2,nurse\n")
+
+    assert report.population_counts == {"Nurse": 1, "nurse": 1}
+    assert report.authors_without_population == 0
+
+
+def test_build_dataset_refuses_more_than_four_populations(tmp_path: Path) -> None:
+    with pytest.raises(TooManyPopulationsError) as raised:
+        _build_with_population(tmp_path, "a1,v1\na2,v2\na3,v3\na4,v4\na5,v5\na6,\n")
+
+    assert raised.value.message == (
+        "The population column 'role' has 5 distinct values; at most 4 are allowed. "
+        "Choose another column, or no population column."
+    )
+
+
+def test_build_dataset_without_a_population_column_stores_a_null_string_column(
+    tmp_path: Path,
+) -> None:
+    report, authors = _build_with_population(tmp_path, "a1,doctor\n", population=None)
+
+    assert report.population_counts is None
+    assert report.authors_without_population is None
+    assert [a["population"] for a in authors] == [None]
+    schema = pq.read_schema(tmp_path / "out" / "authors.parquet")
+    assert schema.field("population").type == "string"

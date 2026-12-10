@@ -16,7 +16,7 @@ import {
 } from "../../../design-system";
 import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useCurrentUser } from "../../accounts/session";
 import { addMember, listMembers, removeMember, type Member, type ProjectRole } from "../api";
 import { ROLE_LABELS, useProject } from "../project";
@@ -46,15 +46,13 @@ export function MembersPage() {
   const currentUser = useCurrentUser();
   const navigate = useNavigate();
   const canManage = project.my_role === "owner" || currentUser.role === "admin";
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => listMembers(project.id), `${project.id}:${version}`);
+  const { load, retry } = useLoad(["members", project.id], () => listMembers(project.id));
+  const reloadAfterChange = useReloadAfterChange();
   const [isAdding, setIsAdding] = useState(false);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<ProjectRole>("member");
   const [removing, setRemoving] = useState<Member | null>(null);
   const [dialogError, setDialogError] = useState("");
-
-  const reload = () => setVersion((previous) => previous + 1);
 
   function closeAddDialog() {
     setIsAdding(false);
@@ -76,7 +74,7 @@ export function MembersPage() {
       return;
     }
     closeAddDialog();
-    reload();
+    await reloadAfterChange();
   }
 
   async function remove() {
@@ -90,7 +88,7 @@ export function MembersPage() {
     const removedMyself = removing.user_id === currentUser.id;
     closeRemoveDialog();
     if (removedMyself && currentUser.role !== "admin") navigate("/");
-    else reload();
+    else await reloadAfterChange();
   }
 
   const columns: GridColDef<Member>[] = [

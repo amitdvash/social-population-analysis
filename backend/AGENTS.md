@@ -59,6 +59,10 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
   helpers in `shared/text.py`.
 - Long work (anything over a few seconds) runs as a job: `tasks.py` + `run_pipeline`.
   Never inside a request.
+  Exception: dataset upload (`POST /api/projects/{project_id}/datasets`) ingests inside
+  the request. 3M posts took about 3 s to convert, so it stays well under nginx's 300 s
+  on that path. Re-measure on a real dataset before relying on it for larger ones
+  (`docs/adr/dataset-upload.md`).
 - Analysis results are written only by `run_pipeline` (one Parquet part file per
   batch). Never write result files by hand.
 - LLM calls only through `clients.llm.get_provider()`. Never call a vendor SDK

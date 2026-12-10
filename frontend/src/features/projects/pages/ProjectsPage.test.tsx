@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import type { components } from "../../../api/schema";
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { ProjectsPage } from "./ProjectsPage";
 
 type Project = components["schemas"]["ProjectOut"];
@@ -31,12 +32,14 @@ function renderPage(routes: FakeRoutes) {
   const requests = fakeApi(routes);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>
-        <Routes>
-          <Route index element={<ProjectsPage />} />
-          <Route path="projects/:projectId" element={<OpenedProject />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter>
+          <Routes>
+            <Route index element={<ProjectsPage />} />
+            <Route path="projects/:projectId" element={<OpenedProject />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
   return requests;

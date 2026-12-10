@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
+import { ApiError } from "../../../api/client";
 import { FormWizard, PageHeader } from "../../../design-system";
 import { uploadDataset, type IngestionReport } from "../api";
 import {
@@ -24,6 +25,28 @@ const NO_HEADER =
 const UNREADABLE = "This file couldn't be read. Check that it's a CSV and choose it again.";
 
 type ReadyCsv = { file: File; columns: string[] };
+
+// The upload's own errors, whose API message says what to change; any other failure keeps
+// the wizard's generic message and Try again.
+const FIXABLE_UPLOAD_ERRORS = [
+  "dataset_name_taken",
+  "file_too_large",
+  "unknown_column",
+  "too_many_populations",
+  "unreadable_csv",
+  "no_posts_kept",
+];
+// nginx refuses a request over 10 GB with its own 413 page, before the API sees it.
+const FILES_TOO_LARGE_TOGETHER = "The two files together are larger than 10 GB.";
+
+function describeUploadError(error: unknown): string | undefined {
+  if (!(error instanceof ApiError)) return undefined;
+  if (error.status === 413 && error.code === "http_error") {
+    return `${FILES_TOO_LARGE_TOGETHER} Nothing was saved.`;
+  }
+  if (!FIXABLE_UPLOAD_ERRORS.includes(error.code)) return undefined;
+  return `${error.message} Nothing was saved.`;
+}
 
 function isReady(csv: ChosenCsv | null): csv is ReadyCsv & ChosenCsv {
   return csv !== null && csv.columns !== null && csv.columns.length > 0 && !csv.error;
@@ -89,7 +112,7 @@ export function UploadDatasetPage() {
 
   async function upload() {
     if (!mapping) return;
-    const dataset = await uploadDataset({
+    const dataset = await uploadDataset(projectId, {
       name: trimmedName,
       authorsFile: mapping.authorsCsv.file,
       postsFile: mapping.postsCsv.file,
@@ -164,6 +187,7 @@ export function UploadDatasetPage() {
         onCancel={backToDatasets}
         onFinish={backToDatasets}
         finishLabel="Done"
+        describeError={describeUploadError}
       />
     </>
   );

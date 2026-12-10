@@ -1,15 +1,19 @@
+from datetime import timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from src.accounts.constants import Role
 from src.accounts.models import User
+from src.jobs.constants import STALE_AFTER
 from src.jobs.models import Job
 from src.projects import service as projects_service
+from src.projects.constants import ProjectRole
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
-from tests.jobs.helpers import PARAMS_JSON, enqueue
+from tests.jobs.helpers import PARAMS_JSON, db_now, enqueue
 from tests.projects.helpers import add_to_project
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
@@ -121,3 +125,115 @@ def test_a_plain_member_gets_the_job(
     log_in(client, "member@lab.example")
 
     assert client.get(job_url(project.id, job.id)).status_code == 200
+
+
+def jobs_url(project_id: int) -> str:
+    return f"/api/projects/{project_id}/jobs"
+
+
+def job_with_status(session: Session, access: ProjectAccess, status: str) -> Job:
+    """Start a job and set its status, so a test can hold more than the active-job limit."""
+    job = enqueue(session, access)
+    job.status = status
+    session.flush()
+    return job
+
+
+def test_jobs_are_listed_newest_first_with_their_requester(
+    client: TestClient, db_session: Session, owner: User, project: Project, access: ProjectAccess
+) -> None:
+    newest_lowest_id, oldest, tied_low_id, tied_high_id = (
+        job_with_status(db_session, access, "succeeded") for _ in range(4)
+    )
+    now = db_now(db_session)
+    newest_lowest_id.created_at = now + timedelta(hours=1)
+    oldest.created_at = now - timedelta(hours=1)
+    db_session.flush()
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(jobs_url(project.id)).json()
+
+    # created_at decides, not the id; the two jobs that share one are ordered by id.
+    assert [item["id"] for item in body["items"]] == [
+        newest_lowest_id.id,
+        tied_high_id.id,
+        tied_low_id.id,
+        oldest.id,
+    ]
+    assert body["total"] == 4
+    assert (body["page"], body["page_size"]) == (1, 20)
+    assert body["items"][0]["requested_by"] == {"user_id": owner.id, "full_name": owner.full_name}
+
+
+def test_the_list_is_paginated(
+    client: TestClient, db_session: Session, project: Project, access: ProjectAccess
+) -> None:
+    jobs = [job_with_status(db_session, access, "succeeded") for _ in range(3)]
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(jobs_url(project.id), params={"page": 2, "page_size": 2}).json()
+
+    assert [item["id"] for item in body["items"]] == [jobs[0].id]
+    assert (body["total"], body["page"], body["page_size"]) == (3, 2, 2)
+
+
+def test_the_status_filter_takes_several_values(
+    client: TestClient, db_session: Session, project: Project, access: ProjectAccess
+) -> None:
+    job_with_status(db_session, access, "failed")
+    queued = job_with_status(db_session, access, "queued")
+    running = job_with_status(db_session, access, "running")
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(jobs_url(project.id), params={"status": ["queued", "running"]}).json()
+
+    assert [item["id"] for item in body["items"]] == [running.id, queued.id]
+    assert body["total"] == 2
+
+
+def test_an_unknown_status_is_rejected(client: TestClient, project: Project) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(jobs_url(project.id), params={"status": "paused"})
+
+    assert response.status_code == 422
+
+
+def test_the_list_leaves_out_other_projects_jobs(
+    client: TestClient,
+    db_session: Session,
+    owner: User,
+    project: Project,
+    other_project: Project,
+    job: Job,
+) -> None:
+    other_access = ProjectAccess(project_id=other_project.id, user=owner, role=ProjectRole.OWNER)
+    job_with_status(db_session, other_access, "succeeded")
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(jobs_url(project.id)).json()
+
+    assert [item["id"] for item in body["items"]] == [job.id]
+    assert body["total"] == 1
+
+
+def test_the_list_marks_stale_jobs_interrupted(
+    client: TestClient, db_session: Session, project: Project, job: Job
+) -> None:
+    job.status = "running"
+    job.heartbeat_at = db_now(db_session) - STALE_AFTER - timedelta(seconds=1)
+    db_session.flush()
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(jobs_url(project.id)).json()
+
+    assert body["items"][0]["status"] == "interrupted"
+
+
+def test_a_non_member_cannot_list_the_jobs(
+    client: TestClient, db_session: Session, project: Project, job: Job
+) -> None:
+    make_user(db_session, email="outsider@lab.example")
+    log_in(client, "outsider@lab.example")
+
+    assert client.get(jobs_url(project.id)).status_code == 403

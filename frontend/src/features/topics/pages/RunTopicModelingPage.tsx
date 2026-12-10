@@ -39,7 +39,7 @@ export function RunTopicModelingPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const topicsPath = `/projects/${projectId}/topics`;
-  const { load, retry } = useLoad(() => listTopicDatasets(projectId), String(projectId));
+  const { load, retry } = useLoad(["topicDatasets", projectId], () => listTopicDatasets(projectId));
   const [datasetId, setDatasetId] = useState("");
   const [minTopicSize, setMinTopicSize] = useState("50");
   const [topicCount, setTopicCount] = useState("auto");

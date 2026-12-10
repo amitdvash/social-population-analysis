@@ -96,7 +96,7 @@ function Results({ results }: { results: EmotionResults }) {
 export function EmotionsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const datasets = useLoad(() => listEmotionDatasets(projectId), String(projectId));
+  const datasets = useLoad(["emotionDatasets", projectId], () => listEmotionDatasets(projectId));
   const [chosenId, setChosenId] = useState<number | null>(null);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
   const [runDatasetId, setRunDatasetId] = useState("");
@@ -104,9 +104,8 @@ export function EmotionsPage() {
 
   const datasetList: EmotionDataset[] = datasets.load.state === "done" ? datasets.load.data : [];
   const dataset = datasetList.find((candidate) => candidate.id === chosenId) ?? datasetList[0];
-  const results = useLoad(
-    () => (dataset ? getEmotions(projectId, dataset.id) : Promise.resolve(null)),
-    `${projectId}:${dataset?.id}`,
+  const results = useLoad(["emotions", projectId, dataset?.id], () =>
+    dataset ? getEmotions(projectId, dataset.id) : Promise.resolve(null),
   );
 
   function openRunDialog() {

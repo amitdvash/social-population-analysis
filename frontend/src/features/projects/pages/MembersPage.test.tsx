@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { useSession } from "../../accounts/session";
 import { SessionProvider } from "../../accounts/SessionProvider";
 import type { Member, Project } from "../api";
@@ -53,23 +54,25 @@ function renderPage(
   });
   render(
     <ThemeProvider theme={theme}>
-      <SessionProvider>
-        <MemoryRouter initialEntries={["/projects/1/members"]}>
-          <Routes>
-            <Route
-              path="projects/:projectId/members"
-              element={
-                <ProjectContext.Provider value={{ ...project, my_role: myRole }}>
-                  <WhenLoggedIn>
-                    <MembersPage />
-                  </WhenLoggedIn>
-                </ProjectContext.Provider>
-              }
-            />
-            <Route path="/" element={<h1>Projects</h1>} />
-          </Routes>
-        </MemoryRouter>
-      </SessionProvider>
+      <TestQueryProvider>
+        <SessionProvider>
+          <MemoryRouter initialEntries={["/projects/1/members"]}>
+            <Routes>
+              <Route
+                path="projects/:projectId/members"
+                element={
+                  <ProjectContext.Provider value={{ ...project, my_role: myRole }}>
+                    <WhenLoggedIn>
+                      <MembersPage />
+                    </WhenLoggedIn>
+                  </ProjectContext.Provider>
+                }
+              />
+              <Route path="/" element={<h1>Projects</h1>} />
+            </Routes>
+          </MemoryRouter>
+        </SessionProvider>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
   return requests;

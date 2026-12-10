@@ -13,7 +13,7 @@ import {
 } from "../../../design-system";
 import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { createProject, listProjects, type Project } from "../api";
 import { roleLabel } from "../project";
 
@@ -41,7 +41,8 @@ const columns: GridColDef<Project>[] = [
 /** The user's projects; opening one goes to its Overview. */
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { load, retry } = useLoad(listProjects);
+  const { load, retry } = useLoad(["projects"], listProjects);
+  const reloadAfterChange = useReloadAfterChange();
   const [isCreating, setIsCreating] = useState(false);
   const [name, setName] = useState("");
   const [createError, setCreateError] = useState("");
@@ -49,6 +50,8 @@ export function ProjectsPage() {
   async function create() {
     try {
       const project = await createProject(name);
+      // The top-bar switcher shows the cached list, which must include the new project.
+      await reloadAfterChange();
       navigate(`/projects/${project.id}`);
     } catch {
       setCreateError("The project wasn't created. Check your connection and try again.");

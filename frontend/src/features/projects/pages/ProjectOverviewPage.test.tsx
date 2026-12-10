@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { Project } from "../api";
 import { ProjectContext } from "../project";
 import { ProjectOverviewPage } from "./ProjectOverviewPage";
@@ -11,13 +12,15 @@ import { ProjectOverviewPage } from "./ProjectOverviewPage";
 function renderPage(project: Project) {
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1"]}>
-        <ProjectContext.Provider value={project}>
-          <Routes>
-            <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
-          </Routes>
-        </ProjectContext.Provider>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1"]}>
+          <ProjectContext.Provider value={project}>
+            <Routes>
+              <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
+            </Routes>
+          </ProjectContext.Provider>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }
