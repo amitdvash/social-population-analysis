@@ -1,4 +1,4 @@
-from src.datasets.constants import MAX_UPLOAD_FILE_BYTES
+from src.datasets.constants import MAX_POPULATIONS, MAX_UPLOAD_FILE_BYTES
 from src.datasets.types import IngestionReport
 from src.exceptions import AppError
 
@@ -8,6 +8,19 @@ class UnknownColumnError(AppError):
 
     status_code = 422
     code = "unknown_column"
+
+
+class TooManyPopulationsError(AppError):
+    """The mapped population column has more distinct values than MAX_POPULATIONS."""
+
+    status_code = 422
+    code = "too_many_populations"
+
+    def __init__(self, column: str, distinct_values: int) -> None:
+        super().__init__(
+            f"The population column {column!r} has {distinct_values} distinct values; at most "
+            f"{MAX_POPULATIONS} are allowed. Choose another column, or no population column."
+        )
 
 
 class DatasetNameTakenError(AppError):

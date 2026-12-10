@@ -34,6 +34,9 @@ class Dataset(Base):
     # RejectionReason -> count, as in IngestionReport.
     rejected_authors: Mapped[dict[str, int]] = mapped_column(JSONB)
     rejected_posts: Mapped[dict[str, int]] = mapped_column(JSONB)
+    # Population value -> kept authors; both NULL when no population column was mapped.
+    population_counts: Mapped[dict[str, int] | None] = mapped_column(JSONB)
+    authors_without_population: Mapped[int | None]
     # The ColumnMapping exactly as sent, so anyone can see how the dataset was built.
     column_mapping: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

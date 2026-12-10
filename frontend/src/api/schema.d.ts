@@ -231,6 +231,8 @@ export interface components {
       author_id: string;
       /** Username */
       username?: string | null;
+      /** Population */
+      population?: string | null;
       /** Metadata Columns */
       metadata_columns?: string[];
     };
@@ -318,6 +320,12 @@ export interface components {
       rejected_posts: {
         [key: string]: number;
       };
+      /** Population Counts */
+      population_counts: {
+        [key: string]: number;
+      } | null;
+      /** Authors Without Population */
+      authors_without_population: number | null;
     };
     /** JobError */
     JobError: {

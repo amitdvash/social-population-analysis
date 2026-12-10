@@ -1,6 +1,6 @@
 # Requirements: dataset upload and datasets registry
 
-Module: `backend/src/datasets/`. Issue #46. User stories in Given/When/Then, per
+Module: `backend/src/datasets/`. Issues #46 and #115 (population column, FR-6). User stories in Given/When/Then, per
 `docs/team-guide.md`'s requirements-doc template. Builds on
 [`canonical-schema-parquet-dao.md`](canonical-schema-parquet-dao.md) (what
 `build_dataset()` does) and [`auth.md`](auth.md) (`get_current_user`). Project
@@ -39,6 +39,17 @@ the `ColumnMapping` shape
 **When** I upload
 **Then** I get `422` saying which column or field is wrong, and nothing is saved:
 no registry row, no files.
+
+**Given** my authors file has a column that labels each author's population (e.g.
+`role`: doctor / nurse)
+**When** I choose it as the population column and upload
+**Then** each author keeps its population, and the report shows how many kept authors
+are in each population and how many have none (an empty value). Without a population
+column, the dataset is still valid and all its authors form one population.
+
+**Given** the column I chose as the population has more than four distinct values
+**When** I upload
+**Then** I get `422` saying how many values it has, and nothing is saved.
 
 **Given** I am not a member of the project
 **When** I upload to it or list its datasets
@@ -82,8 +93,30 @@ carry a nested JSON body next to files. It is parsed with
 
 `DatasetOut`: `id`, `project_id`, `name`, `uploaded_by` (user id and full name),
 `created_at`, `report` (`IngestionReport`: `authors_read`, `authors_kept`,
-`posts_read`, `posts_kept`, `rejected_authors`, `rejected_posts`). The list returns
+`posts_read`, `posts_kept`, `rejected_authors`, `rejected_posts`,
+`population_counts`, `authors_without_population`). The list returns
 the same shape. The mapping isn't returned, and storage paths never are.
+
+### Population column (FR-6)
+
+`mapping.authors.population` is optional: the name of one column of the authors file.
+
+- **Stored:** `authors.parquet` always has a `population` column (string). The value is
+  trimmed and kept case-sensitive (`Nurse` and `nurse` are two populations). An empty
+  value, or no population column at all, is stored as null. An author with no population
+  is kept, not rejected. Datasets uploaded before #115 have no `population` column in
+  `authors.parquet` and `null` report fields; a reader treats the missing column as null.
+- **Limit:** at most `MAX_POPULATIONS` = 4 distinct values among the **kept** authors, so
+  a rejected row (a duplicate or a missing `author_id`) never counts. More is `422`
+  `too_many_populations`, checked right after the authors are built, before the posts.
+- **Report:** `population_counts` maps each value to its number of kept authors, and
+  `authors_without_population` counts the kept authors with null. Both are `null` when no
+  population column was chosen. JSONB doesn't keep key order, so a client sorts the values
+  itself.
+- **Upload wizard:** "Map columns" has an optional "Population (optional)" dropdown for the
+  authors file. The chosen column is no longer offered as an extra column. The report step
+  shows "Authors per population", with a "No population" row and each row's share of the
+  kept authors.
 
 ### Data model
 
@@ -103,6 +136,8 @@ erDiagram
         int posts_kept
         jsonb rejected_authors "reason -> count"
         jsonb rejected_posts "reason -> count"
+        jsonb population_counts "value -> kept authors, null without a population column"
+        int authors_without_population "null without a population column"
         jsonb column_mapping "ColumnMapping as sent"
         datetime created_at
     }
@@ -178,6 +213,7 @@ race. The loser gets `409` and its files are deleted.
 | `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` `validation_error`, with the field (e.g. `mapping.authors.author_id`) |
 | A mapped column isn't in its file | `422` `unknown_column`, the existing `UnknownColumnError` |
 | A file isn't a readable CSV | `422` `unreadable_csv`. The message names neither file, because DuckDB's error holds the server path (ADR 0004, decision 9) |
+| The population column has more than 4 distinct values among the kept authors | `422` `too_many_populations`, naming the column and the number of values |
 | No posts kept after validation | `422` `no_posts_kept`, with the report in `details`, so the user sees why |
 | Name already used in the project | `409` `dataset_name_taken` |
 | One file larger than 5 GB | `413` `file_too_large`, naming the authors or posts file |
@@ -205,6 +241,7 @@ CSVs, which are not kept in this version (open question 3).
 - Deleting a dataset and its files (owner only, separate issue).
 - A SQL database as a source; only CSV for now.
 - Dataset statistics and charts (`GET /datasets/{id}/stats`).
+- Comparing analysis results per population, and limiting a run to one population (FR-7).
 - Frontend screens: the upload wizard and the Datasets list come in sprint 3.
 
 ## Dependencies and decisions

@@ -18,6 +18,8 @@ const report = {
   posts_kept: 3104552,
   rejected_authors: {},
   rejected_posts: {},
+  population_counts: null,
+  authors_without_population: null,
 };
 
 const datasets: DatasetOut[] = [
@@ -43,8 +45,10 @@ function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter>
-          <DatasetsPage />
+        <MemoryRouter initialEntries={["/projects/7/datasets"]}>
+          <Routes>
+            <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
+          </Routes>
         </MemoryRouter>
       </TestQueryProvider>
     </ThemeProvider>,
@@ -67,6 +71,7 @@ test("shows each dataset's name, the authors and posts it kept, and when it was 
     "3,104,552",
     "12 Nov 2026",
   ]);
+  expect(listDatasets).toHaveBeenCalledWith(7);
 });
 
 test("shows the day the dataset was uploaded in the user's own timezone", async () => {
