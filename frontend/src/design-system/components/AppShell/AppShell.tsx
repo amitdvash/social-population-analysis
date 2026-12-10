@@ -143,6 +143,9 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
   const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
   const globalLinks = GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin);
   const closeDrawer = () => setIsDrawerOpen(false);
+  // A drawer left open when the screen grows past md would open again by itself when it
+  // shrinks back (a tablet rotated twice). Reset during render, as React recommends.
+  if (!isPhone && isDrawerOpen) setIsDrawerOpen(false);
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", ...FULL_VIEWPORT_HEIGHT }}>

@@ -1,5 +1,5 @@
 import { hexToRgb, ThemeProvider } from "@mui/material/styles";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, test, vi } from "vitest";
@@ -170,4 +170,18 @@ test("on a desktop there is no menu button", () => {
   renderAt("/overview", <AppShell navItems={NAV_ITEMS}>Page</AppShell>);
 
   expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+});
+
+test("a drawer left open while the screen grows past md stays closed when it shrinks back", async () => {
+  mockScreenWidth(360);
+  renderAt("/overview", <AppShell navItems={NAV_ITEMS}>Page</AppShell>);
+  await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+  act(() => mockScreenWidth(1440));
+  act(() => mockScreenWidth(360));
+
+  expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+  expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
 });

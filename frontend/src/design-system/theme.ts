@@ -263,7 +263,10 @@ export const theme = createTheme({
             backgroundColor: tokens.color.disabled,
             "& .MuiOutlinedInput-notchedOutline": { borderColor: tokens.color.disabled },
           },
-          [theme.breakpoints.down("md")]: { fontSize: MOBILE_INPUT_FONT_SIZE },
+          [theme.breakpoints.down("md")]: {
+            fontSize: MOBILE_INPUT_FONT_SIZE,
+            minHeight: TOUCH_TARGET_SIZE,
+          },
         }),
         input: {
           padding: `${tokens.space.sm} ${tokens.space.md}`,
@@ -334,6 +337,13 @@ export const theme = createTheme({
     },
     // The kit's Tabs: Body text, the current tab in Body strong over a 2 px accent line.
     MuiTabs: {
+      // Tabs that don't fit a phone scroll, with arrows, instead of being cut off; where
+      // they fit nothing changes.
+      defaultProps: {
+        variant: "scrollable",
+        scrollButtons: "auto",
+        allowScrollButtonsMobile: true,
+      },
       styleOverrides: {
         root: { minHeight: "auto", borderBottom: `1px solid ${tokens.color.surfaceSecondary}` },
         indicator: { backgroundColor: tokens.color.accent, height: 2 },
@@ -353,6 +363,10 @@ export const theme = createTheme({
           "&.Mui-selected": { ...theme.typography.bodyStrong, color: tokens.color.heading },
         }),
       },
+    },
+    // viewport-fit=cover (index.html) lets the page run under the iOS home indicator.
+    MuiSnackbar: {
+      styleOverrides: { root: { marginBottom: "env(safe-area-inset-bottom)" } },
     },
     MuiTypography: {
       defaultProps: {

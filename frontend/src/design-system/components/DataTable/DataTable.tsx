@@ -81,6 +81,8 @@ export function DataTable({
           color: "text.secondary",
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
+        // A button in a cell fits the row; the phone touch-target minimum would clip it.
+        "& .MuiDataGrid-cell .MuiButton-root": { minHeight: "auto" },
         ...(onRowClick && { "& .MuiDataGrid-row": { cursor: "pointer" } }),
         // No ring for a mouse click, but a clear one when the keyboard moves between cells.
         "& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus": { outline: "none" },

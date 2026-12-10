@@ -129,7 +129,7 @@ export function FormWizard({
         connector={
           <StepConnector
             sx={{
-              flex: { xs: 1, md: "none" },
+              flex: "none",
               width: { md: STEP_CONNECTOR_WIDTH },
               mx: { xs: tokens.space.sm, md: tokens.space.md },
               "& .MuiStepConnector-line": {
@@ -144,7 +144,9 @@ export function FormWizard({
           <Step
             key={index}
             aria-current={index === current ? "step" : undefined}
-            sx={{ px: 0, flex: "none" }}
+            // On a phone a step after the first grows, so its connector line fills the room
+            // the hidden labels leave; MUI puts the connector inside that step.
+            sx={{ px: 0, flex: { xs: index > 0 ? 1 : "none", md: "none" } }}
           >
             <StepLabel slots={{ stepIcon: WizardStepIcon }}>
               <Typography

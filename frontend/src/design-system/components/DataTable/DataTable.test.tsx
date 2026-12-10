@@ -99,3 +99,13 @@ describe("in a table narrower than its columns", () => {
     expect(screen.getByRole("columnheader", { name: "Name" }).style.width).toBe("100px");
   });
 });
+
+test("a button in a cell keeps to the row height, not the phone touch-target minimum", () => {
+  render(<DataTable rows={rows} columns={columns} />, { wrapper });
+
+  // jsdom doesn't apply media queries, so check the rule that overrides the theme's.
+  const css = Array.from(document.querySelectorAll("style"))
+    .map((style) => style.textContent)
+    .join("");
+  expect(css).toMatch(/MuiDataGrid-cell \.MuiButton-root\{min-height:auto;?\}/);
+});
