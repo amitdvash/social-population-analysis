@@ -234,7 +234,7 @@ test("when a step's submit fails it stays on that step and says nothing was save
   expect(screen.queryByText("Report content")).toBeNull();
 });
 
-test("a failure the page describes shows its description, with no Try again", async () => {
+test("a failure the page describes shows it, and nothing sends again until Back", async () => {
   const onFinish = vi.fn().mockRejectedValue(new Error("This name is taken."));
   render(
     <Harness
@@ -249,5 +249,13 @@ test("a failure the page describes shows its description, with no Try again", as
   expect(await screen.findByText("This name is taken.")).toBeTruthy();
   expect(screen.queryByText(/Nothing was saved/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Back" })).toBeTruthy();
+  const upload = screen.getByRole("button", { name: "Upload dataset" }) as HTMLButtonElement;
+  expect(upload.disabled).toBe(true);
+
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+  expect(
+    (screen.getByRole("button", { name: "Upload dataset" }) as HTMLButtonElement).disabled,
+  ).toBe(false);
 });

@@ -217,6 +217,7 @@ test("a name the project already uses shows the API's message, and Back lets you
     ),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(button("Upload dataset").disabled).toBe(true);
   await userEvent.click(button("Back"));
   expect(screen.getByLabelText("Dataset name")).toBeTruthy();
 });

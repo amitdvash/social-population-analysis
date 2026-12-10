@@ -97,6 +97,8 @@ export function FormWizard({
   const isLast = current === steps.length - 1;
   const submit = isLast ? { label: finishLabel, run: onFinish } : steps[current].submit;
   const isSubmitted = steps.slice(0, current).some((step) => step.submit);
+  // Sending the same entries again would fail the same way; Back clears it.
+  const needsChange = failure !== null && failure.described !== undefined;
 
   async function handleNext() {
     if (!submit) {
@@ -194,7 +196,7 @@ export function FormWizard({
           )}
           <Button
             variant="contained"
-            disabled={!steps[current].isValid || isFinishing}
+            disabled={!steps[current].isValid || isFinishing || needsChange}
             onClick={handleNext}
           >
             {submit?.label ?? "Next"}
