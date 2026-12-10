@@ -12,7 +12,7 @@ import {
 } from "../../../design-system";
 import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
   addMember,
@@ -29,6 +29,7 @@ const ROLE_LABELS: Record<Member["role"], string> = { owner: "Owner", member: "M
 export function MembersPage() {
   const projectId = useProjectId();
   const { load, retry } = useLoad(["members", projectId], () => listMembers(projectId));
+  const reloadAfterChange = useReloadAfterChange();
   const [addableUsers, setAddableUsers] = useState<User[] | null>(null);
   const [chosenEmail, setChosenEmail] = useState("");
   const [removing, setRemoving] = useState<Member | null>(null);
@@ -45,14 +46,14 @@ export function MembersPage() {
   async function add() {
     await addMember(projectId, chosenEmail);
     closeAddDialog();
-    retry();
+    await reloadAfterChange();
   }
 
   async function remove() {
     if (!removing) return;
     await removeMember(projectId, removing.user_id);
     setRemoving(null);
-    retry();
+    await reloadAfterChange();
   }
 
   const columns: GridColDef<Member>[] = [

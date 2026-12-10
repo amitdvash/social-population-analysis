@@ -6,20 +6,23 @@ import { expect, test } from "vitest";
 
 import { aProfile, fakeApi, notLoggedIn } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { SessionProvider } from "../SessionProvider";
 import { LoginPage } from "./LoginPage";
 
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <SessionProvider>
-        <MemoryRouter initialEntries={["/login"]}>
-          <Routes>
-            <Route path="login" element={<LoginPage />} />
-            <Route index element={<h1>Projects</h1>} />
-          </Routes>
-        </MemoryRouter>
-      </SessionProvider>
+      <TestQueryProvider>
+        <SessionProvider>
+          <MemoryRouter initialEntries={["/login"]}>
+            <Routes>
+              <Route path="login" element={<LoginPage />} />
+              <Route index element={<h1>Projects</h1>} />
+            </Routes>
+          </MemoryRouter>
+        </SessionProvider>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

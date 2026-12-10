@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { TestQueryProvider } from "./TestQueryProvider";
-import { useLoad } from "./useLoad";
+import { TestQueryProvider } from "../test/TestQueryProvider";
+import { useLoad, useReloadAfterChange } from "./useLoad";
 
 const wrapper = TestQueryProvider;
 
@@ -56,18 +56,41 @@ test("two users of the same key share one request", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-test("retry after a change loads the new data while still showing the current data", async () => {
+test("after a change, every loaded key loads again, still showing its data until then", async () => {
   let members = ["Omri"];
-  const { result } = renderHook(() => useLoad(["members", 1], async () => members), {
-    wrapper,
-  });
-  await waitFor(() => expect(result.current.load).toEqual({ state: "done", data: ["Omri"] }));
+  let activeRuns = 1;
+  const { result } = renderHook(
+    () => ({
+      members: useLoad(["members", 1], async () => members),
+      activeRuns: useLoad(["activeRunCount", 1], async () => activeRuns),
+      reloadAfterChange: useReloadAfterChange(),
+    }),
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current.activeRuns.load.state).toBe("done"));
 
   members = ["Omri", "Amit"];
-  act(() => result.current.retry());
+  activeRuns = 0;
+  act(() => void result.current.reloadAfterChange());
 
-  expect(result.current.load).toEqual({ state: "done", data: ["Omri"] });
-  await waitFor(() =>
-    expect(result.current.load).toEqual({ state: "done", data: ["Omri", "Amit"] }),
+  expect(result.current.members.load).toEqual({ state: "done", data: ["Omri"] });
+  await waitFor(() => expect(result.current.activeRuns.load).toEqual({ state: "done", data: 0 }));
+  expect(result.current.members.load).toEqual({ state: "done", data: ["Omri", "Amit"] });
+});
+
+test("data that loaded stays on screen when a later refresh fails", async () => {
+  const fetch = vi
+    .fn<() => Promise<string[]>>()
+    .mockResolvedValueOnce(["Omri"])
+    .mockRejectedValueOnce(new Error("offline"));
+  const { result } = renderHook(
+    () => ({ members: useLoad(["members", 1], fetch), reloadAfterChange: useReloadAfterChange() }),
+    { wrapper },
   );
+  await waitFor(() => expect(result.current.members.load.state).toBe("done"));
+
+  await act(() => result.current.reloadAfterChange());
+
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(result.current.members.load).toEqual({ state: "done", data: ["Omri"] });
 });

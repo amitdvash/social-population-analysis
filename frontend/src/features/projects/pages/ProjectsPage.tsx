@@ -13,7 +13,7 @@ import {
 } from "../../../design-system";
 import { formatSince } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { createProject, listProjects, type ProjectSummary } from "../api";
 
 const columns: GridColDef<ProjectSummary>[] = [
@@ -38,11 +38,14 @@ const columns: GridColDef<ProjectSummary>[] = [
 export function ProjectsPage() {
   const navigate = useNavigate();
   const { load, retry } = useLoad(["projects"], listProjects);
+  const reloadAfterChange = useReloadAfterChange();
   const [isCreating, setIsCreating] = useState(false);
   const [name, setName] = useState("");
 
   async function create() {
     const project = await createProject(name);
+    // The project's pages look it up in the cached list, so it must include it first.
+    await reloadAfterChange();
     navigate(`/projects/${project.id}`);
   }
 

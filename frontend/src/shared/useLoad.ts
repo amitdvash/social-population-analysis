@@ -1,19 +1,35 @@
-import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryKey,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 
 export type Load<T> = { state: "loading" } | { state: "error" } | { state: "done"; data: T };
 
 /**
  * Runs `fetch` through the app's query cache under `key`, e.g. `["members", projectId]`, and
  * again whenever `key` changes. Pages that use the same key share one result, so a key
- * names one piece of data. `retry` runs it again, after an error or after a change.
+ * names one piece of data. `retry` runs it again after an error.
  */
 export function useLoad<T>(key: QueryKey, fetch: () => Promise<T>) {
   const query = useQuery({ queryKey: key, queryFn: fetch });
   return { load: toLoad(query), retry: () => void query.refetch() };
 }
 
+/**
+ * After a change is saved: marks all loaded data out of date and loads again what is on
+ * screen. Refreshing only the page's own key isn't enough, since one change shows up on
+ * several pages, e.g. a cancelled run in Runs, on its own page and in the menu's count.
+ */
+export function useReloadAfterChange(): () => Promise<void> {
+  const queryClient = useQueryClient();
+  return () => queryClient.invalidateQueries();
+}
+
 function toLoad<T>(query: UseQueryResult<T>): Load<T> {
-  if (query.status === "success") return { state: "done", data: query.data };
+  // Data that loaded stays on screen if a later refresh fails.
+  if (query.data !== undefined) return { state: "done", data: query.data };
   // A retry after an error shows loading again, not the error it is replacing.
   if (query.status === "error" && !query.isFetching) return { state: "error" };
   return { state: "loading" };

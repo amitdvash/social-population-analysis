@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
-import { TestQueryProvider } from "../../../shared/TestQueryProvider";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { useSession } from "../session";
 import { SessionProvider } from "../SessionProvider";

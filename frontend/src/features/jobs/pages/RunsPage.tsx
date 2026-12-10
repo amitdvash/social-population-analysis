@@ -14,7 +14,7 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { cancelRun, listRuns, resumeRun, type Run } from "../api";
 import { CancelRunDialog } from "../components/CancelRunDialog";
@@ -27,18 +27,19 @@ export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const { load, retry } = useLoad(["runs", projectId], () => listRuns(projectId));
+  const reloadAfterChange = useReloadAfterChange();
   const [cancelling, setCancelling] = useState<Run | null>(null);
 
   async function cancel() {
     if (!cancelling) return;
     await cancelRun(projectId, cancelling.id);
     setCancelling(null);
-    retry();
+    await reloadAfterChange();
   }
 
   async function resume(run: Run) {
     await resumeRun(projectId, run.id);
-    retry();
+    await reloadAfterChange();
   }
 
   const columns: GridColDef<Run>[] = [

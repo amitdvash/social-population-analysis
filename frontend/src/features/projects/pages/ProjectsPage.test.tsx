@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
-import { TestQueryProvider } from "../../../shared/TestQueryProvider";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { createProject, listProjects, type ProjectSummary } from "../api";
 import { ProjectsPage } from "./ProjectsPage";
 

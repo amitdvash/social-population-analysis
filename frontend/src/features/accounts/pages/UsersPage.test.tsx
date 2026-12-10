@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
-import { TestQueryProvider } from "../../../shared/TestQueryProvider";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { UsersPage } from "./UsersPage";
 
