@@ -286,7 +286,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 הנתונים מגיעים בשתי ישויות: כותבים (כמה אלפים) וציוצים או פוסטים (כמה מיליונים), מכל פלטפורמה
 (טוויטר/X, Reddit וכו'). כל קובץ שעולה מתורגם לשתי טבלאות פנימיות אחידות, כלל-פלטפורמיות:
 
-    authors: author_seq | author_id | username | num_posts | metadata (JSON)
+    authors: author_seq | author_id | username | population | num_posts | metadata (JSON)
     posts:   post_seq | post_id | author_id | author_seq | text | created_at (UTC) | lang | metadata (JSON)
 
 בזמן ההעלאה המשתמש ממפה את העמודות שלו, למשל "העמודה content היא הטקסט". מכאן כל מודולי הניתוח קוראים רק מהסכמה הזו, ולא יודעים מאיפה הנתונים הגיעו. השדות הקבועים משמשים את כל המודולים, ושדות ייעודיים לפלטפורמה, כמו `is_retweet` ו-`metrics` בטוויטר או `subreddit` ב-Reddit, נשמרים ב-`metadata`. את רשימת השדות הסופית קובעים מקבצי הדוגמה ומול נעה.
@@ -296,7 +296,9 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 קריאה בקבוצות (`datasets/parquet_dao.py`) מסננת טווח של `*_seq`, ולכן קבוצה k מחזירה
 תמיד את אותן שורות, וכותב לא יכול להתפצל בין שתי קבוצות. `num_posts` מחושב מהפוסטים
 שנקלטו בפועל, ולא ממופה משדה מקור שיכול לייצג ספירה כוללת אחרת (כמו `num_comments`
-ב-Reddit). פרטים נוספים ב-`docs/adr/canonical-schema-parquet-dao.md`.
+ב-Reddit). `population` היא תווית האוכלוסייה (FR-6): עמודה אופציונלית מקובץ הכותבים, עם
+ארבעה ערכים שונים לכל היותר, ו-null כשאין ערך או כשלא נבחרה עמודה (`docs/requirements/datasets-upload.md`).
+פרטים נוספים ב-`docs/adr/canonical-schema-parquet-dao.md`.
 
 ### ניקוי ועיבוד מקדים
 
