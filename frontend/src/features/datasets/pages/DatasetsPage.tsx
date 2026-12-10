@@ -41,7 +41,7 @@ const columns: GridColDef<DatasetOut>[] = [
 /** The project's datasets: a table, with the kit's loading, empty and error states. */
 export function DatasetsPage() {
   const projectId = useProjectId();
-  const { load, retry } = useLoad(() => listDatasets(projectId), String(projectId));
+  const { load, retry } = useLoad(["datasets", projectId], () => listDatasets(projectId));
 
   return (
     <>

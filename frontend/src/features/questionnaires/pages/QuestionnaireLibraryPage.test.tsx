@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { listQuestionnaires, type Questionnaire } from "../api";
 import { QuestionnaireLibraryPage } from "./QuestionnaireLibraryPage";
 
@@ -33,9 +34,11 @@ test("lists the library and filters it by Public and Mine", async () => {
   vi.mocked(listQuestionnaires).mockResolvedValue([phq9, draft]);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>
-        <QuestionnaireLibraryPage />
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter>
+          <QuestionnaireLibraryPage />
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 

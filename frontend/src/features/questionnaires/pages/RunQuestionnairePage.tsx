@@ -51,9 +51,8 @@ function formatTokens(tokens: number): string {
 export function RunQuestionnairePage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const { load, retry } = useLoad(
-    () => Promise.all([listQuestionnaires(), listRunDatasets(projectId)]),
-    String(projectId),
+  const { load, retry } = useLoad(["runQuestionnaireChoices", projectId], () =>
+    Promise.all([listQuestionnaires(), listRunDatasets(projectId)]),
   );
   const [questionnaireId, setQuestionnaireId] = useState("");
   const [datasetId, setDatasetId] = useState("");
