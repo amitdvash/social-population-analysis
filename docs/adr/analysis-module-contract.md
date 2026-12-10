@@ -63,7 +63,7 @@
 
 2. **פרמטרים.** `params_model` חייב לרשת מ-`AnalysisParams`, ולכן תמיד כולל `dataset_id` (ה-id במסד) ודוחה שדות
    לא מוכרים. ה-endpoint חייב לאמת את הפרמטרים ואת הדאטהסט (החלטה 6) לפני `runner.enqueue`, כך שריצה שגויה לא
-   נכנסת לתור. ה-handler מאמת שוב מ-`context.params` עם `parse_run_params`, שמגיע כ-JSON משורת ה-job.
+   נכנסת לתור. ה-handler מאמת שוב את `context.params`, שמגיע כ-JSON משורת ה-job, עם `parse_run_params`.
 
 3. **החלוקה לקבוצות היא תצורה של המודול, לא פרמטר של החוקר.** המודול קובע `batch_unit` (`POST` או `AUTHOR`),
    `batch_size` ו-`authors_per_batch`. הם נשמרים ב-`RunMetadata`, ולכן resume דוחה גדלים אחרים.
@@ -275,8 +275,8 @@ RESULT_SCHEMA = pa.schema([
 ## השלכה
 
 **#13 מוכן כש:**
-- `AnalysisParams`, `AnalysisModule`, `run_analysis`, `RunMetadata.config`, `RunMetadataMismatchError`
-  ו-`RunConfigChangedError` קיימים כמתואר בהחלטות 1, 5 ו-7.
+- `AnalysisParams`, `AnalysisModule`, `run_analysis`, `parse_run_params`, `RunMetadata.config`,
+  `RunMetadataMismatchError` ו-`RunConfigChangedError` קיימים כמתואר בהחלטות 1, 2, 5 ו-7.
 - `resolve_dataset` ו-`DatasetNotFoundError` קיימים ב-`datasets/` (החלטה 6), אחרי ש-#81 מוזג.
 - `docs/adr/result-store-resume.md`, החלטות 6 ו-7, מפנה למסמך הזה בעניין `config` ו-`RunMetadataMismatchError`.
 - יש בדיקות ל:
@@ -285,19 +285,22 @@ RESULT_SCHEMA = pa.schema([
     כשינוי תצורה.
   - סכמה לא תואמת, null בעמודת זהות, והצהרה שגויה.
   - דאטהסט חסר ודאטהסט מפרויקט אחר.
+  - params שמורים שלא עוברים אימות: `run_config_changed` רק כשהם ה-params שב-`metadata.json`, אחרת `ValidationError`.
 - נבדק מול `Heartbeat` (`jobs/tasks.py`) שהמגבלה בהחלטה 3 מכסה גם את הבדיקה הראשונה, שמגיעה אחרי
   `build_processor` וה-batch הראשון.
-- `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`). המודול
-  האמיתי הראשון, השאלון (#16), מתחבר אליו אחרי #13.
+- `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`), במקום
+  מודול אמיתי כמו ב-AC של #13. המודול האמיתי הראשון, השאלון (#16, PR #112), מתחבר ל-`run_analysis` אחרי #13.
 
 **מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים. מזהים בגרסה בלתי משתנה,
 ו-`model_reported` בספק חיצוני (החלטה 5). ה-endpoint בודק את הדאטהסט לפני `enqueue`. יש בדיקות ל-processor
 (עם ספק או מודל מדומה) ולרישום ב-`JOB_TYPES`. נמדד ש-`build_processor` וכל batch עומדים במגבלה של החלטה 3.
 
 **עוד:**
-- **הוחלט ב-#13:** resume אחרי deploy ששינה את `params_model` מחזיר `run_config_changed` ולא `internal_error`.
-  `parse_run_params` עושה זאת כשה-params השמורים הם אלה ש-`metadata.json` של הריצה התחיל איתם. אחרת נשארת
-  `ValidationError`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
+- **הוחלט ב-#13:** resume אחרי deploy ששינה את `params_model` נכשל כ-`run_config_changed` ולא כ-`internal_error`.
+  אם ה-params השמורים עדיין עוברים אימות, `run_analysis` מזהה את השינוי בהשוואת ה-metadata (החלטה 7). אם לא,
+  `parse_run_params` זורקת `RunConfigChangedError` רק כשהם זהים ל-params ב-`metadata.json` של הריצה. בכל מקרה
+  אחר, כולל ריצה שעוד לא כתבה `metadata.json` ו-`metadata.json` פגום, נשארת `ValidationError` ומוצגת
+  כ-`internal_error`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
 - **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("מודולריות דרך מחלקות אב" ועץ
   הקבצים) כך שיפנה אליו.
 - **סיכון:** שינוי בקוד שמשפיע על הפלט בלי להעלות `version`. resume יערבב אז פלטים, ובדיקת הסכמה תתפוס את
