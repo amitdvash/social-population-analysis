@@ -162,7 +162,7 @@ race. The loser gets `409` and its files are deleted.
   `DUCKDB_MEMORY_LIMIT`, per the backend rule "never load a full dataset into memory".
 - **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. The API
   enforces 5 GB per file (`MAX_UPLOAD_FILE_BYTES`). nginx's
-  `location ~ ^/api/projects/[0-9]+/datasets$` allows 10 GB per request (both files),
+  `location ~ ^/api/projects/[0-9]+/datasets/?$` allows 10 GB per request (both files),
   passes the body on as it arrives (`proxy_request_buffering off`), and waits up to
   300 s for the response.
 - **Time:** `build_dataset()` converted 5,000 authors and 3M posts (300 MB of CSV) in
