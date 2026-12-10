@@ -66,6 +66,24 @@ def test_a_member_uploads_a_dataset_and_gets_its_report(
     ]
 
 
+def test_an_upload_with_a_population_column_reports_and_stores_its_counts(
+    client: TestClient, db_session: Session, project: Project
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    mapping = MAPPING_JSON.replace(
+        '"username": "username",', '"username": "username", "population": "country",'
+    )
+
+    response = upload(client, project.id, mapping=mapping)
+
+    assert response.status_code == 201
+    report = response.json()["report"]
+    assert report["population_counts"] == {"IL": 2, "US": 1}
+    assert report["authors_without_population"] == 0
+    dataset = db_session.scalars(select(Dataset)).one()
+    assert dataset.population_counts == {"IL": 2, "US": 1}
+
+
 def test_a_mapping_that_is_not_a_column_mapping_is_422_naming_the_field(
     client: TestClient, db_session: Session, data_dir: Path, project: Project
 ) -> None:

@@ -11,6 +11,7 @@ from src.datasets.exceptions import (
     DatasetNameTakenError,
     FileTooLargeError,
     NoPostsKeptError,
+    TooManyPopulationsError,
     UnreadableCsvError,
 )
 from src.datasets.types import ColumnMapping, IngestionReport
@@ -56,6 +57,8 @@ def test_an_upload_with_no_valid_post_is_refused_with_the_report(
         "posts_kept": 0,
         "rejected_authors": {},
         "rejected_posts": {},
+        "population_counts": None,
+        "authors_without_population": None,
     }
     assert saved_files(data_dir) == []
 
@@ -104,3 +107,21 @@ def test_a_name_taken_by_a_concurrent_upload_is_409_and_its_files_are_removed(
 
     assert dataset_count(db_session) == 1
     assert saved_files(data_dir) == files_after_first
+
+
+def test_a_population_column_with_more_than_four_values_is_refused_and_saves_nothing(
+    db_session: Session, access: ProjectAccess, data_dir: Path
+) -> None:
+    authors = b"author_id,username,country,mbti\n" + b"".join(
+        f"a{i},user{i},C{i},INTJ\n".encode() for i in range(1, 6)
+    )
+    mapping = MAPPING.model_copy(deep=True)
+    mapping.authors.population = "country"
+
+    with pytest.raises(TooManyPopulationsError):
+        service.upload_dataset(
+            db_session, access, "Pilot tweets", BytesIO(authors), BytesIO(POSTS_CSV), mapping
+        )
+
+    assert dataset_count(db_session) == 0
+    assert saved_files(data_dir) == []

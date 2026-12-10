@@ -25,6 +25,8 @@ SAMPLE_REPORT = {
         "unknown_author": 1,
         "invalid_timestamp": 1,
     },
+    "population_counts": None,
+    "authors_without_population": None,
 }
 
 
