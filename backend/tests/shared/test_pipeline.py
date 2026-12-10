@@ -122,3 +122,26 @@ def test_run_pipeline_on_empty_source_returns_zero_summary() -> None:
     summary = run_pipeline([], _result_for, InMemoryResultStore())
 
     assert summary == RunSummary(processed=0, skipped=0)
+
+
+def test_run_pipeline_reports_every_batch_done_including_skipped_ones() -> None:
+    store = InMemoryResultStore(completed={1})
+    done: list[tuple[int, list[int]]] = []
+
+    run_pipeline(
+        _batches(3), _result_for, store, lambda count: done.append((count, list(store.saved)))
+    )
+
+    assert done == [(1, [0]), (2, [0]), (3, [0, 2])]
+
+
+def test_run_pipeline_stops_before_the_next_batch_when_the_callback_raises() -> None:
+    store = InMemoryResultStore()
+
+    def stop(done: int) -> None:
+        raise RuntimeError(f"stop after {done}")
+
+    with pytest.raises(RuntimeError, match="stop after 1"):
+        run_pipeline(_batches(3), _result_for, store, stop)
+
+    assert list(store.saved) == [0]

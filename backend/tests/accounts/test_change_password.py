@@ -55,8 +55,18 @@ def test_after_changing_the_password_the_new_one_logs_in(
         (PASSWORD, "x" * (PASSWORD_MAX_LENGTH + 1), "invalid_password"),
         (PASSWORD, EMAIL.upper(), "invalid_password"),
         (PASSWORD, PASSWORD, "invalid_password"),
+        (PASSWORD, "סיסמה-ארוכה-בעברית", "invalid_password"),
+        (PASSWORD, "a-long-new-password-é", "invalid_password"),
     ],
-    ids=["wrong current password", "too short", "too long", "same as email", "same as current"],
+    ids=[
+        "wrong current password",
+        "too short",
+        "too long",
+        "same as email",
+        "same as current",
+        "hebrew letters",
+        "accented letter",
+    ],
 )
 def test_rejected_password_change_gets_400_and_changes_nothing(
     client: TestClient, db_session: Session, current: str, new: str, code: str
@@ -113,3 +123,35 @@ def test_password_change_bumps_the_token_version_in_the_database_not_from_memory
         text("SELECT token_version FROM users WHERE id = :id"), {"id": user.id}
     )
     assert (user.token_version, stored) == (2, 2)
+
+
+def test_new_password_with_non_ascii_characters_says_to_check_the_keyboard(
+    client: TestClient, db_session: Session
+) -> None:
+    make_user(db_session)
+    log_in(client)
+
+    response = client.post(
+        "/api/auth/change-password",
+        json={"current_password": PASSWORD, "new_password": "סיסמה-ארוכה-בעברית"},
+    )
+
+    assert response.json()["message"] == (
+        "Use English letters, numbers and symbols only. Check that your keyboard is set to English."
+    )
+
+
+def test_new_password_may_use_any_printable_ascii_character(
+    client: TestClient, db_session: Session
+) -> None:
+    make_user(db_session)
+    log_in(client)
+    every_printable = "".join(chr(code) for code in range(0x20, 0x7F))
+
+    assert change_password(client, PASSWORD, every_printable) == 204
+
+
+def test_existing_non_ascii_password_still_logs_in(client: TestClient, db_session: Session) -> None:
+    make_user(db_session, password="סיסמה-ארוכה-בעברית")
+
+    assert log_in(client, password="סיסמה-ארוכה-בעברית").status_code == 200

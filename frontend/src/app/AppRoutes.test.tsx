@@ -1,21 +1,47 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
+import { api, unwrap } from "../api/client";
+import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
 import { theme } from "../design-system/theme";
+import { SessionProvider } from "../features/accounts/SessionProvider";
 import { AppRoutes } from "./AppRoutes";
+
+const loggedIn: FakeRoutes = { "GET /api/auth/me": { status: 200, body: aProfile() } };
 
 function renderAt(path: string) {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={[path]}>
-        <AppRoutes />
-      </MemoryRouter>
+      <SessionProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </SessionProvider>
     </ThemeProvider>,
   );
 }
+
+const heading = async () => (await screen.findByRole("heading", { level: 1 })).textContent;
+
+async function logIn() {
+  await userEvent.type(await screen.findByLabelText("Email"), "omri.h@example.com");
+  await userEvent.type(screen.getByLabelText("Password"), "the-password");
+  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
+}
+
+async function changePassword() {
+  await userEvent.type(await screen.findByLabelText("Current password"), "temporary-password");
+  await userEvent.type(screen.getByLabelText("New password"), "a-long-new-password");
+  await userEvent.type(screen.getByLabelText("Repeat the new password"), "a-long-new-password");
+  await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+}
+
+beforeEach(() => {
+  fakeApi(loggedIn);
+});
 
 const currentMenuItem = () =>
   screen.getByRole("navigation", { name: "Project" }).querySelector("[aria-current=page]")
@@ -63,6 +89,7 @@ test("a project that doesn't exist says so, with a way back", async () => {
 });
 
 test("/login shows the login page without the app shell", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
   renderAt("/login");
 
   expect(await screen.findByRole("heading", { level: 1, name: "Log in" })).toBeTruthy();
@@ -106,4 +133,134 @@ test("the upload wizard opens inside the project, with Datasets still current", 
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Upload dataset");
   expect(currentMenuItem()).toBe("Datasets");
+});
+
+test("a logged-out user goes to the login page, and back to their page after logging in", async () => {
+  fakeApi({
+    "GET /api/auth/me": notLoggedIn,
+    "POST /api/auth/login": { status: 200, body: aProfile() },
+  });
+  renderAt("/projects/1/datasets");
+
+  expect(await heading()).toBe("Log in");
+  await logIn();
+
+  expect(await heading()).toBe("Datasets");
+});
+
+test("a logged-in user who opens /login goes to the projects list", async () => {
+  renderAt("/login");
+
+  expect(await heading()).toBe("Projects");
+});
+
+test("a temporary password locks every page on the password change until it is replaced", async () => {
+  fakeApi({
+    "GET /api/auth/me": { status: 200, body: aProfile({ must_change_password: true }) },
+    "POST /api/auth/change-password": { status: 204 },
+  });
+  renderAt("/settings");
+
+  expect(await heading()).toBe("Choose a new password");
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+
+  await changePassword();
+
+  expect(await heading()).toBe("Settings");
+});
+
+test("logging in with a temporary password opens the password change", async () => {
+  fakeApi({
+    "GET /api/auth/me": notLoggedIn,
+    "POST /api/auth/login": { status: 200, body: aProfile({ must_change_password: true }) },
+  });
+  renderAt("/");
+
+  await logIn();
+
+  expect(await heading()).toBe("Choose a new password");
+});
+
+test("the API asking for a password change opens the password change", async () => {
+  fakeApi({
+    ...loggedIn,
+    "GET /api/projects": {
+      status: 403,
+      body: { code: "password_change_required", message: "Change your password to continue." },
+    },
+  });
+  renderAt("/");
+  expect(await heading()).toBe("Projects");
+
+  await act(() => unwrap(api.GET("/api/projects")).catch(() => undefined));
+
+  expect(await heading()).toBe("Choose a new password");
+});
+
+test("a 401 from any call sends the user to log in, and back to their page after", async () => {
+  fakeApi({
+    ...loggedIn,
+    "GET /api/projects": notLoggedIn,
+    "POST /api/auth/login": { status: 200, body: aProfile() },
+  });
+  renderAt("/settings");
+  expect(await heading()).toBe("Settings");
+
+  await act(() => unwrap(api.GET("/api/projects")).catch(() => undefined));
+  expect(await heading()).toBe("Log in");
+  await logIn();
+
+  expect(await heading()).toBe("Settings");
+});
+
+test("Log out ends the session and opens the login page", async () => {
+  const requests = fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 204 } });
+  renderAt("/settings");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+
+  expect(await heading()).toBe("Log in");
+  expect(requests.map((request) => request.url)).toContainEqual(
+    expect.stringContaining("/api/auth/logout"),
+  );
+});
+
+test("a normal user sees no Admin link, and /admin says they have no access", async () => {
+  fakeApi({ "GET /api/auth/me": { status: 200, body: aProfile({ role: "user" }) } });
+  renderAt("/admin");
+
+  expect(await screen.findByText("No access")).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 1, name: "Users" })).toBeNull();
+  const main = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(main.queryByRole("link", { name: "Admin" })).toBeNull();
+});
+
+test("when the login check fails, the page says so and Try again checks again", async () => {
+  let attempts = 0;
+  fakeApi({
+    "GET /api/auth/me": () =>
+      ++attempts === 1
+        ? { status: 500, body: { code: "internal_error", message: "Internal server error." } }
+        : { status: 200, body: aProfile() },
+  });
+  renderAt("/settings");
+
+  expect(await screen.findByText("Couldn't check your login")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await heading()).toBe("Settings");
+});
+
+test("a failed Log out says so and keeps the user logged in", async () => {
+  fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 502 } });
+  renderAt("/settings");
+
+  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+
+  expect(
+    await screen.findByText("Couldn't log out. Check your connection and try again."),
+  ).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeTruthy();
 });

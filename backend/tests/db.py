@@ -38,6 +38,8 @@ def wait_until_a_connection_waits_for_a_lock(engine: Engine) -> None:
     deadline = time.monotonic() + LOCK_WAIT_TIMEOUT_SECONDS
     with engine.connect() as connection:
         while time.monotonic() < deadline:
+            # pg_stat_activity is read once per transaction; without this every poll sees the first.
+            connection.execute(text("SELECT pg_stat_clear_snapshot()"))
             waiting = connection.scalar(
                 text(
                     "SELECT count(*) FROM pg_stat_activity"

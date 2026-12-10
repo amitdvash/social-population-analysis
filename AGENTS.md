@@ -8,8 +8,8 @@ Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScr
 Vite, MUI).
 
 The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
-Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
-side you are changing before writing code.
+Side-specific rules: `backend/AGENTS.md`, `frontend/AGENTS.md` and `infra/AGENTS.md` (nginx,
+Docker and server changes). Read the one for the side you are changing before writing code.
 
 ## Product principles
 - The platform compares populations of authors. An analysis may run per post or per
@@ -71,6 +71,8 @@ as a source to copy.
   component inside one.
 - Names explain what the code does. Comments explain why, only when it is not obvious
   (a workaround, a constraint, a non-obvious decision). Never restate the code.
+  The test: if deleting a comment loses nothing that the names and code do not already
+  say, delete it. One comment per decision, not one per line.
 - Never put secrets, API keys or lab data in the repo. Configuration comes from
   environment variables; add new ones to `.env.example`. Real secrets never go in
   `.env.example`; local-development defaults are fine.
@@ -83,6 +85,19 @@ as a source to copy.
   limit (migrations and cross-cutting changes can be larger).
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
 - Before opening a pull request, run `/code-review` on the change.
+- A pull request description is short, about 25 lines at most, and describes behavior,
+  not code (the diff shows the code):
+  - What and why, in one to three sentences, and `Closes #N`.
+  - Changes: a few bullets, one line each.
+  - Decisions for the reviewer: only the non-obvious ones, one line each.
+  - Tested: what you ran and any manual check, in one or two lines.
+  - Deploy: the steps the server needs (migration, new env var, nginx restart), or "none".
+- A requested review of someone's PR follows `.claude/skills/review-code` (code) or
+  `.claude/skills/review-requirements` (requirements and ADRs).
+- An AI agent that posts a PR comment or review reply starts it with its role, for
+  example `Review agent:` or `Implementer agent:`, so readers can tell it from a person.
+- A reply to a review comment is one or two lines: `Fixed in <commit>: <what changed>`
+  or `Skipped: <reason>`.
 
 ## Environment check
 Once per session, before the first code edit, run `claude plugin list` and check

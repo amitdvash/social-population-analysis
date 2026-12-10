@@ -25,6 +25,19 @@ class ActiveJobLimitError(AppError):
         )
 
 
+class JobNotResumableError(AppError):
+    """Only an interrupted or failed job, or one queued for over an hour, can be resumed."""
+
+    status_code = 409
+    code = "job_not_resumable"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Only an interrupted or failed job, or one that has waited in the queue for over "
+            "an hour, can be resumed."
+        )
+
+
 class QueueUnavailableError(AppError):
     """Redis could not be reached, so the job was recorded as failed instead of queued."""
 
@@ -34,3 +47,11 @@ class QueueUnavailableError(AppError):
 
     def __init__(self) -> None:
         super().__init__(self.MESSAGE)
+
+
+class JobSupersededError(Exception):
+    """This worker may no longer write the job's results; never shown to users.
+
+    Raised before the handler's next batch when the worker's heartbeat matched no row (a
+    newer attempt owns the job) or has not succeeded for STOP_WITHOUT_HEARTBEAT_AFTER.
+    """

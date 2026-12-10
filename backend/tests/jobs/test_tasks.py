@@ -4,19 +4,14 @@ import pytest
 from sqlalchemy.orm import Session
 
 from src.config import settings
-from src.jobs import runner
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
 from tests.jobs import handlers
-from tests.jobs.helpers import PARAMS, PARAMS_JSON
+from tests.jobs.helpers import PARAMS_JSON, enqueue
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server", "task_sessions")
-
-
-def enqueue(session: Session, access: ProjectAccess, job_type: str) -> Job:
-    return runner.enqueue(session, access, job_type, PARAMS)
 
 
 def run(session: Session, job: Job, attempt: int = 1) -> Job:
