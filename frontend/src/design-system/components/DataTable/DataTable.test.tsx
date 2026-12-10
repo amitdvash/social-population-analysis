@@ -1,8 +1,9 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { mockScreenWidth } from "../../../shared/mockScreenWidth";
 import { theme } from "../../theme";
 import { DataTable } from "./DataTable";
 
@@ -67,4 +68,34 @@ test("a cell moved to with the keyboard gets a visible focus ring", () => {
     .join("");
   expect(css).toMatch(/MuiDataGrid-cell:focus-visible[^{]*\{[^}]*outline:\s*2px solid/);
   expect(css).toMatch(/MuiDataGrid-columnHeader:focus-visible[^{]*\{[^}]*outline:\s*2px solid/);
+});
+
+// A table 200 px wide: DataGrid measures its box, which jsdom doesn't lay out.
+function layOutTable200PxWide() {
+  for (const size of ["clientWidth", "offsetWidth"] as const) {
+    vi.spyOn(HTMLElement.prototype, size, "get").mockReturnValue(200);
+  }
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 200, 300),
+  );
+}
+
+describe("in a table narrower than its columns", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("on a phone a flexible column keeps a readable width; the table scrolls sideways", () => {
+    layOutTable200PxWide();
+    mockScreenWidth(390);
+    render(<DataTable rows={rows} columns={columns} />, { wrapper });
+
+    // 160 px Name + 100 px Posts is wider than the table, which scrolls inside its card.
+    expect(screen.getByRole("columnheader", { name: "Name" }).style.width).toBe("160px");
+  });
+
+  test("on a desktop a flexible column takes only the space left, as before", () => {
+    layOutTable200PxWide();
+    render(<DataTable rows={rows} columns={columns} />, { wrapper });
+
+    expect(screen.getByRole("columnheader", { name: "Name" }).style.width).toBe("100px");
+  });
 });

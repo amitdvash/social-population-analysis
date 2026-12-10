@@ -1,7 +1,7 @@
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 
-import { tokens } from "../../../design-system/theme";
+import { FULL_VIEWPORT_HEIGHT, tokens } from "../../../design-system/theme";
 
 const CARD_WIDTH = 420;
 
@@ -16,20 +16,22 @@ export function AuthCard({ title, description, children }: AuthCardProps) {
   return (
     <Box
       sx={{
-        minHeight: "100vh",
+        ...FULL_VIEWPORT_HEIGHT,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        p: { xs: tokens.space.md, sm: 0 },
         bgcolor: tokens.color.tableHeader,
       }}
     >
       <Box
         sx={{
           width: CARD_WIDTH,
+          maxWidth: "100%",
           display: "flex",
           flexDirection: "column",
           gap: tokens.space.lg,
-          p: tokens.space.xl,
+          p: { xs: tokens.space.lg, sm: tokens.space.xl },
           border: 1,
           borderColor: tokens.color.surfaceSecondary,
           borderRadius: tokens.radius.lg,

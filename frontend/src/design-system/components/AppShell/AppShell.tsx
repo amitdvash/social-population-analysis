@@ -1,12 +1,16 @@
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
+import Drawer from "@mui/material/Drawer";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
+import { useTheme } from "@mui/material/styles";
+import SvgIcon from "@mui/material/SvgIcon";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { useState } from "react";
 import { Link, NavLink } from "react-router";
 
-import { tokens } from "../../theme";
+import { FULL_VIEWPORT_HEIGHT, TOUCH_TARGET_SIZE, tokens } from "../../theme";
 
 // Layout sizes from the Figma kit's app shell (page "2 · Page templates").
 const TOP_BAR_HEIGHT = 56;
@@ -37,6 +41,16 @@ export type AppShellUser = {
   onLogOut: () => void;
 };
 
+// Respects the notch and home indicator on phones; 0 everywhere else.
+const SAFE_AREA = {
+  top: "env(safe-area-inset-top)",
+  bottom: "env(safe-area-inset-bottom)",
+  left: "env(safe-area-inset-left)",
+  right: "env(safe-area-inset-right)",
+};
+
+const MENU_ICON_PATH = "M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z";
+
 export type AppShellProps = {
   /** Shown as "Project: …" in the top bar; omit outside a project. */
   projectName?: string;
@@ -49,32 +63,137 @@ export type AppShellProps = {
   children: React.ReactNode;
 };
 
-/** The frame of every screen: the top bar, the project's left menu and the page. */
+type MenuLink = { label: string; to: string; badgeCount?: number; end?: boolean };
+
+/** The left menu's items; on a phone also the global links, inside the drawer. */
+function MenuLinks({
+  label,
+  links,
+  onNavigate,
+}: {
+  label: string;
+  links: MenuLink[];
+  onNavigate?: () => void;
+}) {
+  return (
+    <Box
+      component="nav"
+      aria-label={label}
+      sx={{ display: "flex", flexDirection: "column", gap: 0.25, pt: tokens.space.md }}
+    >
+      {links.map((item) => (
+        <Box
+          key={item.to}
+          component={NavLink}
+          to={item.to}
+          end={item.end}
+          onClick={onNavigate}
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: tokens.space.sm,
+            px: tokens.space.md,
+            py: 1.25,
+            minHeight: { xs: TOUCH_TARGET_SIZE, md: "auto" },
+            borderLeft: 4,
+            borderLeftColor: "transparent",
+            color: tokens.color.heading,
+            textDecoration: "none",
+            typography: "body",
+            "&:hover": { bgcolor: tokens.color.tableHeader },
+            "&.active": {
+              bgcolor: "primary.light",
+              borderLeftColor: "primary.main",
+              typography: "bodyStrong",
+            },
+          }}
+        >
+          {item.label}
+          {item.badgeCount !== undefined && (
+            <Box
+              component="span"
+              sx={{
+                ml: "auto",
+                px: tokens.space.sm,
+                borderRadius: tokens.radius.pill,
+                bgcolor: "primary.main",
+                color: "primary.contrastText",
+                typography: "small",
+                fontWeight: "fontWeightMedium",
+              }}
+            >
+              {item.badgeCount}
+            </Box>
+          )}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
+/**
+ * The frame of every screen: the top bar, the project's left menu and the page. Below the
+ * `md` breakpoint the left menu and the global links move into a drawer behind a menu button.
+ */
 export function AppShell({ projectName, projectLinks, user, navItems, children }: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  // noSsr: decide on the first render, so a phone never flashes the desktop menu.
+  const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
+  const globalLinks = GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin);
+  const closeDrawer = () => setIsDrawerOpen(false);
 
   return (
-    <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh" }}>
+    <Box sx={{ display: "flex", flexDirection: "column", ...FULL_VIEWPORT_HEIGHT }}>
       <Box
         component="header"
         sx={{
-          height: TOP_BAR_HEIGHT,
+          height: `calc(${TOP_BAR_HEIGHT}px + ${SAFE_AREA.top})`,
           flexShrink: 0,
           display: "flex",
           alignItems: "center",
-          gap: tokens.space.md,
-          px: tokens.space.lg,
+          gap: { xs: tokens.space.sm, md: tokens.space.md },
+          pt: SAFE_AREA.top,
+          pl: {
+            xs: `max(${tokens.space.sm}, ${SAFE_AREA.left})`,
+            md: `max(${tokens.space.lg}, ${SAFE_AREA.left})`,
+          },
+          pr: {
+            xs: `max(${tokens.space.sm}, ${SAFE_AREA.right})`,
+            md: `max(${tokens.space.lg}, ${SAFE_AREA.right})`,
+          },
           bgcolor: tokens.color.heading,
           color: "common.white",
         }}
       >
+        {isPhone && (
+          <ButtonBase
+            aria-label="Open menu"
+            aria-expanded={isDrawerOpen}
+            onClick={() => setIsDrawerOpen(true)}
+            sx={{
+              width: TOUCH_TARGET_SIZE,
+              height: TOUCH_TARGET_SIZE,
+              flexShrink: 0,
+              borderRadius: tokens.radius.sm,
+              "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
+            }}
+          >
+            <SvgIcon aria-hidden>
+              <path d={MENU_ICON_PATH} />
+            </SvgIcon>
+          </ButtonBase>
+        )}
+
         <Box
           component={Link}
           to="/"
+          aria-label="Population Analysis"
           sx={{
             display: "flex",
             alignItems: "center",
+            flexShrink: 0,
             gap: tokens.space.sm,
             color: "inherit",
             textDecoration: "none",
@@ -89,7 +208,11 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
               bgcolor: "primary.main",
             }}
           />
-          <Typography variant="sectionTitle" component="span" sx={{ color: "inherit" }}>
+          <Typography
+            variant="sectionTitle"
+            component="span"
+            sx={{ color: "inherit", display: { xs: "none", sm: "inline" } }}
+          >
             Population Analysis
           </Typography>
         </Box>
@@ -102,6 +225,8 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
               disabled={!projectLinks}
               onClick={(event) => setSwitcherAnchor(event.currentTarget)}
               sx={{
+                minWidth: 0,
+                minHeight: { xs: TOUCH_TARGET_SIZE, md: "auto" },
                 px: tokens.space.sm,
                 py: tokens.space.xs,
                 gap: tokens.space.xs,
@@ -112,7 +237,12 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
                 "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
               }}
             >
-              Project: {projectName}
+              <Box
+                component="span"
+                sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+              >
+                Project: {projectName}
+              </Box>
               {projectLinks && <span aria-hidden>▾</span>}
             </ButtonBase>
             {projectLinks && (
@@ -137,35 +267,42 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
           </>
         )}
 
-        <Box
-          component="nav"
-          aria-label="Main"
-          sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
-        >
-          {GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin).map((link) => (
-            <Typography
-              key={link.to}
-              variant="body"
-              component={Link}
-              to={link.to}
-              sx={{
-                color: "inherit",
-                textDecoration: "none",
-                "&:hover": { textDecoration: "underline" },
-              }}
-            >
-              {link.label}
-            </Typography>
-          ))}
-        </Box>
+        {!isPhone && (
+          <Box
+            component="nav"
+            aria-label="Main"
+            sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
+          >
+            {globalLinks.map((link) => (
+              <Typography
+                key={link.to}
+                variant="body"
+                component={Link}
+                to={link.to}
+                sx={{
+                  color: "inherit",
+                  textDecoration: "none",
+                  "&:hover": { textDecoration: "underline" },
+                }}
+              >
+                {link.label}
+              </Typography>
+            ))}
+          </Box>
+        )}
 
         {user && (
           <>
             <ButtonBase
+              aria-label={user.name}
               aria-haspopup="menu"
               aria-expanded={userMenuAnchor !== null}
               onClick={(event) => setUserMenuAnchor(event.currentTarget)}
               sx={{
+                ml: isPhone ? "auto" : undefined,
+                flexShrink: 0,
+                minWidth: { xs: TOUCH_TARGET_SIZE, md: "auto" },
+                minHeight: { xs: TOUCH_TARGET_SIZE, md: "auto" },
                 gap: tokens.space.sm,
                 borderRadius: tokens.radius.sm,
                 "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
@@ -180,7 +317,11 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
                   bgcolor: tokens.color.surfaceSecondary,
                 }}
               />
-              <Typography variant="bodyStrong" component="span">
+              <Typography
+                variant="bodyStrong"
+                component="span"
+                sx={{ display: { xs: "none", sm: "inline" } }}
+              >
                 {user.name}
               </Typography>
             </ButtonBase>
@@ -202,66 +343,37 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
         )}
       </Box>
 
+      {isPhone && (
+        <Drawer
+          open={isDrawerOpen}
+          onClose={closeDrawer}
+          slotProps={{
+            paper: {
+              sx: {
+                width: MENU_WIDTH,
+                pt: SAFE_AREA.top,
+                pb: SAFE_AREA.bottom,
+                pl: SAFE_AREA.left,
+              },
+            },
+          }}
+        >
+          {navItems && <MenuLinks label="Project" links={navItems} onNavigate={closeDrawer} />}
+          <MenuLinks label="Main" links={globalLinks} onNavigate={closeDrawer} />
+        </Drawer>
+      )}
+
       <Box sx={{ flex: 1, display: "flex" }}>
-        {navItems && (
+        {navItems && !isPhone && (
           <Box
-            component="nav"
-            aria-label="Project"
             sx={{
               width: MENU_WIDTH,
               flexShrink: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: 0.25,
-              pt: tokens.space.md,
               borderRight: 1,
               borderColor: tokens.color.surfaceSecondary,
             }}
           >
-            {navItems.map((item) => (
-              <Box
-                key={item.to}
-                component={NavLink}
-                to={item.to}
-                end={item.end}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: tokens.space.sm,
-                  px: tokens.space.md,
-                  py: 1.25,
-                  borderLeft: 4,
-                  borderLeftColor: "transparent",
-                  color: tokens.color.heading,
-                  textDecoration: "none",
-                  typography: "body",
-                  "&:hover": { bgcolor: tokens.color.tableHeader },
-                  "&.active": {
-                    bgcolor: "primary.light",
-                    borderLeftColor: "primary.main",
-                    typography: "bodyStrong",
-                  },
-                }}
-              >
-                {item.label}
-                {item.badgeCount !== undefined && (
-                  <Box
-                    component="span"
-                    sx={{
-                      ml: "auto",
-                      px: tokens.space.sm,
-                      borderRadius: tokens.radius.pill,
-                      bgcolor: "primary.main",
-                      color: "primary.contrastText",
-                      typography: "small",
-                      fontWeight: "fontWeightMedium",
-                    }}
-                  >
-                    {item.badgeCount}
-                  </Box>
-                )}
-              </Box>
-            ))}
+            <MenuLinks label="Project" links={navItems} />
           </Box>
         )}
 
@@ -273,9 +385,16 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
             display: "flex",
             flexDirection: "column",
             gap: tokens.space.lg,
-            pt: tokens.space.xl,
-            pb: tokens.space.xl,
-            px: tokens.space["2xl"],
+            pt: { xs: tokens.space.lg, md: tokens.space.xl },
+            pb: `calc(${tokens.space.xl} + ${SAFE_AREA.bottom})`,
+            pl: {
+              xs: `max(${tokens.space.md}, ${SAFE_AREA.left})`,
+              md: tokens.space["2xl"],
+            },
+            pr: {
+              xs: `max(${tokens.space.md}, ${SAFE_AREA.right})`,
+              md: tokens.space["2xl"],
+            },
           }}
         >
           {children}

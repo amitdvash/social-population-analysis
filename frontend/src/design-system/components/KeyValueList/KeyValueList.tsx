@@ -18,8 +18,9 @@ export function KeyValueList({ items }: KeyValueListProps) {
       sx={{
         m: 0,
         display: "grid",
-        gridTemplateColumns: `${LABEL_WIDTH}px 1fr`,
-        rowGap: tokens.space.sm,
+        // On a phone the label sits above its value, so a long value keeps the full width.
+        gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: `${LABEL_WIDTH}px minmax(0, 1fr)` },
+        rowGap: { xs: tokens.space.xs, sm: tokens.space.sm },
         columnGap: tokens.space.md,
       }}
     >
@@ -28,7 +29,11 @@ export function KeyValueList({ items }: KeyValueListProps) {
           <Typography variant="body" component="dt" sx={{ color: "text.secondary" }}>
             {item.label}
           </Typography>
-          <Typography variant="bodyStrong" component="dd" sx={{ m: 0 }}>
+          <Typography
+            variant="bodyStrong"
+            component="dd"
+            sx={{ m: 0, overflowWrap: "anywhere", mb: { xs: tokens.space.sm, sm: 0 } }}
+          >
             {item.value}
           </Typography>
         </Box>

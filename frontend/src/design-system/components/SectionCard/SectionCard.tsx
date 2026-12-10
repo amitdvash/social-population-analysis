@@ -21,7 +21,7 @@ export function SectionCard({ title, description, danger, children }: SectionCar
         display: "flex",
         flexDirection: "column",
         gap: tokens.space.md,
-        p: tokens.space.lg,
+        p: { xs: tokens.space.md, sm: tokens.space.lg },
         border: 1,
         borderColor: danger ? "error.main" : tokens.color.surfaceSecondary,
         borderRadius: tokens.radius.md,

@@ -129,9 +129,9 @@ export function FormWizard({
         connector={
           <StepConnector
             sx={{
-              flex: "none",
-              width: STEP_CONNECTOR_WIDTH,
-              mx: tokens.space.md,
+              flex: { xs: 1, md: "none" },
+              width: { md: STEP_CONNECTOR_WIDTH },
+              mx: { xs: tokens.space.sm, md: tokens.space.md },
               "& .MuiStepConnector-line": {
                 borderTopWidth: 2,
                 borderColor: tokens.color.surfaceSecondary,
@@ -150,7 +150,11 @@ export function FormWizard({
               <Typography
                 variant={index === current ? "bodyStrong" : "body"}
                 component="span"
-                sx={{ color: index > current ? "text.secondary" : "text.primary" }}
+                sx={{
+                  color: index > current ? "text.secondary" : "text.primary",
+                  // A phone has room for one label: the current step's.
+                  display: { xs: index === current ? "inline" : "none", md: "inline" },
+                }}
               >
                 {step.label}
               </Typography>
@@ -161,7 +165,7 @@ export function FormWizard({
 
       <Box
         sx={{
-          p: tokens.space.lg,
+          p: { xs: tokens.space.md, sm: tokens.space.lg },
           border: 1,
           borderColor: "divider",
           borderRadius: tokens.radius.md,
