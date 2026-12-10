@@ -63,7 +63,7 @@
 
 2. **פרמטרים.** `params_model` חייב לרשת מ-`AnalysisParams`, ולכן תמיד כולל `dataset_id` (ה-id במסד) ודוחה שדות
    לא מוכרים. ה-endpoint חייב לאמת את הפרמטרים ואת הדאטהסט (החלטה 6) לפני `runner.enqueue`, כך שריצה שגויה לא
-   נכנסת לתור. ה-handler מאמת שוב מ-`context.params`, שמגיע כ-JSON משורת ה-job.
+   נכנסת לתור. ה-handler מאמת שוב מ-`context.params` עם `parse_run_params`, שמגיע כ-JSON משורת ה-job.
 
 3. **החלוקה לקבוצות היא תצורה של המודול, לא פרמטר של החוקר.** המודול קובע `batch_unit` (`POST` או `AUTHOR`),
    `batch_size` ו-`authors_per_batch`. הם נשמרים ב-`RunMetadata`, ולכן resume דוחה גדלים אחרים.
@@ -174,7 +174,7 @@
    | `constants.py` | `MODULE`, `result_schema`, revisions וגרסאות | API ו-worker |
    | `schemas.py` | `<X>RunParams(AnalysisParams)` | API ו-worker |
    | `router.py`, `service.py` | endpoint ו-`start_run`: `resolve_dataset` ואז `runner.enqueue` | API בלבד |
-   | `tasks.py` | `run(context)`: פרמטרים, `resolve_dataset`, `run_analysis` | worker בלבד |
+   | `tasks.py` | `run(context)`: פרמטרים (`parse_run_params`), `resolve_dataset`, `run_analysis` | worker בלבד |
    | `processor.py` | `build_processor(params)`: טוען מודלים או ספק | worker בלבד |
 
    אסור ש-`router.py` ו-`service.py` ייבאו את `tasks.py` או את `processor.py`, כדי שה-API לא יטען torch.
@@ -222,7 +222,7 @@ def build_processor(params: ExampleRunParams) -> Processor:
 
 # src/example/tasks.py
 def run(context: JobContext) -> None:
-    params = ExampleRunParams.model_validate(context.params)
+    params = parse_run_params(ExampleRunParams, context.params, context.run_dir)
     with SessionLocal() as session:
         dataset_dir = resolve_dataset(session, context.project_id, params.dataset_id)
     run_analysis(
@@ -287,15 +287,17 @@ RESULT_SCHEMA = pa.schema([
   - דאטהסט חסר ודאטהסט מפרויקט אחר.
 - נבדק מול `Heartbeat` (`jobs/tasks.py`) שהמגבלה בהחלטה 3 מכסה גם את הבדיקה הראשונה, שמגיעה אחרי
   `build_processor` וה-batch הראשון.
-- `run_analysis` משמש מודול אמיתי, כמו ש-AC של #13 דורש.
+- `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`). המודול
+  האמיתי הראשון, השאלון (#16), מתחבר אליו אחרי #13.
 
 **מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים. מזהים בגרסה בלתי משתנה,
 ו-`model_reported` בספק חיצוני (החלטה 5). ה-endpoint בודק את הדאטהסט לפני `enqueue`. יש בדיקות ל-processor
 (עם ספק או מודל מדומה) ולרישום ב-`JOB_TYPES`. נמדד ש-`build_processor` וכל batch עומדים במגבלה של החלטה 3.
 
 **עוד:**
-- **פתוח ל-#13:** resume אחרי deploy ששינה את `params_model` נכשל ב-`ValidationError` של ה-handler, ומוצג
-  כ-`internal_error` ולא כ-`run_config_changed`. גם תיקיית ריצה שנדחתה נשארת על הדיסק. #13 מחליט אם לטפל בזה.
+- **הוחלט ב-#13:** resume אחרי deploy ששינה את `params_model` מחזיר `run_config_changed` ולא `internal_error`.
+  `parse_run_params` עושה זאת כשה-params השמורים הם אלה ש-`metadata.json` של הריצה התחיל איתם. אחרת נשארת
+  `ValidationError`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
 - **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("מודולריות דרך מחלקות אב" ועץ
   הקבצים) כך שיפנה אליו.
 - **סיכון:** שינוי בקוד שמשפיע על הפלט בלי להעלות `version`. resume יערבב אז פלטים, ובדיקת הסכמה תתפוס את
