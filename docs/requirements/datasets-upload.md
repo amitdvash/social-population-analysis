@@ -1,6 +1,6 @@
 # Requirements: dataset upload and datasets registry
 
-Module: `backend/src/datasets/`. Issue #46. User stories in Given/When/Then, per
+Module: `backend/src/datasets/`. Issues #46 and #115 (population column, FR-6). User stories in Given/When/Then, per
 `docs/team-guide.md`'s requirements-doc template. Builds on
 [`canonical-schema-parquet-dao.md`](canonical-schema-parquet-dao.md) (what
 `build_dataset()` does) and [`auth.md`](auth.md) (`get_current_user`). Project
@@ -39,6 +39,17 @@ the `ColumnMapping` shape
 **When** I upload
 **Then** I get `422` saying which column or field is wrong, and nothing is saved:
 no registry row, no files.
+
+**Given** my authors file has a column that labels each author's population (e.g.
+`role`: doctor / nurse)
+**When** I choose it as the population column and upload
+**Then** each author keeps its population, and the report shows how many kept authors
+are in each population and how many have none (an empty value). Without a population
+column, the dataset is still valid and all its authors form one population.
+
+**Given** the column I chose as the population has more than four distinct values
+**When** I upload
+**Then** I get `422` saying how many values it has, and nothing is saved.
 
 **Given** I am not a member of the project
 **When** I upload to it or list its datasets
@@ -82,8 +93,30 @@ carry a nested JSON body next to files. It is parsed with
 
 `DatasetOut`: `id`, `project_id`, `name`, `uploaded_by` (user id and full name),
 `created_at`, `report` (`IngestionReport`: `authors_read`, `authors_kept`,
-`posts_read`, `posts_kept`, `rejected_authors`, `rejected_posts`). The list returns
+`posts_read`, `posts_kept`, `rejected_authors`, `rejected_posts`,
+`population_counts`, `authors_without_population`). The list returns
 the same shape. The mapping isn't returned, and storage paths never are.
+
+### Population column (FR-6)
+
+`mapping.authors.population` is optional: the name of one column of the authors file.
+
+- **Stored:** `authors.parquet` always has a `population` column (string). The value is
+  trimmed and kept case-sensitive (`Nurse` and `nurse` are two populations). An empty
+  value, or no population column at all, is stored as null. An author with no population
+  is kept, not rejected. Datasets uploaded before #115 have no `population` column in
+  `authors.parquet` and `null` report fields; a reader treats the missing column as null.
+- **Limit:** at most `MAX_POPULATIONS` = 4 distinct values among the **kept** authors, so
+  a rejected row (a duplicate or a missing `author_id`) never counts. More is `422`
+  `too_many_populations`, checked right after the authors are built, before the posts.
+- **Report:** `population_counts` maps each value to its number of kept authors, and
+  `authors_without_population` counts the kept authors with null. Both are `null` when no
+  population column was chosen. JSONB doesn't keep key order, so a client sorts the values
+  itself.
+- **Upload wizard:** "Map columns" has an optional "Population (optional)" dropdown for the
+  authors file. The chosen column is no longer offered as an extra column. The report step
+  shows "Authors per population", with a "No population" row and each row's share of the
+  kept authors.
 
 ### Data model
 
@@ -103,6 +136,8 @@ erDiagram
         int posts_kept
         jsonb rejected_authors "reason -> count"
         jsonb rejected_posts "reason -> count"
+        jsonb population_counts "value -> kept authors, null without a population column"
+        int authors_without_population "null without a population column"
         jsonb column_mapping "ColumnMapping as sent"
         datetime created_at
     }
@@ -135,7 +170,9 @@ only means changing one setting.
 4. Register   insert the row into the datasets table and commit
 ```
 
-1. **Upload:** FastAPI streams both files to `.staging/<uuid>/`, never into memory.
+1. **Upload:** Starlette spools each file to a temporary file (in memory only up to
+   1 MB), and the service copies it to `.staging/<uuid>/` in 1 MB chunks, counting
+   bytes against the 5 GB limit. Neither step holds a whole file in memory.
 2. **Parquet:** check that the mapped columns exist, then run `build_dataset()`
    with its output in the same staging folder. This is the only step that reads the
    CSVs, and it produces the ingestion report.
@@ -148,18 +185,23 @@ If any step fails, the service deletes `.staging/<uuid>/`, and if step 4 fails i
 also deletes `datasets/<uuid>/`. This matters because `build_dataset()` doesn't
 clean up after itself: a failure leaves `*.tmp` and `*.building` files in its
 output folder. A process crash in the middle can still leave a staging folder;
-nothing references it, and it is removed later (open question 4).
+nothing references it, and it is not cleaned up automatically yet (decision 4 below).
+
+Two uploads with the same name at once: the service checks the name before ingesting,
+so a taken name fails fast, and the `(project_id, name)` unique constraint decides a
+race. The loser gets `409` and its files are deleted.
 
 ## Non-functional requirements
 
 - **Memory:** uploads are streamed to disk, and ingestion runs in DuckDB with
   `DUCKDB_MEMORY_LIMIT`, per the backend rule "never load a full dataset into memory".
-- **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. nginx
-  currently has no `client_max_body_size`, so it rejects anything over its 1 MB
-  default; it needs raising for `POST /api/projects/{project_id}/datasets` (#46, with
-  Amit for `infra/`). The path has a variable segment, so the nginx `location` needs a
-  regex such as `~ ^/api/projects/[0-9]+/datasets$`.
-- **Time:** unknown for a real dataset (millions of posts); see open question 1.
+- **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. The API
+  enforces 5 GB per file (`MAX_UPLOAD_FILE_BYTES`). nginx's
+  `location ~ ^/api/projects/[0-9]+/datasets/?$` allows 10 GB per request (both files),
+  passes the body on as it arrives (`proxy_request_buffering off`), and waits up to
+  300 s for the response.
+- **Time:** `build_dataset()` converted 5,000 authors and 3M posts (300 MB of CSV) in
+  2.8 s on a development laptop, so ingestion runs inside the request (decision 1).
 
 ## Error cases
 
@@ -168,12 +210,14 @@ nothing references it, and it is removed later (open question 4).
 | Not logged in | `401` |
 | Not a member of the project, whether or not it exists | `403` (from `get_project_member`) |
 | An admin, who is not a member, uses a project id that does not exist | `404` (from `get_project_member`) |
-| `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` with the field |
-| A mapped column isn't in its file | `422`, the existing `UnknownColumnError` |
-| A file isn't a readable CSV | `422` "Couldn't read `<file>` as CSV" |
-| No posts kept after validation | `422`, with the report, so the user sees why |
-| Name already used in the project | `409` |
-| File larger than the limit | `413` |
+| `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` `validation_error`, with the field (e.g. `mapping.authors.author_id`) |
+| A mapped column isn't in its file | `422` `unknown_column`, the existing `UnknownColumnError` |
+| A file isn't a readable CSV | `422` `unreadable_csv`. The message names neither file, because DuckDB's error holds the server path (ADR 0004, decision 9) |
+| The population column has more than 4 distinct values among the kept authors | `422` `too_many_populations`, naming the column and the number of values |
+| No posts kept after validation | `422` `no_posts_kept`, with the report in `details`, so the user sees why |
+| Name already used in the project | `409` `dataset_name_taken` |
+| One file larger than 5 GB | `413` `file_too_large`, naming the authors or posts file |
+| The request larger than 10 GB | `413` from nginx, as nginx's HTML page, not an `ErrorResponse` |
 
 In every error case, nothing is saved.
 
@@ -197,9 +241,10 @@ CSVs, which are not kept in this version (open question 3).
 - Deleting a dataset and its files (owner only, separate issue).
 - A SQL database as a source; only CSV for now.
 - Dataset statistics and charts (`GET /datasets/{id}/stats`).
+- Comparing analysis results per population, and limiting a run to one population (FR-7).
 - Frontend screens: the upload wizard and the Datasets list come in sprint 3.
 
-## Dependencies and open questions
+## Dependencies and decisions
 
 Dependencies: #34 (Alembic, merged), #35 (`users`, `get_current_user`), #38 (`projects`,
 `get_project_member`), and #59, which provides the shared pieces this module uses:
@@ -209,18 +254,22 @@ table above use it). `POST /api/projects/{project_id}/datasets` and the ingestio
 can be built before the others; the table and its foreign keys can't. The backend also
 needs `python-multipart` for form uploads.
 
-1. **Inside the request, or a background job (#39)?** nginx closes a request after
-   60 s by default (`proxy_read_timeout`). Proposal: measure `build_dataset()` on a
-   realistic file (a few thousand authors, ~3M posts). If it fits comfortably, run it
-   in the request for now. If not, ingestion becomes a job once #39 lands:
-   `POST` returns `202` with a job id, and the registry row gets a `status`
-   (`ingesting` / `ready` / `failed`). The Figma Datasets list already shows
-   "Ingesting…", which assumes the job version.
-2. **If it becomes a job,** "nothing saved on failure" no longer holds: the row
-   exists while ingesting. Proposal: keep the row as `failed` with the error so the
-   user sees what happened, and still delete its files.
-3. **Keep the original CSVs?** Keeping them allows re-ingesting if the validation
-   rules change, at about twice the disk space. Proposal: don't keep them in this
-   version.
-4. **Leftover staging folders after a crash:** delete folders older than 24 hours at
-   API start-up, or in a periodic cleanup with #39's stale-job check?
+The four questions this doc left open were decided in #46. The full reasoning and
+the rejected alternatives are in [`../adr/dataset-upload.md`](../adr/dataset-upload.md)
+(ADR 0004).
+
+1. **Inside the request, not a background job.** `build_dataset()` converted 5,000
+   authors and 3M posts (300 MB of CSV) in 2.8 s on a development laptop, so `POST`
+   ingests inside the request and returns `201`. nginx waits up to 300 s on this path.
+   This is a documented exception to the backend rule that long work runs as a job
+   (`backend/AGENTS.md`). Re-measure on a real lab dataset; if ingestion approaches a
+   minute, it moves to a job (#39): `POST` returns `202` with a job id, and the row gets
+   a `status` (`ingesting` / `ready` / `failed`). The Figma Datasets list already shows
+   "Ingesting…", which only the job version uses.
+2. **The row while ingesting:** does not apply while ingestion runs inside the request.
+   A failed upload leaves no row and no files.
+3. **The original CSVs are not kept.** Only the Parquet files stay; the row keeps the
+   mapping as sent and the full report. Re-ingesting needs a new upload.
+4. **Leftover staging folders after a process crash are not cleaned up automatically
+   yet.** Nothing references them, and any folder in `.staging/` with no upload in
+   progress can be deleted by hand. Automatic cleanup is left for later.

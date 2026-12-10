@@ -8,6 +8,7 @@ class AuthorColumnMapping(BaseModel):
 
     author_id: str
     username: str | None = None
+    population: str | None = None
     metadata_columns: list[str] = Field(default_factory=list)
 
 
@@ -38,3 +39,6 @@ class IngestionReport(BaseModel):
     posts_kept: int
     rejected_authors: dict[RejectionReason, int]
     rejected_posts: dict[RejectionReason, int]
+    # Both None when no population column was mapped.
+    population_counts: dict[str, int] | None
+    authors_without_population: int | None

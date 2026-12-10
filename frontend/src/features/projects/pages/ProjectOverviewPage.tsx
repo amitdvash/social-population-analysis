@@ -75,7 +75,9 @@ const datasetColumns: GridColDef<OverviewDataset>[] = [
 /** The project at a glance: counts, recent runs and datasets. */
 export function ProjectOverviewPage() {
   const projectId = useProjectId();
-  const { load, retry } = useLoad(() => getProjectOverview(projectId), String(projectId));
+  const { load, retry } = useLoad(["projectOverview", projectId], () =>
+    getProjectOverview(projectId),
+  );
 
   return (
     <Loaded load={load} onRetry={retry} errorMessage="The project didn't load.">

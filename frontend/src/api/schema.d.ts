@@ -193,6 +193,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/datasets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Datasets */
+    get: operations["list_datasets_api_projects__project_id__datasets_get"];
+    put?: never;
+    /** Upload Dataset */
+    post: operations["upload_dataset_api_projects__project_id__datasets_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -221,12 +239,71 @@ export interface components {
       /** @default member */
       role: components["schemas"]["ProjectRole"];
     };
+    /**
+     * AuthorColumnMapping
+     * @description Maps the uploaded authors file's columns to the canonical author fields.
+     */
+    AuthorColumnMapping: {
+      /** Author Id */
+      author_id: string;
+      /** Username */
+      username?: string | null;
+      /** Population */
+      population?: string | null;
+      /** Metadata Columns */
+      metadata_columns?: string[];
+    };
+    /** Body_upload_dataset_api_projects__project_id__datasets_post */
+    Body_upload_dataset_api_projects__project_id__datasets_post: {
+      /** Name */
+      name: string;
+      /** Authors File */
+      authors_file: string;
+      /** Posts File */
+      posts_file: string;
+      /** Mapping */
+      mapping: string;
+    };
     /** ChangePasswordIn */
     ChangePasswordIn: {
       /** Current Password */
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /**
+     * ColumnMapping
+     * @description The user-supplied mapping for one dataset upload, covering both files.
+     */
+    ColumnMapping: {
+      authors: components["schemas"]["AuthorColumnMapping"];
+      posts: components["schemas"]["PostColumnMapping"];
+    };
+    /**
+     * DatasetOut
+     * @description A dataset as the API returns it; the column mapping and storage path stay internal.
+     */
+    DatasetOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Name */
+      name: string;
+      uploaded_by: components["schemas"]["DatasetUploader"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      report: components["schemas"]["IngestionReport"];
+    };
+    /** DatasetUploader */
+    DatasetUploader: {
+      /** User Id */
+      user_id: number;
+      /** Full Name */
+      full_name: string;
     };
     /**
      * ErrorResponse
@@ -238,6 +315,34 @@ export interface components {
       /** Message */
       message: string;
       details?: components["schemas"]["JsonValue"] | null;
+    };
+    /**
+     * IngestionReport
+     * @description Summary of one ingestion run, shown to the user after upload.
+     */
+    IngestionReport: {
+      /** Authors Read */
+      authors_read: number;
+      /** Authors Kept */
+      authors_kept: number;
+      /** Posts Read */
+      posts_read: number;
+      /** Posts Kept */
+      posts_kept: number;
+      /** Rejected Authors */
+      rejected_authors: {
+        [key: string]: number;
+      };
+      /** Rejected Posts */
+      rejected_posts: {
+        [key: string]: number;
+      };
+      /** Population Counts */
+      population_counts: {
+        [key: string]: number;
+      } | null;
+      /** Authors Without Population */
+      authors_without_population: number | null;
     };
     /** JobError */
     JobError: {
@@ -316,6 +421,17 @@ export interface components {
        */
       added_at: string;
     };
+    /** Page[DatasetOut] */
+    Page_DatasetOut_: {
+      /** Items */
+      items: components["schemas"]["DatasetOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
     /** Page[JobOut] */
     Page_JobOut_: {
       /** Items */
@@ -337,6 +453,24 @@ export interface components {
       page: number;
       /** Page Size */
       page_size: number;
+    };
+    /**
+     * PostColumnMapping
+     * @description Maps the uploaded posts file's columns to the canonical post fields.
+     */
+    PostColumnMapping: {
+      /** Post Id */
+      post_id: string;
+      /** Author Id */
+      author_id: string;
+      /** Text */
+      text: string;
+      /** Created At */
+      created_at: string;
+      /** Lang */
+      lang?: string | null;
+      /** Metadata Columns */
+      metadata_columns?: string[];
     };
     /**
      * ProfileOut
@@ -377,6 +511,18 @@ export interface components {
      * @enum {string}
      */
     ProjectRole: "owner" | "member";
+    /**
+     * RejectionReason
+     * @description Why a row was dropped during ingestion.
+     * @enum {string}
+     */
+    RejectionReason:
+      | "unknown_author"
+      | "empty_text"
+      | "invalid_timestamp"
+      | "duplicate_id"
+      | "missing_post_id"
+      | "missing_author_id";
     /**
      * Role
      * @description Platform role: an admin sees and manages everything.
@@ -812,6 +958,79 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_datasets_api_projects__project_id__datasets_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_DatasetOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  upload_dataset_api_projects__project_id__datasets_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_dataset_api_projects__project_id__datasets_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"];
         };
       };
       /** @description Error */

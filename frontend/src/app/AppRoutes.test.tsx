@@ -1,5 +1,6 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { act, render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test } from "vitest";
@@ -7,6 +8,7 @@ import { beforeEach, expect, test } from "vitest";
 import { api, unwrap } from "../api/client";
 import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
 import { theme } from "../design-system/theme";
+import { TestQueryProvider } from "../test/TestQueryProvider";
 import { SessionProvider } from "../features/accounts/SessionProvider";
 import { AppRoutes } from "./AppRoutes";
 
@@ -15,11 +17,13 @@ const loggedIn: FakeRoutes = { "GET /api/auth/me": { status: 200, body: aProfile
 function renderAt(path: string) {
   return render(
     <ThemeProvider theme={theme}>
-      <SessionProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <AppRoutes />
-        </MemoryRouter>
-      </SessionProvider>
+      <TestQueryProvider>
+        <SessionProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </SessionProvider>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }
@@ -224,6 +228,30 @@ test("Log out ends the session and opens the login page", async () => {
   expect(requests.map((request) => request.url)).toContainEqual(
     expect.stringContaining("/api/auth/logout"),
   );
+});
+
+test("Log out forgets everything loaded for the user, so the next one never sees it", async () => {
+  fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 204 } });
+  const queryClient = new QueryClient();
+  render(
+    <ThemeProvider theme={theme}>
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </SessionProvider>
+      </QueryClientProvider>
+    </ThemeProvider>,
+  );
+  expect(await heading()).toBe("Projects");
+  expect(queryClient.getQueryData(["projects"])).toBeDefined();
+
+  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+
+  expect(await heading()).toBe("Log in");
+  expect(queryClient.getQueryCache().getAll()).toEqual([]);
 });
 
 test("a normal user sees no Admin link, and /admin says they have no access", async () => {

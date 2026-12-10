@@ -3,6 +3,7 @@ import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import Typography from "@mui/material/Typography";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import {
@@ -46,8 +47,9 @@ function ProfileTab() {
 }
 
 function LlmAccountTab() {
-  const { load, retry } = useLoad(getLlmAccount);
-  const [account, setAccount] = useState<LlmAccount | null>(null);
+  const { load, retry } = useLoad(["llmAccount"], getLlmAccount);
+  const queryClient = useQueryClient();
+  const setAccount = (account: LlmAccount) => queryClient.setQueryData(["llmAccount"], account);
   const [apiKey, setApiKey] = useState("");
   const [isRemoving, setIsRemoving] = useState(false);
 
@@ -58,8 +60,7 @@ function LlmAccountTab() {
       errorMessage="Your LLM account didn't load."
       loadingVariant="spinner"
     >
-      {(loaded) => {
-        const shown = account ?? loaded;
+      {(shown) => {
         return (
           <>
             <SectionCard

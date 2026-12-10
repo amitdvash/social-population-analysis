@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { cancelRun, listRuns, resumeRun, type Run } from "../api";
 import { RunsPage } from "./RunsPage";
 
@@ -37,12 +38,14 @@ function OpenedRun() {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/runs"]}>
-        <Routes>
-          <Route path="projects/:projectId/runs" element={<RunsPage />} />
-          <Route path="projects/:projectId/runs/:runId" element={<OpenedRun />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/runs"]}>
+          <Routes>
+            <Route path="projects/:projectId/runs" element={<RunsPage />} />
+            <Route path="projects/:projectId/runs/:runId" element={<OpenedRun />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

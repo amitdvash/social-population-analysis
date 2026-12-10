@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
@@ -40,12 +41,20 @@ const dataset: api.RunDataset = {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/questionnaires/new"]}>
-        <Routes>
-          <Route path="projects/:projectId/questionnaires/new" element={<RunQuestionnairePage />} />
-          <Route path="projects/:projectId/questionnaires" element={<h1>Questionnaire runs</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/questionnaires/new"]}>
+          <Routes>
+            <Route
+              path="projects/:projectId/questionnaires/new"
+              element={<RunQuestionnairePage />}
+            />
+            <Route
+              path="projects/:projectId/questionnaires"
+              element={<h1>Questionnaire runs</h1>}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }
