@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { listQuestionnaireRuns } from "../api";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 
@@ -25,11 +26,13 @@ test("lists the project's questionnaire runs with authors scored and status", as
   ]);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/questionnaires"]}>
-        <Routes>
-          <Route path="projects/:projectId/questionnaires" element={<QuestionnaireRunsPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/questionnaires"]}>
+          <Routes>
+            <Route path="projects/:projectId/questionnaires" element={<QuestionnaireRunsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 

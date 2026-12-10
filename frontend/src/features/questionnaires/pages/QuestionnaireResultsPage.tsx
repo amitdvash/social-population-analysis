@@ -63,7 +63,9 @@ function downloadCsv(results: QuestionnaireResults) {
 export function QuestionnaireResultsPage() {
   const projectId = useProjectId();
   const runId = Number(useParams().runId);
-  const { load, retry } = useLoad(() => getQuestionnaireResults(projectId, runId), String(runId));
+  const { load, retry } = useLoad(["questionnaireResults", projectId, runId], () =>
+    getQuestionnaireResults(projectId, runId),
+  );
   const [tab, setTab] = useState<ResultsTab>("Scores");
 
   return (

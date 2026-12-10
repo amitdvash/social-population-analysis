@@ -46,8 +46,7 @@ function describeStart(iso: string): string {
 export function RunDetailPage() {
   const projectId = useProjectId();
   const runId = Number(useParams().runId);
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => getRun(projectId, runId), `${runId}:${version}`);
+  const { load, retry } = useLoad(["run", projectId, runId], () => getRun(projectId, runId));
   const [isCancelling, setIsCancelling] = useState(false);
 
   return (
@@ -135,7 +134,7 @@ export function RunDetailPage() {
               onConfirm={async () => {
                 await cancelRun(projectId, run.id);
                 setIsCancelling(false);
-                setVersion((previous) => previous + 1);
+                retry();
               }}
               onClose={() => setIsCancelling(false)}
             />

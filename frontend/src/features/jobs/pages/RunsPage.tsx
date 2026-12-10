@@ -26,22 +26,19 @@ const ROW_HEIGHT = 53;
 export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => listRuns(projectId), `${projectId}:${version}`);
+  const { load, retry } = useLoad(["runs", projectId], () => listRuns(projectId));
   const [cancelling, setCancelling] = useState<Run | null>(null);
-
-  const reload = () => setVersion((previous) => previous + 1);
 
   async function cancel() {
     if (!cancelling) return;
     await cancelRun(projectId, cancelling.id);
     setCancelling(null);
-    reload();
+    retry();
   }
 
   async function resume(run: Run) {
     await resumeRun(projectId, run.id);
-    reload();
+    retry();
   }
 
   const columns: GridColDef<Run>[] = [

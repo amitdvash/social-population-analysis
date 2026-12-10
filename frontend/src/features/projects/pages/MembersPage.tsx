@@ -28,13 +28,10 @@ const ROLE_LABELS: Record<Member["role"], string> = { owner: "Owner", member: "M
 /** Who can see the project; the owner adds and removes members here. */
 export function MembersPage() {
   const projectId = useProjectId();
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => listMembers(projectId), `${projectId}:${version}`);
+  const { load, retry } = useLoad(["members", projectId], () => listMembers(projectId));
   const [addableUsers, setAddableUsers] = useState<User[] | null>(null);
   const [chosenEmail, setChosenEmail] = useState("");
   const [removing, setRemoving] = useState<Member | null>(null);
-
-  const reload = () => setVersion((previous) => previous + 1);
 
   async function openAddDialog() {
     setAddableUsers(await listAddableUsers(projectId));
@@ -48,14 +45,14 @@ export function MembersPage() {
   async function add() {
     await addMember(projectId, chosenEmail);
     closeAddDialog();
-    reload();
+    retry();
   }
 
   async function remove() {
     if (!removing) return;
     await removeMember(projectId, removing.user_id);
     setRemoving(null);
-    reload();
+    retry();
   }
 
   const columns: GridColDef<Member>[] = [

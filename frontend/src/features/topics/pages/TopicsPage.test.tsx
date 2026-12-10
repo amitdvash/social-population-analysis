@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { getTopics, listTopicDatasets, type Topic, type TopicResults } from "../api";
 import { TopicsPage } from "./TopicsPage";
 
@@ -37,11 +38,13 @@ const results: TopicResults = {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/topics"]}>
-        <Routes>
-          <Route path="projects/:projectId/topics" element={<TopicsPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/topics"]}>
+          <Routes>
+            <Route path="projects/:projectId/topics" element={<TopicsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

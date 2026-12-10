@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import * as api from "../api";
 import { useSession } from "../session";
 import { SessionProvider } from "../SessionProvider";
@@ -28,11 +29,13 @@ function AfterLogin({ children }: { children: React.ReactNode }) {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <SessionProvider>
-        <AfterLogin>
-          <SettingsPage />
-        </AfterLogin>
-      </SessionProvider>
+      <TestQueryProvider>
+        <SessionProvider>
+          <AfterLogin>
+            <SettingsPage />
+          </AfterLogin>
+        </SessionProvider>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

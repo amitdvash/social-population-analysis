@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { createProject, listProjects, type ProjectSummary } from "../api";
 import { ProjectsPage } from "./ProjectsPage";
 
@@ -28,12 +29,14 @@ function OpenedProject() {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>
-        <Routes>
-          <Route index element={<ProjectsPage />} />
-          <Route path="projects/:projectId" element={<OpenedProject />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter>
+          <Routes>
+            <Route index element={<ProjectsPage />} />
+            <Route path="projects/:projectId" element={<OpenedProject />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { listTopicDatasets, startTopicRun } from "../api";
 import { RunTopicModelingPage } from "./RunTopicModelingPage";
 
@@ -16,12 +17,14 @@ test("starts topic modeling with the chosen settings and opens Runs", async () =
   ]);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/topics/new"]}>
-        <Routes>
-          <Route path="projects/:projectId/topics/new" element={<RunTopicModelingPage />} />
-          <Route path="projects/:projectId/runs" element={<h1>Runs</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/topics/new"]}>
+          <Routes>
+            <Route path="projects/:projectId/topics/new" element={<RunTopicModelingPage />} />
+            <Route path="projects/:projectId/runs" element={<h1>Runs</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 
@@ -48,11 +51,13 @@ test("the minimum topic size must be a whole number of 2 or more", async () => {
   vi.mocked(listTopicDatasets).mockResolvedValue([]);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/topics/new"]}>
-        <Routes>
-          <Route path="projects/:projectId/topics/new" element={<RunTopicModelingPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/topics/new"]}>
+          <Routes>
+            <Route path="projects/:projectId/topics/new" element={<RunTopicModelingPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
   const size = await screen.findByLabelText("Minimum topic size");

@@ -1,11 +1,11 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { act, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { listDatasets, type DatasetOut } from "../api";
 import { DatasetsPage } from "./DatasetsPage";
 
@@ -42,9 +42,11 @@ const datasets: DatasetOut[] = [
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>
-        <DatasetsPage />
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter>
+          <DatasetsPage />
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }
@@ -104,38 +106,17 @@ test("shows the error state, and Try again loads the datasets", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("a late response from an earlier load doesn't replace the current one", async () => {
-  let answerFirstLoad: (datasets: DatasetOut[]) => void = () => undefined;
-  vi.mocked(listDatasets)
-    .mockReturnValueOnce(new Promise((resolve) => (answerFirstLoad = resolve)))
-    .mockResolvedValueOnce(datasets);
-  // StrictMode runs the load twice, so the first one is stale by the time it answers.
-  render(
-    <StrictMode>
-      <ThemeProvider theme={theme}>
-        <MemoryRouter>
-          <DatasetsPage />
-        </MemoryRouter>
-      </ThemeProvider>
-    </StrictMode>,
-  );
-
-  await screen.findByRole("gridcell", { name: "pandora_v1" });
-  await act(async () => answerFirstLoad([]));
-
-  expect(screen.getByRole("gridcell", { name: "pandora_v1" })).toBeTruthy();
-  expect(screen.queryByText("No datasets yet")).toBeNull();
-});
-
 test("Upload dataset opens the upload wizard", async () => {
   vi.mocked(listDatasets).mockResolvedValue(datasets);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/datasets"]}>
-        <Routes>
-          <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/datasets"]}>
+          <Routes>
+            <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 

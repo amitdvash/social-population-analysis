@@ -7,6 +7,7 @@ import { beforeEach, expect, test } from "vitest";
 import { api, unwrap } from "../api/client";
 import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
 import { theme } from "../design-system/theme";
+import { TestQueryProvider } from "../shared/TestQueryProvider";
 import { SessionProvider } from "../features/accounts/SessionProvider";
 import { AppRoutes } from "./AppRoutes";
 
@@ -15,11 +16,13 @@ const loggedIn: FakeRoutes = { "GET /api/auth/me": { status: 200, body: aProfile
 function renderAt(path: string) {
   return render(
     <ThemeProvider theme={theme}>
-      <SessionProvider>
-        <MemoryRouter initialEntries={[path]}>
-          <AppRoutes />
-        </MemoryRouter>
-      </SessionProvider>
+      <TestQueryProvider>
+        <SessionProvider>
+          <MemoryRouter initialEntries={[path]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </SessionProvider>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

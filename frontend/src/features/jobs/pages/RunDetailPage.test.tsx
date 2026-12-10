@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { getRun, type RunDetails } from "../api";
 import { RunDetailPage } from "./RunDetailPage";
 
@@ -35,11 +36,13 @@ function renderPage(details: RunDetails) {
   vi.mocked(getRun).mockResolvedValue(details);
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/runs/14"]}>
-        <Routes>
-          <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/runs/14"]}>
+          <Routes>
+            <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

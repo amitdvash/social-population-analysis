@@ -46,7 +46,7 @@ function ProfileTab() {
 }
 
 function LlmAccountTab() {
-  const { load, retry } = useLoad(getLlmAccount);
+  const { load, retry } = useLoad(["llmAccount"], getLlmAccount);
   const [account, setAccount] = useState<LlmAccount | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [isRemoving, setIsRemoving] = useState(false);

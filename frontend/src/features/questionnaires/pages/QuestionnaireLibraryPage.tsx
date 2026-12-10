@@ -48,7 +48,7 @@ const columns: GridColDef<Questionnaire>[] = [
 
 /** The lab's validated questionnaires, which any project can run. */
 export function QuestionnaireLibraryPage() {
-  const { load, retry } = useLoad(listQuestionnaires);
+  const { load, retry } = useLoad(["questionnaires"], listQuestionnaires);
   const [filter, setFilter] = useState<Filter>("All");
 
   return (

@@ -37,7 +37,7 @@ const columns: GridColDef<ProjectSummary>[] = [
 /** The user's projects; opening one goes to its Overview. */
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const { load, retry } = useLoad(listProjects);
+  const { load, retry } = useLoad(["projects"], listProjects);
   const [isCreating, setIsCreating] = useState(false);
   const [name, setName] = useState("");
 

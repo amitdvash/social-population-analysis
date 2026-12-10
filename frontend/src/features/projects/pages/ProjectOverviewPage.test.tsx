@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../shared/TestQueryProvider";
 import { getProjectOverview, type ProjectOverview } from "../api";
 import { ProjectOverviewPage } from "./ProjectOverviewPage";
 
@@ -34,11 +35,13 @@ test("shows the project's counts, recent runs and datasets", async () => {
   vi.mocked(getProjectOverview).mockResolvedValue(overview);
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1"]}>
-        <Routes>
-          <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1"]}>
+          <Routes>
+            <Route path="projects/:projectId" element={<ProjectOverviewPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 
