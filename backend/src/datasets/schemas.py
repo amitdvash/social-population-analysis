@@ -45,6 +45,8 @@ class DatasetOut(BaseModel):
                     "posts_kept": dataset.posts_kept,
                     "rejected_authors": dataset.rejected_authors,
                     "rejected_posts": dataset.rejected_posts,
+                    "population_counts": dataset.population_counts,
+                    "authors_without_population": dataset.authors_without_population,
                 }
             ),
         )

@@ -5,8 +5,8 @@ import duckdb
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
-from src.datasets.constants import RejectionReason
-from src.datasets.exceptions import UnknownColumnError
+from src.datasets.constants import MAX_POPULATIONS, RejectionReason
+from src.datasets.exceptions import TooManyPopulationsError, UnknownColumnError
 from src.datasets.types import (
     AuthorColumnMapping,
     ColumnMapping,
@@ -50,6 +50,8 @@ def build_dataset(
 
     Raises:
         UnknownColumnError: A column named in the mapping is not in its CSV file.
+        TooManyPopulationsError: The population column has more than MAX_POPULATIONS
+            distinct values among the kept authors.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     authors_scratch = output_dir / "authors.parquet.building"
@@ -63,6 +65,7 @@ def build_dataset(
             [
                 mapping.authors.author_id,
                 mapping.authors.username,
+                mapping.authors.population,
                 *mapping.authors.metadata_columns,
             ],
         )
@@ -82,6 +85,11 @@ def build_dataset(
         authors_read, authors_kept, rejected_authors = _build_authors(
             conn, authors_csv, mapping.authors, authors_scratch
         )
+        population_counts, authors_without_population = (
+            _count_populations(conn, mapping.authors.population, authors_scratch)
+            if mapping.authors.population
+            else (None, None)
+        )
         posts_read, posts_kept, rejected_posts = _build_posts(
             conn, posts_csv, mapping.posts, authors_scratch, posts_tmp
         )
@@ -99,6 +107,8 @@ def build_dataset(
         posts_kept=posts_kept,
         rejected_authors=rejected_authors,
         rejected_posts=rejected_posts,
+        population_counts=population_counts,
+        authors_without_population=authors_without_population,
     )
 
 
@@ -119,6 +129,12 @@ def _build_authors(
     """
     author_id = _quote_ident(mapping.author_id)
     username_expr = f"{_quote_ident(mapping.username)}::VARCHAR" if mapping.username else "NULL"
+    # Typed even when unmapped, so authors.parquet always has a VARCHAR population column.
+    population_expr = (
+        f"NULLIF(trim({_quote_ident(mapping.population)}::VARCHAR), '')"
+        if mapping.population
+        else "NULL::VARCHAR"
+    )
     metadata_expr = _metadata_expr(mapping.metadata_columns)
     csv_literal = quote_literal(str(authors_csv))
 
@@ -138,6 +154,7 @@ def _build_authors(
                 row_number() OVER () AS source_row,
                 {author_id}::VARCHAR AS author_id,
                 {username_expr} AS username,
+                {population_expr} AS population,
                 {metadata_expr} AS metadata
             FROM read_csv({csv_literal}, all_varchar=true)
         )
@@ -165,10 +182,11 @@ def _build_authors(
                 row_number() OVER (ORDER BY author_id) - 1 AS author_seq,
                 author_id,
                 username,
+                population,
                 0 AS num_posts,
                 metadata
             FROM (
-                SELECT author_id, username, metadata
+                SELECT author_id, username, population, metadata
                 FROM authors_classified
                 WHERE rejection_reason IS NULL
                 QUALIFY row_number() OVER (PARTITION BY author_id ORDER BY source_row) = 1
@@ -293,6 +311,31 @@ def _build_posts(
     return posts_read, posts_kept, rejected_posts
 
 
+def _count_populations(
+    conn: duckdb.DuckDBPyConnection, column: str, authors_scratch: Path
+) -> tuple[dict[str, int], int]:
+    """Count the kept authors per population value, and those with none.
+
+    Returns (population_counts, authors_without_population).
+
+    Raises:
+        TooManyPopulationsError: more than MAX_POPULATIONS distinct values.
+    """
+    rows = conn.execute(
+        f"""
+        SELECT population, count(*)
+        FROM read_parquet({quote_literal(str(authors_scratch))})
+        GROUP BY population
+        ORDER BY population
+        """
+    ).fetchall()
+    counts = {value: int(count) for value, count in rows if value is not None}
+    if len(counts) > MAX_POPULATIONS:
+        raise TooManyPopulationsError(column, len(counts))
+    without = next((int(count) for value, count in rows if value is None), 0)
+    return counts, without
+
+
 def _finalize_authors(
     conn: duckdb.DuckDBPyConnection,
     authors_scratch: Path,
@@ -307,6 +350,7 @@ def _finalize_authors(
                 a.author_seq,
                 a.author_id,
                 a.username,
+                a.population,
                 COALESCE(p.num_posts, 0) AS num_posts,
                 a.metadata
             FROM read_parquet({quote_literal(str(authors_scratch))}) a
