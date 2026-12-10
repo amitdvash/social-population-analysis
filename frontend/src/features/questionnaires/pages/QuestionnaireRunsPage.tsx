@@ -59,7 +59,9 @@ const columns: GridColDef<QuestionnaireRun>[] = [
 export function QuestionnaireRunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const { load, retry } = useLoad(() => listQuestionnaireRuns(projectId), String(projectId));
+  const { load, retry } = useLoad(["questionnaireRuns", projectId], () =>
+    listQuestionnaireRuns(projectId),
+  );
 
   const runQuestionnaire = (
     <Button variant="contained" component={Link} to="new">

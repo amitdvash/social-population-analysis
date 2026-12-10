@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { addMember, listAddableUsers, listMembers, removeMember, type Member } from "../api";
 import { MembersPage } from "./MembersPage";
 
@@ -29,11 +30,13 @@ const member: Member = {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/members"]}>
-        <Routes>
-          <Route path="projects/:projectId/members" element={<MembersPage />} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/members"]}>
+          <Routes>
+            <Route path="projects/:projectId/members" element={<MembersPage />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

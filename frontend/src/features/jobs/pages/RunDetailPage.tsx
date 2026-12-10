@@ -17,7 +17,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { cancelRun, getRun, type RunDetails } from "../api";
 import { CancelRunDialog } from "../components/CancelRunDialog";
@@ -46,8 +46,8 @@ function describeStart(iso: string): string {
 export function RunDetailPage() {
   const projectId = useProjectId();
   const runId = Number(useParams().runId);
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => getRun(projectId, runId), `${runId}:${version}`);
+  const { load, retry } = useLoad(["run", projectId, runId], () => getRun(projectId, runId));
+  const reloadAfterChange = useReloadAfterChange();
   const [isCancelling, setIsCancelling] = useState(false);
 
   return (
@@ -135,7 +135,7 @@ export function RunDetailPage() {
               onConfirm={async () => {
                 await cancelRun(projectId, run.id);
                 setIsCancelling(false);
-                setVersion((previous) => previous + 1);
+                await reloadAfterChange();
               }}
               onClose={() => setIsCancelling(false)}
             />

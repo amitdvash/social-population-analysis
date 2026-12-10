@@ -17,7 +17,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { formatSince } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import {
   createUser,
   listUsers,
@@ -37,8 +37,8 @@ type TemporaryPassword = { userName: string; password: string };
 
 /** Admin › Users: create accounts, reset passwords, deactivate and reactivate. */
 export function UsersPage() {
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(listUsers, String(version));
+  const { load, retry } = useLoad(["users"], listUsers);
+  const reloadAfterChange = useReloadAfterChange();
   const [isCreating, setIsCreating] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -47,7 +47,6 @@ export function UsersPage() {
   const [temporary, setTemporary] = useState<TemporaryPassword | null>(null);
   const [deactivating, setDeactivating] = useState<UserAccount | null>(null);
 
-  const reload = () => setVersion((previous) => previous + 1);
   const emailError =
     email !== "" && !EMAIL_PATTERN.test(email.trim()) ? "Enter an email address." : createError;
 
@@ -64,7 +63,7 @@ export function UsersPage() {
       const created = await createUser(fullName, email, role);
       closeCreate();
       setTemporary({ userName: created.user.full_name, password: created.temporary_password });
-      reload();
+      await reloadAfterChange();
     } catch {
       setCreateError("This email already has an account.");
     }
@@ -76,7 +75,7 @@ export function UsersPage() {
 
   async function reactivate(user: UserAccount) {
     await setUserActive(user.id, true);
-    reload();
+    await reloadAfterChange();
   }
 
   const columns: GridColDef<UserAccount>[] = [
@@ -225,7 +224,7 @@ export function UsersPage() {
         onConfirm={async () => {
           if (deactivating) await setUserActive(deactivating.id, false);
           setDeactivating(null);
-          reload();
+          await reloadAfterChange();
         }}
         onCancel={() => setDeactivating(null)}
       />

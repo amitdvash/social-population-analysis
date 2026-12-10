@@ -50,8 +50,8 @@ export function GlobalLayout() {
 export function ProjectLayout() {
   const projectId = useProjectId();
   const user = useShellUser();
-  const { load, retry } = useLoad(listProjects);
-  const activeRuns = useLoad(() => countActiveRuns(projectId), String(projectId)).load;
+  const { load, retry } = useLoad(["projects"], listProjects);
+  const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId)).load;
   const base = `/projects/${projectId}`;
   const navItems: NavItem[] = [
     { label: "Overview", to: base, end: true },

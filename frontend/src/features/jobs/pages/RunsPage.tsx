@@ -14,7 +14,7 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { cancelRun, listRuns, resumeRun, type Run } from "../api";
 import { CancelRunDialog } from "../components/CancelRunDialog";
@@ -26,22 +26,20 @@ const ROW_HEIGHT = 53;
 export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const [version, setVersion] = useState(0);
-  const { load, retry } = useLoad(() => listRuns(projectId), `${projectId}:${version}`);
+  const { load, retry } = useLoad(["runs", projectId], () => listRuns(projectId));
+  const reloadAfterChange = useReloadAfterChange();
   const [cancelling, setCancelling] = useState<Run | null>(null);
-
-  const reload = () => setVersion((previous) => previous + 1);
 
   async function cancel() {
     if (!cancelling) return;
     await cancelRun(projectId, cancelling.id);
     setCancelling(null);
-    reload();
+    await reloadAfterChange();
   }
 
   async function resume(run: Run) {
     await resumeRun(projectId, run.id);
-    reload();
+    await reloadAfterChange();
   }
 
   const columns: GridColDef<Run>[] = [

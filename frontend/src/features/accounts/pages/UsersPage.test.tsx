@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { UsersPage } from "./UsersPage";
 
@@ -32,7 +33,9 @@ const yoav: api.UserAccount = { ...dana, id: 5, full_name: "Yoav Cohen", is_acti
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <UsersPage />
+      <TestQueryProvider>
+        <UsersPage />
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

@@ -103,14 +103,13 @@ function Results({ results }: { results: TopicResults }) {
 /** The topics BERTopic found in a dataset, and how much each population writes about them. */
 export function TopicsPage() {
   const projectId = useProjectId();
-  const datasets = useLoad(() => listTopicDatasets(projectId), String(projectId));
+  const datasets = useLoad(["topicDatasets", projectId], () => listTopicDatasets(projectId));
   const [chosenId, setChosenId] = useState<number | null>(null);
 
   const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
   const dataset = datasetList.find((candidate) => candidate.id === chosenId) ?? datasetList[0];
-  const results = useLoad(
-    () => (dataset ? getTopics(projectId, dataset.id) : Promise.resolve(null)),
-    `${projectId}:${dataset?.id}`,
+  const results = useLoad(["topics", projectId, dataset?.id], () =>
+    dataset ? getTopics(projectId, dataset.id) : Promise.resolve(null),
   );
 
   const runButton = (

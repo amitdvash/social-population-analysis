@@ -1,5 +1,6 @@
 import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ApiError, onLoggedOut, onPasswordChangeRequired } from "../../api/client";
@@ -11,6 +12,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [hasLogOutFailed, setHasLogOutFailed] = useState(false);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     let isStale = false;
@@ -28,6 +30,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isStale = true;
     };
   }, [attempt]);
+
+  // The cache holds what the last user was allowed to see; the next user on this tab must
+  // not see it, even for a moment.
+  useEffect(() => {
+    if (session.status === "loggedOut") queryClient.clear();
+  }, [session.status, queryClient]);
 
   useEffect(() => {
     const stopLoggedOut = onLoggedOut(() =>

@@ -8,7 +8,8 @@ export type ErrorStateProps = {
   title?: string;
   /** What failed and what the user can do about it. */
   description: string;
-  onRetry: () => void;
+  /** Leave it out when trying again can't help, e.g. a name that is taken. */
+  onRetry?: () => void;
 };
 
 /** Shown when a screen's data could not be loaded. */
@@ -28,9 +29,11 @@ export function ErrorState({
         </SvgIcon>
       }
     >
-      <Button variant="outlined" onClick={onRetry} sx={{ mt: tokens.space.sm }}>
-        Try again
-      </Button>
+      {onRetry && (
+        <Button variant="outlined" onClick={onRetry} sx={{ mt: tokens.space.sm }}>
+          Try again
+        </Button>
+      )}
     </StateLayout>
   );
 }
