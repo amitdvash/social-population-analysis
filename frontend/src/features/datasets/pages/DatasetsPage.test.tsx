@@ -44,8 +44,10 @@ const datasets: DatasetOut[] = [
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>
-        <DatasetsPage />
+      <MemoryRouter initialEntries={["/projects/7/datasets"]}>
+        <Routes>
+          <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
+        </Routes>
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -67,6 +69,7 @@ test("shows each dataset's name, the authors and posts it kept, and when it was 
     "3,104,552",
     "12 Nov 2026",
   ]);
+  expect(listDatasets).toHaveBeenCalledWith(7);
 });
 
 test("shows the day the dataset was uploaded in the user's own timezone", async () => {

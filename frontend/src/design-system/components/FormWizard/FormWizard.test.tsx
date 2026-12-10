@@ -8,10 +8,14 @@ import { expect, test, vi } from "vitest";
 import { theme } from "../../theme";
 import { FormWizard } from "./FormWizard";
 
-type HarnessProps = { onFinish?: () => void | Promise<void>; onCancel?: () => void };
+type HarnessProps = {
+  onFinish?: () => void | Promise<void>;
+  onCancel?: () => void;
+  describeError?: (error: unknown) => string | undefined;
+};
 
 // Like a real page: it owns the form values, the wizard only owns the current step.
-function Harness({ onFinish = vi.fn(), onCancel = vi.fn() }: HarnessProps) {
+function Harness({ onFinish = vi.fn(), onCancel = vi.fn(), describeError }: HarnessProps) {
   const [name, setName] = useState("");
   const steps = [
     {
@@ -30,6 +34,7 @@ function Harness({ onFinish = vi.fn(), onCancel = vi.fn() }: HarnessProps) {
         onCancel={onCancel}
         onFinish={onFinish}
         finishLabel="Upload dataset"
+        describeError={describeError}
       />
     </ThemeProvider>
   );
@@ -227,4 +232,30 @@ test("when a step's submit fails it stays on that step and says nothing was save
   expect((await screen.findByRole("alert")).textContent).toContain("Nothing was saved");
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(screen.queryByText("Report content")).toBeNull();
+});
+
+test("a failure the page describes shows it, and nothing sends again until Back", async () => {
+  const onFinish = vi.fn().mockRejectedValue(new Error("This name is taken."));
+  render(
+    <Harness
+      onFinish={onFinish}
+      describeError={(error) => (error instanceof Error ? error.message : undefined)}
+    />,
+  );
+  await goToLastStep();
+
+  await userEvent.click(screen.getByRole("button", { name: "Upload dataset" }));
+
+  expect(await screen.findByText("This name is taken.")).toBeTruthy();
+  expect(screen.queryByText(/Nothing was saved/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  const upload = screen.getByRole("button", { name: "Upload dataset" }) as HTMLButtonElement;
+  expect(upload.disabled).toBe(true);
+
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Next" }));
+
+  expect(
+    (screen.getByRole("button", { name: "Upload dataset" }) as HTMLButtonElement).disabled,
+  ).toBe(false);
 });
