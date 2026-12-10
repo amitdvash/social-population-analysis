@@ -17,6 +17,9 @@ export type IngestionReport = {
   posts_kept: number;
   rejected_authors: RejectedRows;
   rejected_posts: RejectedRows;
+  /** Kept authors per population value; null, like the next field, when no column was chosen. */
+  population_counts: Record<string, number> | null;
+  authors_without_population: number | null;
 };
 
 /** One dataset, as GET /api/datasets returns it (docs/requirements/datasets-upload.md). */
@@ -33,6 +36,8 @@ export type DatasetOut = {
 const MOCK_REPORT = {
   rejected_authors: {},
   rejected_posts: {},
+  population_counts: null,
+  authors_without_population: null,
 };
 
 // Mock of GET /api/datasets?project_id=, until the endpoint exists. The real one returns
@@ -88,7 +93,12 @@ export async function listDatasets(): Promise<DatasetOut[]> {
 
 /** Which column of each file holds each field; the backend's ColumnMapping (datasets/types.py). */
 export type ColumnMapping = {
-  authors: { author_id: string; username: string | null; metadata_columns: string[] };
+  authors: {
+    author_id: string;
+    username: string | null;
+    population: string | null;
+    metadata_columns: string[];
+  };
   posts: {
     post_id: string;
     author_id: string;
@@ -129,6 +139,12 @@ export async function uploadDataset(upload: DatasetUpload): Promise<DatasetOut> 
         missing_post_id: 120004,
         missing_author_id: 13253,
       },
+      ...(upload.mapping.authors.population
+        ? {
+            population_counts: { doctor: 6120, nurse: 3906 },
+            authors_without_population: 262,
+          }
+        : { population_counts: null, authors_without_population: null }),
     },
   };
 }

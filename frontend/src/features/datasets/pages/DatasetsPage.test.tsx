@@ -18,6 +18,8 @@ const report = {
   posts_kept: 3104552,
   rejected_authors: {},
   rejected_posts: {},
+  population_counts: null,
+  authors_without_population: null,
 };
 
 const datasets: DatasetOut[] = [
