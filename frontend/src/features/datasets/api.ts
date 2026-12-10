@@ -24,7 +24,7 @@ export type DatasetOut = {
   id: number;
   project_id: number;
   name: string;
-  uploaded_by: { id: number; full_name: string };
+  uploaded_by: { user_id: number; full_name: string };
   /** ISO 8601 date and time, with a timezone. */
   created_at: string;
   report: IngestionReport;
@@ -42,7 +42,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 1,
     project_id: 1,
     name: "pandora_v1",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-12T09:15:00Z",
     report: {
       ...MOCK_REPORT,
@@ -56,7 +56,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 2,
     project_id: 1,
     name: "twitter_mh",
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: "2026-11-03T18:40:00Z",
     report: {
       ...MOCK_REPORT,
@@ -70,7 +70,7 @@ const MOCK_DATASETS: DatasetOut[] = [
     id: 3,
     project_id: 1,
     name: "reddit_sample",
-    uploaded_by: { id: 2, full_name: "Dana" },
+    uploaded_by: { user_id: 2, full_name: "Dana" },
     created_at: "2026-11-14T07:05:00Z",
     report: {
       ...MOCK_REPORT,
@@ -113,7 +113,7 @@ export async function uploadDataset(upload: DatasetUpload): Promise<DatasetOut> 
     id: MOCK_DATASETS.length + 1,
     project_id: 1,
     name: upload.name,
-    uploaded_by: { id: 1, full_name: "Omri" },
+    uploaded_by: { user_id: 1, full_name: "Omri" },
     created_at: new Date().toISOString(),
     report: {
       authors_read: 10310,

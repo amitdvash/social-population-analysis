@@ -18,7 +18,7 @@ const dataset: DatasetOut = {
   id: 4,
   project_id: 1,
   name: "pandora_v1",
-  uploaded_by: { id: 1, full_name: "Omri" },
+  uploaded_by: { user_id: 1, full_name: "Omri" },
   created_at: "2026-12-05T10:00:00Z",
   report: {
     authors_read: 10310,

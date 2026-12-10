@@ -135,7 +135,9 @@ only means changing one setting.
 4. Register   insert the row into the datasets table and commit
 ```
 
-1. **Upload:** FastAPI streams both files to `.staging/<uuid>/`, never into memory.
+1. **Upload:** Starlette spools each file to a temporary file (in memory only up to
+   1 MB), and the service copies it to `.staging/<uuid>/` in 1 MB chunks, counting
+   bytes against the 5 GB limit. Neither step holds a whole file in memory.
 2. **Parquet:** check that the mapped columns exist, then run `build_dataset()`
    with its output in the same staging folder. This is the only step that reads the
    CSVs, and it produces the ingestion report.
@@ -148,18 +150,23 @@ If any step fails, the service deletes `.staging/<uuid>/`, and if step 4 fails i
 also deletes `datasets/<uuid>/`. This matters because `build_dataset()` doesn't
 clean up after itself: a failure leaves `*.tmp` and `*.building` files in its
 output folder. A process crash in the middle can still leave a staging folder;
-nothing references it, and it is removed later (open question 4).
+nothing references it, and it is not cleaned up automatically yet (decision 4 below).
+
+Two uploads with the same name at once: the service checks the name before ingesting,
+so a taken name fails fast, and the `(project_id, name)` unique constraint decides a
+race. The loser gets `409` and its files are deleted.
 
 ## Non-functional requirements
 
 - **Memory:** uploads are streamed to disk, and ingestion runs in DuckDB with
   `DUCKDB_MEMORY_LIMIT`, per the backend rule "never load a full dataset into memory".
-- **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. nginx
-  currently has no `client_max_body_size`, so it rejects anything over its 1 MB
-  default; it needs raising for `POST /api/projects/{project_id}/datasets` (#46, with
-  Amit for `infra/`). The path has a variable segment, so the nginx `location` needs a
-  regex such as `~ ^/api/projects/[0-9]+/datasets$`.
-- **Time:** unknown for a real dataset (millions of posts); see open question 1.
+- **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. The API
+  enforces 5 GB per file (`MAX_UPLOAD_FILE_BYTES`). nginx's
+  `location ~ ^/api/projects/[0-9]+/datasets/?$` allows 10 GB per request (both files),
+  passes the body on as it arrives (`proxy_request_buffering off`), and waits up to
+  300 s for the response.
+- **Time:** `build_dataset()` converted 5,000 authors and 3M posts (300 MB of CSV) in
+  2.8 s on a development laptop, so ingestion runs inside the request (decision 1).
 
 ## Error cases
 
@@ -168,12 +175,13 @@ nothing references it, and it is removed later (open question 4).
 | Not logged in | `401` |
 | Not a member of the project, whether or not it exists | `403` (from `get_project_member`) |
 | An admin, who is not a member, uses a project id that does not exist | `404` (from `get_project_member`) |
-| `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` with the field |
-| A mapped column isn't in its file | `422`, the existing `UnknownColumnError` |
-| A file isn't a readable CSV | `422` "Couldn't read `<file>` as CSV" |
-| No posts kept after validation | `422`, with the report, so the user sees why |
-| Name already used in the project | `409` |
-| File larger than the limit | `413` |
+| `mapping` isn't valid JSON or doesn't match `ColumnMapping` | `422` `validation_error`, with the field (e.g. `mapping.authors.author_id`) |
+| A mapped column isn't in its file | `422` `unknown_column`, the existing `UnknownColumnError` |
+| A file isn't a readable CSV | `422` `unreadable_csv`. The message names neither file, because DuckDB's error holds the server path (ADR 0004, decision 9) |
+| No posts kept after validation | `422` `no_posts_kept`, with the report in `details`, so the user sees why |
+| Name already used in the project | `409` `dataset_name_taken` |
+| One file larger than 5 GB | `413` `file_too_large`, naming the authors or posts file |
+| The request larger than 10 GB | `413` from nginx, as nginx's HTML page, not an `ErrorResponse` |
 
 In every error case, nothing is saved.
 
@@ -199,7 +207,7 @@ CSVs, which are not kept in this version (open question 3).
 - Dataset statistics and charts (`GET /datasets/{id}/stats`).
 - Frontend screens: the upload wizard and the Datasets list come in sprint 3.
 
-## Dependencies and open questions
+## Dependencies and decisions
 
 Dependencies: #34 (Alembic, merged), #35 (`users`, `get_current_user`), #38 (`projects`,
 `get_project_member`), and #59, which provides the shared pieces this module uses:
@@ -209,18 +217,22 @@ table above use it). `POST /api/projects/{project_id}/datasets` and the ingestio
 can be built before the others; the table and its foreign keys can't. The backend also
 needs `python-multipart` for form uploads.
 
-1. **Inside the request, or a background job (#39)?** nginx closes a request after
-   60 s by default (`proxy_read_timeout`). Proposal: measure `build_dataset()` on a
-   realistic file (a few thousand authors, ~3M posts). If it fits comfortably, run it
-   in the request for now. If not, ingestion becomes a job once #39 lands:
-   `POST` returns `202` with a job id, and the registry row gets a `status`
-   (`ingesting` / `ready` / `failed`). The Figma Datasets list already shows
-   "Ingesting…", which assumes the job version.
-2. **If it becomes a job,** "nothing saved on failure" no longer holds: the row
-   exists while ingesting. Proposal: keep the row as `failed` with the error so the
-   user sees what happened, and still delete its files.
-3. **Keep the original CSVs?** Keeping them allows re-ingesting if the validation
-   rules change, at about twice the disk space. Proposal: don't keep them in this
-   version.
-4. **Leftover staging folders after a crash:** delete folders older than 24 hours at
-   API start-up, or in a periodic cleanup with #39's stale-job check?
+The four questions this doc left open were decided in #46. The full reasoning and
+the rejected alternatives are in [`../adr/dataset-upload.md`](../adr/dataset-upload.md)
+(ADR 0004).
+
+1. **Inside the request, not a background job.** `build_dataset()` converted 5,000
+   authors and 3M posts (300 MB of CSV) in 2.8 s on a development laptop, so `POST`
+   ingests inside the request and returns `201`. nginx waits up to 300 s on this path.
+   This is a documented exception to the backend rule that long work runs as a job
+   (`backend/AGENTS.md`). Re-measure on a real lab dataset; if ingestion approaches a
+   minute, it moves to a job (#39): `POST` returns `202` with a job id, and the row gets
+   a `status` (`ingesting` / `ready` / `failed`). The Figma Datasets list already shows
+   "Ingesting…", which only the job version uses.
+2. **The row while ingesting:** does not apply while ingestion runs inside the request.
+   A failed upload leaves no row and no files.
+3. **The original CSVs are not kept.** Only the Parquet files stay; the row keeps the
+   mapping as sent and the full report. Re-ingesting needs a new upload.
+4. **Leftover staging folders after a process crash are not cleaned up automatically
+   yet.** Nothing references them, and any folder in `.staging/` with no upload in
+   progress can be deleted by hand. Automatic cleanup is left for later.
