@@ -429,11 +429,18 @@ export interface components {
       progress: components["schemas"]["JobProgress"];
       error: components["schemas"]["JobError"] | null;
       requested_by: components["schemas"]["JobRequester"];
+      /** Attempt */
+      attempt: number;
       /**
        * Created At
        * Format: date-time
        */
       created_at: string;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
       /** Started At */
       started_at: string | null;
       /** Finished At */

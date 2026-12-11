@@ -54,7 +54,9 @@ def test_a_member_gets_the_job(
         "progress": {"done": 0, "total": None},
         "error": None,
         "requested_by": {"user_id": owner.id, "full_name": owner.full_name},
+        "attempt": 1,
         "created_at": job.created_at.isoformat().replace("+00:00", "Z"),
+        "queued_at": job.queued_at.isoformat().replace("+00:00", "Z"),
         "started_at": None,
         "finished_at": None,
     }
