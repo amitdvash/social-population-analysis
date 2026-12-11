@@ -1,6 +1,7 @@
 """Job handlers for tests; the ``job_types`` fixture registers them by import path."""
 
 import threading
+from collections.abc import Callable
 
 import pyarrow as pa
 from rq.timeouts import JobTimeoutException
@@ -16,6 +17,10 @@ received: list[JobContext] = []
 
 # Set by a test once the heartbeat thread has written; the job_types fixture replaces it.
 heartbeat_written = threading.Event()
+
+# Called by report_twice between its two reports, as if during a batch; the job_types
+# fixture clears it.
+between_reports: Callable[[], None] | None = None
 
 # Batch indexes write_batches processed, across runs; the job_types fixture empties it.
 processed_batches: list[int] = []
@@ -41,6 +46,14 @@ def record_context(context: JobContext) -> None:
 def report_progress(context: JobContext) -> None:
     context.report_progress(1, None)
     context.report_progress(2, 5)
+
+
+def report_twice(context: JobContext) -> None:
+    context.report_progress(1, 2)
+    if between_reports is not None:
+        between_reports()
+    context.report_progress(2, 2)
+    received.append(context)
 
 
 def raise_app_error(context: JobContext) -> None:

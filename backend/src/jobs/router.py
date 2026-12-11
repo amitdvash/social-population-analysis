@@ -48,3 +48,13 @@ def resume_job(
 ) -> JobOut:
     job, requester = runner.resume(db, access, job_id)
     return JobOut.from_job(job, requester)
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job(
+    job_id: int,
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> JobOut:
+    job, requester = service.cancel_job(db, access, job_id)
+    return JobOut.from_job(job, requester)

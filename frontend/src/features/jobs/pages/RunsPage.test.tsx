@@ -34,6 +34,7 @@ const failed: Run = {
   error: { code: "internal_error", message: "The job failed unexpectedly." },
 };
 const interrupted: Run = { ...failed, id: 11, type: "topic_modeling", status: "interrupted" };
+const cancelled: Run = { ...failed, id: 10, type: "emotions", status: "cancelled", error: null };
 const succeeded: Run = {
   ...running,
   id: 9,
@@ -88,7 +89,14 @@ afterEach(() => vi.useRealTimers());
 
 test("shows each run's title, status, progress and starter, with Resume only where it applies", async () => {
   renderPage({
-    "GET /api/projects/1/jobs": runsPage([running, failed, interrupted, succeeded, waiting]),
+    "GET /api/projects/1/jobs": runsPage([
+      running,
+      failed,
+      interrupted,
+      cancelled,
+      succeeded,
+      waiting,
+    ]),
   });
 
   const runningRow = await rowOf("Questionnaire · run #14");
@@ -105,6 +113,10 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   const interruptedRow = await rowOf("Topic modeling · run #11");
   expect(within(interruptedRow).getByText("Interrupted")).toBeTruthy();
   expect(within(interruptedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+
+  const cancelledRow = await rowOf("Emotions · run #10");
+  expect(within(cancelledRow).getByText("Cancelled")).toBeTruthy();
+  expect(within(cancelledRow).queryByRole("button")).toBeNull();
 
   const succeededRow = await rowOf("Topics · run #9");
   expect(within(succeededRow).getByText("Done")).toBeTruthy();

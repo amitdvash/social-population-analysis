@@ -19,6 +19,7 @@ TEST_JOB_TYPES = {
     "record": JobTypeConfig("tests.jobs.handlers.record_context", JobQueue.LIGHT, 60),
     "heavy_record": JobTypeConfig("tests.jobs.handlers.record_context", JobQueue.HEAVY, 3600),
     "progress": JobTypeConfig("tests.jobs.handlers.report_progress", JobQueue.LIGHT, 60),
+    "report_twice": JobTypeConfig("tests.jobs.handlers.report_twice", JobQueue.LIGHT, 60),
     "app_error": JobTypeConfig("tests.jobs.handlers.raise_app_error", JobQueue.LIGHT, 60),
     "crash": JobTypeConfig("tests.jobs.handlers.crash", JobQueue.LIGHT, 60),
     "time_out": JobTypeConfig("tests.jobs.handlers.time_out", JobQueue.LIGHT, 60),
@@ -38,6 +39,7 @@ def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(handlers, "heartbeat_written", threading.Event())
     monkeypatch.setattr(handlers, "processed_batches", [])
     monkeypatch.setattr(handlers, "crash_at_batch", None)
+    monkeypatch.setattr(handlers, "between_reports", None)
 
 
 @pytest.fixture
