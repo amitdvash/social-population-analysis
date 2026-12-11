@@ -123,14 +123,17 @@ If something gets blocked later, these are the hosts to give BGU IT. The two sto
 hosts are where the files were served from that day; the CDN host names can change.
 
 To repeat the check, run this from the repository root. Without `OPENROUTER_API_KEY` in
-`.env` the chat step is skipped; the output never prints the key.
+`.env` the chat step is skipped; the output never prints the key. `worker-light` loads
+`.env` itself, so a key added there reaches the worker only after it is recreated: the
+next `up -d`, or
 
-    OPENROUTER_API_KEY="$(grep '^OPENROUTER_API_KEY=' .env | cut -d= -f2-)" \
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -e OPENROUTER_API_KEY worker-light python - <<'EOF'
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d worker-light
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light python - <<'EOF'
     import json, os, time, urllib.error, urllib.parse, urllib.request
 
     KEY = os.environ.get("OPENROUTER_API_KEY", "")
-    print("proxy env:", {k: v for k, v in os.environ.items() if "proxy" in k.lower()} or "none")
+    print("proxy env:", sorted(k for k in os.environ if "proxy" in k.lower()) or "none")
 
     def get(url, headers=None, data=None):
         req = urllib.request.Request(url, data=data, headers=headers or {})
@@ -166,8 +169,12 @@ To repeat the check, run this from the repository root. Without `OPENROUTER_API_
     report("openrouter models", s, b, u, t)
     if not KEY:
         print("openrouter chat: skipped, OPENROUTER_API_KEY is not set")
-    elif s == 200:
+    elif s != 200:
+        print("openrouter chat: skipped, the models list failed")
+    else:
         free = [m["id"] for m in json.loads(b)["data"] if m["id"].endswith(":free")][:5]
+        if not free:
+            print("openrouter chat: skipped, no free model listed")
         for model in free:
             body = json.dumps({"model": model, "max_tokens": 5,
                                "messages": [{"role": "user", "content": "Say OK"}]}).encode()
