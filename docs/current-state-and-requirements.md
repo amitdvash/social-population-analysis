@@ -162,7 +162,7 @@ We chose mature, widely documented tools that a four-person team working about t
 | Emotions                | Transformer classifier trained on GoEmotions (model under evaluation) | Lexicons such as NRC, other fine-tuned transformers            | Medium to high   |
 | Sentiment               | To be decided                                                         | Derived from the emotion model, a Twitter-specific transformer | Medium to high   |
 | Questionnaire scoring   | LLM prompting per author, through a provider registry                 | Fixed trait-prediction models, lexicon scores                  | Low (new method) |
-| LLM access              | OpenRouter (free and paid models), extensible to a local model        | Direct vendor APIs, self-hosted only                           | Medium           |
+| LLM access              | Local model via Ollama first, then OpenRouter (free and paid models)  | Direct vendor APIs, self-hosted only                           | Medium           |
 
 ### Platform
 
@@ -188,7 +188,7 @@ We chose mature, widely documented tools that a four-person team working about t
 
 **Questionnaire scoring with an LLM.** For each author, the system sends a sample of the author's posts and the questionnaire items to an LLM, asks for an answer to each item on the questionnaire's own scale as a structured response, and computes scores by the questionnaire's scoring rules. Unlike fixed trait-prediction models, this works with any validated questionnaire the researcher adds. Its disadvantage is that it is a new method whose validity is not yet established; section 4.9 addresses this risk. Every run stores the model, prompt version and parameters, so results can be reproduced and compared across models.
 
-**LLM access.** LLM providers are implemented behind one interface and selected by name from a registry. The first provider is OpenRouter, a gateway that offers both free models (slower and lower quality) and paid models through one API, which matches the lab's need for a free mode and a paid mode. A local model can be added later as another provider without changing the analysis code.
+**LLM access.** LLM providers are implemented behind one interface and selected by name from a registry. The first provider is a local model served by Ollama on the lab's server, so posts never leave the server; this is the free mode. OpenRouter is added later as another provider, a gateway that offers both free models (slower and lower quality) and paid models through one API, for large runs in a paid mode. Adding it requires no change to the analysis code.
 
 ## 4. Requirements and Specification
 
