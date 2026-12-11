@@ -1,6 +1,7 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
+import { useState } from "react";
 import { useParams } from "react-router";
 
 import {
@@ -19,6 +20,7 @@ import { useLoad } from "../../../shared/useLoad";
 import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { getRun, type Run } from "../api";
+import { CancelRunDialog } from "../components/CancelRunDialog";
 import { RunStatusBadge } from "../components/RunStatusBadge";
 import {
   canResume,
@@ -33,6 +35,7 @@ import {
   runTitle,
   timeLeft,
 } from "../run";
+import { useCancelRun } from "../useCancelRun";
 import { useResumeRun } from "../useResumeRun";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
@@ -53,6 +56,8 @@ const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
 
 function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
+  const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
+  const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   const now = useNow(REFRESH_MS, isActive(run));
   const title = runTitle(run);
   const duration = runningFor(run, now);
@@ -72,10 +77,23 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         title={title}
         description={describeStartAndRequester(run)}
         action={
-          canResume(run) && (
-            <Button variant="outlined" disabled={isResuming} onClick={() => void resume(run)}>
-              Resume run
-            </Button>
+          (canResume(run) || isActive(run)) && (
+            <Box sx={{ display: "flex", gap: tokens.space.sm }}>
+              {canResume(run) && (
+                <Button variant="outlined" disabled={isResuming} onClick={() => void resume(run)}>
+                  Resume run
+                </Button>
+              )}
+              {isActive(run) && (
+                <Button
+                  variant="outlined"
+                  disabled={isCancelling}
+                  onClick={() => setIsCancelDialogOpen(true)}
+                >
+                  Cancel run
+                </Button>
+              )}
+            </Box>
           )
         }
       />
@@ -85,6 +103,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         </Callout>
       )}
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
+      {cancelError && <Callout tone="warning">{cancelError}</Callout>}
       <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Progress" value={`${percent}%`} />
         <StatCard
@@ -125,6 +144,11 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
       >
         <KeyValueList items={parameters} />
       </SectionCard>
+      <CancelRunDialog
+        run={isCancelDialogOpen ? run : null}
+        onConfirm={cancel}
+        onClose={() => setIsCancelDialogOpen(false)}
+      />
     </>
   );
 }

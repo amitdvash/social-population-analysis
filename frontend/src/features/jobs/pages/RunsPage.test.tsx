@@ -104,11 +104,13 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   expect(within(runningRow).getByText("12 / 40 batches")).toBeTruthy();
   expect(within(runningRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
   expect(within(runningRow).getByText("Noa Tal")).toBeTruthy();
-  expect(within(runningRow).queryByRole("button")).toBeNull();
+  expect(within(runningRow).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(within(runningRow).queryByRole("button", { name: "Resume" })).toBeNull();
 
   const failedRow = await rowOf("Emotion analysis · run #12");
   expect(within(failedRow).getByText("Failed")).toBeTruthy();
   expect(within(failedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(failedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
 
   const interruptedRow = await rowOf("Topic modeling · run #11");
   expect(within(interruptedRow).getByText("Interrupted")).toBeTruthy();
@@ -127,7 +129,8 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   expect(within(queuedRow).getByText("Queued")).toBeTruthy();
   expect(within(queuedRow).getByText("0 batches")).toBeTruthy();
   expect(within(queuedRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
-  expect(within(queuedRow).queryByRole("button")).toBeNull();
+  expect(within(queuedRow).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(within(queuedRow).queryByRole("button", { name: "Resume" })).toBeNull();
 });
 
 test("a run that has waited in the queue for over an hour can be resumed", async () => {
@@ -135,6 +138,7 @@ test("a run that has waited in the queue for over an hour can be resumed", async
 
   const row = await rowOf("Questionnaire · run #16");
   expect(within(row).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Cancel" })).toBeTruthy();
 });
 
 test("asks for every page of runs", async () => {
@@ -245,6 +249,95 @@ test("when Resume is refused, shows the backend's message", async () => {
   );
 
   expect(await screen.findByText(/You already have 2 jobs queued or running/)).toBeTruthy();
+});
+
+const cancelEndpoint = "POST /api/projects/1/jobs/14/cancel";
+const dialog = () => screen.findByRole("dialog", { name: "Cancel Questionnaire · run #14?" });
+
+test("Cancel asks first, then stops the run without opening it and shows it as cancelled", async () => {
+  let isCancelled = false;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs": () =>
+      runsPage([isCancelled ? { ...running, status: "cancelled" } : running]),
+    [cancelEndpoint]: () => {
+      isCancelled = true;
+      return { status: 200, body: { ...running, status: "cancelled" } };
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  const asking = await dialog();
+  expect(within(asking).getByText(/stops after the batch it is working on/)).toBeTruthy();
+  expect(within(asking).getByText(/cannot be resumed/)).toBeTruthy();
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
+
+  await userEvent.click(within(asking).getByRole("button", { name: "Cancel run" }));
+
+  expect(await screen.findByText("Cancelled")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: "Run 14" })).toBeNull();
+});
+
+test("the dialog for a queued run says it will never start", async () => {
+  renderPage({ "GET /api/projects/1/jobs": runsPage([{ ...waiting, id: 14 }]) });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+
+  expect(within(await dialog()).getByText(/will never start/)).toBeTruthy();
+});
+
+test("Keep run closes the dialog and sends nothing", async () => {
+  const requests = renderPage({ "GET /api/projects/1/jobs": runsPage([running]) });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  await userEvent.click(within(await dialog()).getByRole("button", { name: "Keep run" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
+});
+
+test("a double click on Cancel run sends one request", async () => {
+  const requests = renderPage({
+    "GET /api/projects/1/jobs": runsPage([running]),
+    [cancelEndpoint]: { status: 200, body: { ...running, status: "cancelled" } },
+  });
+
+  delayPosts(100);
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  const confirm = within(await dialog()).getByRole("button", { name: "Cancel run" });
+  await userEvent.dblClick(confirm);
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+});
+
+test("when Cancel is refused, shows the backend's message", async () => {
+  renderPage({
+    "GET /api/projects/1/jobs": runsPage([running]),
+    [cancelEndpoint]: {
+      status: 409,
+      body: {
+        code: "job_not_cancellable",
+        message: "Only a queued or running job can be cancelled.",
+      },
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  await userEvent.click(within(await dialog()).getByRole("button", { name: "Cancel run" }));
+
+  expect(await screen.findByText("Only a queued or running job can be cancelled.")).toBeTruthy();
 });
 
 test("clicking a run opens its page", async () => {

@@ -51,3 +51,15 @@ export function resumeRun(projectId: number, runId: number): Promise<Run> {
     }),
   );
 }
+
+/**
+ * Stops a queued or running run. A 409 `job_not_cancellable` for a run that already
+ * finished.
+ */
+export function cancelRun(projectId: number, runId: number): Promise<Run> {
+  return unwrap(
+    api.POST("/api/projects/{project_id}/jobs/{job_id}/cancel", {
+      params: { path: { project_id: projectId, job_id: runId } },
+    }),
+  );
+}
