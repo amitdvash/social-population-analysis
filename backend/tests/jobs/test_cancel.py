@@ -12,10 +12,12 @@ from src.accounts.models import User
 from src.config import settings
 from src.jobs import runner, service
 from src.jobs.constants import JobQueue, JobStatus
+from src.jobs.dao import JobDAO
 from src.jobs.exceptions import JobNotCancellableError, JobNotFoundError, JobNotResumableError
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects import service as projects_service
+from src.projects.constants import ProjectRole
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
@@ -46,7 +48,7 @@ def test_cancelling_a_queued_job_marks_it_cancelled(
     caplog.set_level(logging.INFO)
     job = enqueue(db_session, access)
 
-    cancelled, requester = service.cancel_job(db_session, access.project_id, job.id)
+    cancelled, requester = service.cancel_job(db_session, access, job.id)
 
     assert (cancelled.id, requester.id) == (job.id, access.user.id)
     db_session.refresh(job)
@@ -56,14 +58,14 @@ def test_cancelling_a_queued_job_marks_it_cancelled(
         db_now(db_session),
     )
     fields = f"project {access.project_id}, type record, attempt 1"
-    assert f"Job {job.id} cancelled: {fields}" in caplog.text
+    assert f"Job {job.id} cancelled by user {access.user.id}: {fields}" in caplog.text
 
 
 def test_a_cancelled_queued_job_stays_on_the_queue_but_never_runs(
     db_session: Session, access: ProjectAccess, redis_server: FakeServer
 ) -> None:
     job = enqueue(db_session, access)
-    service.cancel_job(db_session, access.project_id, job.id)
+    service.cancel_job(db_session, access, job.id)
     assert [queued.args for queued in queued_jobs(redis_server, JobQueue.LIGHT)] == [(job.id, 1)]
 
     run_job(job.id, 1)
@@ -77,7 +79,7 @@ def test_cancelling_a_running_job_stops_it_at_its_next_progress_report(
     db_session: Session, access: ProjectAccess, caplog: pytest.LogCaptureFixture
 ) -> None:
     job = enqueue(db_session, access, "report_twice")
-    handlers.between_reports = lambda: service.cancel_job(db_session, access.project_id, job.id)
+    handlers.between_reports = lambda: service.cancel_job(db_session, access, job.id)
 
     run_job(job.id, 1)
 
@@ -89,13 +91,37 @@ def test_cancelling_a_running_job_stops_it_at_its_next_progress_report(
     assert job.finished_at is not None
 
 
+def test_a_job_resumed_after_cancel_read_it_is_still_cancelled(
+    db_session: Session, access: ProjectAccess, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = set_state(
+        db_session,
+        enqueue(db_session, access),
+        JobStatus.QUEUED,
+        queued_at=db_now(db_session) - timedelta(hours=2),
+    )
+    find_job = service._find_job
+
+    def find_then_resume(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
+        found = find_job(session, project_id, job_id)
+        # Another member resumes the long-queued job between cancel's read and its update.
+        JobDAO(session).requeue_if_resumable(job_id, 1)
+        return found
+
+    monkeypatch.setattr(service, "_find_job", find_then_resume)
+
+    cancelled, _ = service.cancel_job(db_session, access, job.id)
+
+    assert (cancelled.status, cancelled.attempt) == (JobStatus.CANCELLED, 2)
+
+
 def test_record_progress_reports_that_a_cancelled_job_matched_no_row(
     db_session: Session, access: ProjectAccess
 ) -> None:
     job = running_job(db_session, access)
     assert service.record_progress(db_session, job.id, 1, 1, None) is True
 
-    service.cancel_job(db_session, access.project_id, job.id)
+    service.cancel_job(db_session, access, job.id)
 
     assert service.record_progress(db_session, job.id, 1, 2, None) is False
     db_session.refresh(job)
@@ -113,7 +139,7 @@ def test_a_cancelled_job_frees_its_place_under_the_active_job_limit(
     first = set_state(db_session, enqueue(db_session, access), cancelled_status)
     enqueue(db_session, access)
 
-    service.cancel_job(db_session, access.project_id, first.id)
+    service.cancel_job(db_session, access, first.id)
 
     enqueue(db_session, access)
 
@@ -128,7 +154,7 @@ def test_a_job_that_is_not_queued_or_running_cannot_be_cancelled(
     job = set_state(db_session, enqueue(db_session, access), status)
 
     with pytest.raises(JobNotCancellableError) as raised:
-        service.cancel_job(db_session, access.project_id, job.id)
+        service.cancel_job(db_session, access, job.id)
 
     assert (raised.value.status_code, raised.value.code) == (409, "job_not_cancellable")
     db_session.rollback()
@@ -147,7 +173,7 @@ def test_a_running_job_whose_worker_died_is_interrupted_not_cancelled(
     )
 
     with pytest.raises(JobNotCancellableError):
-        service.cancel_job(db_session, access.project_id, job.id)
+        service.cancel_job(db_session, access, job.id)
 
     db_session.rollback()
     db_session.refresh(job)
@@ -160,8 +186,10 @@ def test_a_job_in_another_project_is_not_found(
     job = enqueue(db_session, access)
     other_project = projects_service.create_project(db_session, owner, "Other")
 
+    other_access = ProjectAccess(project_id=other_project.id, user=owner, role=ProjectRole.OWNER)
+
     with pytest.raises(JobNotFoundError):
-        service.cancel_job(db_session, other_project.id, job.id)
+        service.cancel_job(db_session, other_access, job.id)
 
     db_session.refresh(job)
     assert job.status == JobStatus.QUEUED
@@ -169,7 +197,7 @@ def test_a_job_in_another_project_is_not_found(
 
 def test_a_cancelled_job_cannot_be_resumed(db_session: Session, access: ProjectAccess) -> None:
     job = enqueue(db_session, access)
-    service.cancel_job(db_session, access.project_id, job.id)
+    service.cancel_job(db_session, access, job.id)
 
     with pytest.raises(JobNotResumableError):
         runner.resume(db_session, access, job.id)

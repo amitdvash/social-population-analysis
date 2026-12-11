@@ -106,7 +106,7 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     return resumed, requester
 
 
-def cancel_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
+def cancel_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
     """Mark a queued or running job cancelled, commit, and return it and its requester.
 
     Only the row changes. A queued job stays on its RQ queue, and ``mark_running`` skips it
@@ -118,12 +118,15 @@ def cancel_job(session: Session, project_id: int, job_id: int) -> tuple[Job, Use
     """
     # A running job whose worker died is interrupted, not cancelled.
     interrupt_stale_jobs(session)
-    job, requester = _find_job(session, project_id, job_id)
-    cancelled = JobDAO(session).cancel_if_active(job.id, job.attempt)
+    job, requester = _find_job(session, access.project_id, job_id)
+    # No attempt condition: cancelling targets the job, and a resume between the read and
+    # this update must not turn the cancel into a 409. Status alone fences every worker.
+    cancelled = JobDAO(session).cancel_if_active(job.id)
     if cancelled is None:
         raise JobNotCancellableError()
     session.commit()
-    log_transition(cancelled, "cancelled")
+    # Any member can cancel another member's run, so the log says who did.
+    log_transition(cancelled, f"cancelled by user {access.user.id}")
     return cancelled, requester
 
 
@@ -197,7 +200,8 @@ def record_progress(
 ) -> bool:
     """Store the job's progress, in its own short transaction; False if it is no longer running.
 
-    False means the job was cancelled, or a newer attempt owns it, and the worker must stop.
+    False means the job was cancelled or interrupted, or a newer attempt owns it, and the
+    worker must stop.
     """
     job = JobDAO(session).update_if(
         job_id, attempt, JobStatus.RUNNING, {"progress_done": done, "progress_total": total}

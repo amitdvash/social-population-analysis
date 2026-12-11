@@ -194,8 +194,10 @@ mixing results from two configurations.
 
 `POST .../cancel` first runs the stale check, so a `running` job whose worker died is
 `interrupted`, not cancelled. Then one conditional `UPDATE` accepts `queued` or `running`
-at the job's current attempt and sets `status = 'cancelled'` and `finished_at = now()`.
-Nothing else changes: the RQ queue is not touched.
+and sets `status = 'cancelled'` and `finished_at = now()`. It has no `attempt` condition:
+cancel targets the job, so a resume between the read and the update does not turn it into
+a `409`, and the status alone stops a worker of any attempt. Nothing else changes: the RQ
+queue is not touched.
 
 - A cancelled `queued` job stays on its RQ queue. When a worker reaches it, moving it to
   `running` matches no row and the worker exits, the same as a duplicate delivery.
@@ -368,7 +370,8 @@ erDiagram
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.
 - **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted,
-  resumed and cancelled, each with the job id, project id, type and attempt.
+  resumed and cancelled, each with the job id, project id, type and attempt. A cancel also
+  logs the id of the user who cancelled, since any member can cancel another's run.
 
 ## Error cases
 

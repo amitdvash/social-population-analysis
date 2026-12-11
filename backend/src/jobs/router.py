@@ -56,5 +56,5 @@ def cancel_job(
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
 ) -> JobOut:
-    job, requester = service.cancel_job(db, access.project_id, job_id)
+    job, requester = service.cancel_job(db, access, job_id)
     return JobOut.from_job(job, requester)

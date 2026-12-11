@@ -28,6 +28,10 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_constraint(op.f("ck_jobs_status"), "jobs", type_="check")
-    # The old constraint has no 'cancelled'; such a job did stop without finishing.
-    op.execute("UPDATE jobs SET status = 'failed' WHERE status = 'cancelled'")
+    # The old constraint has no 'cancelled'; such a job did stop without finishing. The error
+    # tells the user why, so it is not mistaken for a crash and resumed by accident.
+    op.execute(
+        "UPDATE jobs SET status = 'failed', error_code = 'cancelled', "
+        "error_message = 'The job was cancelled.' WHERE status = 'cancelled'"
+    )
     op.create_check_constraint(op.f("ck_jobs_status"), "jobs", f"status IN ({STATUSES})")
