@@ -5,7 +5,8 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 
-export type Load<T> = { state: "loading" } | { state: "error" } | { state: "done"; data: T };
+export type Load<T> =
+  { state: "loading" } | { state: "error"; error: unknown } | { state: "done"; data: T };
 
 /**
  * Runs `fetch` through the app's query cache under `key`, e.g. `["members", projectId]`, and
@@ -31,6 +32,6 @@ function toLoad<T>(query: UseQueryResult<T>): Load<T> {
   // Data that loaded stays on screen if a later refresh fails.
   if (query.data !== undefined) return { state: "done", data: query.data };
   // A retry after an error shows loading again, not the error it is replacing.
-  if (query.status === "error" && !query.isFetching) return { state: "error" };
+  if (query.status === "error" && !query.isFetching) return { state: "error", error: query.error };
   return { state: "loading" };
 }

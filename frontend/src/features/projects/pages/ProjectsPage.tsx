@@ -11,26 +11,30 @@ import {
   StrongCell,
   TextInputField,
 } from "../../../design-system";
-import { formatSince } from "../../../shared/format";
+import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
-import { createProject, listProjects, type ProjectSummary } from "../api";
+import { createProject, listProjects, type Project } from "../api";
+import { roleLabel } from "../project";
 
-const columns: GridColDef<ProjectSummary>[] = [
+const columns: GridColDef<Project>[] = [
   {
     field: "name",
     headerName: "Name",
     flex: 1,
     renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
   },
-  { field: "owner_name", headerName: "Owner", width: 200 },
-  { field: "member_count", headerName: "Members", width: 110 },
-  { field: "dataset_count", headerName: "Datasets", width: 110 },
   {
-    field: "last_activity_at",
-    headerName: "Last activity",
+    field: "created_at",
+    headerName: "Created",
     width: 150,
-    valueFormatter: (value: string) => formatSince(value),
+    valueFormatter: (value: string) => formatDate(value),
+  },
+  {
+    field: "my_role",
+    headerName: "My role",
+    width: 130,
+    valueFormatter: (value: Project["my_role"]) => roleLabel(value),
   },
 ];
 
@@ -41,17 +45,23 @@ export function ProjectsPage() {
   const reloadAfterChange = useReloadAfterChange();
   const [isCreating, setIsCreating] = useState(false);
   const [name, setName] = useState("");
+  const [createError, setCreateError] = useState("");
 
   async function create() {
-    const project = await createProject(name);
-    // The project's pages look it up in the cached list, so it must include it first.
-    await reloadAfterChange();
-    navigate(`/projects/${project.id}`);
+    try {
+      const project = await createProject(name);
+      // The top-bar switcher shows the cached list, which must include the new project.
+      await reloadAfterChange();
+      navigate(`/projects/${project.id}`);
+    } catch {
+      setCreateError("The project wasn't created. Check your connection and try again.");
+    }
   }
 
   function closeDialog() {
     setIsCreating(false);
     setName("");
+    setCreateError("");
   }
 
   const newProject = (
@@ -95,7 +105,8 @@ export function ProjectsPage() {
         <TextInputField
           label="Project name"
           placeholder="e.g. Nurses burnout 2026"
-          helperText="Must be unique in the lab."
+          helperText="Up to 100 characters."
+          error={createError}
           value={name}
           onChange={setName}
           maxLength={100}

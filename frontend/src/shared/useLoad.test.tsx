@@ -22,7 +22,9 @@ test("after an error, retry shows loading again and then the data", async () => 
     .mockRejectedValueOnce(new Error("offline"))
     .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   const { result } = renderHook(() => useLoad(["overview"], fetch), { wrapper });
-  await waitFor(() => expect(result.current.load).toEqual({ state: "error" }));
+  await waitFor(() =>
+    expect(result.current.load).toEqual({ state: "error", error: new Error("offline") }),
+  );
 
   act(() => result.current.retry());
 
