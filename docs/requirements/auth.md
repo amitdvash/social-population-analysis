@@ -95,8 +95,9 @@ password to them myself.
 
 **Given** I am an admin
 **When** I list users
-**Then** I see all users, active and deactivated, with email, full name, role,
-status, created date and last login. The list is paginated with `Page[T]`.
+**Then** I see the active users with email, full name, role, status, created date
+and last login, ordered by id. Deactivated users are hidden unless I ask for them
+(`include_inactive=true`). The list is paginated with `Page[T]`.
 
 **Given** I am an admin
 **When** I edit a user's email, full name or role

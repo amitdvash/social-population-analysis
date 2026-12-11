@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 
+from src.accounts.router import admin_router as admin_users_router
 from src.accounts.router import router as auth_router
 from src.datasets.router import router as datasets_router
 from src.error_handlers import register_error_handlers
@@ -21,6 +22,7 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(auth_router)
+    app.include_router(admin_users_router)
     app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
