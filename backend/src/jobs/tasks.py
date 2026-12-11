@@ -46,7 +46,11 @@ def run_job(job_id: int, attempt: int) -> None:
 
             def report_progress(done: int, total: int | None) -> None:
                 heartbeat.raise_if_superseded()
-                service.record_progress(session, job_id, attempt, done, total)
+                # Without this, a cancelled job would keep running until the next heartbeat.
+                if not service.record_progress(session, job_id, attempt, done, total):
+                    raise JobSupersededError(
+                        f"Job {job_id} is no longer running at attempt {attempt}"
+                    )
 
             context = JobContext(
                 job_id=job.id,
@@ -58,7 +62,8 @@ def run_job(job_id: int, attempt: int) -> None:
             try:
                 load_handler(job.type)(context)
             except JobSupersededError:
-                # No transition: the newer attempt, or the stale check, owns the job now.
+                # No transition: the job was cancelled, or the newer attempt or the stale check
+                # owns it now.
                 logger.warning("Job %s attempt %s stopped before its next batch", job_id, attempt)
                 return
             except Exception as exc:
