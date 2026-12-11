@@ -3,7 +3,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, unwrap } from "../api/client";
 import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
@@ -33,6 +33,10 @@ const loggedIn: FakeRoutes = {
   },
   "GET /api/projects/1": { status: 200, body: depression },
   "GET /api/projects/3": { status: 200, body: wildfire },
+  "GET /api/projects/1/jobs": {
+    status: 200,
+    body: { items: [], total: 2, page: 1, page_size: 1 },
+  },
   "GET /api/projects/98": {
     status: 403,
     body: { code: "project_access_denied", message: "You do not have access to this project." },
@@ -75,6 +79,8 @@ async function changePassword() {
 beforeEach(() => {
   fakeApi(loggedIn);
 });
+
+afterEach(() => vi.useRealTimers());
 
 const currentMenuItem = () =>
   screen.getByRole("navigation", { name: "Project" }).querySelector("[aria-current=page]")
@@ -171,10 +177,40 @@ test("a page that doesn't exist says so, inside the shell, with a way back", asy
 });
 
 test("the Runs menu item counts the project's active runs", async () => {
+  const requests = fakeApi(loggedIn);
   renderAt("/projects/1");
 
   const runs = await screen.findByRole("link", { name: "Runs 2" });
   expect(runs.getAttribute("href")).toBe("/projects/1/runs");
+  const jobsRequest = new URL(requests.find((request) => request.url.includes("/jobs"))!.url);
+  expect(jobsRequest.searchParams.getAll("status")).toEqual(["queued", "running"]);
+  expect(jobsRequest.searchParams.get("page_size")).toBe("1");
+});
+
+test("the Runs count refreshes while runs are active and stops at zero", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let active = 2;
+  const requests = fakeApi({
+    ...loggedIn,
+    "GET /api/projects/1/jobs": () => ({
+      status: 200,
+      body: { items: [], total: active, page: 1, page_size: 1 },
+    }),
+  });
+  const jobRequests = () => requests.filter((request) => request.url.includes("/jobs")).length;
+  renderAt("/projects/1");
+  await screen.findByRole("link", { name: "Runs 2" });
+
+  active = 1;
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByRole("link", { name: "Runs 1" })).toBeTruthy();
+
+  active = 0;
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByRole("link", { name: "Runs" })).toBeTruthy();
+  const callsAtZero = jobRequests();
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(jobRequests()).toBe(callsAtZero);
 });
 
 test.each([

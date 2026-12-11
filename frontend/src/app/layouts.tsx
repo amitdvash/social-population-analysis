@@ -12,6 +12,7 @@ import {
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
 import { countActiveRuns } from "../features/jobs/api";
+import { REFRESH_MS } from "../features/jobs/run";
 import { ApiError } from "../api/client";
 import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";
@@ -54,7 +55,9 @@ export function ProjectLayout() {
   const user = useShellUser();
   const projectLoad = useLoad(["project", projectId], () => getProject(projectId));
   const projectList = useLoad(["projects"], listProjects).load;
-  const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId)).load;
+  const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId), {
+    refreshAfter: (count) => (count > 0 ? REFRESH_MS : false),
+  }).load;
   const base = `/projects/${projectId}`;
   const navItems: NavItem[] = [
     { label: "Overview", to: base, end: true },
