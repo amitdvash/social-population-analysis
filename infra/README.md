@@ -105,8 +105,8 @@ To check that renewal works:
 ## Outbound access
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
-(emotion and topic model weights) and, later, OpenRouter (#69). The BGU network could
-block them, so the check below shows which hosts a worker container can reach.
+(emotion and topic model weights) and, in Extension 2, OpenRouter (#69), through each
+user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
 
 Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
 reachable over HTTPS.
@@ -186,6 +186,8 @@ next `up -d`, or
             print("   ", b2[:200].decode(errors="replace"))
     EOF
 
-`OPENROUTER_API_KEY` lives only in the server's `.env`. The account is a free one with no
-credit, so only `:free` models work. In the account settings, prompt logging and training
-on inputs stay off.
+The product does not use a server-wide OpenRouter key: each user enters their own in
+Settings (#69). `OPENROUTER_API_KEY` in the server's `.env` is a test key that exists only
+so this check can make one chat completion; without it the chat step is skipped. The
+account is a free one with no credit, so only `:free` models work. In the account
+settings, prompt logging and training on inputs stay off.
