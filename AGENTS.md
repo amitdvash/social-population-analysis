@@ -23,7 +23,7 @@ Docker and server changes). Read the one for the side you are changing before wr
 
 ## Plan and pace
 `docs/roadmap.md` (Hebrew) lists what each team member must finish in each iteration to
-reach the hackathon on 7/1. At the start of every task:
+reach the hackathon on 24/12. At the start of every task:
 1. Read it and find the current iteration by today's date.
 2. Find who you are working with: look up their GitHub user (`gh api user --jq .login`)
    in the table at the top of the file. If that fails, ask.
