@@ -1,6 +1,7 @@
 from sqlalchemy import select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
+from src.accounts.constants import Role
 from src.accounts.models import User
 from src.shared.dao import BaseDAO
 
@@ -20,11 +21,41 @@ class UserDAO(BaseDAO[User]):
         with the project lock held elsewhere two requests could deadlock.
         """
         return self.session.scalar(
-            select(User).where(User.id == user_id).with_for_update(key_share=True)
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update(key_share=True)
+            # A user already loaded in this session (e.g. the caller) would otherwise keep
+            # the values read before the lock wait, not the ones the lock now protects.
+            .execution_options(populate_existing=True)
         )
 
-    def replace_password(self, user: User, password_hash: str) -> None:
-        """Store a new password hash, clear ``must_change_password`` and bump the token version.
+    def lock_active_admin_ids(self) -> list[int]:
+        """Return the ids of the active admins, locked in id order until the transaction ends.
+
+        Two requests that each remove an admin wait for each other here, so the second one
+        counts the admins the first one left. Always locked before the target user's row
+        (``get_for_update``), so two requests take the locks in the same order.
+        """
+        return list(
+            self.session.scalars(
+                select(User.id)
+                .where(User.role == Role.ADMIN, User.is_active)
+                .order_by(User.id)
+                .with_for_update(key_share=True)
+            )
+        )
+
+    def page_users(
+        self, page: int, page_size: int, *, include_inactive: bool
+    ) -> tuple[list[User], int]:
+        """Return one page of users by id, and the total; only active ones unless asked."""
+        where = () if include_inactive else (User.is_active,)
+        return self.list_page(page, page_size, order_by=[User.id], where=where)
+
+    def replace_password(
+        self, user: User, password_hash: str, *, must_change_password: bool
+    ) -> None:
+        """Store a new password hash and ``must_change_password``, and bump the token version.
 
         One UPDATE ... RETURNING, so two changes at the same moment get different token
         versions and only the last one's session survives. Computing the version in
@@ -35,7 +66,7 @@ class UserDAO(BaseDAO[User]):
             .where(User.id == user.id)
             .values(
                 password_hash=password_hash,
-                must_change_password=False,
+                must_change_password=must_change_password,
                 token_version=User.token_version + 1,
             )
             .returning(User.token_version)
@@ -43,5 +74,5 @@ class UserDAO(BaseDAO[User]):
             .execution_options(synchronize_session=False)
         ).scalar_one()
         set_committed_value(user, "password_hash", password_hash)
-        set_committed_value(user, "must_change_password", False)
+        set_committed_value(user, "must_change_password", must_change_password)
         set_committed_value(user, "token_version", token_version)

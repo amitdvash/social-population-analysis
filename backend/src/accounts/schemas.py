@@ -1,6 +1,12 @@
-from pydantic import BaseModel, ConfigDict, Field
+from collections.abc import Callable
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from src.accounts.constants import EMAIL_MAX_LENGTH, PASSWORD_MAX_LENGTH, Role
+from src.accounts.service import validate_full_name, validate_new_email, validate_password_format
+from src.exceptions import AppError
 
 
 class LoginIn(BaseModel):
@@ -25,3 +31,55 @@ class ProfileOut(BaseModel):
     full_name: str
     role: Role
     must_change_password: bool
+
+
+def field_rule(rule: Callable[[str], str]) -> AfterValidator:
+    """Apply one of the service's field rules as a validator, so a broken rule is a 422."""
+
+    def check(value: str) -> str:
+        try:
+            return rule(value)
+        except AppError as error:
+            raise ValueError(error.message) from error
+
+    return AfterValidator(check)
+
+
+NewEmail = Annotated[str, field_rule(validate_new_email)]
+FullName = Annotated[str, field_rule(validate_full_name)]
+TemporaryPassword = Annotated[str, field_rule(validate_password_format)]
+
+
+class UserOut(BaseModel):
+    """A user as the admin sees them."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    full_name: str
+    role: Role
+    is_active: bool
+    must_change_password: bool
+    created_at: datetime
+    last_login_at: datetime | None
+
+
+class CreateUserIn(BaseModel):
+    email: NewEmail
+    full_name: FullName
+    role: Role
+    temporary_password: TemporaryPassword
+
+
+class UpdateUserIn(BaseModel):
+    """Only the fields to change; a missing or null field stays as it is."""
+
+    email: NewEmail | None = None
+    full_name: FullName | None = None
+    role: Role | None = None
+    is_active: bool | None = None
+
+
+class ResetPasswordIn(BaseModel):
+    temporary_password: TemporaryPassword
