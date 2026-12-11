@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from src.accounts import security
 from src.accounts.constants import Role
+from src.accounts.dao import UserDAO
 from src.accounts.models import User
 from tests.auth_helpers import EMAIL, PASSWORD, log_in, make_user
 
@@ -88,6 +89,23 @@ def test_create_user_with_an_existing_email_returns_409_and_creates_nothing(
     assert response.status_code == 409
     assert response.json()["code"] == "email_taken"
     assert client.get("/api/admin/users").json()["total"] == 2
+
+
+def let_a_concurrent_request_take_the_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the duplicate check miss, as when another request commits the email right after it."""
+    monkeypatch.setattr(UserDAO, "get_by_email", lambda self, email: None)
+
+
+def test_create_user_racing_for_the_same_email_returns_409(
+    client: TestClient, admin: User, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_user(db_session, email="new@lab.example")
+    let_a_concurrent_request_take_the_email(monkeypatch)
+
+    response = create(client)
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "email_taken"
 
 
 @pytest.mark.parametrize(
@@ -181,6 +199,19 @@ def test_edit_to_another_users_email_returns_409(
     assert user.email == EMAIL
 
 
+def test_edit_racing_for_the_same_email_returns_409(
+    client: TestClient, admin: User, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = make_user(db_session)
+    make_user(db_session, email="taken@lab.example")
+    let_a_concurrent_request_take_the_email(monkeypatch)
+
+    response = client.patch(f"/api/admin/users/{user.id}", json={"email": "taken@lab.example"})
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "email_taken"
+
+
 def test_edit_with_an_invalid_field_returns_422(
     client: TestClient, admin: User, db_session: Session
 ) -> None:
@@ -191,7 +222,7 @@ def test_edit_with_an_invalid_field_returns_422(
     assert response.status_code == 422
 
 
-def test_deactivated_user_loses_sessions_and_cannot_log_in_or_reset(
+def test_deactivated_user_loses_sessions_and_cannot_log_in(
     app: FastAPI, client: TestClient, admin: User, db_session: Session
 ) -> None:
     user = make_user(db_session)

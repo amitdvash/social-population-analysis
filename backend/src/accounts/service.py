@@ -2,6 +2,8 @@ import logging
 from datetime import UTC, datetime
 
 from email_validator import EmailNotValidError, validate_email
+from psycopg.errors import UniqueViolation
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.accounts import security
@@ -200,15 +202,23 @@ def create_user(
         raise EmailTakenError()
     validate_new_password(temporary_password, email)
 
-    user = dao.create(
-        User(
-            email=email,
-            full_name=full_name,
-            password_hash=security.hash_password(temporary_password),
-            role=role,
-            must_change_password=True,
+    try:
+        user = dao.create(
+            User(
+                email=email,
+                full_name=full_name,
+                password_hash=security.hash_password(temporary_password),
+                role=role,
+                must_change_password=True,
+            )
         )
-    )
+    except IntegrityError as exc:
+        # Another request created this email after the check above; the email is the
+        # table's only unique constraint besides the key.
+        session.rollback()
+        if isinstance(exc.orig, UniqueViolation):
+            raise EmailTakenError() from exc
+        raise
     session.commit()
     logger.info("Admin %s created user %s as %s from %s", admin.id, user.id, role, client_ip)
     return user
@@ -268,7 +278,15 @@ def update_user(
         if not is_active:
             user.token_version += 1
         changed.append("is_active")
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        # Another request took the new email after the check above. The rollback also
+        # releases the row locks, and nothing of this change is saved.
+        session.rollback()
+        if isinstance(exc.orig, UniqueViolation):
+            raise EmailTakenError() from exc
+        raise
     # Field names only: the values (e.g. an email) stay out of the logs.
     logger.info(
         "Admin %s updated user %s (%s) from %s",
