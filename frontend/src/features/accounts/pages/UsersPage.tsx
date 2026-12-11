@@ -4,8 +4,11 @@ import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
 
+import { ApiError } from "../../../api/client";
 import {
+  Callout,
   CellBox,
+  CheckboxField,
   DataTable,
   FormDialog,
   KeyValueList,
@@ -20,12 +23,15 @@ import { Loaded } from "../../../shared/Loaded";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import {
   createUser,
+  generateTemporaryPassword,
   listUsers,
   resetPassword,
-  setUserActive,
-  type Profile,
+  updateUser,
+  type Role,
   type UserAccount,
+  type UserChanges,
 } from "../api";
+import { useCurrentUser } from "../session";
 
 // Fits the row's text buttons.
 const ROW_HEIGHT = 53;
@@ -33,48 +39,136 @@ const ROW_HEIGHT = 53;
 // confirms the address by logging in.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const ROLE_LABELS: Record<Role, string> = { admin: "Admin", user: "User" };
+const ROLE_OPTIONS = [
+  { value: "user", label: ROLE_LABELS.user },
+  { value: "admin", label: ROLE_LABELS.admin },
+];
+
+const EMAIL_TAKEN_MESSAGE = "Another user already has this email. Use a different one.";
+
+// Only the codes whose server wording is already plain; anything else gets the general text.
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "last_active_admin") {
+      return "The platform needs at least one active admin. Make another user an admin first.";
+    }
+    if (error.code === "invalid_field" || error.code === "invalid_password") return error.message;
+  }
+  return "Something went wrong. Check your connection and try again.";
+}
+
 type TemporaryPassword = { userName: string; password: string };
 
-/** Admin › Users: create accounts, reset passwords, deactivate and reactivate. */
+/** Admin › Users: create and edit accounts, reset passwords, deactivate and reactivate. */
 export function UsersPage() {
-  const { load, retry } = useLoad(["users"], listUsers);
+  const currentUser = useCurrentUser();
+  const [showDeactivated, setShowDeactivated] = useState(false);
+  const { load, retry } = useLoad(["users", showDeactivated], () => listUsers(showDeactivated));
   const reloadAfterChange = useReloadAfterChange();
-  const [isCreating, setIsCreating] = useState(false);
+  // "new" is the create dialog; a user is the edit dialog for that user.
+  const [formFor, setFormFor] = useState<UserAccount | "new" | null>(null);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Profile["role"]>("user");
-  const [createError, setCreateError] = useState<string | undefined>();
+  const [role, setRole] = useState<Role>("user");
+  const [emailTaken, setEmailTaken] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const [rowError, setRowError] = useState("");
   const [temporary, setTemporary] = useState<TemporaryPassword | null>(null);
   const [deactivating, setDeactivating] = useState<UserAccount | null>(null);
+  const [resetting, setResetting] = useState<UserAccount | null>(null);
+
+  const editing = formFor !== null && formFor !== "new" ? formFor : null;
+  const isEditingMyself = editing?.id === currentUser.id;
+  const changes = editing ? changesTo(editing) : {};
+  const hasChanges = editing === null || Object.keys(changes).length > 0;
+
+  function changesTo(user: UserAccount): UserChanges {
+    return {
+      ...(email.trim().toLowerCase() !== user.email.toLowerCase() && { email: email.trim() }),
+      ...(fullName.trim() !== user.full_name && { full_name: fullName.trim() }),
+      ...(role !== user.role && { role }),
+    };
+  }
 
   const emailError =
-    email !== "" && !EMAIL_PATTERN.test(email.trim()) ? "Enter an email address." : createError;
+    email !== "" && !EMAIL_PATTERN.test(email.trim())
+      ? "Enter an email address."
+      : emailTaken
+        ? EMAIL_TAKEN_MESSAGE
+        : undefined;
 
-  function closeCreate() {
-    setIsCreating(false);
-    setFullName("");
-    setEmail("");
-    setRole("user");
-    setCreateError(undefined);
+  function openForm(user: UserAccount | "new") {
+    setFormFor(user);
+    setFullName(user === "new" ? "" : user.full_name);
+    setEmail(user === "new" ? "" : user.email);
+    setRole(user === "new" ? "user" : user.role);
+    setEmailTaken(false);
+    setDialogError("");
   }
 
-  async function create() {
+  function closeForm() {
+    setFormFor(null);
+    setDialogError("");
+  }
+
+  function closeConfirm() {
+    setDeactivating(null);
+    setResetting(null);
+    setDialogError("");
+  }
+
+  async function save() {
     try {
-      const created = await createUser(fullName, email, role);
-      closeCreate();
-      setTemporary({ userName: created.user.full_name, password: created.temporary_password });
-      await reloadAfterChange();
-    } catch {
-      setCreateError("This email already has an account.");
+      if (editing) {
+        await updateUser(editing.id, changes);
+      } else {
+        const password = generateTemporaryPassword();
+        const created = await createUser(email.trim(), fullName.trim(), role, password);
+        setTemporary({ userName: created.full_name, password });
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "email_taken") setEmailTaken(true);
+      else setDialogError(errorMessage(error));
+      return;
     }
+    closeForm();
+    await reloadAfterChange();
   }
 
-  async function reset(user: UserAccount) {
-    setTemporary({ userName: user.full_name, password: await resetPassword(user.id) });
+  async function deactivate() {
+    if (!deactivating) return;
+    try {
+      await updateUser(deactivating.id, { is_active: false });
+    } catch (error) {
+      setDialogError(errorMessage(error));
+      return;
+    }
+    closeConfirm();
+    await reloadAfterChange();
+  }
+
+  async function reset() {
+    if (!resetting) return;
+    const password = generateTemporaryPassword();
+    try {
+      await resetPassword(resetting.id, password);
+    } catch (error) {
+      setDialogError(errorMessage(error));
+      return;
+    }
+    setTemporary({ userName: resetting.full_name, password });
+    closeConfirm();
   }
 
   async function reactivate(user: UserAccount) {
-    await setUserActive(user.id, true);
+    setRowError("");
+    try {
+      await updateUser(user.id, { is_active: true });
+    } catch (error) {
+      setRowError(`${user.full_name} wasn't reactivated. ${errorMessage(error)}`);
+      return;
+    }
     await reloadAfterChange();
   }
 
@@ -90,7 +184,7 @@ export function UsersPage() {
       field: "role",
       headerName: "Role",
       width: 90,
-      valueFormatter: (value: Profile["role"]) => (value === "admin" ? "Admin" : "User"),
+      valueFormatter: (value: Role) => ROLE_LABELS[value],
     },
     {
       field: "is_active",
@@ -113,7 +207,7 @@ export function UsersPage() {
     {
       field: "actions",
       headerName: "",
-      width: 280,
+      width: 380,
       sortable: false,
       align: "right",
       renderCell: ({ row }) => (
@@ -126,13 +220,16 @@ export function UsersPage() {
               gap: tokens.space.sm,
             }}
           >
+            <Button variant="text" onClick={() => openForm(row)}>
+              Edit
+            </Button>
             {row.is_active && (
-              <Button variant="text" onClick={() => reset(row)}>
+              <Button variant="text" onClick={() => setResetting(row)}>
                 Reset password
               </Button>
             )}
-            {/* Only user accounts can be deactivated here, so the lab can't lose its last admin. */}
-            {row.is_active && row.role === "user" && (
+            {/* Hidden on your own row, so an admin can't lock themselves out. */}
+            {row.is_active && row.id !== currentUser.id && (
               <Button variant="text" onClick={() => setDeactivating(row)}>
                 Deactivate
               </Button>
@@ -154,21 +251,35 @@ export function UsersPage() {
         title="Users"
         description="Only the admin creates accounts. There is no self sign-up."
         action={
-          <Button variant="contained" onClick={() => setIsCreating(true)}>
+          <Button variant="contained" onClick={() => openForm("new")}>
             Create user
           </Button>
         }
       />
+      <Box sx={{ mb: tokens.space.sm }}>
+        <CheckboxField
+          label="Show deactivated users"
+          checked={showDeactivated}
+          onChange={setShowDeactivated}
+        />
+      </Box>
+      {rowError && (
+        <Box sx={{ mb: tokens.space.md }}>
+          <Callout tone="warning">{rowError}</Callout>
+        </Box>
+      )}
       <Loaded load={load} onRetry={retry} errorMessage="The users didn't load.">
         {(users) => <DataTable rows={users} columns={columns} rowHeight={ROW_HEIGHT} />}
       </Loaded>
       <FormDialog
-        open={isCreating}
-        title="Create user"
-        confirmLabel="Create user"
-        confirmDisabled={fullName.trim() === "" || email.trim() === "" || Boolean(emailError)}
-        onConfirm={create}
-        onCancel={closeCreate}
+        open={formFor !== null}
+        title={editing ? "Edit user" : "Create user"}
+        confirmLabel={editing ? "Save changes" : "Create user"}
+        confirmDisabled={
+          fullName.trim() === "" || email.trim() === "" || Boolean(emailError) || !hasChanges
+        }
+        onConfirm={save}
+        onCancel={closeForm}
       >
         <TextInputField
           label="Full name"
@@ -186,23 +297,28 @@ export function UsersPage() {
           value={email}
           onChange={(value) => {
             setEmail(value);
-            setCreateError(undefined);
+            setEmailTaken(false);
           }}
         />
         <SelectField
           label="Role"
-          helperText="Admins can create users and see every project."
+          helperText={
+            isEditingMyself
+              ? "You can't change your own role. Ask another admin."
+              : "Admins can manage users and see every project."
+          }
+          disabled={isEditingMyself}
           value={role}
-          onChange={(value) => setRole(value as Profile["role"])}
-          options={[
-            { value: "user", label: "User" },
-            { value: "admin", label: "Admin" },
-          ]}
+          onChange={(value) => setRole(value as Role)}
+          options={ROLE_OPTIONS}
         />
-        <Typography variant="small" sx={{ color: "text.secondary" }}>
-          A temporary password is shown once after the user is created. Send it to the user; they
-          change it at first login.
-        </Typography>
+        {!editing && (
+          <Typography variant="small" sx={{ color: "text.secondary" }}>
+            A temporary password is shown once after the user is created. Send it to the user; they
+            change it at first login.
+          </Typography>
+        )}
+        {dialogError && <Callout tone="warning">{dialogError}</Callout>}
       </FormDialog>
       <FormDialog
         open={temporary !== null}
@@ -221,13 +337,21 @@ export function UsersPage() {
         description="They can't log in until you reactivate them. Their projects, datasets and results stay."
         confirmLabel="Deactivate"
         destructive
-        onConfirm={async () => {
-          if (deactivating) await setUserActive(deactivating.id, false);
-          setDeactivating(null);
-          await reloadAfterChange();
-        }}
-        onCancel={() => setDeactivating(null)}
-      />
+        onConfirm={deactivate}
+        onCancel={closeConfirm}
+      >
+        {dialogError && <Callout tone="warning">{dialogError}</Callout>}
+      </FormDialog>
+      <FormDialog
+        open={resetting !== null}
+        title={`Reset password for ${resetting?.full_name ?? ""}?`}
+        description="Their current password stops working and they are logged out. You get a new temporary password to send them."
+        confirmLabel="Reset password"
+        onConfirm={reset}
+        onCancel={closeConfirm}
+      >
+        {dialogError && <Callout tone="warning">{dialogError}</Callout>}
+      </FormDialog>
     </>
   );
 }

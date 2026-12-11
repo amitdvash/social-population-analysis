@@ -1,5 +1,6 @@
 import { api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
+import { fetchAllPages } from "../../shared/fetchAllPages";
 
 export type ProjectRole = components["schemas"]["ProjectRole"];
 
@@ -8,19 +9,11 @@ export type Project = components["schemas"]["ProjectOut"];
 
 export type Member = components["schemas"]["MemberOut"];
 
-// The backend's largest page (shared/schemas.py MAX_PAGE_SIZE).
-const PAGE_SIZE = 100;
-
 /** Every project I can see, sorted by name; an admin sees all projects. */
-export async function listProjects(): Promise<Project[]> {
-  const projects: Project[] = [];
-  for (let page = 1; ; page++) {
-    const result = await unwrap(
-      api.GET("/api/projects", { params: { query: { page, page_size: PAGE_SIZE } } }),
-    );
-    projects.push(...result.items);
-    if (projects.length >= result.total || result.items.length === 0) return projects;
-  }
+export function listProjects(): Promise<Project[]> {
+  return fetchAllPages((page, pageSize) =>
+    unwrap(api.GET("/api/projects", { params: { query: { page, page_size: pageSize } } })),
+  );
 }
 
 /** I become the owner. */

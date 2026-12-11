@@ -1,27 +1,21 @@
 import { api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
+import { fetchAllPages } from "../../shared/fetchAllPages";
 
 export type RunStatus = components["schemas"]["JobStatus"];
 
 /** One background run of an analysis, as the API's job. */
 export type Run = components["schemas"]["JobOut"];
 
-// The backend's largest page (shared/schemas.py MAX_PAGE_SIZE).
-const PAGE_SIZE = 100;
-
 /** Every run in the project, newest first. */
-export async function listRuns(projectId: number): Promise<Run[]> {
-  const runs: Run[] = [];
-  for (let page = 1; ; page++) {
-    const result = await unwrap(
+export function listRuns(projectId: number): Promise<Run[]> {
+  return fetchAllPages((page, pageSize) =>
+    unwrap(
       api.GET("/api/projects/{project_id}/jobs", {
-        params: { path: { project_id: projectId }, query: { page, page_size: PAGE_SIZE } },
+        params: { path: { project_id: projectId }, query: { page, page_size: pageSize } },
       }),
-    );
-    // A run created between two requests pushes a row from one page onto the next.
-    runs.push(...result.items.filter((item) => !runs.some((run) => run.id === item.id)));
-    if (runs.length >= result.total || result.items.length === 0) return runs;
-  }
+    ),
+  );
 }
 
 /** Queued and running runs, the count on the Runs menu item. */
