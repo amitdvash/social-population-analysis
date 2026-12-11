@@ -1,9 +1,7 @@
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import { Link } from "react-router";
 
-import { EmptyState, PageHeader, SectionCard } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
+import { CardGrid, EmptyState, PageHeader, SectionCard } from "../../../design-system";
 import { formatDate } from "../../../shared/format";
 import { useProject, roleLabel } from "../project";
 
@@ -35,10 +33,10 @@ export function ProjectOverviewPage() {
         }
       />
       <NotAvailableYet title="Summary" what="Dataset and run counts" />
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: tokens.space.md }}>
+      <CardGrid columns="repeat(2, 1fr)">
         <NotAvailableYet title="Recent runs" what="The latest runs" />
         <NotAvailableYet title="Datasets" what="The project's datasets" />
-      </Box>
+      </CardGrid>
     </>
   );
 }

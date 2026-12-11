@@ -1,11 +1,18 @@
 import Box from "@mui/material/Box";
+import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { DataGrid, type DataGridProps } from "@mui/x-data-grid";
+import { useMemo } from "react";
 
 import { tokens } from "../../theme";
 
 const ROW_HEIGHT = 37;
 const PAGE_SIZE = 25;
+// On a phone a flexible column shrinks no further than this; past it the table scrolls
+// sideways inside its card, instead of squeezing the column or widening the page. Desktop
+// keeps DataGrid's own minimum, so its layout stays as drawn.
+const PHONE_FLEX_COLUMN_MIN_WIDTH = 160;
 
 export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId" | "onRowClick"> & {
   /** For a short summary table, e.g. on an overview: no page footer. */
@@ -26,10 +33,24 @@ export function DataTable({
   hideFooter,
   rowHeight = ROW_HEIGHT,
 }: DataTableProps) {
+  const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
+  // Memoised: DataGrid rebuilds its column state whenever it gets a new array.
+  const shownColumns = useMemo(
+    () =>
+      isPhone
+        ? columns.map((column) =>
+            column.flex && column.minWidth === undefined
+              ? { ...column, minWidth: PHONE_FLEX_COLUMN_MIN_WIDTH }
+              : column,
+          )
+        : columns,
+    [columns, isPhone],
+  );
+
   return (
     <DataGrid
       rows={rows}
-      columns={columns}
+      columns={shownColumns}
       getRowId={getRowId}
       onRowClick={onRowClick}
       hideFooter={hideFooter}
@@ -60,6 +81,8 @@ export function DataTable({
           color: "text.secondary",
         },
         "& .MuiDataGrid-row:hover": { bgcolor: tokens.color.tableHeader },
+        // A button in a cell fits the row; the phone touch-target minimum would clip it.
+        "& .MuiDataGrid-cell .MuiButton-root": { minHeight: "auto" },
         ...(onRowClick && { "& .MuiDataGrid-row": { cursor: "pointer" } }),
         // No ring for a mouse click, but a clear one when the keyboard moves between cells.
         "& .MuiDataGrid-cell:focus, & .MuiDataGrid-columnHeader:focus": { outline: "none" },

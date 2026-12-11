@@ -1,9 +1,10 @@
 import { hexToRgb, ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
-import { expect, test, vi } from "vitest";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { describe, expect, test, vi } from "vitest";
 
+import { mockScreenWidth } from "../../../shared/mockScreenWidth";
 import { theme, tokens } from "../../theme";
 import { AppShell, type NavItem } from "./AppShell";
 
@@ -96,4 +97,91 @@ test("a user who is not an admin sees no Admin link", () => {
   const main = within(screen.getByRole("navigation", { name: "Main" }));
   expect(main.getByRole("link", { name: "Settings" })).toBeTruthy();
   expect(main.queryByRole("link", { name: "Admin" })).toBeNull();
+});
+
+describe("on a phone", () => {
+  test("the menus move behind a menu button; the top bar keeps the project and the user", () => {
+    mockScreenWidth(360);
+    renderAt(
+      "/overview",
+      <AppShell user={ADMIN} projectName="Depression study" navItems={NAV_ITEMS}>
+        Page
+      </AppShell>,
+    );
+
+    expect(screen.getByRole("button", { name: "Open menu" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByText("Project: Depression study")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Omri" })).toBeTruthy();
+  });
+
+  test("the menu button opens a drawer with the project's menu and the global links", async () => {
+    mockScreenWidth(360);
+    renderAt(
+      "/overview",
+      <AppShell user={ADMIN} navItems={NAV_ITEMS}>
+        Page
+      </AppShell>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const project = within(screen.getByRole("navigation", { name: "Project" }));
+    expect(project.getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+    expect(project.getByRole("link", { name: "Runs 2" })).toBeTruthy();
+    const main = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(main.getByRole("link", { name: "Admin" })).toBeTruthy();
+  });
+
+  test("choosing a page in the drawer goes there and closes the drawer", async () => {
+    mockScreenWidth(360);
+    renderAt(
+      "/overview",
+      <AppShell navItems={NAV_ITEMS}>
+        <Routes>
+          <Route path="/overview" element="Overview page" />
+          <Route path="/datasets" element="Datasets page" />
+        </Routes>
+      </AppShell>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    await userEvent.click(screen.getByRole("link", { name: "Datasets" }));
+
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull());
+    expect(screen.getByRole("main").textContent).toBe("Datasets page");
+  });
+
+  test("Escape closes the drawer", async () => {
+    mockScreenWidth(360);
+    renderAt("/overview", <AppShell navItems={NAV_ITEMS}>Page</AppShell>);
+
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    await userEvent.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull());
+  });
+});
+
+test("on a desktop there is no menu button", () => {
+  renderAt("/overview", <AppShell navItems={NAV_ITEMS}>Page</AppShell>);
+
+  expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
+});
+
+test("a drawer left open while the screen grows past md stays closed when it shrinks back", async () => {
+  mockScreenWidth(360);
+  renderAt("/overview", <AppShell navItems={NAV_ITEMS}>Page</AppShell>);
+  await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+  act(() => mockScreenWidth(1440));
+  act(() => mockScreenWidth(360));
+
+  expect(screen.getByRole("button", { name: "Open menu" }).getAttribute("aria-expanded")).toBe(
+    "false",
+  );
+  expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
 });

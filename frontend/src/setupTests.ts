@@ -7,5 +7,7 @@ vi.stubGlobal("fetch", vi.fn());
 
 afterEach(() => {
   cleanup();
+  // Set by mockScreenWidth(); jsdom has none of its own.
+  Reflect.deleteProperty(window, "matchMedia");
   vi.mocked(fetch).mockReset();
 });

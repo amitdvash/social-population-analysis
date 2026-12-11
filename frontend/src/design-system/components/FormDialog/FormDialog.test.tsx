@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
+import { mockScreenWidth } from "../../../shared/mockScreenWidth";
 import { theme } from "../../theme";
 import { FormDialog } from "./FormDialog";
 
@@ -48,4 +49,21 @@ test("Cancel calls onCancel", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+test("on a phone it fills the screen, with its buttons still there", () => {
+  mockScreenWidth(390);
+  renderDialog(vi.fn());
+
+  const dialog = screen.getByRole("dialog", { name: "New project" });
+  expect(dialog.className).toContain("MuiDialog-paperFullScreen");
+  expect(screen.getByRole("button", { name: "Create project" })).toBeTruthy();
+});
+
+test("on a desktop it is a centred box, not full screen", () => {
+  renderDialog(vi.fn());
+
+  expect(screen.getByRole("dialog", { name: "New project" }).className).not.toContain(
+    "MuiDialog-paperFullScreen",
+  );
 });

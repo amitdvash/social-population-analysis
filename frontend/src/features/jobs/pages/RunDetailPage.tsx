@@ -5,6 +5,7 @@ import { useParams } from "react-router";
 
 import {
   Callout,
+  CardGrid,
   KeyValueList,
   PageHeader,
   ProgressBar,
@@ -84,7 +85,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         </Callout>
       )}
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}>
+      <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Progress" value={`${percent}%`} />
         <StatCard
           label="Batches"
@@ -102,7 +103,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
                 : `About ${formatMinutes(left)} left`
           }
         />
-      </Box>
+      </CardGrid>
       <SectionCard title="Progress">
         <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
           <RunStatusBadge status={run.status} />
