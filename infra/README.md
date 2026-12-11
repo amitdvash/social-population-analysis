@@ -9,7 +9,7 @@ All commands below run on the server from the repository root.
 ## Start or update the stack
 
 `docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api`, which refuses to
-start with any public value from `.env.example`. Before running `up -d --build`, the
+start with any public value from `.env.example`. Before the first deploy, the
 server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
@@ -23,13 +23,19 @@ server's `.env` needs:
 
   `\password` prompts for the new password, so it stays out of shell history.
 
-    git pull
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+Then deploy with the script, which runs from any directory:
+
+    ./infra/deploy.sh
+
+It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
+up -d --build`, then `docker image prune -f`, which removes the untagged images each build
+leaves behind (tagged images such as `postgres` and `redis` stay).
 
 The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
-with `docker compose logs api`.
+with `docker compose logs api`. nginx is (re)started only after the `api` healthcheck
+passes; if it never passes, `up -d`, and so `deploy.sh`, ends with an error.
 
 ## Frontend
 
@@ -45,9 +51,55 @@ their content hash and cached for a year; `index.html` is sent with `no-cache`, 
 deploy shows up on the next load. A missing file under `/assets/` is a 404, not the
 page. The page calls `/api` on its own origin, so `VITE_API_URL` stays empty.
 
-The four security headers are in `infra/nginx/security-headers.conf`, mounted into the
-container and included in every place that sets its own `add_header`. Add a new header
-there, not in a location.
+The security headers, including the Content-Security-Policy, are in
+`infra/nginx/security-headers.conf`, mounted into the container and included in every
+place that sets its own `add_header`. Add a new header there, not in a location. The CSP
+allows only the site's own scripts, styles, fonts and API, plus the inline `<style>` tags
+that MUI injects; a new external source (a CDN, an analytics script) must be added to it,
+or the browser blocks it.
+
+nginx gzips the page and its JS, CSS and SVG files, never `/api/` responses: compressing a
+response that holds a secret can leak it through the response size (BREACH).
+
+## Operations
+
+Status of every service (state, health, restarts):
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+
+Logs of one service, following new lines (`api`, `worker-light`, `worker-heavy`, `nginx`,
+`db`, `redis`):
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f --tail=200 <service>
+
+Each container keeps at most 5 log files of 10 MB; older lines are deleted.
+
+Restart one service, for example after changing `.env` (a restart does not reread
+`.env`; `up -d` recreates the container with the new values):
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml restart <service>
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d <service>
+
+Disk: free space on the server, and how much of it Docker's images, containers and
+volumes take:
+
+    df -h
+    docker system df
+
+## Monitoring
+
+A server cannot report its own outage: if it is down, nothing on it runs to send the
+alert. So an external uptime monitor checks the site from outside. Any such service works;
+we use UptimeRobot. Set up two monitors, each checking hourly and alerting the team by
+email:
+
+- `https://social-analysis.cis.bgu.ac.il/api/health`: the site is down. It passes only
+  when nginx and the API both answer.
+- `https://social-analysis.cis.bgu.ac.il/api/health/disk`: the disk is low. It returns
+  503 when the disk that holds `data/` has less than 20 GB free, room for two maximum
+  uploads. Then check `df -h` and `docker system df` (above) and free space.
+
+Both are unauthenticated and return only `{"status": ...}`, never sizes or paths.
 
 ## First admin
 
