@@ -38,6 +38,16 @@ class JobNotResumableError(AppError):
         )
 
 
+class JobNotCancellableError(AppError):
+    """Only a queued or running job can be cancelled."""
+
+    status_code = 409
+    code = "job_not_cancellable"
+
+    def __init__(self) -> None:
+        super().__init__("Only a queued or running job can be cancelled.")
+
+
 class QueueUnavailableError(AppError):
     """Redis could not be reached, so the job was recorded as failed instead of queued."""
 
@@ -52,6 +62,7 @@ class QueueUnavailableError(AppError):
 class JobSupersededError(Exception):
     """This worker may no longer write the job's results; never shown to users.
 
-    Raised before the handler's next batch when the worker's heartbeat matched no row (a
-    newer attempt owns the job) or has not succeeded for STOP_WITHOUT_HEARTBEAT_AFTER.
+    Raised before the handler's next batch when the job was cancelled, when the worker's
+    heartbeat matched no row (a newer attempt owns the job, or it was cancelled), or when no
+    heartbeat succeeded for STOP_WITHOUT_HEARTBEAT_AFTER.
     """

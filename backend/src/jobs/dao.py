@@ -76,6 +76,23 @@ class JobDAO(BaseDAO[Job]):
             .returning(Job)
         )
 
+    def cancel_if_active(self, job_id: int, attempt: int) -> Job | None:
+        """Mark the job cancelled if it is queued or running at this attempt.
+
+        Returns the updated job, or None if it is in any other state or another request
+        moved it first.
+        """
+        return self.session.scalar(
+            update(Job)
+            .where(
+                Job.id == job_id,
+                Job.attempt == attempt,
+                Job.status.in_(ACTIVE_JOB_STATUSES),
+            )
+            .values(status=JobStatus.CANCELLED, finished_at=func.now())
+            .returning(Job)
+        )
+
     def interrupt_stale(self, user_id: int | None = None) -> list[Job]:
         """Mark running jobs with no heartbeat for STALE_AFTER as interrupted and return them.
 
