@@ -49,6 +49,23 @@ The four security headers are in `infra/nginx/security-headers.conf`, mounted in
 container and included in every place that sets its own `add_header`. Add a new header
 there, not in a location.
 
+## Dataset upload and the session check
+
+An upload can be up to 10 GB, and FastAPI checks the session only after it has read the
+whole body. So nginx checks it first: the upload location (and the dataset list on the
+same path) has an `auth_request` to `GET /api/auth/me` with the request's cookie, which
+runs before nginx reads the body. Without a valid session the client gets nginx's 401
+before the body is sent. If the API is down, that check fails and the upload gets a
+500 instead of the usual 502. Over HTTP/2, which browsers use, up to 64 KB of the body
+arrives before the 401; nginx holds it in memory and never writes it to disk. To check it
+on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
+
+    head -c 100M /dev/zero > /tmp/big.bin
+    curl -s --http1.1 -o /dev/null -w '%{http_code} %{size_upload}\n' \
+        -F authors_file=@/tmp/big.bin -F posts_file=@/tmp/big.bin \
+        https://social-analysis.cis.bgu.ac.il/api/projects/1/datasets
+    rm /tmp/big.bin
+
 ## First admin
 
 On a fresh database, create the first admin. The command prompts for the password
