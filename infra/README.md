@@ -101,3 +101,84 @@ To check that renewal works:
 `--dry-run` does not run deploy hooks, so check the reload hook on its own:
 
     sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+## Outbound access
+
+Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
+(emotion and topic model weights) and, later, OpenRouter (#69). The BGU network could
+block them, so the check below shows which hosts a worker container can reach.
+
+Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
+reachable over HTTPS.
+
+| Host | Used for | Result | Time |
+| --- | --- | --- | --- |
+| `registry.ollama.ai` | Ollama model manifests | 200 | 1.1s |
+| `*.r2.cloudflarestorage.com` | Ollama model files (redirect from the registry) | 200 | 0.6s |
+| `huggingface.co` | Hugging Face model config | 200 | 0.3s |
+| `us.aws.cdn.hf.co` | Hugging Face weights (redirect from `huggingface.co`) | 200 | 0.9s |
+| `openrouter.ai` | OpenRouter model list and chat | 200 | 0.3s / 1.0s |
+
+If something gets blocked later, these are the hosts to give BGU IT. The two storage
+hosts are where the files were served from that day; the CDN host names can change.
+
+To repeat the check, run this from the repository root. Without `OPENROUTER_API_KEY` in
+`.env` the chat step is skipped; the output never prints the key.
+
+    OPENROUTER_API_KEY="$(grep '^OPENROUTER_API_KEY=' .env | cut -d= -f2-)" \
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T -e OPENROUTER_API_KEY worker-light python - <<'EOF'
+    import json, os, time, urllib.error, urllib.parse, urllib.request
+
+    KEY = os.environ.get("OPENROUTER_API_KEY", "")
+    print("proxy env:", {k: v for k, v in os.environ.items() if "proxy" in k.lower()} or "none")
+
+    def get(url, headers=None, data=None):
+        req = urllib.request.Request(url, data=data, headers=headers or {})
+        start = time.monotonic()
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                body = r.read()
+                return r.status, body, r.geturl(), time.monotonic() - start
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), url, time.monotonic() - start
+        except Exception as e:
+            return f"FAILED {type(e).__name__}: {e}", b"", url, time.monotonic() - start
+
+    def report(name, status, body, final_url, secs):
+        host = urllib.parse.urlparse(final_url).hostname
+        print(f"{name}: {status}, {len(body)} bytes from {host}, {secs:.1f}s")
+
+    # Ollama registry: manifest, then the smallest file of the model
+    accept = {"Accept": "application/vnd.docker.distribution.manifest.v2+json"}
+    s, b, u, t = get("https://registry.ollama.ai/v2/library/llama3.1/manifests/8b", accept)
+    report("ollama manifest", s, b, u, t)
+    if s == 200:
+        layer = min(json.loads(b)["layers"], key=lambda l: l["size"])
+        report("ollama file", *get(f"https://registry.ollama.ai/v2/library/llama3.1/blobs/{layer['digest']}"))
+
+    # Hugging Face: a small file, and a weights file that goes through the CDN
+    repo = "https://huggingface.co/hf-internal-testing/tiny-random-bert/resolve/main"
+    report("hf config", *get(f"{repo}/config.json"))
+    report("hf weights", *get(f"{repo}/pytorch_model.bin"))
+
+    # OpenRouter: models list, then a tiny chat completion on a free model
+    s, b, u, t = get("https://openrouter.ai/api/v1/models")
+    report("openrouter models", s, b, u, t)
+    if not KEY:
+        print("openrouter chat: skipped, OPENROUTER_API_KEY is not set")
+    elif s == 200:
+        free = [m["id"] for m in json.loads(b)["data"] if m["id"].endswith(":free")][:5]
+        for model in free:
+            body = json.dumps({"model": model, "max_tokens": 5,
+                               "messages": [{"role": "user", "content": "Say OK"}]}).encode()
+            s2, b2, u2, t2 = get("https://openrouter.ai/api/v1/chat/completions",
+                                 {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"}, body)
+            report(f"openrouter chat ({model})", s2, b2, u2, t2)
+            if s2 == 200:
+                break
+            print("   ", b2[:200].decode(errors="replace"))
+    EOF
+
+`OPENROUTER_API_KEY` lives only in the server's `.env`. The account is a free one with no
+credit, so only `:free` models work. In the account settings, prompt logging and training
+on inputs stay off.
