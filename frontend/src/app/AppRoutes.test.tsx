@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -338,7 +338,8 @@ test("Log out forgets everything loaded for the user, so the next one never sees
     </ThemeProvider>,
   );
   expect(await heading()).toBe("Projects");
-  expect(queryClient.getQueryData(["projects"])).toBeDefined();
+  // The heading renders before the projects request has resolved.
+  await waitFor(() => expect(queryClient.getQueryData(["projects"])).toBeDefined());
 
   await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
   await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
