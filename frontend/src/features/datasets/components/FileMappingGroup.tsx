@@ -49,7 +49,7 @@ export function FileMappingGroup<Key extends string>({
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: `repeat(2, ${FIELD_WIDTH}px)`,
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", md: `repeat(2, ${FIELD_WIDTH}px)` },
           columnGap: tokens.space.lg,
           rowGap: tokens.space.md,
         }}

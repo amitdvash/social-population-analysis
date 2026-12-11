@@ -150,7 +150,13 @@ export function SettingsPage() {
         ))}
       </Tabs>
       <Box
-        sx={{ width: CARD_WIDTH, display: "flex", flexDirection: "column", gap: tokens.space.lg }}
+        sx={{
+          width: CARD_WIDTH,
+          maxWidth: "100%",
+          display: "flex",
+          flexDirection: "column",
+          gap: tokens.space.lg,
+        }}
       >
         {tab === "Profile" && <ProfileTab />}
         {tab === "Password" && (

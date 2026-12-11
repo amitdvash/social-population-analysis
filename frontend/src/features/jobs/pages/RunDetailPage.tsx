@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 
 import {
+  CardGrid,
   DataTable,
   KeyValueList,
   PageHeader,
@@ -69,9 +70,7 @@ export function RunDetailPage() {
                 )
               }
             />
-            <Box
-              sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: tokens.space.md }}
-            >
+            <CardGrid columns="repeat(4, 1fr)">
               <StatCard
                 label="Progress"
                 value={`${run.percent}%`}
@@ -92,7 +91,7 @@ export function RunDetailPage() {
                 }
               />
               <StatCard label="LLM cost" value={run.llm_cost} caption={run.llm_cost_note} />
-            </Box>
+            </CardGrid>
             <SectionCard title="Progress">
               <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
                 <StatusBadge status={run.status} />
@@ -112,9 +111,7 @@ export function RunDetailPage() {
                 last finished batch, so no LLM call is paid for twice.
               </Typography>
             </SectionCard>
-            <Box
-              sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: tokens.space.md }}
-            >
+            <CardGrid columns="repeat(2, 1fr)">
               <SectionCard
                 title="Parameters"
                 description="Saved with the run so the scores can be reproduced."
@@ -129,7 +126,7 @@ export function RunDetailPage() {
                   hideFooter
                 />
               </SectionCard>
-            </Box>
+            </CardGrid>
             <CancelRunDialog
               runName={isCancelling ? run.name : null}
               onConfirm={async () => {
