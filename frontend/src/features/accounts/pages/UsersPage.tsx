@@ -47,15 +47,23 @@ const ROLE_OPTIONS = [
 
 const EMAIL_TAKEN_MESSAGE = "Another user already has this email. Use a different one.";
 
-// Only the codes whose server wording is already plain; anything else gets the general text.
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === "last_active_admin") {
-      return "The platform needs at least one active admin. Make another user an admin first.";
-    }
-    if (error.code === "invalid_field" || error.code === "invalid_password") return error.message;
+const GENERAL_ERROR = "Something went wrong. Check your connection and try again.";
+
+type FieldErrors = { email?: string; full_name?: string };
+
+// A broken field rule is a 422 `validation_error` whose `details` name each field.
+function fieldErrorsOf(error: ApiError): { fields: FieldErrors; other: string[] } {
+  const fields: FieldErrors = {};
+  const other: string[] = [];
+  const details = Array.isArray(error.details) ? error.details : [];
+  for (const detail of details as { field?: string; message?: string }[]) {
+    // Pydantic prefixes the message of a failed field rule.
+    const message = (detail.message ?? "").replace(/^Value error, /, "");
+    if (!message) continue;
+    if (detail.field === "email" || detail.field === "full_name") fields[detail.field] = message;
+    else other.push(message);
   }
-  return "Something went wrong. Check your connection and try again.";
+  return { fields, other };
 }
 
 type TemporaryPassword = { userName: string; password: string };
@@ -71,7 +79,7 @@ export function UsersPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("user");
-  const [emailTaken, setEmailTaken] = useState(false);
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [dialogError, setDialogError] = useState("");
   const [rowError, setRowError] = useState("");
   const [temporary, setTemporary] = useState<TemporaryPassword | null>(null);
@@ -94,16 +102,14 @@ export function UsersPage() {
   const emailError =
     email !== "" && !EMAIL_PATTERN.test(email.trim())
       ? "Enter an email address."
-      : emailTaken
-        ? EMAIL_TAKEN_MESSAGE
-        : undefined;
+      : serverErrors.email;
 
   function openForm(user: UserAccount | "new") {
     setFormFor(user);
     setFullName(user === "new" ? "" : user.full_name);
     setEmail(user === "new" ? "" : user.email);
     setRole(user === "new" ? "user" : user.role);
-    setEmailTaken(false);
+    setServerErrors({});
     setDialogError("");
   }
 
@@ -118,6 +124,18 @@ export function UsersPage() {
     setDialogError("");
   }
 
+  function showSaveError(error: unknown) {
+    if (error instanceof ApiError && error.code === "email_taken") {
+      setServerErrors({ email: EMAIL_TAKEN_MESSAGE });
+    } else if (error instanceof ApiError && error.code === "validation_error") {
+      const { fields, other } = fieldErrorsOf(error);
+      setServerErrors(fields);
+      setDialogError(other.join(" "));
+    } else {
+      setDialogError(GENERAL_ERROR);
+    }
+  }
+
   async function save() {
     try {
       if (editing) {
@@ -128,8 +146,7 @@ export function UsersPage() {
         setTemporary({ userName: created.full_name, password });
       }
     } catch (error) {
-      if (error instanceof ApiError && error.code === "email_taken") setEmailTaken(true);
-      else setDialogError(errorMessage(error));
+      showSaveError(error);
       return;
     }
     closeForm();
@@ -140,8 +157,8 @@ export function UsersPage() {
     if (!deactivating) return;
     try {
       await updateUser(deactivating.id, { is_active: false });
-    } catch (error) {
-      setDialogError(errorMessage(error));
+    } catch {
+      setDialogError(GENERAL_ERROR);
       return;
     }
     closeConfirm();
@@ -153,8 +170,8 @@ export function UsersPage() {
     const password = generateTemporaryPassword();
     try {
       await resetPassword(resetting.id, password);
-    } catch (error) {
-      setDialogError(errorMessage(error));
+    } catch {
+      setDialogError(GENERAL_ERROR);
       return;
     }
     setTemporary({ userName: resetting.full_name, password });
@@ -165,8 +182,8 @@ export function UsersPage() {
     setRowError("");
     try {
       await updateUser(user.id, { is_active: true });
-    } catch (error) {
-      setRowError(`${user.full_name} wasn't reactivated. ${errorMessage(error)}`);
+    } catch {
+      setRowError(`${user.full_name} wasn't reactivated. ${GENERAL_ERROR}`);
       return;
     }
     await reloadAfterChange();
@@ -223,16 +240,17 @@ export function UsersPage() {
             <Button variant="text" onClick={() => openForm(row)}>
               Edit
             </Button>
-            {row.is_active && (
-              <Button variant="text" onClick={() => setResetting(row)}>
-                Reset password
-              </Button>
-            )}
-            {/* Hidden on your own row, so an admin can't lock themselves out. */}
+            {/* Not on your own row: deactivating yourself locks you out, and a reset logs you out.
+                You change your own password in Settings. */}
             {row.is_active && row.id !== currentUser.id && (
-              <Button variant="text" onClick={() => setDeactivating(row)}>
-                Deactivate
-              </Button>
+              <>
+                <Button variant="text" onClick={() => setResetting(row)}>
+                  Reset password
+                </Button>
+                <Button variant="text" onClick={() => setDeactivating(row)}>
+                  Deactivate
+                </Button>
+              </>
             )}
             {!row.is_active && (
               <Button variant="text" onClick={() => reactivate(row)}>
@@ -285,8 +303,12 @@ export function UsersPage() {
           label="Full name"
           placeholder="e.g. Dana Levi"
           maxLength={100}
+          error={serverErrors.full_name}
           value={fullName}
-          onChange={setFullName}
+          onChange={(value) => {
+            setFullName(value);
+            setServerErrors((errors) => ({ ...errors, full_name: undefined }));
+          }}
         />
         <TextInputField
           label="Email"
@@ -297,7 +319,7 @@ export function UsersPage() {
           value={email}
           onChange={(value) => {
             setEmail(value);
-            setEmailTaken(false);
+            setServerErrors((errors) => ({ ...errors, email: undefined }));
           }}
         />
         <SelectField
@@ -305,7 +327,7 @@ export function UsersPage() {
           helperText={
             isEditingMyself
               ? "You can't change your own role. Ask another admin."
-              : "Admins can manage users and see every project."
+              : "Admins can create users and see every project."
           }
           disabled={isEditingMyself}
           value={role}

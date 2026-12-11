@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import type { UserAccount } from "../api";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type UserAccount } from "../api";
 import { useSession } from "../session";
 import { SessionProvider } from "../SessionProvider";
 import { UsersPage } from "./UsersPage";
@@ -145,7 +145,9 @@ test("Create user sends a generated temporary password and shows it once", async
     full_name: "Tamar Tsur",
     role: "user",
   });
-  expect(sent.temporary_password).toMatch(/^[A-Za-z0-9]{14,}$/);
+  expect(sent.temporary_password).toMatch(/^[A-Za-z0-9]+$/);
+  expect(sent.temporary_password.length).toBeGreaterThanOrEqual(PASSWORD_MIN_LENGTH);
+  expect(sent.temporary_password.length).toBeLessThanOrEqual(PASSWORD_MAX_LENGTH);
   expect(within(shown).getByText(sent.temporary_password)).toBeTruthy();
   expect(within(shown).getByText(/Send this password to Tamar Tsur/)).toBeTruthy();
 });
@@ -160,13 +162,25 @@ test("an email that already has an account is flagged on the email field", async
   expect(screen.queryByRole("dialog", { name: "Temporary password" })).toBeNull();
 });
 
-test("a rejected field shows the server's message in the dialog", async () => {
-  renderPage({ "POST /api/admin/users": apiError(400, "invalid_field") });
+test("a field the server rejects shows its message, without the prefix, on that field", async () => {
+  renderPage({
+    "POST /api/admin/users": {
+      status: 422,
+      body: {
+        code: "validation_error",
+        message: "Invalid request.",
+        details: [
+          { location: "body", field: "email", message: "Value error, Invalid email: no domain." },
+        ],
+      },
+    },
+  });
   await rowOf("Dana Levi");
 
-  const dialog = await fillCreateForm("Tamar Tsur", "tamar.t@example.com");
+  const dialog = await fillCreateForm("Tamar Tsur", "tamar@x.y");
 
-  expect(await within(dialog).findByText("Server wording.")).toBeTruthy();
+  expect(await within(dialog).findByText("Invalid email: no domain.")).toBeTruthy();
+  expect(within(dialog).getByLabelText("Email").getAttribute("aria-invalid")).toBe("true");
 });
 
 test("any other create error shows a general message in the dialog", async () => {
@@ -213,23 +227,12 @@ test("Edit flags a taken email on the email field", async () => {
   expect(await within(dialog).findByText(/Another user already has this email/)).toBeTruthy();
 });
 
-test("Edit explains the last active admin error", async () => {
-  renderPage({ "PATCH /api/admin/users/4": apiError(400, "last_active_admin") });
-
-  await userEvent.click(within(await rowOf("Dana Levi")).getByRole("button", { name: "Edit" }));
-  const dialog = await screen.findByRole("dialog", { name: "Edit user" });
-  await userEvent.click(within(dialog).getByRole("combobox", { name: /Role/ }));
-  await userEvent.click(await screen.findByRole("option", { name: "Admin" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
-
-  expect(await within(dialog).findByText(/at least one active admin/)).toBeTruthy();
-});
-
-test("you can't change your own role or deactivate yourself", async () => {
+test("your own row has no Deactivate or Reset password, and your own role is locked", async () => {
   renderPage();
 
   const myRow = await rowOf("Amit Dvash");
   expect(within(myRow).queryByRole("button", { name: "Deactivate" })).toBeNull();
+  expect(within(myRow).queryByRole("button", { name: "Reset password" })).toBeNull();
   expect(within(await rowOf("Dana Levi")).getByRole("button", { name: "Deactivate" })).toBeTruthy();
 
   await userEvent.click(within(myRow).getByRole("button", { name: "Edit" }));
@@ -254,18 +257,6 @@ test("Deactivate asks first, then sends is_active false", async () => {
   await waitFor(async () =>
     expect(await bodyOf(requests, "PATCH", "/api/admin/users/4")).toEqual({ is_active: false }),
   );
-});
-
-test("a refused deactivation shows its reason in the dialog", async () => {
-  renderPage({ "PATCH /api/admin/users/4": apiError(400, "last_active_admin") });
-
-  await userEvent.click(
-    within(await rowOf("Dana Levi")).getByRole("button", { name: "Deactivate" }),
-  );
-  const dialog = screen.getByRole("dialog", { name: "Deactivate Dana Levi?" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Deactivate" }));
-
-  expect(await within(dialog).findByText(/at least one active admin/)).toBeTruthy();
 });
 
 test("Reset password asks first, then shows the new temporary password once", async () => {
