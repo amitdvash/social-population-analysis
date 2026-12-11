@@ -72,6 +72,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Users */
+    get: operations["list_users_api_admin_users_get"];
+    put?: never;
+    /** Create User */
+    post: operations["create_user_api_admin_users_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/users/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update User */
+    patch: operations["update_user_api_admin_users__user_id__patch"];
+    trace?: never;
+  };
+  "/api/admin/users/{user_id}/reset-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset Password */
+    post: operations["reset_password_api_admin_users__user_id__reset_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects": {
     parameters: {
       query?: never;
@@ -279,6 +331,16 @@ export interface components {
       authors: components["schemas"]["AuthorColumnMapping"];
       posts: components["schemas"]["PostColumnMapping"];
     };
+    /** CreateUserIn */
+    CreateUserIn: {
+      /** Email */
+      email: string;
+      /** Full Name */
+      full_name: string;
+      role: components["schemas"]["Role"];
+      /** Temporary Password */
+      temporary_password: string;
+    };
     /**
      * DatasetOut
      * @description A dataset as the API returns it; the column mapping and storage path stay internal.
@@ -454,6 +516,17 @@ export interface components {
       /** Page Size */
       page_size: number;
     };
+    /** Page[UserOut] */
+    Page_UserOut_: {
+      /** Items */
+      items: components["schemas"]["UserOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
     /**
      * PostColumnMapping
      * @description Maps the uploaded posts file's columns to the canonical post fields.
@@ -523,12 +596,54 @@ export interface components {
       | "duplicate_id"
       | "missing_post_id"
       | "missing_author_id";
+    /** ResetPasswordIn */
+    ResetPasswordIn: {
+      /** Temporary Password */
+      temporary_password: string;
+    };
     /**
      * Role
      * @description Platform role: an admin sees and manages everything.
      * @enum {string}
      */
     Role: "admin" | "user";
+    /**
+     * UpdateUserIn
+     * @description Only the fields to change; a missing or null field stays as it is.
+     */
+    UpdateUserIn: {
+      /** Email */
+      email?: string | null;
+      /** Full Name */
+      full_name?: string | null;
+      role?: components["schemas"]["Role"] | null;
+      /** Is Active */
+      is_active?: boolean | null;
+    };
+    /**
+     * UserOut
+     * @description A user as the admin sees them.
+     */
+    UserOut: {
+      /** Id */
+      id: number;
+      /** Email */
+      email: string;
+      /** Full Name */
+      full_name: string;
+      role: components["schemas"]["Role"];
+      /** Is Active */
+      is_active: boolean;
+      /** Must Change Password */
+      must_change_password: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Last Login At */
+      last_login_at: string | null;
+    };
   };
   responses: never;
   parameters: never;
@@ -641,6 +756,148 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ChangePasswordIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_users_api_admin_users_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        include_inactive?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_UserOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  create_user_api_admin_users_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateUserIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_user_api_admin_users__user_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reset_password_api_admin_users__user_id__reset_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetPasswordIn"];
       };
     };
     responses: {
