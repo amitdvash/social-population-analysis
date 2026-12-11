@@ -48,7 +48,13 @@ export function ScoreDistributionChart({ populations, bands }: ScoreDistribution
         <Box
           role="list"
           aria-label="Share of authors per band"
-          sx={{ flex: 1, display: "flex", justifyContent: "space-around" }}
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            display: "flex",
+            justifyContent: "space-around",
+            gap: { xs: tokens.space.sm, md: 0 },
+          }}
         >
           {bands.map((band) => (
             <Box
@@ -57,11 +63,20 @@ export function ScoreDistributionChart({ populations, bands }: ScoreDistribution
               aria-label={`${band.band}: ${band.shares
                 .map((share, index) => `${populations[index]} ${share}%`)
                 .join(", ")}`}
-              sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 0.75 }}
+              // On a phone the bands share the width and the bars shrink, so the chart fits.
+              sx={{
+                flex: { xs: 1, md: "none" },
+                minWidth: 0,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 0.75,
+              }}
             >
               <Box
                 sx={{
                   height: PLOT_HEIGHT,
+                  alignSelf: { xs: "stretch", md: "auto" },
                   display: "flex",
                   alignItems: "flex-end",
                   gap: tokens.space.xs,
@@ -73,7 +88,8 @@ export function ScoreDistributionChart({ populations, bands }: ScoreDistribution
                   <Box
                     key={populations[index]}
                     sx={{
-                      width: BAR_WIDTH,
+                      width: { md: BAR_WIDTH },
+                      flex: { xs: 1, md: "none" },
                       height: `${(share / top) * 100}%`,
                       bgcolor: POPULATION_COLORS[index],
                       borderRadius: "2px 2px 0 0",
@@ -81,7 +97,7 @@ export function ScoreDistributionChart({ populations, bands }: ScoreDistribution
                   />
                 ))}
               </Box>
-              <Typography variant="small" sx={{ color: "text.secondary" }}>
+              <Typography variant="small" sx={{ color: "text.secondary", textAlign: "center" }}>
                 {band.band}
               </Typography>
             </Box>

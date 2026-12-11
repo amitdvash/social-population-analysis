@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import {
+  CardGrid,
   DataTable,
   EmptyState,
   PageHeader,
@@ -62,7 +63,7 @@ function Results({ results }: { results: TopicResults }) {
   const inTopics = (results.posts_in_topics / results.posts_total) * 100;
   return (
     <>
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}>
+      <CardGrid columns="repeat(3, 1fr)">
         <StatCard
           label="Topics found"
           value={results.topics_found}
@@ -74,8 +75,8 @@ function Results({ results }: { results: TopicResults }) {
           caption={`${inTopics.toFixed(1)}% · the rest are outliers`}
         />
         <StatCard label="Model" value={results.model} caption={results.model_note} />
-      </Box>
-      <Box sx={{ display: "grid", gridTemplateColumns: "2fr 3fr", gap: tokens.space.md }}>
+      </CardGrid>
+      <CardGrid columns="2fr 3fr">
         <SectionCard
           title="Topic map"
           description="Each circle is a topic. Size is the number of posts; close circles are similar topics."
@@ -95,7 +96,7 @@ function Results({ results }: { results: TopicResults }) {
             Bold marks the population that writes more about the topic.
           </Typography>
         </SectionCard>
-      </Box>
+      </CardGrid>
     </>
   );
 }
@@ -138,8 +139,8 @@ export function TopicsPage() {
             />
           ) : (
             <>
-              <Box sx={{ display: "flex", gap: tokens.space.md }}>
-                <Box sx={{ width: FILTER_WIDTH }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.md }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Dataset"
                     value={String(dataset.id)}
@@ -150,7 +151,7 @@ export function TopicsPage() {
                     }))}
                   />
                 </Box>
-                <Box sx={{ width: FILTER_WIDTH }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Compare"
                     value={dataset.comparisons[0] ?? "all"}

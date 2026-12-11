@@ -36,3 +36,5 @@ export { ProgressBar } from "./components/ProgressBar/ProgressBar";
 export type { ProgressBarProps } from "./components/ProgressBar/ProgressBar";
 export { ChartLegend } from "./components/ChartLegend/ChartLegend";
 export type { ChartLegendProps, ChartSeries } from "./components/ChartLegend/ChartLegend";
+export { CardGrid } from "./components/CardGrid/CardGrid";
+export type { CardGridProps } from "./components/CardGrid/CardGrid";
