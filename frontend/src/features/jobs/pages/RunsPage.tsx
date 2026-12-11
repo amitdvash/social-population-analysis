@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -25,6 +25,26 @@ import { useResumeRun } from "../useResumeRun";
 // Fits the progress bar and the Resume button.
 const ROW_HEIGHT = 53;
 
+/**
+ * The dialog follows the run as the list refreshes: its wording tracks the run's status, and
+ * it closes once the run is no longer queued or running, since there is nothing left to cancel.
+ */
+function CancelDialogForRun({
+  run,
+  onConfirm,
+  onClose,
+}: {
+  run: Run | undefined;
+  onConfirm: (run: Run) => Promise<void>;
+  onClose: () => void;
+}) {
+  const cancellable = run && isActive(run) ? run : null;
+  useEffect(() => {
+    if (run && !cancellable) onClose();
+  }, [run, cancellable, onClose]);
+  return <CancelRunDialog run={cancellable} onConfirm={onConfirm} onClose={onClose} />;
+}
+
 /** Every run in the project, with its progress; resume a failed or interrupted one, cancel a queued or running one. */
 export function RunsPage() {
   const projectId = useProjectId();
@@ -34,7 +54,7 @@ export function RunsPage() {
   });
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
-  const [runToCancel, setRunToCancel] = useState<Run | null>(null);
+  const [runIdToCancel, setRunIdToCancel] = useState<number | null>(null);
 
   const columns: GridColDef<Run>[] = [
     {
@@ -103,7 +123,7 @@ export function RunsPage() {
               disabled={isCancelling}
               onClick={(event) => {
                 event.stopPropagation();
-                setRunToCancel(row);
+                setRunIdToCancel(row.id);
               }}
             >
               Cancel
@@ -134,16 +154,22 @@ export function RunsPage() {
               description="Runs started from Questionnaires, Emotions or Topics appear here."
             />
           ) : (
-            <DataTable
-              rows={runs}
-              columns={columns}
-              rowHeight={ROW_HEIGHT}
-              onRowClick={({ row }) => navigate(String(row.id))}
-            />
+            <>
+              <DataTable
+                rows={runs}
+                columns={columns}
+                rowHeight={ROW_HEIGHT}
+                onRowClick={({ row }) => navigate(String(row.id))}
+              />
+              <CancelDialogForRun
+                run={runs.find((run) => run.id === runIdToCancel)}
+                onConfirm={cancel}
+                onClose={() => setRunIdToCancel(null)}
+              />
+            </>
           )
         }
       </Loaded>
-      <CancelRunDialog run={runToCancel} onConfirm={cancel} onClose={() => setRunToCancel(null)} />
     </>
   );
 }

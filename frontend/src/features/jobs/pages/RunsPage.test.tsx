@@ -340,6 +340,53 @@ test("when Cancel is refused, shows the backend's message", async () => {
   expect(await screen.findByText("Only a queued or running job can be cancelled.")).toBeTruthy();
 });
 
+test("the open dialog follows the run: queued wording becomes running wording when it starts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let runs: Run[] = [{ ...waiting, id: 14 }];
+  renderPage({ "GET /api/projects/1/jobs": () => runsPage(runs) });
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  expect(within(await dialog()).getByText(/will never start/)).toBeTruthy();
+
+  runs = [running];
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+
+  const asking = await dialog();
+  expect(within(asking).getByText(/stops after the batch it is working on/)).toBeTruthy();
+  expect(within(asking).queryByText(/will never start/)).toBeNull();
+});
+
+test("the dialog closes when the run finishes while it is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let runs: Run[] = [running];
+  renderPage({ "GET /api/projects/1/jobs": () => runsPage(runs) });
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  await dialog();
+
+  runs = [{ ...running, status: "succeeded", progress: { done: 40, total: 40 } }];
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("when Cancel fails without an answer from the API, says to check the connection", async () => {
+  renderPage({
+    "GET /api/projects/1/jobs": runsPage([running]),
+    [cancelEndpoint]: { status: 502, body: "Bad Gateway" },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+  );
+  await userEvent.click(within(await dialog()).getByRole("button", { name: "Cancel run" }));
+
+  expect(
+    await screen.findByText("Something went wrong. Check your connection and try again."),
+  ).toBeTruthy();
+});
+
 test("clicking a run opens its page", async () => {
   renderPage({ "GET /api/projects/1/jobs": runsPage([succeeded]) });
 

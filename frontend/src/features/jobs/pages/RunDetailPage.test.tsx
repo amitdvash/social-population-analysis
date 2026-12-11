@@ -280,6 +280,34 @@ test("when Cancel is refused, shows the backend's message and reloads the run", 
   expect(await screen.findByText("Done")).toBeTruthy();
 });
 
+test("the dialog closes when the run finishes while it is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  let current = run;
+  renderPage({ "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }) });
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  await screen.findByRole("dialog");
+
+  current = { ...run, status: "succeeded", progress: { done: 40, total: 40 } };
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+});
+
+test("when Cancel fails without an answer from the API, says to check the connection", async () => {
+  renderPage({
+    ...answer(run),
+    [cancelEndpoint]: { status: 502, body: "Bad Gateway" },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+  expect(
+    await screen.findByText("Something went wrong. Check your connection and try again."),
+  ).toBeTruthy();
+});
+
 test("a run that doesn't exist shows the error state", async () => {
   renderPage({
     "GET /api/projects/1/jobs/14": {

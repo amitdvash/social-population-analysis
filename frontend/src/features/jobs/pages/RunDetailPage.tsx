@@ -58,6 +58,8 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
+  // A run that finished while the dialog was open closes it, and it must not reopen later.
+  if (isCancelDialogOpen && !isActive(run)) setIsCancelDialogOpen(false);
   const now = useNow(REFRESH_MS, isActive(run));
   const title = runTitle(run);
   const duration = runningFor(run, now);
@@ -145,7 +147,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         <KeyValueList items={parameters} />
       </SectionCard>
       <CancelRunDialog
-        run={isCancelDialogOpen ? run : null}
+        run={isCancelDialogOpen && isActive(run) ? run : null}
         onConfirm={cancel}
         onClose={() => setIsCancelDialogOpen(false)}
       />
