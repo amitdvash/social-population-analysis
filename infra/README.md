@@ -40,8 +40,21 @@ leaves behind (tagged images such as `postgres` and `redis` stay).
 The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
-with `docker compose logs api`. nginx is (re)started only after the `api` healthcheck
-passes; if it never passes, `up -d`, and so `deploy.sh`, ends with an error.
+with `docker compose logs api`.
+
+nginx is (re)started only after the `api` healthcheck passes. A deploy that changes the
+frontend removes the old nginx container first, so if the `api` never becomes healthy (a
+failed migration, or one longer than about 3.5 minutes), the new nginx is never started
+and the whole site is down: no 502 page, no redirect from port 80. `deploy.sh` ends with
+an error and the uptime monitor alerts. nginx stays down even after the `api` recovers.
+To recover, read the reason, fix it and deploy again:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs api
+    ./infra/deploy.sh
+
+To bring the page back meanwhile, start nginx without waiting for the `api`:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
 
 ## Frontend
 
