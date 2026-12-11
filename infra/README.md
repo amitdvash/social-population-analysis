@@ -35,7 +35,9 @@ Then deploy with the script, which runs from any directory:
 
 It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
 up -d --build`, then `docker image prune -f`, which removes the untagged images each build
-leaves behind (tagged images such as `postgres` and `redis` stay).
+leaves behind (tagged images such as `postgres` and `redis` stay), and
+`docker builder prune -f --filter until=168h`, which removes build cache older than a
+week.
 
 The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
