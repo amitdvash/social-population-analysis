@@ -23,6 +23,12 @@ server's `.env` needs:
 
   `\password` prompts for the new password, so it stays out of shell history.
 
+Once, before the first deploy that sets `DATA_DIR` (#40): containers created before it
+kept uploaded datasets and results in their own `/data`, which is lost when the container
+is recreated. Copy it to the host's `data/` folder first:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml cp api:/data/. ./data/
+
 Then deploy with the script, which runs from any directory:
 
     ./infra/deploy.sh
