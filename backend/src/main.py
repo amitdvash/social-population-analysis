@@ -1,15 +1,29 @@
-from fastapi import FastAPI
+import shutil
+
+from fastapi import FastAPI, status
 
 from src.accounts.router import admin_router as admin_users_router
 from src.accounts.router import router as auth_router
+from src.config import settings
 from src.datasets.router import router as datasets_router
 from src.error_handlers import register_error_handlers
+from src.exceptions import AppError
 from src.jobs.router import router as jobs_router
 from src.logging_setup import configure_logging
 from src.projects.router import router as projects_router
 from src.shared.schemas import ErrorResponse
 
 configure_logging()
+
+# Room for two maximum uploads of 10 GB each (docs/adr/dataset-upload.md).
+MIN_FREE_DISK_BYTES = 20 * 1024**3
+
+
+class DiskLowError(AppError):
+    """Free space on the data disk is below MIN_FREE_DISK_BYTES."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "disk_low"
 
 
 def create_app() -> FastAPI:
@@ -29,6 +43,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    # For the external uptime monitor (infra/README.md). Unauthenticated, so the
+    # response never carries sizes or paths.
+    @app.get(
+        "/api/health/disk",
+        responses={503: {"model": ErrorResponse, "description": "Free disk space is low"}},
+    )
+    def disk_health() -> dict[str, str]:
+        if shutil.disk_usage(settings.data_dir).free < MIN_FREE_DISK_BYTES:
+            raise DiskLowError("Free disk space is low.")
         return {"status": "ok"}
 
     return app

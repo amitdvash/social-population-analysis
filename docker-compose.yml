@@ -6,6 +6,9 @@ x-backend: &backend
   # Inside the compose network Postgres and Redis are services on their container ports;
   # the .env values point at the ports published on the host for running outside Docker.
   environment: &backend-environment
+    # The default (<repo root>/data) resolves to /data in the image, outside the mount
+    # below, so data would stay in each container and be lost when it is recreated.
+    DATA_DIR: /app/data
     POSTGRES_HOST: db
     POSTGRES_PORT: "5432"
     REDIS_HOST: redis

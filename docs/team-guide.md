@@ -626,7 +626,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
 
 השרתים של GitHub נמצאים מחוץ לרשת האוניברסיטה ולא יכולים להתחבר לשרת שלנו. לכן ה־CI בונה ובודק, אבל לא פורס ישירות.
 
-- **בהתחלה: סקריפט פריסה ידני.** מתחברים ב־VPN, ומריצים על השרת `git pull` ואחריו `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. הסקריפט יושב ב־`infra/`.
+- **בהתחלה: סקריפט פריסה ידני.** מתחברים ב־VPN, ומריצים על השרת את `infra/deploy.sh`: הוא מריץ `git pull`, אחריו `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`, ובסוף מוחק אימג'ים ישנים שהבנייה השאירה (`docker image prune -f`). ניטור הזמינות והדיסק מתואר ב־`infra/README.md`.
 - **בהמשך, אם יאושר: runner על השרת** (self-hosted runner). תוכנה קטנה של GitHub שמותקנת על השרת ופונה החוצה ל־GitHub כדי למשוך עבודות, כך שלא צריך חיבור נכנס. ככה כל מיזוג ל־main נפרס אוטומטית. דורש אישור של אנשי השרת וגישה מהשרת החוצה לאינטרנט.
 
 ### הגדרת "גמור"
