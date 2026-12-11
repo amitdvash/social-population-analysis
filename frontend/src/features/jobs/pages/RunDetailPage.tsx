@@ -1,40 +1,38 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import type { GridColDef } from "@mui/x-data-grid";
-import { useState } from "react";
 import { useParams } from "react-router";
 
 import {
-  DataTable,
+  Callout,
   KeyValueList,
   PageHeader,
   ProgressBar,
   SectionCard,
   StatCard,
-  StatusBadge,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { formatCount, formatStarted } from "../../../shared/format";
+import { formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
+import { useLoad } from "../../../shared/useLoad";
+import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
-import { cancelRun, getRun, type RunDetails } from "../api";
-import { CancelRunDialog } from "../components/CancelRunDialog";
-
-type LogEntry = RunDetails["log"][number];
-
-const logColumns: GridColDef<LogEntry>[] = [
-  { field: "time", headerName: "Time", width: 86 },
-  { field: "event", headerName: "Event", flex: 1 },
-];
-
-/** "1 h 48 min", "25 min". */
-function formatMinutes(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return hours === 0 ? `${rest} min` : `${hours} h ${rest} min`;
-}
+import { getRun, type Run } from "../api";
+import { RunStatusBadge } from "../components/RunStatusBadge";
+import {
+  canResume,
+  describeProgress,
+  formatMinutes,
+  formatParam,
+  humanize,
+  isActive,
+  percentDone,
+  REFRESH_MS,
+  runningFor,
+  runTitle,
+  timeLeft,
+} from "../run";
+import { useResumeRun } from "../useResumeRun";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -42,106 +40,99 @@ function describeStart(iso: string): string {
   return `started ${started === "Yesterday" ? "yesterday" : started}`;
 }
 
-/** One run: progress, the parameters it was started with, and its log. */
+function describeStartAndRequester(run: Run): string {
+  const by = `by ${run.requested_by.full_name}`;
+  return run.started_at === null
+    ? `Waiting to start · requested ${by}`
+    : `${describeStart(run.started_at)} ${by}`;
+}
+
+// An interrupted run has no error from the job itself: its worker stopped.
+const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
+
+function RunBody({ run, projectId }: { run: Run; projectId: number }) {
+  const { resume, error: resumeError } = useResumeRun(projectId);
+  const now = useNow(REFRESH_MS, isActive(run));
+  const title = runTitle(run);
+  const duration = runningFor(run, now);
+  const left = timeLeft(run, now);
+  const percent = percentDone(run);
+  const { done, total } = run.progress;
+  const stopped = run.status === "failed" || run.status === "interrupted";
+  const parameters = Object.entries(run.params).map(([key, value]) => ({
+    label: humanize(key),
+    value: formatParam(value),
+  }));
+
+  return (
+    <>
+      <PageHeader
+        breadcrumbs={[{ label: "Runs", to: `/projects/${projectId}/runs` }, { label: title }]}
+        title={title}
+        description={describeStartAndRequester(run)}
+        action={
+          canResume(run) && (
+            <Button variant="outlined" onClick={() => void resume(run)}>
+              Resume run
+            </Button>
+          )
+        }
+      />
+      {stopped && (
+        <Callout tone="warning">
+          {run.error?.message ?? INTERRUPTED_MESSAGE} Resume continues from the last finished batch.
+        </Callout>
+      )}
+      {resumeError && <Callout tone="warning">{resumeError}</Callout>}
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}>
+        <StatCard label="Progress" value={`${percent}%`} />
+        <StatCard
+          label="Batches"
+          value={total === null ? String(done) : `${done} / ${total}`}
+          caption={total === null ? "The total is not known yet" : undefined}
+        />
+        <StatCard
+          label="Running for"
+          value={duration === null ? "Not started" : formatMinutes(duration)}
+          caption={left === null ? undefined : `About ${formatMinutes(left)} left`}
+        />
+      </Box>
+      <SectionCard title="Progress">
+        <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
+          <RunStatusBadge status={run.status} />
+          {run.status === "running" && (
+            <Typography variant="body" component="span">
+              Batch {done + 1} is running
+            </Typography>
+          )}
+        </Box>
+        <ProgressBar value={percent} label="Batches finished" detail={describeProgress(run)} />
+        <Typography variant="small" sx={{ color: "text.secondary" }}>
+          Each batch is saved when it finishes. If the run stops, Resume continues from the last
+          finished batch, so no finished work is repeated.
+        </Typography>
+      </SectionCard>
+      <SectionCard
+        title="Parameters"
+        description="Saved with the run so the scores can be reproduced. Scores are research estimates, never a diagnosis."
+      >
+        <KeyValueList items={parameters} />
+      </SectionCard>
+    </>
+  );
+}
+
+/** One run: progress and the parameters it was started with; refreshes while it is active. */
 export function RunDetailPage() {
   const projectId = useProjectId();
   const runId = Number(useParams().runId);
-  const { load, retry } = useLoad(["run", projectId, runId], () => getRun(projectId, runId));
-  const reloadAfterChange = useReloadAfterChange();
-  const [isCancelling, setIsCancelling] = useState(false);
+  const { load, retry } = useLoad(["run", projectId, runId], () => getRun(projectId, runId), {
+    refreshAfter: (run) => (isActive(run) ? REFRESH_MS : false),
+  });
 
   return (
     <Loaded load={load} onRetry={retry} errorMessage="The run didn't load.">
-      {(run) => {
-        const title = `${run.name} · run #${run.id}`;
-        const isActive = run.status === "running" || run.status === "queued";
-        return (
-          <>
-            <PageHeader
-              breadcrumbs={[{ label: "Runs", to: `/projects/${projectId}/runs` }, { label: title }]}
-              title={title}
-              description={`${run.dataset_name} · ${describeStart(run.started_at)} by ${run.started_by}`}
-              action={
-                isActive && (
-                  <Button variant="outlined" onClick={() => setIsCancelling(true)}>
-                    Cancel run
-                  </Button>
-                )
-              }
-            />
-            <Box
-              sx={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: tokens.space.md }}
-            >
-              <StatCard
-                label="Progress"
-                value={`${run.percent}%`}
-                caption={`${formatCount(run.authors_done)} of ${formatCount(run.authors_total)} authors`}
-              />
-              <StatCard
-                label="Batches"
-                value={`${run.batches_done} / ${run.batches_total}`}
-                caption={`${run.batch_size} authors per batch`}
-              />
-              <StatCard
-                label="Running for"
-                value={formatMinutes(run.running_minutes)}
-                caption={
-                  run.minutes_left === null
-                    ? undefined
-                    : `About ${Math.round(run.minutes_left / 60)} hours left`
-                }
-              />
-              <StatCard label="LLM cost" value={run.llm_cost} caption={run.llm_cost_note} />
-            </Box>
-            <SectionCard title="Progress">
-              <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
-                <StatusBadge status={run.status} />
-                {run.status === "running" && (
-                  <Typography variant="body" component="span">
-                    Batch {run.batches_done + 1} is running
-                  </Typography>
-                )}
-              </Box>
-              <ProgressBar
-                value={run.percent}
-                label="Authors scored"
-                detail={`${formatCount(run.authors_done)} / ${formatCount(run.authors_total)}`}
-              />
-              <Typography variant="small" sx={{ color: "text.secondary" }}>
-                Each batch is saved when it finishes. If the run stops, Resume continues from the
-                last finished batch, so no LLM call is paid for twice.
-              </Typography>
-            </SectionCard>
-            <Box
-              sx={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: tokens.space.md }}
-            >
-              <SectionCard
-                title="Parameters"
-                description="Saved with the run so the scores can be reproduced."
-              >
-                <KeyValueList items={run.parameters} />
-              </SectionCard>
-              <SectionCard title="Log">
-                <DataTable
-                  rows={run.log}
-                  columns={logColumns}
-                  getRowId={(row) => `${row.time} ${row.event}`}
-                  hideFooter
-                />
-              </SectionCard>
-            </Box>
-            <CancelRunDialog
-              runName={isCancelling ? run.name : null}
-              onConfirm={async () => {
-                await cancelRun(projectId, run.id);
-                setIsCancelling(false);
-                await reloadAfterChange();
-              }}
-              onClose={() => setIsCancelling(false)}
-            />
-          </>
-        );
-      }}
+      {(run) => <RunBody run={run} projectId={projectId} />}
     </Loaded>
   );
 }

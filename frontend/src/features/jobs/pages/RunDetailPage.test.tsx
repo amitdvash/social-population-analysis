@@ -1,40 +1,34 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
+import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { getRun, type RunDetails } from "../api";
+import type { Run } from "../api";
 import { RunDetailPage } from "./RunDetailPage";
 
-vi.mock("../api");
+const NOW = new Date("2026-12-05T11:00:00Z");
 
-const run: RunDetails = {
+const run: Run = {
   id: 14,
-  name: "PHQ-9 questionnaire",
-  dataset_name: "covid_healthcare_workers",
+  project_id: 1,
+  type: "questionnaire",
+  params: { questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
   status: "running",
-  percent: 30,
-  progress_text: "1,240 / 4,120 authors",
-  started_by: "Noa Tal",
-  started_at: "2026-12-01T10:00:00Z",
-  authors_done: 1240,
-  authors_total: 4120,
-  batches_done: 12,
-  batches_total: 42,
-  batch_size: 100,
-  running_minutes: 108,
-  minutes_left: 240,
-  llm_cost: "Free",
-  llm_cost_note: "OpenRouter free model",
-  parameters: [{ label: "Prompt version", value: "v3" }],
-  log: [{ time: "09:12", event: "Run queued" }],
+  progress: { done: 10, total: 40 },
+  error: null,
+  requested_by: { user_id: 1, full_name: "Noa Tal" },
+  created_at: "2026-12-05T09:00:00Z",
+  started_at: "2026-12-05T10:00:00Z",
+  finished_at: null,
 };
 
-function renderPage(details: RunDetails) {
-  vi.mocked(getRun).mockResolvedValue(details);
-  return render(
+function renderPage(routes: FakeRoutes) {
+  const requests = fakeApi(routes);
+  render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
         <MemoryRouter initialEntries={["/projects/1/runs/14"]}>
@@ -45,28 +39,151 @@ function renderPage(details: RunDetails) {
       </TestQueryProvider>
     </ThemeProvider>,
   );
+  return requests;
 }
 
-test("shows the run's progress, parameters and log, with a way back to Runs", async () => {
-  renderPage(run);
+const answer = (body: Run) => ({ "GET /api/projects/1/jobs/14": { status: 200, body } });
+
+afterEach(() => vi.useRealTimers());
+
+test("shows the run's title, progress, time and parameters, with a way back to Runs", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  renderPage(answer(run));
 
   expect(
-    await screen.findByRole("heading", { level: 1, name: "PHQ-9 questionnaire · run #14" }),
+    await screen.findByRole("heading", { level: 1, name: "Questionnaire · run #14" }),
   ).toBeTruthy();
-  expect(getRun).toHaveBeenCalledWith(1, 14);
-  expect(screen.getByText("covid_healthcare_workers · started 1 Dec 2026 by Noa Tal")).toBeTruthy();
-  expect(screen.getByText("1 h 48 min")).toBeTruthy();
-  expect(screen.getByText("Batch 13 is running")).toBeTruthy();
-  expect(screen.getByRole("progressbar", { name: "Authors scored" })).toBeTruthy();
-  expect(screen.getByRole("definition").textContent).toBe("v3");
-  expect(screen.getByRole("gridcell", { name: "Run queued" })).toBeTruthy();
+  expect(screen.getByText(/started today at \d\d:\d\d by Noa Tal/)).toBeTruthy();
+  expect(screen.getByText("25%")).toBeTruthy();
+  expect(screen.getByText("10 / 40")).toBeTruthy();
+  expect(screen.getByText("Batch 11 is running")).toBeTruthy();
+  expect(screen.getByRole("progressbar", { name: "Batches finished" })).toBeTruthy();
+  expect(screen.getByText("1 h 0 min")).toBeTruthy();
+  // 10 batches in 60 minutes, 30 left: 3 hours.
+  expect(screen.getByText("About 3 h 0 min left")).toBeTruthy();
+  expect(screen.getByText("Questionnaire", { selector: "dt" })).toBeTruthy();
+  expect(screen.getByText("PHQ-9", { selector: "dd" })).toBeTruthy();
+  expect(screen.getByText("Posts per author", { selector: "dt" })).toBeTruthy();
+  expect(screen.getByText("20", { selector: "dd" })).toBeTruthy();
+  expect(screen.getByText('{"seed":42}', { selector: "dd" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe("/projects/1/runs");
-  expect(screen.getByRole("button", { name: "Cancel run" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Resume run" })).toBeNull();
 });
 
-test("a finished run can't be cancelled", async () => {
-  renderPage({ ...run, status: "done", percent: 100 });
+test("a queued run has no time estimate, and a run with no finished batch has none either", async () => {
+  renderPage(
+    answer({ ...run, status: "queued", started_at: null, progress: { done: 0, total: null } }),
+  );
 
-  await screen.findByRole("heading", { level: 1 });
-  expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+  expect(await screen.findByText("Not started")).toBeTruthy();
+  expect(screen.getByText("0%")).toBeTruthy();
+  expect(screen.queryByText(/left/)).toBeNull();
+});
+
+test("a failed run shows the error and can be resumed; the time it ran is fixed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  renderPage(
+    answer({
+      ...run,
+      status: "failed",
+      finished_at: "2026-12-05T10:30:00Z",
+      error: { code: "provider_down", message: "The model provider did not answer." },
+    }),
+  );
+
+  expect(await screen.findByText(/The model provider did not answer\./)).toBeTruthy();
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(screen.getByText("30 min")).toBeTruthy();
+  expect(screen.queryByText(/left/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
+});
+
+test("an interrupted run is labelled Interrupted and can be resumed", async () => {
+  renderPage(answer({ ...run, status: "interrupted", error: null }));
+
+  expect(await screen.findAllByText("Interrupted")).not.toHaveLength(0);
+  expect(screen.getByText(/The server stopped this run before it finished/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
+});
+
+test("Resume sends the request and shows the run as queued", async () => {
+  let isResumed = false;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs/14": () => ({
+      status: 200,
+      body: isResumed ? { ...run, status: "queued" } : { ...run, status: "failed" },
+    }),
+    "POST /api/projects/1/jobs/14/resume": () => {
+      isResumed = true;
+      return { status: 200, body: { ...run, status: "queued" } };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
+
+  expect(await screen.findByText("Queued")).toBeTruthy();
+  expect(requests.some((request) => request.method === "POST")).toBe(true);
+});
+
+test.each([
+  ["job_not_resumable", 409, "Only an interrupted or failed job can be resumed."],
+  ["queue_unavailable", 503, "The job queue is unavailable. Try again in a few minutes."],
+])("when Resume fails with %s, shows the backend's message", async (code, status, message) => {
+  renderPage({
+    ...answer({ ...run, status: "failed" }),
+    "POST /api/projects/1/jobs/14/resume": { status, body: { code, message } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
+
+  expect(await screen.findByText(message)).toBeTruthy();
+});
+
+test("a run that doesn't exist shows the error state", async () => {
+  renderPage({
+    "GET /api/projects/1/jobs/14": {
+      status: 404,
+      body: { code: "job_not_found", message: "Job not found." },
+    },
+  });
+
+  expect(await screen.findByText(/The run didn't load/)).toBeTruthy();
+});
+
+test("refreshes every 5 seconds while the run is active, and stops when it ends", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  let current = run;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }),
+  });
+  await screen.findByText("10 / 40");
+  expect(requests).toHaveLength(1);
+
+  current = { ...run, progress: { done: 20, total: 40 } };
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByText("20 / 40")).toBeTruthy();
+  expect(requests).toHaveLength(2);
+
+  current = {
+    ...run,
+    status: "succeeded",
+    progress: { done: 40, total: 40 },
+    finished_at: "2026-12-05T11:00:00Z",
+  };
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(await screen.findByText("Done")).toBeTruthy();
+  expect(requests).toHaveLength(3);
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(requests).toHaveLength(3);
+});
+
+test("the time the run has been running grows while it runs", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  renderPage(answer(run));
+  await screen.findByText("1 h 0 min");
+
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+
+  expect(screen.getByText("1 h 5 min")).toBeTruthy();
 });
