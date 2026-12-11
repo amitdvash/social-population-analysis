@@ -37,7 +37,7 @@
 ### עמית
 - #39 Redis, worker וטבלת jobs
 - #48 מסכי ההתחברות והסשן בפרונט
-- #101 בדיקה שהשרת מגיע ל־Ollama, ל־OpenRouter ול־Hugging Face
+- #101 בדיקה שהשרת מגיע למאגר המודלים של Ollama, ל־OpenRouter ול־Hugging Face
 
 ### עמרי
 - #46 העלאה דרך API וטבלת הדאטהסטים
