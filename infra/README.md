@@ -120,6 +120,12 @@ email:
   503 when the disk that holds `data/` has less than 20 GB free, room for two maximum
   uploads. Then check `df -h` and `docker system df` (above) and free space.
 
+The disk check measures only the partition that holds `data/`. Logs, images, build cache
+and the Postgres and Redis volumes live under `/var/lib/docker`, so the check covers them
+only if that is the same partition. To confirm, compare the "Mounted on" column of:
+
+    df -h /var/lib/docker data
+
 Both are unauthenticated and never return sizes or paths; the disk check answers 503
 with the error code `disk_low`.
 
