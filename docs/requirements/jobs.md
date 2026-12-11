@@ -13,8 +13,8 @@ interrupted and resumed by the user, never automatically.
 ## Summary
 
 **As a researcher**, I want a long analysis run to happen in the background, to see
-its status and progress while it runs, and to continue it after a crash without paying
-again for the batches that already finished.
+its status and progress while it runs, to cancel it when I no longer need it, and to
+continue it after a crash without paying again for the batches that already finished.
 
 **As a module developer** (questionnaires, emotions, topics), I want one way to start a
 job and report its progress, so my module only says what to do with the job's
@@ -36,6 +36,7 @@ room for them; their columns come with #67's migration.
 | `run_pipeline`'s per-batch hook (`on_batch_done`) | #67 |
 | Passing `report_progress` to that hook | #16, with the first job type |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
+| `cancelled`, `POST .../cancel` | #104 |
 
 ## User stories
 
@@ -102,6 +103,26 @@ hour ago
 **When** I resume that job, whether I started it or not
 **Then** I get `409` `active_job_limit_reached`, the same as starting a new job.
 
+### Cancelling a job (#104)
+
+**Given** a job is `queued`
+**When** a project member cancels it
+**Then** its status becomes `cancelled` and `finished_at` is set, and it never runs.
+
+**Given** a job is `running`
+**When** a project member cancels it
+**Then** its status becomes `cancelled` at once, and it no longer counts toward its
+user's active-job limit. The worker finishes the batch it is on and stops before the
+next one. Batches already finished stay on disk.
+
+**Given** a job is `succeeded`, `failed`, `interrupted` or `cancelled`
+**When** I try to cancel it
+**Then** I get `409` `job_not_cancellable`.
+
+**Given** a job is `cancelled`
+**When** I try to resume it
+**Then** I get `409` `job_not_resumable`.
+
 ## Statuses and transitions
 
 ```mermaid
@@ -113,9 +134,12 @@ stateDiagram-v2
     running --> succeeded: handler returns
     running --> failed: handler raises, or job_timeout
     running --> interrupted: no heartbeat for 15 min
+    queued --> cancelled: cancel
+    running --> cancelled: cancel
     interrupted --> queued: resume
     failed --> queued: resume
     succeeded --> [*]
+    cancelled --> [*]
 ```
 
 Every transition is one conditional `UPDATE ... WHERE id = :id AND status = :from AND
@@ -165,6 +189,21 @@ parameters. The store accepts it as the same run and `run_pipeline` skips every 
 that has a part file. If the parameters or the processor version changed in the
 meantime, the store rejects the metadata, and the job fails with that reason instead of
 mixing results from two configurations.
+
+### How a job is cancelled (#104)
+
+`POST .../cancel` first runs the stale check, so a `running` job whose worker died is
+`interrupted`, not cancelled. Then one conditional `UPDATE` accepts `queued` or `running`
+and sets `status = 'cancelled'` and `finished_at = now()`. It has no `attempt` condition:
+cancel targets the job, so a resume between the read and the update does not turn it into
+a `409`, and the status alone stops a worker of any attempt. Nothing else changes: the RQ
+queue is not touched.
+
+- A cancelled `queued` job stays on its RQ queue. When a worker reaches it, moving it to
+  `running` matches no row and the worker exits, the same as a duplicate delivery.
+- A cancelled `running` job's worker stops at its next `report_progress`: storing the
+  progress matches no row, so `report_progress` raises and `run_job` exits without a
+  transition. It does not wait for the next heartbeat.
 
 ## Queues
 
@@ -227,6 +266,7 @@ job `interrupted`") is stopped.
 | GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobOut]` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
+| POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
 
 The list is the project's jobs only, newest first (`created_at`, then `id`, both
 descending), paginated with `page` and `page_size` like the other lists. `status` is
@@ -259,7 +299,7 @@ erDiagram
         int requested_by FK "users.id"
         string type
         jsonb params
-        string status "queued | running | succeeded | failed | interrupted"
+        string status "queued | running | succeeded | failed | interrupted | cancelled"
         int attempt "starts at 1"
         int progress_done "default 0"
         int progress_total "nullable"
@@ -279,7 +319,8 @@ erDiagram
 - `started_at` is the latest attempt's start.
 - `queued_at` is when the job last became `queued`, so an old enqueue does not make a
   freshly resumed job resumable again. `heartbeat_at` is the running worker's last
-  heartbeat. Both, and the `interrupted` status value, came with #67's migration.
+  heartbeat. Both, and the `interrupted` status value, came with #67's migration;
+  `cancelled` came with #104's.
 
 ## Parameters and validation
 
@@ -328,8 +369,9 @@ erDiagram
 - **Redis:** AOF on a volume, so queued jobs survive a Redis restart. No port published
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.
-- **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted
-  and resumed, each with the job id, project id, type and attempt.
+- **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted,
+  resumed and cancelled, each with the job id, project id, type and attempt. A cancel also
+  logs the id of the user who cancelled, since any member can cancel another's run.
 
 ## Error cases
 
@@ -340,6 +382,7 @@ erDiagram
 | The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
 | Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
 | Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
+| Cancel a job that is not `queued` or `running` | `409` `job_not_cancellable` (#104) |
 | Resume while the user who started the job has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
 
@@ -350,9 +393,10 @@ erDiagram
 | Start a job (through a module's endpoint) | no | yes | yes | yes |
 | See a job's status | no | yes | yes | yes |
 | Resume a job (#67) | no | yes | yes | yes |
+| Cancel a job (#104) | no | yes | yes | yes |
 
-Any member can resume any job in the project, not only the one who started it: members
-share the project's data and runs.
+Any member can resume or cancel any job in the project, not only the one who started it:
+members share the project's data and runs.
 
 ## Reproducibility
 
@@ -362,7 +406,6 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 
 ## Out of scope
 
-- Cancelling a job (`POST .../cancel` in the team guide). Separate issue.
 - The jobs screen (#106).
 - Automatic resume, and automatic retry of a failed job. Retries of transient errors
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
@@ -389,3 +432,10 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 3. **`attempt` fences old workers.** Without it, a worker that lost its connection but
    kept running could write results alongside the resumed one, against ADR 0003's
    single-writer rule.
+4. **Cancel changes only the row (#104).** A queued job is not removed from its RQ queue:
+   the `mark_running` fence still has to handle a worker that dequeues it at the moment
+   it is cancelled, removing it would need a fixed RQ job id per attempt, and it would
+   add a Redis failure path to cancel, for no difference users can see.
+5. **A running job shows `cancelled` at once, with no `cancelling` status.** The user's
+   limit frees immediately, and the worker stops within one batch. A worker cannot stop
+   in the middle of a batch, so the batch it is on still finishes and stays on disk.

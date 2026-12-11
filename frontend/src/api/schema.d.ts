@@ -245,6 +245,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs/{job_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel Job */
+    post: operations["cancel_job_api_projects__project_id__jobs__job_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/datasets": {
     parameters: {
       query?: never;
@@ -481,7 +498,7 @@ export interface components {
      * JobStatus
      * @enum {string}
      */
-    JobStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted";
+    JobStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled";
     JsonValue: unknown;
     /** LoginIn */
     LoginIn: {
@@ -1219,6 +1236,40 @@ export interface operations {
     };
   };
   resume_job_api_projects__project_id__jobs__job_id__resume_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  cancel_job_api_projects__project_id__jobs__job_id__cancel_post: {
     parameters: {
       query?: never;
       header?: never;
