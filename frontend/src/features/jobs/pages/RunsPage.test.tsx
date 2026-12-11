@@ -1,10 +1,10 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { Run } from "../api";
@@ -19,7 +19,9 @@ const running: Run = {
   progress: { done: 12, total: 40 },
   error: null,
   requested_by: { user_id: 1, full_name: "Noa Tal" },
+  attempt: 1,
   created_at: "2026-12-05T09:00:00Z",
+  queued_at: "2026-12-05T09:00:00Z",
   started_at: "2026-12-05T09:12:00Z",
   finished_at: null,
 };
@@ -44,7 +46,13 @@ const waiting: Run = {
   id: 15,
   status: "queued",
   progress: { done: 0, total: null },
+  queued_at: new Date().toISOString(),
   started_at: null,
+};
+const stuck: Run = {
+  ...waiting,
+  id: 16,
+  queued_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
 };
 
 const runsPage = (items: Run[]) => ({
@@ -107,6 +115,14 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   expect(within(queuedRow).getByText("Queued")).toBeTruthy();
   expect(within(queuedRow).getByText("0 batches")).toBeTruthy();
   expect(within(queuedRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
+  expect(within(queuedRow).queryByRole("button")).toBeNull();
+});
+
+test("a run that has waited in the queue for over an hour can be resumed", async () => {
+  renderPage({ "GET /api/projects/1/jobs": runsPage([stuck]) });
+
+  const row = await rowOf("Questionnaire · run #16");
+  expect(within(row).getByRole("button", { name: "Resume" })).toBeTruthy();
 });
 
 test("asks for every page of runs", async () => {
@@ -123,6 +139,22 @@ test("asks for every page of runs", async () => {
 
   await rowOf("Questionnaire · run #1");
   expect(requests).toHaveLength(2);
+});
+
+test("a run that moved onto the next page between two requests is listed once", async () => {
+  const second = { ...running, id: 1 };
+  renderPage({
+    "GET /api/projects/1/jobs": (request) => {
+      const page = Number(new URL(request.url).searchParams.get("page"));
+      return {
+        status: 200,
+        body: { items: page === 1 ? [running] : [running, second], total: 2, page, page_size: 1 },
+      };
+    },
+  });
+
+  await rowOf("Questionnaire · run #1");
+  expect(screen.getAllByRole("gridcell", { name: "Questionnaire · run #14" })).toHaveLength(1);
 });
 
 test("with no runs, says so", async () => {
@@ -165,6 +197,22 @@ test("Resume continues a failed run without opening it, then shows the run's new
   expect(await screen.findByText("Queued")).toBeTruthy();
   expect(requests.some((request) => request.method === "POST")).toBe(true);
   expect(screen.queryByRole("heading", { name: "Run 12" })).toBeNull();
+});
+
+test("a double click on Resume sends one request", async () => {
+  const requests = renderPage({
+    "GET /api/projects/1/jobs": runsPage([failed]),
+    "POST /api/projects/1/jobs/12/resume": { status: 200, body: { ...failed, status: "queued" } },
+  });
+
+  delayPosts(100);
+  const button = within(await rowOf("Emotion analysis · run #12")).getByRole("button", {
+    name: "Resume",
+  });
+  await userEvent.dblClick(button);
+
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
 });
 
 test("when Resume is refused, shows the backend's message", async () => {

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { Run } from "../api";
@@ -21,7 +21,9 @@ const run: Run = {
   progress: { done: 10, total: 40 },
   error: null,
   requested_by: { user_id: 1, full_name: "Noa Tal" },
+  attempt: 1,
   created_at: "2026-12-05T09:00:00Z",
+  queued_at: "2026-12-05T09:00:00Z",
   started_at: "2026-12-05T10:00:00Z",
   finished_at: null,
 };
@@ -68,6 +70,48 @@ test("shows the run's title, progress, time and parameters, with a way back to R
   expect(screen.getByText('{"seed":42}', { selector: "dd" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe("/projects/1/runs");
   expect(screen.queryByRole("button", { name: "Resume run" })).toBeNull();
+});
+
+test("a resumed run has no time estimate, since its batches include earlier attempts", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  renderPage(answer({ ...run, attempt: 2, progress: { done: 30, total: 40 } }));
+
+  expect(await screen.findByText("Since it was resumed")).toBeTruthy();
+  expect(screen.queryByText(/left/)).toBeNull();
+});
+
+test("a run queued for over an hour can be resumed", async () => {
+  renderPage(
+    answer({
+      ...run,
+      status: "queued",
+      started_at: null,
+      queued_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    }),
+  );
+
+  expect(await screen.findByRole("button", { name: "Resume run" })).toBeTruthy();
+});
+
+test("a double click on Resume sends one request, and a refused one reloads the run", async () => {
+  let gets = 0;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs/14": () => {
+      gets += 1;
+      return { status: 200, body: { ...run, status: "failed" } };
+    },
+    "POST /api/projects/1/jobs/14/resume": {
+      status: 503,
+      body: { code: "queue_unavailable", message: "The job queue is unavailable." },
+    },
+  });
+
+  delayPosts(100);
+  await userEvent.dblClick(await screen.findByRole("button", { name: "Resume run" }));
+
+  expect(await screen.findByText("The job queue is unavailable.")).toBeTruthy();
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  expect(gets).toBe(2);
 });
 
 test("a queued run has no time estimate, and a run with no finished batch has none either", async () => {

@@ -51,7 +51,7 @@ function describeStartAndRequester(run: Run): string {
 const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
 
 function RunBody({ run, projectId }: { run: Run; projectId: number }) {
-  const { resume, error: resumeError } = useResumeRun(projectId);
+  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const now = useNow(REFRESH_MS, isActive(run));
   const title = runTitle(run);
   const duration = runningFor(run, now);
@@ -72,7 +72,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         description={describeStartAndRequester(run)}
         action={
           canResume(run) && (
-            <Button variant="outlined" onClick={() => void resume(run)}>
+            <Button variant="outlined" disabled={isResuming} onClick={() => void resume(run)}>
               Resume run
             </Button>
           )
@@ -94,7 +94,13 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         <StatCard
           label="Running for"
           value={duration === null ? "Not started" : formatMinutes(duration)}
-          caption={left === null ? undefined : `About ${formatMinutes(left)} left`}
+          caption={
+            run.attempt > 1
+              ? "Since it was resumed"
+              : left === null
+                ? undefined
+                : `About ${formatMinutes(left)} left`
+          }
         />
       </Box>
       <SectionCard title="Progress">

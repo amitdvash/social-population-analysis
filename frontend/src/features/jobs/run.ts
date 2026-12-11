@@ -6,8 +6,20 @@ export const REFRESH_MS = 5000;
 
 export const isActive = (run: Run) => run.status === "queued" || run.status === "running";
 
-/** Failed and interrupted runs continue from their last finished batch. */
-export const canResume = (run: Run) => run.status === "failed" || run.status === "interrupted";
+// The backend's RESUMABLE_QUEUED_AFTER (jobs/constants.py): a run queued this long was most
+// likely never put on the queue.
+const RESUMABLE_QUEUED_AFTER_MS = 3600_000;
+
+/**
+ * Failed and interrupted runs continue from their last finished batch, and so does a run
+ * that has waited in the queue for over an hour.
+ */
+export function canResume(run: Run, now = new Date()): boolean {
+  if (run.status === "queued") {
+    return now.getTime() - new Date(run.queued_at).getTime() > RESUMABLE_QUEUED_AFTER_MS;
+  }
+  return run.status === "failed" || run.status === "interrupted";
+}
 
 /** "emotion_analysis" -> "Emotion analysis". */
 export function humanize(name: string): string {
@@ -55,12 +67,21 @@ export function runningFor(run: Run, now: Date): number | null {
 
 /**
  * Time left, if every remaining batch takes as long as the finished ones did on average.
- * Only for a running run with a finished batch and a known total; otherwise null.
+ * Only for a running run on its first attempt with a finished batch and a known total;
+ * otherwise null. After a resume, `done` includes batches of earlier attempts that
+ * `started_at` does not cover, so the rate would be wrong.
  */
 export function timeLeft(run: Run, now: Date): number | null {
   const { done, total } = run.progress;
   const elapsed = runningFor(run, now);
-  if (run.status !== "running" || elapsed === null || done < 1 || total === null) return null;
+  if (
+    run.status !== "running" ||
+    run.attempt !== 1 ||
+    elapsed === null ||
+    done < 1 ||
+    total === null
+  )
+    return null;
   return Math.max(0, (elapsed / done) * (total - done));
 }
 

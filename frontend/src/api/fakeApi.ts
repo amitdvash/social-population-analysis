@@ -46,3 +46,17 @@ export const notLoggedIn: Reply = {
   status: 401,
   body: { code: "not_authenticated", message: "Not logged in, or the session has expired." },
 };
+
+/**
+ * Makes the answers to POST calls arrive `ms` later, after `fakeApi`, so a test can act
+ * while a request is still in flight.
+ */
+export function delayPosts(ms: number): void {
+  const answer = vi.mocked(fetch).getMockImplementation();
+  if (!answer) throw new Error("Call fakeApi first.");
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    if ((input as Request).method === "POST")
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    return answer(input, init);
+  });
+}

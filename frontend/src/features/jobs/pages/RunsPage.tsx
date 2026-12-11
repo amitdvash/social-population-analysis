@@ -29,7 +29,7 @@ export function RunsPage() {
   const { load, retry } = useLoad(["runs", projectId], () => listRuns(projectId), {
     refreshAfter: (runs) => (runs.some(isActive) ? REFRESH_MS : false),
   });
-  const { resume, error: resumeError } = useResumeRun(projectId);
+  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
 
   const columns: GridColDef<Run>[] = [
     {
@@ -83,6 +83,7 @@ export function RunsPage() {
           {canResume(row) && (
             <Button
               variant="outlined"
+              disabled={isResuming}
               onClick={(event) => {
                 event.stopPropagation();
                 void resume(row);

@@ -11,21 +11,28 @@ function errorMessage(error: unknown): string {
   return "Something went wrong. Check your connection and try again.";
 }
 
-/** Resumes a run and reloads what is on screen; `error` says in words why it did not work. */
+/**
+ * Resumes a run and reloads what is on screen; `error` says in words why it did not work, and
+ * `isResuming` is true until then, so the button can wait.
+ */
 export function useResumeRun(projectId: number) {
   const reloadAfterChange = useReloadAfterChange();
   const [error, setError] = useState("");
+  const [isResuming, setIsResuming] = useState(false);
 
   async function resume(run: Run) {
     setError("");
+    setIsResuming(true);
     try {
       await resumeRun(projectId, run.id);
     } catch (caught) {
       setError(errorMessage(caught));
-      return;
+    } finally {
+      // Also after an error: a 503 leaves the run failed again, and the screen shows that.
+      await reloadAfterChange();
+      setIsResuming(false);
     }
-    await reloadAfterChange();
   }
 
-  return { resume, error };
+  return { resume, error, isResuming };
 }

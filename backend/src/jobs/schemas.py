@@ -33,7 +33,12 @@ class JobOut(BaseModel):
     progress: JobProgress
     error: JobError | None
     requested_by: JobRequester
+    # Starts at 1 and goes up on every resume. `progress` carries over between attempts but
+    # `started_at` does not, so a client needs it to tell whether the two belong together.
+    attempt: int
     created_at: datetime
+    # When the job last became queued: on creation and on every resume.
+    queued_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -51,7 +56,9 @@ class JobOut(BaseModel):
             progress=JobProgress(done=job.progress_done, total=job.progress_total),
             error=error,
             requested_by=JobRequester(user_id=requester.id, full_name=requester.full_name),
+            attempt=job.attempt,
             created_at=job.created_at,
+            queued_at=job.queued_at,
             started_at=job.started_at,
             finished_at=job.finished_at,
         )

@@ -18,7 +18,8 @@ export async function listRuns(projectId: number): Promise<Run[]> {
         params: { path: { project_id: projectId }, query: { page, page_size: PAGE_SIZE } },
       }),
     );
-    runs.push(...result.items);
+    // A run created between two requests pushes a row from one page onto the next.
+    runs.push(...result.items.filter((item) => !runs.some((run) => run.id === item.id)));
     if (runs.length >= result.total || result.items.length === 0) return runs;
   }
 }
