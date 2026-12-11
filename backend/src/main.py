@@ -1,7 +1,10 @@
-from fastapi import FastAPI
+import shutil
+
+from fastapi import FastAPI, Response, status
 
 from src.accounts.router import admin_router as admin_users_router
 from src.accounts.router import router as auth_router
+from src.config import settings
 from src.datasets.router import router as datasets_router
 from src.error_handlers import register_error_handlers
 from src.jobs.router import router as jobs_router
@@ -10,6 +13,9 @@ from src.projects.router import router as projects_router
 from src.shared.schemas import ErrorResponse
 
 configure_logging()
+
+# Room for two maximum uploads of 10 GB each (docs/adr/dataset-upload.md).
+MIN_FREE_DISK_BYTES = 20 * 1024**3
 
 
 def create_app() -> FastAPI:
@@ -29,6 +35,15 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    # For the external uptime monitor (infra/README.md). Unauthenticated, so the
+    # response never carries sizes or paths.
+    @app.get("/api/health/disk")
+    def disk_health(response: Response) -> dict[str, str]:
+        if shutil.disk_usage(settings.data_dir).free < MIN_FREE_DISK_BYTES:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            return {"status": "low"}
         return {"status": "ok"}
 
     return app
