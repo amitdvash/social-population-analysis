@@ -31,7 +31,8 @@ def test_disk_health_is_low_below_the_threshold(monkeypatch: pytest.MonkeyPatch)
     response = client_with_free_bytes(monkeypatch, MIN_FREE_DISK_BYTES - 1).get("/api/health/disk")
 
     assert response.status_code == 503
-    assert response.json() == {"status": "low"}
+    assert response.json()["code"] == "disk_low"
+    assert not any(character.isdigit() for character in response.text)
 
 
 def test_disk_health_checks_the_data_directory(monkeypatch: pytest.MonkeyPatch) -> None:

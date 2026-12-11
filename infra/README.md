@@ -105,7 +105,8 @@ email:
   503 when the disk that holds `data/` has less than 20 GB free, room for two maximum
   uploads. Then check `df -h` and `docker system df` (above) and free space.
 
-Both are unauthenticated and return only `{"status": ...}`, never sizes or paths.
+Both are unauthenticated and never return sizes or paths; the disk check answers 503
+with the error code `disk_low`.
 
 ## First admin
 
