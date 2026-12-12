@@ -13,6 +13,10 @@ x-backend: &backend
     POSTGRES_PORT: "5432"
     REDIS_HOST: redis
     REDIS_PORT: "6379"
+    # Overrides the superuser's credentials from env_file: code running in the app must not
+    # be able to read them and connect as the superuser. The app uses POSTGRES_APP_*.
+    POSTGRES_USER: ""
+    POSTGRES_PASSWORD: ""
   volumes:
     - ./data:/app/data
   depends_on: &backend-depends-on
@@ -41,10 +45,15 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      # Read by create-app-role.sh (infra/README.md). Required: without them a new volume's
+      # init stops half done, and Postgres never runs it again on that volume.
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:?add POSTGRES_APP_USER to .env, see .env.example}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?add POSTGRES_APP_PASSWORD to .env, see .env.example}
     ports:
       - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./infra/db/create-app-role.sh:/docker-entrypoint-initdb.d/create-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

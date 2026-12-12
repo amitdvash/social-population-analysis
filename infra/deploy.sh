@@ -4,6 +4,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# The app's containers never receive the superuser's password, so it is checked here.
+if grep -Eq "^POSTGRES_PASSWORD=[\"']?dev[\"']?$" .env; then
+    echo "POSTGRES_PASSWORD in .env is the public .env.example value; see infra/README.md" >&2
+    exit 1
+fi
+if ! grep -Eq '^POSTGRES_APP_PASSWORD=.' .env; then
+    echo "POSTGRES_APP_PASSWORD is missing from .env; see Database roles in infra/README.md" >&2
+    exit 1
+fi
+
 git pull
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data.
 # Docker creates a missing bind-mount directory as root, so create it first.

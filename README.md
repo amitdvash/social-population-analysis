@@ -19,6 +19,22 @@ uv run alembic upgrade head
 uv run pre-commit install
 ```
 
+The app connects as its own role, `POSTGRES_APP_USER`, not as the superuser
+`POSTGRES_USER` (see "Database roles" in `infra/README.md`). Postgres creates that role
+only on a new volume. Compose refuses to start until both variables are in `.env`. If
+your database was created before the role existed, do one of these once:
+
+- Keep your data: copy the `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` lines from
+  `.env.example` into `.env`, then
+
+  ```bash
+  docker compose up -d --wait db
+  docker compose exec db sh /docker-entrypoint-initdb.d/create-app-role.sh
+  ```
+
+- Start over: copy the same lines, then `docker compose down -v` (deletes your local
+  database and Redis queue) and the setup above.
+
 Run `uv run alembic upgrade head` again after every pull that adds files under
 `backend/alembic/versions/`, or your local database falls behind the models.
 

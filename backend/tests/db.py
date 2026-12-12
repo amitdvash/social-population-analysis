@@ -6,12 +6,37 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, text
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL, Engine, text
 from sqlalchemy.orm import Session
+
+from src.config import ENV_FILE, settings
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 LOCK_WAIT_TIMEOUT_SECONDS = 10
+
+
+class BootstrapSuperuser(BaseSettings):
+    """The superuser Postgres creates on a new volume (POSTGRES_USER).
+
+    The app's role cannot create databases, so tests use this one to create and drop
+    theirs. The app's settings never read it.
+    """
+
+    model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
+
+    postgres_user: str
+    postgres_password: SecretStr
+
+
+def superuser_url() -> URL:
+    """URL of the configured database, connecting as the bootstrap superuser."""
+    superuser = BootstrapSuperuser()  # pyright: ignore[reportCallIssue]
+    return settings.database_url.set(
+        username=superuser.postgres_user, password=superuser.postgres_password.get_secret_value()
+    )
 
 
 @contextmanager
