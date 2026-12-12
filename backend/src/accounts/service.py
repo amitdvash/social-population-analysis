@@ -1,32 +1,44 @@
 import logging
+import smtplib
 from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.utils import formataddr
+from urllib.parse import urlencode
 
 from email_validator import EmailNotValidError, validate_email
 from psycopg.errors import UniqueViolation
+from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.accounts import security
 from src.accounts.constants import (
+    APP_NAME,
     EMAIL_MAX_LENGTH,
     FULL_NAME_MAX_LENGTH,
     PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
+    RESET_EMAIL_BODY,
+    RESET_EMAIL_SUBJECT,
+    RESET_LINK_LIFETIME,
     Role,
 )
-from src.accounts.dao import UserDAO
+from src.accounts.dao import PasswordResetTokenDAO, UserDAO
 from src.accounts.exceptions import (
     EmailTakenError,
     InvalidAccountFieldError,
     InvalidCredentialsError,
     InvalidPasswordError,
+    InvalidResetLinkError,
     LastActiveAdminError,
     UserNotFoundError,
     WrongPasswordError,
 )
-from src.accounts.models import User
-from src.accounts.types import SessionClaims
+from src.accounts.models import PasswordResetToken, User
+from src.accounts.types import PasswordResetEmail, SessionClaims
+from src.clients import smtp
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +104,110 @@ def change_password(
     session.commit()
     logger.info("Password changed by user %s from %s", user.id, client_ip)
     return user
+
+
+def is_password_reset_enabled() -> bool:
+    """Whether "forgot password" emails can go out, i.e. ``SMTP_HOST`` is set."""
+    return settings.smtp_host != ""
+
+
+def request_password_reset(
+    session: Session, email: str, client_ip: str | None
+) -> PasswordResetEmail | None:
+    """Create a reset link for the active account with this email, and return it to send.
+
+    Returns None, and the caller answers the same, when the email is unknown, the account
+    is deactivated or sending email is turned off (empty ``SMTP_HOST``). A new link makes
+    the user's older unused ones expire.
+    """
+    if not is_password_reset_enabled():
+        logger.warning("Password reset requested from %s, but SMTP_HOST is empty", client_ip)
+        return None
+    users = UserDAO(session)
+    user = users.get_by_email(normalize_email(email))
+    if user is None or not user.is_active:
+        logger.info("Password reset requested for no active account from %s", client_ip)
+        return None
+    # Locked, so two requests at once cannot both leave a valid link.
+    users.get_for_update(user.id)
+
+    now = datetime.now(UTC)
+    token = security.new_reset_token()
+    tokens = PasswordResetTokenDAO(session)
+    tokens.expire_unused(user.id, now)
+    tokens.create(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=security.hash_reset_token(token),
+            expires_at=now + RESET_LINK_LIFETIME,
+        )
+    )
+    session.commit()
+    logger.info("Password reset link created for user %s from %s", user.id, client_ip)
+    # A fragment, not a query: browsers never send it, so the token stays out of the nginx
+    # access log and the Referer header.
+    link = f"{settings.public_base_url.rstrip('/')}/reset-password#{urlencode({'token': token})}"
+    return PasswordResetEmail(
+        user_id=user.id, email=user.email, full_name=user.full_name, link=SecretStr(link)
+    )
+
+
+def send_password_reset_email(reset: PasswordResetEmail) -> None:
+    """Email a reset link; a failure is logged, since the request was already answered."""
+    message = EmailMessage()
+    message["Subject"] = RESET_EMAIL_SUBJECT
+    message["From"] = formataddr((APP_NAME, settings.smtp_user))
+    message["To"] = reset.email
+    message.set_content(
+        RESET_EMAIL_BODY.format(
+            full_name=reset.full_name, app_name=APP_NAME, link=reset.link.get_secret_value()
+        )
+    )
+    try:
+        smtp.send_email(message)
+    except (smtplib.SMTPException, OSError):
+        # Runs after the response, so nobody else would see it; the admin reset is the
+        # fallback.
+        logger.exception("Password reset email to user %s failed", reset.user_id)
+        return
+    logger.info("Password reset email sent to user %s", reset.user_id)
+
+
+def reset_password_with_link(
+    session: Session, token: str, new_password: str, client_ip: str | None
+) -> None:
+    """Set a new password from a reset link, use the link up and revoke every session.
+
+    Raises:
+        InvalidResetLinkError: the link is unknown, expired, used, superseded, or its user
+            is deactivated; nothing changes.
+        InvalidPasswordError: ``new_password`` breaks the password rules; the link still works.
+    """
+    tokens = PasswordResetTokenDAO(session)
+    token_hash = security.hash_reset_token(token)
+    found = tokens.get_by_hash(token_hash)
+    users = UserDAO(session)
+    # The user row is locked before the token row, the order request_password_reset uses, so
+    # a reset and a new link request for the same user cannot deadlock. The token is read
+    # again under the lock, since another request may have used or expired it meanwhile.
+    user = users.get_for_update(found.user_id) if found else None
+    reset_token = tokens.get_by_hash_for_update(token_hash) if found else None
+    now = datetime.now(UTC)
+    if (
+        reset_token is None
+        or reset_token.used_at is not None
+        or reset_token.expires_at <= now
+        or user is None
+        or not user.is_active
+    ):
+        logger.warning("Invalid password reset link from %s", client_ip)
+        raise InvalidResetLinkError()
+    validate_new_password(new_password, user.email)
+
+    reset_token.used_at = now
+    users.replace_password(user, security.hash_password(new_password), must_change_password=False)
+    session.commit()
+    logger.info("Password reset by link for user %s from %s", user.id, client_ip)
 
 
 def create_first_admin(session: Session, email: str, full_name: str, password: str) -> User:

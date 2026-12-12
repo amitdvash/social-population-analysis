@@ -1,8 +1,10 @@
+from datetime import datetime
+
 from sqlalchemy import select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.constants import Role
-from src.accounts.models import User
+from src.accounts.models import PasswordResetToken, User
 from src.shared.dao import BaseDAO
 
 
@@ -76,3 +78,35 @@ class UserDAO(BaseDAO[User]):
         set_committed_value(user, "password_hash", password_hash)
         set_committed_value(user, "must_change_password", must_change_password)
         set_committed_value(user, "token_version", token_version)
+
+
+class PasswordResetTokenDAO(BaseDAO[PasswordResetToken]):
+    model = PasswordResetToken
+
+    def get_by_hash(self, token_hash: str) -> PasswordResetToken | None:
+        """Return the token with this hash, without a lock."""
+        return self.session.scalar(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        )
+
+    def get_by_hash_for_update(self, token_hash: str) -> PasswordResetToken | None:
+        """Return the token with this hash, locked so two requests cannot both use it."""
+        return self.session.scalar(
+            select(PasswordResetToken)
+            .where(PasswordResetToken.token_hash == token_hash)
+            .with_for_update()
+            # Values read before the lock wait would otherwise stay on an already loaded row.
+            .execution_options(populate_existing=True)
+        )
+
+    def expire_unused(self, user_id: int, now: datetime) -> None:
+        """Make every unused, unexpired link of the user expire now."""
+        self.session.execute(
+            update(PasswordResetToken)
+            .where(
+                PasswordResetToken.user_id == user_id,
+                PasswordResetToken.used_at.is_(None),
+                PasswordResetToken.expires_at > now,
+            )
+            .values(expires_at=now)
+        )

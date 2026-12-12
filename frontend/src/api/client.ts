@@ -76,7 +76,7 @@ export async function unwrap<Data>(
 
 // An error that did not come from the API itself, e.g. an HTML 502 page from nginx.
 function unexpectedError(response: Response): ErrorBody {
-  // nginx answers its rate limit on login and change password with a bare 429.
+  // nginx answers its rate limit on the password and reset endpoints with a bare 429.
   if (response.status === 429) {
     return {
       code: "too_many_requests",

@@ -234,6 +234,45 @@ without echoing it, so the password stays out of shell history:
 
 It fails, and changes nothing, if a user with that email already exists.
 
+## Password reset email (Gmail)
+
+"Forgot password" sends its links from the project's own Gmail account, with an app
+password. Until `SMTP_HOST` is set, the form still answers as usual, no email goes out,
+the `api` logs a warning, and the admin reset on the Admin page is the way to give
+someone a new password.
+
+Create the app password (once, and again to rotate it):
+
+1. Log in to the project's Gmail account. 2-Step Verification must be on (Google
+   Account > Security); app passwords do not exist without it.
+2. Open https://myaccount.google.com/apppasswords, create one named after the server
+   (e.g. `social-analysis server`), and copy the 16 characters. Google shows it once.
+3. Put it in the server's `.env` only, never in git, a chat or a ticket:
+
+       SMTP_HOST=smtp.gmail.com
+       SMTP_PORT=587
+       SMTP_USER=<the project's Gmail address>
+       SMTP_PASSWORD=<the app password, without spaces>
+
+   Port 587 uses STARTTLS and 465 uses TLS from the start; both are open from the server
+   (checked 23/11/2026). The `api` never sends mail without TLS: if the server does not
+   offer it, sending fails and the error is in the `api` log.
+4. Recreate the `api` so it reads the new values:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d api
+
+5. Check: request a link for your own account on the login page, and look for
+   `Password reset email sent to user <id>` in the `api` log. A failure is logged as
+   `Password reset email to user <id> failed`, with the reason.
+
+To rotate, create a new app password, replace `SMTP_PASSWORD`, recreate the `api`, and
+then revoke the old one. To revoke (for example after a leak), delete it on the same
+app passwords page; sending stops at once, until a new one is set. Changing the
+account's Google password also revokes every app password.
+
+Reset links point at `PUBLIC_BASE_URL`, which `docker-compose.prod.yml` sets to
+`https://social-analysis.cis.bgu.ac.il`. They work once, for 1 hour.
+
 ## HTTPS certificate (Let's Encrypt)
 
 The certificate is issued and renewed by certbot installed on the host. `bgu.ac.il`

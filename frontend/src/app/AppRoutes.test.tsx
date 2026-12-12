@@ -345,7 +345,12 @@ test("Log out forgets everything loaded for the user, so the next one never sees
   await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
 
   expect(await heading()).toBe("Log in");
-  expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  // The login page loads its own public options again; nothing of the user's is left.
+  const userQueries = queryClient
+    .getQueryCache()
+    .getAll()
+    .filter((query) => query.queryKey[0] !== "authOptions");
+  expect(userQueries).toEqual([]);
 });
 
 test("a normal user sees no Admin link, and /admin says they have no access", async () => {

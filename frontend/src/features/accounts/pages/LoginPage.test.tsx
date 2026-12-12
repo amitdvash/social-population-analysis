@@ -10,15 +10,16 @@ import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { SessionProvider } from "../SessionProvider";
 import { LoginPage } from "./LoginPage";
 
-function renderPage() {
+function renderPage(state: unknown = null) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
         <SessionProvider>
-          <MemoryRouter initialEntries={["/login"]}>
+          <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
             <Routes>
               <Route path="login" element={<LoginPage />} />
               <Route index element={<h1>Projects</h1>} />
+              <Route path="forgot-password" element={<h1>Forgot your password?</h1>} />
             </Routes>
           </MemoryRouter>
         </SessionProvider>
@@ -77,4 +78,49 @@ test("a server that doesn't answer says to check the connection", async () => {
   expect(
     await screen.findByText("Couldn't reach the server. Check your connection and try again."),
   ).toBeTruthy();
+});
+
+const resetEnabled = { status: 200, body: { password_reset_enabled: true } };
+
+test("the forgot password link opens the reset request page", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn, "GET /api/auth/options": resetEnabled });
+  renderPage();
+
+  await screen.findByRole("link", { name: "Forgot your password?" });
+  // The logged-out session clears the query cache, so the options load again and the link
+  // is drawn anew; click the one that stays.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  await userEvent.click(await screen.findByRole("link", { name: "Forgot your password?" }));
+
+  expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
+});
+
+test("after a password reset the page says to log in with the new password", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  renderPage({ passwordReset: true });
+
+  expect(
+    await screen.findByText("Your password is changed. Log in with the new one."),
+  ).toBeTruthy();
+});
+
+test("without password reset by email there is no forgot password link", async () => {
+  fakeApi({
+    "GET /api/auth/me": notLoggedIn,
+    "GET /api/auth/options": { status: 200, body: { password_reset_enabled: false } },
+  });
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
+});
+
+test("if the options don't load, the forgot password link stays hidden", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
 });

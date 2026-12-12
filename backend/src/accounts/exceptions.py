@@ -93,3 +93,13 @@ class LastActiveAdminError(AppError):
 
     def __init__(self) -> None:
         super().__init__("The platform must keep at least one active admin.")
+
+
+class InvalidResetLinkError(AppError):
+    """A reset link that is unknown, expired, used, superseded or for a deactivated user."""
+
+    status_code = 400
+    code = "invalid_reset_link"
+
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired link.")

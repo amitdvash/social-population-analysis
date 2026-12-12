@@ -4,7 +4,12 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from src.accounts.constants import EMAIL_MAX_LENGTH, PASSWORD_MAX_LENGTH, Role
+from src.accounts.constants import (
+    EMAIL_MAX_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    RESET_TOKEN_MAX_LENGTH,
+    Role,
+)
 from src.accounts.service import validate_full_name, validate_new_email, validate_password_format
 from src.exceptions import AppError
 
@@ -18,6 +23,23 @@ class LoginIn(BaseModel):
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(max_length=PASSWORD_MAX_LENGTH)
     # Length rules are checked by the service, which returns 400 with the reason.
+    new_password: str
+
+
+class AuthOptionsOut(BaseModel):
+    """What the login page may offer; public, so it holds nothing but feature switches."""
+
+    password_reset_enabled: bool
+
+
+class ForgotPasswordIn(BaseModel):
+    # No email format check: every input gets the same 202, so it reveals nothing.
+    email: str = Field(max_length=EMAIL_MAX_LENGTH)
+
+
+class ResetPasswordWithLinkIn(BaseModel):
+    token: str = Field(max_length=RESET_TOKEN_MAX_LENGTH)
+    # Checked by the service, which returns 400 with the reason, as on a password change.
     new_password: str
 
 
