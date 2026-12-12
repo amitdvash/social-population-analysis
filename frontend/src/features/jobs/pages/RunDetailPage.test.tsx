@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
@@ -70,6 +70,23 @@ test("shows the run's title, progress, time and parameters, with a way back to R
   expect(screen.getByText('{"seed":42}', { selector: "dd" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Runs" }).getAttribute("href")).toBe("/projects/1/runs");
   expect(screen.queryByRole("button", { name: "Resume run" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Cancel run" })).toBeTruthy();
+});
+
+test.each(["succeeded", "failed", "interrupted", "cancelled"] as const)(
+  "a %s run has no Cancel button",
+  async (status) => {
+    renderPage(answer({ ...run, status }));
+
+    await screen.findByRole("heading", { level: 1, name: "Questionnaire · run #14" });
+    expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+  },
+);
+
+test("a queued run can be cancelled", async () => {
+  renderPage(answer({ ...run, status: "queued", started_at: null }));
+
+  expect(await screen.findByRole("button", { name: "Cancel run" })).toBeTruthy();
 });
 
 test("a resumed run has no time estimate, since its batches include earlier attempts", async () => {
@@ -181,6 +198,114 @@ test.each([
   await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
 
   expect(await screen.findByText(message)).toBeTruthy();
+});
+
+const cancelEndpoint = "POST /api/projects/1/jobs/14/cancel";
+
+test("Cancel run asks first, then stops the run and shows it as cancelled", async () => {
+  let isCancelled = false;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs/14": () => ({
+      status: 200,
+      body: isCancelled ? { ...run, status: "cancelled" } : run,
+    }),
+    [cancelEndpoint]: () => {
+      isCancelled = true;
+      return { status: 200, body: { ...run, status: "cancelled" } };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const asking = await screen.findByRole("dialog", { name: "Cancel Questionnaire · run #14?" });
+  expect(within(asking).getByText(/Batches that already finished stay saved/)).toBeTruthy();
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
+
+  await userEvent.click(within(asking).getByRole("button", { name: "Cancel run" }));
+
+  expect(await screen.findByText("Cancelled")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+});
+
+test("Keep run closes the dialog and sends nothing", async () => {
+  const requests = renderPage(answer(run));
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Keep run" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
+});
+
+test("a double click on Cancel run in the dialog sends one request", async () => {
+  const requests = renderPage({
+    ...answer(run),
+    [cancelEndpoint]: { status: 200, body: { ...run, status: "cancelled" } },
+  });
+
+  delayPosts(100);
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.dblClick(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+});
+
+test("when Cancel is refused, shows the backend's message and reloads the run", async () => {
+  let isFinished = false;
+  renderPage({
+    "GET /api/projects/1/jobs/14": () => ({
+      status: 200,
+      body: isFinished ? { ...run, status: "succeeded" } : run,
+    }),
+    [cancelEndpoint]: () => {
+      isFinished = true;
+      return {
+        status: 409,
+        body: {
+          code: "job_not_cancellable",
+          message: "Only a queued or running job can be cancelled.",
+        },
+      };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+  expect(await screen.findByText("Only a queued or running job can be cancelled.")).toBeTruthy();
+  expect(await screen.findByText("Done")).toBeTruthy();
+});
+
+test("the dialog closes when the run finishes while it is open", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+  let current = run;
+  renderPage({ "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }) });
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  await screen.findByRole("dialog");
+
+  current = { ...run, status: "succeeded", progress: { done: 40, total: 40 } };
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+});
+
+test("when Cancel fails without an answer from the API, says to check the connection", async () => {
+  renderPage({
+    ...answer(run),
+    [cancelEndpoint]: { status: 502, body: "Bad Gateway" },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+  expect(
+    await screen.findByText("Something went wrong. Check your connection and try again."),
+  ).toBeTruthy();
 });
 
 test("a run that doesn't exist shows the error state", async () => {
