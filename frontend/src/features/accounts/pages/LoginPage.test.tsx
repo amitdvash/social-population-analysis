@@ -86,10 +86,6 @@ test("the forgot password link opens the reset request page", async () => {
   fakeApi({ "GET /api/auth/me": notLoggedIn, "GET /api/auth/options": resetEnabled });
   renderPage();
 
-  await screen.findByRole("link", { name: "Forgot your password?" });
-  // The logged-out session clears the query cache, so the options load again and the link
-  // is drawn anew; click the one that stays.
-  await new Promise((resolve) => setTimeout(resolve, 50));
   await userEvent.click(await screen.findByRole("link", { name: "Forgot your password?" }));
 
   expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
