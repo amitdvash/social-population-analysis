@@ -23,6 +23,17 @@ server's `.env` needs:
 
   `\password` prompts for the new password, so it stays out of shell history.
 
+The backend containers (`api` and the workers) run as the unprivileged user `app`
+(uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
+change the container's own files. They write only to `data/`, which is a bind mount from
+the repository directory. Once, before the first deploy of this version, and again if
+`data/` is ever created by root (Docker creates a missing mount directory as root), make
+it theirs:
+
+    sudo chown -R 1000:1000 data
+
+`deploy.sh` checks the owner of `data/` and stops before starting anything if it is wrong.
+
 Then deploy with the script, which runs from any directory:
 
     ./infra/deploy.sh
@@ -32,6 +43,12 @@ up -d --build`, then `docker image prune -f`, which removes the untagged images 
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
 week.
+
+Base images are pinned to exact versions (`backend/Dockerfile`, `frontend/Dockerfile`,
+`docker-compose.yml`), so a rebuild never changes them. This also means they get no
+security fixes by themselves: raise the pins from time to time, rebuild, and read the CI
+result. Postgres stays on major 18: its data volume cannot be opened by another major
+version.
 
 The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
@@ -51,6 +68,16 @@ To recover, read the reason, fix it and deploy again:
 To bring the page back meanwhile, start nginx without waiting for the `api`:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
+
+## Local development
+
+`docker compose up` also runs the backend as uid 1000, and mounts `./data` and the source
+read-write from your checkout. On macOS and Windows (Docker Desktop) file ownership is
+mapped and nothing needs doing. On Linux, uid 1000 is normally your own user, so it works
+too. If your uid is different, or `data/` was created by an older root container, run
+`sudo chown -R 1000:1000 data` once. Without it uploads fail with a permission error. The
+source mount is only read (reload and workers read it), and Python skips writing
+`__pycache__` into it when it cannot.
 
 ## Frontend
 

@@ -34,7 +34,9 @@ x-worker: &worker
 
 services:
   db:
-    image: postgres:18
+    # Images are pinned to an exact version so a deploy never changes them on its own.
+    # Postgres stays on major 18: the data volume cannot be opened by another major.
+    image: postgres:18.7
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -50,7 +52,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:8
+    image: redis:8.12.2
     # AOF, so queued jobs survive a Redis restart.
     command: ["redis-server", "--appendonly", "yes"]
     volumes:

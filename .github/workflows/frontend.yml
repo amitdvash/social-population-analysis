@@ -36,6 +36,10 @@ jobs:
       - run: uv sync --locked
         working-directory: backend
       - run: npm ci
+      # Production dependencies only: they are what the page ships; dev tools never run on
+      # the server. npm audit has no ignore list, so an advisory with no fix yet needs a
+      # documented exception in this step.
+      - run: npm audit --omit=dev --audit-level=high
       - name: Check that src/api/schema.d.ts matches the backend
         run: |
           npm run api:generate
