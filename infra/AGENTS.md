@@ -27,3 +27,5 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
   PR.
 - The server steps a change needs (new env var, nginx restart, volume change) go in the
   PR's "Deploy" line and in `infra/README.md`.
+- A PR's "Deploy" line names every `.env` value it needs, which is set on the server
+  before running the deploy workflow.

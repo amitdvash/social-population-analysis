@@ -12,6 +12,9 @@ x-logging: &logging
       max-size: "10m"
       max-file: "5"
 
+# Production runs the images the main workflow built on GitHub; nothing is built on the
+# server. deploy.sh sets IMAGE_TAG to the deployed commit (infra/README.md). `!reset`
+# drops the `build` that docker-compose.yml gives development.
 services:
   db:
     <<: *logging
@@ -19,6 +22,8 @@ services:
 
   api:
     <<: *logging
+    build: !reset null
+    image: &api-image "ghcr.io/amitdvash/social-population-analysis/api:${IMAGE_TAG:?IMAGE_TAG is not set, see Operations in infra/README.md}"
     # Only the api service runs migrations, once, before uvicorn starts its workers.
     # Other services built from this image (e.g. the worker, #39) must not run them, so
     # two processes never migrate the same database at once.
@@ -45,6 +50,8 @@ services:
   # Set here, not from .env, so a server .env copied from .env.example keeps them.
   worker-light:
     <<: *logging
+    build: !reset null
+    image: *api-image
     environment: *production-environment
     deploy:
       replicas: 8
@@ -52,6 +59,8 @@ services:
 
   worker-heavy:
     <<: *logging
+    build: !reset null
+    image: *api-image
     environment: *production-environment
     deploy:
       replicas: 1
@@ -61,8 +70,8 @@ services:
 
   nginx:
     <<: *logging
-    # Builds the frontend and serves it; see frontend/Dockerfile.
-    build: ./frontend
+    # The frontend, built into nginx by frontend/Dockerfile.
+    image: "ghcr.io/amitdvash/social-population-analysis/nginx:${IMAGE_TAG:?IMAGE_TAG is not set, see Operations in infra/README.md}"
     ports:
       - "80:80"
       - "443:443"

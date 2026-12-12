@@ -4,6 +4,7 @@ name: frontend
 # backend change can make it out of date or break the frontend build.
 on:
   push:
+    branches-ignore: [main]
     paths:
       - "frontend/**"
       - "backend/**"
@@ -13,6 +14,7 @@ on:
       - "frontend/**"
       - "backend/**"
       - ".github/workflows/frontend.yml"
+  workflow_call:
 
 permissions:
   contents: read
@@ -36,9 +38,9 @@ jobs:
       - run: uv sync --locked
         working-directory: backend
       - run: npm ci
-      # Dev dependencies too: deploy.sh builds frontend/Dockerfile on the server, which runs
-      # npm ci and the build with them. npm audit has no ignore list, so an advisory with
-      # no fix yet needs a documented exception in this step.
+      # Dev dependencies too: main.yml builds frontend/Dockerfile into the production image,
+      # which runs npm ci and the build with them. npm audit has no ignore list, so an
+      # advisory with no fix yet needs a documented exception in this step.
       - run: npm audit --audit-level=high
       - name: Check that src/api/schema.d.ts matches the backend
         run: |

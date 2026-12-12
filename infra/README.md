@@ -4,13 +4,80 @@ Production runs on the BGU VM (`social-analysis.cis.bgu.ac.il`) with
 `docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only service exposed
 to the network; Postgres and the API listen on `127.0.0.1` only.
 
-All commands below run on the server from the repository root.
+All commands below run on the server from the repository root, as the `deploy` user
+(`sudo -iu deploy`, see Runner setup), which owns the checkout.
 
-## Start or update the stack
+## Deploy
+
+Production runs the images that the `main` workflow builds on GitHub for every commit on
+`main` whose checks (backend, frontend, nginx) all pass: `ghcr.io/amitdvash/social-population-analysis/api`
+and `.../nginx`, tagged `sha-<commit>` and, for a merged PR, `pr-<N>`. Nothing is built on
+the server. A commit whose checks failed has no images, so it cannot be deployed.
+
+To deploy: GitHub, Actions, workflow `deploy`, Run workflow, branch `main`. The `version`
+field takes `pr-<N>` (the PR whose merge to deploy), a commit SHA on `main`, or nothing for
+the newest commit on `main`. The run executes `infra/deploy.sh <version>` on the server
+through the self-hosted runner, so no VPN is needed. Only one deploy runs at a time; a
+second waits.
+
+`deploy.sh` checks everything first, and if a check fails it changes nothing on the
+server and the run fails with one line saying why:
+
+| Message | Meaning |
+| --- | --- |
+| `... is not on main` / `No commit on main comes from PR #N` | The version is not a commit on `main`. |
+| `The images of the newest commit on main ... do not exist yet` | Its `main` workflow is still running (wait for it), or its checks failed (fix forward). |
+| `The images of <sha> do not exist` | Its checks failed, or it was merged before images were built (before this deploy flow). |
+| `... crosses a migration` | Going back to a version with a different set of migrations; see Rollback. |
+| `<N> job(s) running` | A deploy restarts the workers, which would kill the running jobs. Deploy when they finish. Queued jobs are fine: they wait in Redis. |
+| `POSTGRES_...` / `data/ ...` | `.env` or the owner of `data/` is wrong; see below. |
+
+Then it checks out the commit (the checkout is always the deployed version), pulls the
+two images, recreates the stack with `docker compose ... up -d --wait`, removes the
+previous images, and checks `https://social-analysis.cis.bgu.ac.il/api/health` for up to
+five minutes. If that fails, the run fails.
+
+**A PR that needs a new `.env` value names it in its Deploy line. Add the value to the
+server's `.env` (over VPN) before running the deploy**, or the new version starts without
+it.
+
+### Rollback
+
+Deploy an older version: the same workflow with its `pr-<N>`. The first images are those
+of the merge that added this flow (issue #41), so there is nothing older to go back to.
+
+`deploy.sh` refuses to go back across a migration: an older version cannot run on the
+newer schema. Prefer fixing forward with a new PR. If going back is the only way, do it by
+hand over VPN:
+
+1. Find the newest migration of the target version:
+   `git show <target sha>:backend/alembic/versions/` lists them; take the revision id.
+2. With the current version still deployed, downgrade the schema (this can drop data the
+   newer migrations added):
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+           uv run --no-sync alembic downgrade <revision>
+
+3. Check out the target, so `deploy.sh` no longer sees the migration as crossed, and
+   deploy it: `git checkout --detach <target sha>`, then `./infra/deploy.sh <target sha>`.
+
+### By hand
+
+`./infra/deploy.sh [version]` runs the same way from a shell on the server, for example if
+the runner is down. Run it as `deploy`. It needs a `docker login ghcr.io` with a classic
+token that has only `read:packages`, and for `git fetch` a fine-grained token with
+read-only Contents on this repository; neither is stored:
+
+    docker login ghcr.io -u <github user>          # paste the read:packages token
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+    read -rs TOKEN && export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+    ./infra/deploy.sh pr-<N>
+    docker logout ghcr.io
+
+### `.env` and `data/`
 
 `docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api`, which refuses to
-start with any public value from `.env.example`. Before the first deploy, the
-server's `.env` needs:
+start with any public value from `.env.example`. The server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
   git. Changing it later logs everyone out.
@@ -28,32 +95,20 @@ server's `.env` needs:
 The backend containers (`api` and the workers) run as the unprivileged user `app`
 (uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
 change the container's own files. They write only to `data/`, which is a bind mount from
-the repository directory. Once, before the first deploy of this version, and again if
-`data/` is ever created by root (Docker creates a missing mount directory as root), make
-it theirs:
+the repository directory. If `data/` is ever created by root (Docker creates a missing
+mount directory as root), make it theirs:
 
     sudo chown -R 1000:1000 data
 
 `deploy.sh` checks the owner of `data/` and of everything inside it, and stops before
-starting anything if one is wrong. Run the `chown` before the first deploy of this
-version: that deploy still runs the old `deploy.sh` (bash keeps reading the file it
-loaded before `git pull` replaced it), so the check applies only from the next one.
+changing anything if one is wrong.
 
-Then deploy with the script, which runs from any directory:
-
-    ./infra/deploy.sh
-
-It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
-up -d --build`, then `docker image prune -f`, which removes the untagged images each build
-leaves behind (tagged images such as `postgres` and `redis` stay), and
-`docker builder prune -f --filter until=168h`, which removes build cache older than a
-week.
+### Images, migrations and a failed start
 
 Base images are pinned to exact versions (`backend/Dockerfile`, `frontend/Dockerfile`,
 `docker-compose.yml`), so a rebuild never changes them. This also means they get no
-security fixes by themselves: raise the pins from time to time, rebuild, and read the CI
-result. Postgres stays on major 18: its data volume cannot be opened by another major
-version.
+security fixes by themselves: raise the pins from time to time and read the CI result.
+Postgres stays on major 18: its data volume cannot be opened by another major version.
 
 The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
@@ -63,16 +118,60 @@ with `docker compose logs api`.
 nginx is (re)started only after the `api` healthcheck passes. A deploy that changes the
 frontend removes the old nginx container first, so if the `api` never becomes healthy (a
 failed migration, or one longer than about 3.5 minutes), the new nginx is never started
-and the whole site is down: no 502 page, no redirect from port 80. `deploy.sh` ends with
-an error and the uptime monitor alerts. nginx stays down even after the `api` recovers.
-To recover, read the reason, fix it and deploy again:
+and the whole site is down: no 502 page, no redirect from port 80. The deploy run fails
+and the uptime monitor alerts. nginx stays down even after the `api` recovers. To
+recover, read the reason, merge a fix and deploy it:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml logs api
-    ./infra/deploy.sh
 
 To bring the page back meanwhile, start nginx without waiting for the `api`:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
+
+## Runner setup
+
+Once, before the first deploy. The runner is GitHub's agent on the server: it polls
+GitHub for deploy runs over outbound HTTPS, so nothing listens for inbound connections.
+
+1. Create the user `deploy` with a uid other than 1000, and give it Docker. The backend
+   containers run as uid 1000, so a container escape must not land on a user that can
+   run Docker:
+
+       sudo useradd --create-home --shell /bin/bash deploy
+       id -u deploy                                  # must not be 1000
+       sudo usermod -aG docker deploy
+
+2. Bring the checkout to this version, so the runner runs the new `deploy.sh`. Do it as
+   the user that owns the checkout now, with its git access. This changes nothing that
+   runs:
+
+       cd <checkout>
+       git fetch origin main
+       git checkout --detach origin/main
+
+3. Give `deploy` the checkout, except `data/`, which stays uid 1000. `.env` stays mode
+   600, now owned by `deploy`. Point `origin` at the HTTPS URL, which the deploy run
+   authenticates to with its own token:
+
+       sudo find . -path ./data -prune -o -exec chown deploy:deploy {} +
+       sudo -u deploy git remote set-url origin https://github.com/amitdvash/social-population-analysis.git
+
+4. In the repository settings, Secrets and variables, Actions, Variables: set
+   `DEPLOY_PATH` to the checkout's absolute path.
+5. Settings, Actions, Runners, New self-hosted runner, Linux: run the download and
+   `./config.sh` commands it shows as `deploy`, in `~deploy/actions-runner`, and add
+   `--labels production`. Then install it as a service that runs as `deploy`:
+
+       sudo ./svc.sh install deploy
+       sudo ./svc.sh start
+
+6. Run the deploy workflow with an empty version. It deploys the newest commit on
+   `main`; the first one with images is the merge of this flow (issue #41). After it
+   succeeds, remove what the old builds left: `docker image ls` shows the old locally
+   built `*-api` and `*-nginx` images; remove them with `docker image rm`, then
+   `docker builder prune -af`.
+
+From then on, run the commands in this file as `deploy`.
 
 ## Local development
 
@@ -104,11 +203,13 @@ runs it only when the volume is empty, so on an existing database run it once by
 before deploying the code that connects as the app role:
 
 1. Add `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` to `.env`.
-2. Pull the new code and recreate `db`, so it gets those variables and the script. This
-   restarts Postgres, so do it when no job is running: a running job fails, and the api
-   reconnects on its own. `--wait` returns once Postgres accepts connections:
+2. Check out the new code and recreate `db`, so it gets those variables and the script.
+   This restarts Postgres, so do it when no job is running: a running job fails, and the
+   api reconnects on its own. `--wait` returns once Postgres accepts connections:
 
-       git pull
+       git fetch origin main
+       git checkout --detach origin/main
+       export IMAGE_TAG=sha-$(git rev-parse HEAD)
        docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait db
 
 3. Run the script:
@@ -121,14 +222,12 @@ before deploying the code that connects as the app role:
    `alembic_version`. The password is read from the container's environment, so it stays
    out of the shell history and the process list, and the script keeps it out of the
    Postgres log if the statement fails. Running it again changes nothing, so it is also
-   how to change the app's password: edit `.env`, then repeat steps 2 and 3 and
-   `./infra/deploy.sh`.
-4. Deploy with `./infra/deploy.sh`.
+   how to change the app's password: edit `.env`, then repeat steps 2 and 3 and deploy.
+4. Deploy (see Deploy).
 
 If the deploy runs before step 3, the role does not exist yet: the `api` restarts in a
 loop, its log shows `password authentication failed for user "<POSTGRES_APP_USER>"`, and
-the site returns 502. No data is touched. To recover, run step 3, then `./infra/deploy.sh`
-again.
+the site returns 502. No data is touched. To recover, run step 3, then deploy again.
 
 To check, every table should be owned by the app role:
 
@@ -138,10 +237,8 @@ To check, every table should be owned by the app role:
 ## Frontend
 
 `nginx` is built from `frontend/Dockerfile`: a Node build stage runs `npm ci` and
-`npm run build`, and the `dist/` output is copied into the nginx image. So the same
-`up -d --build` builds and deploys the page; there is no build step on the server. The
-first build downloads the npm packages and takes longer, later ones reuse the cache
-unless `package-lock.json` changes.
+`npm run build`, and the `dist/` output is copied into the nginx image. The `main`
+workflow builds it on GitHub with the API image, so a deploy ships the page too.
 
 nginx serves the page at `/` and falls back to `index.html` for client-side routes such
 as `/projects/123`. `/api/` still goes to the API. Files under `/assets/` are named by
@@ -160,6 +257,11 @@ nginx gzips the page and its JS, CSS and SVG files, never `/api/` responses: com
 response that holds a secret can leak it through the response size (BREACH).
 
 ## Operations
+
+Every production `docker compose` command needs `IMAGE_TAG`, the deployed images. The
+checkout is the deployed commit, so set it once per shell:
+
+    export IMAGE_TAG=sha-$(git rev-parse HEAD)
 
 Status of every service (state, health, restarts):
 
@@ -259,9 +361,8 @@ is done in order:
 
        sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 
-4. Check out `main` again (HTTPS server block, redirect from port 80) and run the
-   usual `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
-   Restarting the old container would not do: it lacks port 443 and the new mounts.
+4. Deploy `main` (HTTPS server block, redirect from port 80; see Deploy). Restarting
+   the old container would not do: it lacks port 443 and the new mounts.
 
 ### Renewal
 

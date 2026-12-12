@@ -1,10 +1,11 @@
 name: nginx
 
 # Production nginx is built from frontend/Dockerfile and reads infra/nginx/. A broken
-# image or config puts nginx in a restart loop, which takes the API down with it, and
-# nothing else builds the image before a deploy.
+# image or config puts nginx in a restart loop, which takes the API down with it, so on
+# main the image is pushed only after this passes (main.yml).
 on:
   push:
+    branches-ignore: [main]
     paths:
       - "frontend/**"
       - "infra/nginx/**"
@@ -16,6 +17,7 @@ on:
       - "infra/nginx/**"
       - "docker-compose.prod.yml"
       - ".github/workflows/nginx.yml"
+  workflow_call:
 
 permissions:
   contents: read
