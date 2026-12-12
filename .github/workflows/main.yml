@@ -24,6 +24,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: read
     strategy:
       matrix:
         include:
@@ -37,12 +38,14 @@ jobs:
         id: tags
         env:
           IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.image }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           tags="$IMAGE:sha-$GITHUB_SHA"
-          # A squash merge's subject ends with "(#<PR>)", after any issue number before it.
-          subject=$(git log -1 --format=%s)
-          if [[ $subject =~ \(#([0-9]+)\)$ ]]; then
-            tags="$tags,$IMAGE:pr-${BASH_REMATCH[1]}"
+          # pr-<N> only for the PR whose merge made this commit, not one a direct push names.
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$GITHUB_SHA\") | .number] | first // empty")
+          if [ -n "$pr" ]; then
+            tags="$tags,$IMAGE:pr-$pr"
           fi
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4.4.1

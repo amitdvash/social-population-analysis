@@ -7,6 +7,15 @@ to the network; Postgres and the API listen on `127.0.0.1` only.
 All commands below run on the server from the repository root, as the `deploy` user
 (`sudo -iu deploy`, see Runner setup), which owns the checkout.
 
+Every production `docker compose` command needs `IMAGE_TAG`, the deployed images. The
+checkout is the deployed commit, so set it once per shell:
+
+    export IMAGE_TAG=sha-$(git rev-parse HEAD)
+
+Pass `--no-build` to every production `up`: the services keep the `build` that
+development uses, so without it Compose would build an image it does not find instead of
+failing.
+
 ## Deploy
 
 Production runs the images that the `main` workflow builds on GitHub for every commit on
@@ -15,29 +24,31 @@ and `.../nginx`, tagged `sha-<commit>` and, for a merged PR, `pr-<N>`. Nothing i
 the server. A commit whose checks failed has no images, so it cannot be deployed.
 
 To deploy: GitHub, Actions, workflow `deploy`, Run workflow, branch `main`. The `version`
-field takes `pr-<N>` (the PR whose merge to deploy), a commit SHA on `main`, or nothing for
-the newest commit on `main`. The run executes `infra/deploy.sh <version>` on the server
-through the self-hosted runner, so no VPN is needed. Only one deploy runs at a time; a
-second waits.
+field takes `pr-<N>` (a merged PR; the workflow looks up its merge commit), a commit SHA
+on `main`, or nothing for the newest commit on `main`. The run executes `main`'s
+`infra/deploy.sh <sha>` on the server through the self-hosted runner, against the
+server's checkout, so no VPN is needed. Only one deploy runs at a time; a second waits.
 
-`deploy.sh` checks everything first, and if a check fails it changes nothing on the
-server and the run fails with one line saying why:
+The workflow and `deploy.sh` check everything first, and if a check fails nothing on the
+server changes and the run fails with one line saying why:
 
 | Message | Meaning |
 | --- | --- |
-| `... is not on main` / `No commit on main comes from PR #N` | The version is not a commit on `main`. |
+| `PR #N is not merged` | The PR is open or was closed without merging. |
+| `... is not on main` | The version is not a commit on `main`. |
 | `The images of the newest commit on main ... do not exist yet` | Its `main` workflow is still running (wait for it), or its checks failed (fix forward). |
 | `The images of <sha> do not exist` | Its checks failed, or it was merged before images were built (before this deploy flow). |
 | `... crosses a migration` | Going back to a version with a different set of migrations; see Rollback. |
 | `<N> job(s) running` | A deploy restarts the workers, which would kill the running jobs. Deploy when they finish. Queued jobs are fine: they wait in Redis. |
 | `POSTGRES_...` / `data/ ...` | `.env` or the owner of `data/` is wrong; see below. |
 
-Then it checks out the commit (the checkout is always the deployed version), pulls the
-two images, recreates the stack with `docker compose ... up -d --no-build --wait`, removes
-the previous images, and checks `https://social-analysis.cis.bgu.ac.il/api/health` for up
-to five minutes, through nginx and TLS on the server itself (`curl --resolve` to
-`127.0.0.1`), since the server may not reach its own public address. If that fails, the
-run fails.
+Before the job check it pulls the two images, which changes nothing that runs. Then it
+checks out the commit (the checkout is always the deployed version), recreates the stack
+with `docker compose ... up -d --no-build --wait`, removes the previous images, and checks
+`https://social-analysis.cis.bgu.ac.il/api/health` through nginx and TLS on the server
+itself (`curl --resolve` to `127.0.0.1`), since the server may not reach its own public
+address. It tries 30 times, 10 seconds apart, each try up to 10 seconds: 5 to 10 minutes
+in all. If none passes, the run fails. A run that takes over 30 minutes is cancelled.
 
 **A PR that needs a new `.env` value names it in its Deploy line. Add the value to the
 server's `.env` (over VPN) before running the deploy**, or the new version starts without
@@ -65,15 +76,16 @@ hand over VPN:
 
 ### By hand
 
-`./infra/deploy.sh [version]` runs the same way from a shell on the server, for example if
-the runner is down. Run it as `deploy`. It needs a `docker login ghcr.io` with a classic
+`./infra/deploy.sh [<commit sha>]` runs the same way from the root of the server's
+checkout, for example if the runner is down. It takes a SHA, not `pr-<N>`: the merge
+commit is on the PR's page. Run it as `deploy`. It needs a `docker login ghcr.io` with a classic
 token that has only `read:packages`, and for `git fetch` a fine-grained token with
 read-only Contents on this repository; neither is stored:
 
     docker login ghcr.io -u <github user>          # paste the read:packages token
     export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
     read -rs TOKEN && export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-    ./infra/deploy.sh pr-<N>
+    ./infra/deploy.sh <commit sha>
     docker logout ghcr.io
 
 ### `.env` and `data/`
@@ -143,37 +155,39 @@ GitHub for deploy runs over outbound HTTPS, so nothing listens for inbound conne
        id -u deploy                                  # must not be 1000
        sudo usermod -aG docker deploy
 
-2. Bring the checkout to this version, so the runner runs the new `deploy.sh`. Do it as
-   the user that owns the checkout now, with its git access. This changes nothing that
-   runs:
-
-       cd <checkout>
-       git fetch origin main
-       git checkout --detach origin/main
-
-3. Give `deploy` the checkout, except `data/`, which stays uid 1000. `.env` stays mode
+2. Give `deploy` the checkout, except `data/`, which stays uid 1000. `.env` stays mode
    600, now owned by `deploy`. Point `origin` at the HTTPS URL, which the deploy run
    authenticates to with its own token:
 
+       cd <checkout>
        sudo find . -path ./data -prune -o -exec chown deploy:deploy {} +
        sudo -u deploy git remote set-url origin https://github.com/amitdvash/social-population-analysis.git
 
-4. In the repository settings, Secrets and variables, Actions, Variables: set
+3. In the repository settings, Secrets and variables, Actions, Variables: set
    `DEPLOY_PATH` to the checkout's absolute path.
-5. Settings, Actions, Runners, New self-hosted runner, Linux: run the download and
-   `./config.sh` commands it shows as `deploy`, in `~deploy/actions-runner`, and add
-   `--labels production`. Then install it as a service that runs as `deploy`:
+4. Settings, Actions, Runners, New self-hosted runner, Linux. As `deploy`
+   (`sudo -iu deploy`), run the download and `./config.sh` commands it shows, in
+   `~/actions-runner`, adding `--labels production`; the token it shows is valid for one
+   hour. Then, as an admin (`deploy` has no sudo, and its home is not readable by others),
+   install it as a service that runs as `deploy`:
 
-       sudo ./svc.sh install deploy
-       sudo ./svc.sh start
+       sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh install deploy && ./svc.sh start'
 
-6. Run the deploy workflow with an empty version. It deploys the newest commit on
+5. Run the deploy workflow with an empty version. It deploys the newest commit on
    `main`; the first one with images is the merge of this flow (issue #41). After it
    succeeds, remove what the old builds left: `docker image ls` shows the old locally
    built `*-api` and `*-nginx` images; remove them with `docker image rm`, then
    `docker builder prune -af`.
 
 From then on, run the commands in this file as `deploy`.
+
+**Risk, accepted by Amit on 12/12/2026.** Any workflow that someone with write access to
+the repository dispatches or pushes, on any branch, can target this runner with
+`runs-on: self-hosted`, and runs as `deploy`. Through Docker that is root on the server, and
+`deploy` owns `.env`. The `main`-only check in `deploy.yml` does not prevent it: a branch can
+change that file. Only the team has write access, and the same people can already push to
+`main`. Only `deploy.yml` uses `self-hosted`. Limiting the runner to that one workflow
+needs an organization runner group.
 
 ## Local development
 
@@ -211,7 +225,6 @@ before deploying the code that connects as the app role:
 
        git fetch origin main
        git checkout --detach origin/main
-       export IMAGE_TAG=sha-$(git rev-parse HEAD)
        docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait db
 
 3. Run the script:
@@ -259,15 +272,6 @@ nginx gzips the page and its JS, CSS and SVG files, never `/api/` responses: com
 response that holds a secret can leak it through the response size (BREACH).
 
 ## Operations
-
-Every production `docker compose` command needs `IMAGE_TAG`, the deployed images. The
-checkout is the deployed commit, so set it once per shell:
-
-    export IMAGE_TAG=sha-$(git rev-parse HEAD)
-
-Pass `--no-build` to every production `up`: the services keep the `build` that
-development uses, so without it Compose would build an image it does not find instead of
-failing.
 
 Status of every service (state, health, restarts):
 

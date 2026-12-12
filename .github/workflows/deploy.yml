@@ -6,32 +6,72 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "pr-<N> or a commit SHA on main; empty deploys the newest commit on main"
+        description: "pr-<N> (a merged PR) or a commit SHA on main; empty deploys the newest commit on main"
         required: false
         type: string
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
-  deploy:
-    # Only the workflow as it is on main runs on the server, never one edited on a branch.
+  # On GitHub's runner, so the server needs no gh or jq.
+  resolve:
+    # Keeps dispatches on other branches off the server. Not a security boundary: anyone
+    # who can edit this file on a branch can drop it (see Runner setup in infra/README.md).
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - id: resolve
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $VERSION =~ ^pr-([0-9]+)$ ]]; then
+            pr=${BASH_REMATCH[1]}
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" --jq 'select(.merged_at != null) | .merge_commit_sha')
+            if [ -z "$sha" ]; then
+              echo "::error::PR #$pr is not merged."
+              exit 1
+            fi
+          elif [[ -z $VERSION || $VERSION =~ ^[0-9a-f]{7,40}$ ]]; then
+            sha=$VERSION
+          else
+            echo "::error::The version must be pr-<N>, a commit SHA, or empty; got: $VERSION"
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: resolve
     runs-on: [self-hosted, production]
+    # `up --wait` has no timeout of its own; without this a hang holds the deploy group
+    # for GitHub's 6-hour default.
+    timeout-minutes: 30
     concurrency:
       group: deploy
       cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
     steps:
+      # main's deploy.sh runs, not the deployed version's, so a fix to it applies at once.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Log in to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      # Runs in the server's checkout, not the runner's workspace: .env and data/ live there.
+      # Runs against the server's checkout, not the runner's workspace: .env and data/ live there.
       - name: Deploy
         working-directory: ${{ vars.DEPLOY_PATH }}
         env:
-          VERSION: ${{ inputs.version }}
+          SHA: ${{ needs.resolve.outputs.sha }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # git reads these as configuration for this process only, so the token is never
@@ -41,7 +81,7 @@ jobs:
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
           export GIT_CONFIG_VALUE_0
           unset GITHUB_TOKEN
-          ./infra/deploy.sh "$VERSION"
+          "$GITHUB_WORKSPACE/infra/deploy.sh" "$SHA"
       - name: Log out of GHCR
         if: always()
         run: docker logout ghcr.io

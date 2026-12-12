@@ -2,7 +2,8 @@
 # Deploys one version of main to the production server: the images the main workflow built
 # for it, never a build on the server. See "Deploy" in infra/README.md.
 #
-# Usage: infra/deploy.sh [pr-<N> | <commit sha>]   (empty: the newest commit on main)
+# Usage, from the server's checkout: <path to>/deploy.sh [<commit sha>]
+# (empty: the newest commit on main). The deploy workflow runs main's copy of this script.
 #
 # Every check runs before anything on the server changes; a refusal leaves it as it was.
 set -euo pipefail
@@ -23,23 +24,14 @@ compose() {
 
 # Prints the full SHA of the commit on origin/main that the version names.
 resolve_version() {
-    local version=$1 sha pr
+    local version=$1 sha
     if [ -z "$version" ]; then
         git rev-parse origin/main
         return
     fi
-    if [[ $version =~ ^pr-([0-9]+)$ ]]; then
-        pr=${BASH_REMATCH[1]}
-        # A squash merge's subject ends with "(#<PR>)", after any issue number before it.
-        sha=$(git log --first-parent --format='%H %s' origin/main |
-            grep -E -m1 "\(#${pr}\)$" | cut -d' ' -f1) || true
-        [ -n "$sha" ] || fail "No commit on main comes from PR #$pr."
-    elif [[ $version =~ ^[0-9a-f]{7,40}$ ]]; then
-        sha=$(git rev-parse --verify --quiet "${version}^{commit}") ||
-            fail "There is no commit $version."
-    else
-        fail "The version must be pr-<N>, a commit SHA, or empty for the newest commit on main; got: $version"
-    fi
+    [[ $version =~ ^[0-9a-f]{7,40}$ ]] ||
+        fail "The version must be a commit SHA, or empty for the newest commit on main; got: $version"
+    sha=$(git rev-parse --verify --quiet "${version}^{commit}") || fail "There is no commit $version."
     git merge-base --is-ancestor "$sha" origin/main || fail "Commit $sha is not on main."
     echo "$sha"
 }
@@ -51,10 +43,13 @@ images_exist() {
     done
 }
 
+# A running job whose worker died keeps its status until the app marks it interrupted, so
+# only jobs with a recent heartbeat count. 15 minutes is STALE_AFTER in
+# backend/src/jobs/constants.py; change both together.
 running_job_count() {
     # shellcheck disable=SC2016  # expanded by the db container's shell, from its environment
     compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -tA -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-        <<<"SELECT count(*) FROM jobs WHERE status = 'running';"
+        <<<"SELECT count(*) FROM jobs WHERE status = 'running' AND heartbeat_at >= now() - interval '15 minutes';"
 }
 
 site_is_healthy() {
@@ -70,7 +65,8 @@ site_is_healthy() {
 }
 
 main() {
-    cd "$(dirname "$0")/.."
+    [ -f docker-compose.prod.yml ] && [ -f .env ] ||
+        fail "Run this from the root of the server's checkout; see infra/README.md"
 
     # The app's containers never receive the superuser's password, so it is checked here.
     if grep -Eq "^POSTGRES_PASSWORD=[\"']?dev[\"']?$" .env; then
@@ -106,15 +102,16 @@ main() {
         fail "Going back from $deployed to $target crosses a migration: fix forward; a migration rollback is done by hand, see infra/README.md"
     fi
 
+    # Before the job check, which then sees the state right before the restart, and before
+    # the checkout moves, so a failed pull leaves the server as it was.
+    docker pull --quiet "$IMAGE_PREFIX/api:sha-$target"
+    docker pull --quiet "$IMAGE_PREFIX/nginx:sha-$target"
+
     # Restarting a worker kills the job it runs. Queued jobs are safe: they wait in Redis.
     running=$(IMAGE_TAG="sha-$deployed" running_job_count)
     if [ "$running" -gt 0 ]; then
         fail "$running job(s) running; deploy when they finish (queued jobs are fine)."
     fi
-
-    # Pulled before the checkout moves, so a failed pull leaves the server as it was.
-    docker pull --quiet "$IMAGE_PREFIX/api:sha-$target"
-    docker pull --quiet "$IMAGE_PREFIX/nginx:sha-$target"
 
     git checkout --quiet --detach "$target"
     export IMAGE_TAG="sha-$target"
@@ -128,6 +125,6 @@ main() {
     echo "Deployed $target ($(git log -1 --format=%s "$target"))"
 }
 
-# Inside a function, bash reads the whole script before running it, so the checkout above
-# can replace this file while it runs.
+# Inside a function, bash reads the whole script before running it, so on a run by hand
+# the checkout above can replace this file while it runs.
 main "$@"
