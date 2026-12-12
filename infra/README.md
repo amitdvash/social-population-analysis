@@ -14,9 +14,9 @@ server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
   git. Changing it later logs everyone out.
-- `POSTGRES_PASSWORD`: not the `.env.example` value (`dev`). Postgres reads this
-  variable only when its volume is first created, so on an existing database change
-  the password inside Postgres first, then put the same value in `.env`:
+- `POSTGRES_PASSWORD`: not the `.env.example` value (`dev`); `deploy.sh` refuses it.
+  Postgres reads this variable only when its volume is first created, so on an existing
+  database change the password inside Postgres first, then put the same value in `.env`:
 
       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
           psql -U <POSTGRES_USER> -d <POSTGRES_DB> -c "\password <POSTGRES_USER>"
@@ -95,7 +95,8 @@ Postgres has two login roles:
 - `POSTGRES_APP_USER`: api and the workers. It owns the database and its tables, so the
   `api` runs the migrations as this role, but it cannot create databases or roles, run
   programs on the server (`COPY ... TO PROGRAM`) or read its files. In production the app
-  refuses to start as a superuser.
+  refuses to start as a superuser. Compose blanks `POSTGRES_USER` and `POSTGRES_PASSWORD`
+  in the app's containers, so code running there cannot read the superuser's password.
 
 On a new volume, `infra/db/create-app-role.sh` creates the app role from `.env`. Postgres
 runs it only when the volume is empty, so on an existing database run it once by hand,
