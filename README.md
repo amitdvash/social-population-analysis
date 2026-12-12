@@ -21,8 +21,8 @@ uv run pre-commit install
 
 The app connects as its own role, `POSTGRES_APP_USER`, not as the superuser
 `POSTGRES_USER` (see "Database roles" in `infra/README.md`). Postgres creates that role
-only on a new volume. If your database was created before the role existed, do one of
-these once:
+only on a new volume. Compose refuses to start until both variables are in `.env`. If
+your database was created before the role existed, do one of these once:
 
 - Keep your data: copy the `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` lines from
   `.env.example` into `.env`, then

@@ -1,3 +1,6 @@
+from collections.abc import Iterator
+from uuid import uuid4
+
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
@@ -62,8 +65,49 @@ production = settings.model_copy(update={"environment": Environment.PRODUCTION})
 
 
 def test_production_refuses_to_connect_as_a_superuser() -> None:
-    with pytest.raises(RuntimeError, match="as a superuser"):
+    with pytest.raises(RuntimeError, match="is a superuser"):
         current_user(as_superuser(production))
+
+
+@pytest.fixture
+def role_granted(request: pytest.FixtureRequest) -> Iterator[Settings]:
+    """A login role granted the role named by the test's parameter; dropped afterwards."""
+    granted: str = request.param
+    name, password = f"test_{uuid4().hex}", uuid4().hex
+    superuser_group = f"test_superusers_{uuid4().hex}"
+    admin = create_engine(superuser_url(), isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f"CREATE ROLE {name} LOGIN PASSWORD '{password}'"))
+            if granted == "a superuser role":
+                connection.execute(text(f"CREATE ROLE {superuser_group} SUPERUSER"))
+                # Usable only through SET ROLE, so its powers are not inherited.
+                connection.execute(text(f"GRANT {superuser_group} TO {name} WITH INHERIT FALSE"))
+            else:
+                connection.execute(text(f"GRANT {granted} TO {name}"))
+        yield production.model_copy(
+            update={"postgres_app_user": name, "postgres_app_password": SecretStr(password)}
+        )
+    finally:
+        with admin.connect() as connection:
+            connection.execute(text(f"DROP ROLE IF EXISTS {name}"))
+            connection.execute(text(f"DROP ROLE IF EXISTS {superuser_group}"))
+        admin.dispose()
+
+
+@pytest.mark.parametrize(
+    "role_granted",
+    [
+        "pg_execute_server_program",
+        "pg_read_server_files",
+        "pg_write_server_files",
+        "a superuser role",
+    ],
+    indirect=True,
+)
+def test_production_refuses_a_member_of_a_role_with_server_powers(role_granted: Settings) -> None:
+    with pytest.raises(RuntimeError, match="member of a superuser role"):
+        current_user(role_granted)
 
 
 def test_production_connects_as_the_app_role() -> None:

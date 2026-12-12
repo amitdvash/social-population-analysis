@@ -95,7 +95,8 @@ Postgres has two login roles:
 - `POSTGRES_APP_USER`: api and the workers. It owns the database and its tables, so the
   `api` runs the migrations as this role, but it cannot create databases or roles, run
   programs on the server (`COPY ... TO PROGRAM`) or read its files. In production the app
-  refuses to start as a superuser. Compose blanks `POSTGRES_USER` and `POSTGRES_PASSWORD`
+  refuses to start as a superuser or as a member of a role that can run programs or
+  read and write files on the server. Compose blanks `POSTGRES_USER` and `POSTGRES_PASSWORD`
   in the app's containers, so code running there cannot read the superuser's password.
 
 On a new volume, `infra/db/create-app-role.sh` creates the app role from `.env`. Postgres
@@ -103,10 +104,12 @@ runs it only when the volume is empty, so on an existing database run it once by
 before deploying the code that connects as the app role:
 
 1. Add `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` to `.env`.
-2. Pull the new code and recreate `db`, so it gets those variables and the script:
+2. Pull the new code and recreate `db`, so it gets those variables and the script. This
+   restarts Postgres, so do it when no job is running: a running job fails, and the api
+   reconnects on its own. `--wait` returns once Postgres accepts connections:
 
        git pull
-       docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d db
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait db
 
 3. Run the script:
 
@@ -115,12 +118,17 @@ before deploying the code that connects as the app role:
 
    It creates the role if it is missing, sets its password from `.env`, and makes it the
    owner of the database and of every table, sequence and view in `public`, including
-   `alembic_version`. The password is read from the container's environment, so it stays out
-   of the shell history and the process list, and the script keeps it out of the
-   Postgres log if the statement fails. Running it again
-   changes nothing, so it is also how to change the app's password: edit `.env`, then
-   repeat steps 2 and 3 and `./infra/deploy.sh`.
+   `alembic_version`. The password is read from the container's environment, so it stays
+   out of the shell history and the process list, and the script keeps it out of the
+   Postgres log if the statement fails. Running it again changes nothing, so it is also
+   how to change the app's password: edit `.env`, then repeat steps 2 and 3 and
+   `./infra/deploy.sh`.
 4. Deploy with `./infra/deploy.sh`.
+
+If the deploy runs before step 3, the role does not exist yet: the `api` restarts in a
+loop, its log shows `password authentication failed for user "<POSTGRES_APP_USER>"`, and
+the site returns 502. No data is touched. To recover, run step 3, then `./infra/deploy.sh`
+again.
 
 To check, every table should be owned by the app role:
 

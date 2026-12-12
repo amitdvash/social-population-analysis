@@ -43,7 +43,7 @@ SELECT format(
 FROM pg_class AS c
 WHERE c.relnamespace = 'public'::regnamespace
     AND c.relkind IN ('r', 'p', 'v', 'm', 'S')
-    AND c.relowner <> :'app_user'::regrole
+    AND c.relowner <> quote_ident(:'app_user')::regrole
     AND NOT (c.relkind = 'S' AND EXISTS (
         SELECT FROM pg_depend AS d
         WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('a', 'i')
