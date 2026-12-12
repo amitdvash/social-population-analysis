@@ -1,12 +1,42 @@
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from sqlalchemy import MetaData, create_engine
+from sqlalchemy import Engine, MetaData, create_engine, event
+from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import ConnectionPoolEntry
 
-from src.config import settings
+from src.config import Environment, Settings, settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+
+def refuse_superuser(dbapi_connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
+    """Raise RuntimeError if the connection's role is a superuser."""
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+        row = cursor.fetchone()
+    finally:
+        cursor.close()
+        dbapi_connection.rollback()
+    if row is not None and row[0]:
+        raise RuntimeError(
+            "Connected to Postgres as a superuser; set POSTGRES_APP_USER to the app's own "
+            "role (infra/README.md)"
+        )
+
+
+def create_database_engine(config: Settings) -> Engine:
+    """Engine for the app's database; in production it refuses to run as a superuser."""
+    engine = create_engine(config.database_url, pool_pre_ping=True)
+    # A superuser can run shell commands on the database host (COPY ... TO PROGRAM).
+    # Alembic uses this engine, so the api stops before migrating, and a worker's first job
+    # fails before touching data.
+    if config.environment is Environment.PRODUCTION:
+        event.listen(engine, "first_connect", refuse_superuser)
+    return engine
+
+
+engine = create_database_engine(settings)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 

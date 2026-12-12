@@ -22,6 +22,8 @@ server's `.env` needs:
           psql -U <POSTGRES_USER> -d <POSTGRES_DB> -c "\password <POSTGRES_USER>"
 
   `\password` prompts for the new password, so it stays out of shell history.
+- `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD`: the role api and the workers connect
+  as (below). Generate the password with `openssl rand -hex 32`.
 
 The backend containers (`api` and the workers) run as the unprivileged user `app`
 (uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
@@ -83,6 +85,46 @@ enough. If your uid is different, or `data/` was created by an older root contai
 `sudo chown -R 1000:1000 data` once. Without it uploads fail with a permission error. The
 source mount is only read (reload and workers read it), and Python skips writing
 `__pycache__` into it when it cannot.
+
+## Database roles
+
+Postgres has two login roles:
+
+- `POSTGRES_USER`: the superuser Postgres creates with a new volume. Only Postgres's init
+  and maintenance by hand (`psql`, restores) use it; the app never does.
+- `POSTGRES_APP_USER`: api and the workers. It owns the database and its tables, so the
+  `api` runs the migrations as this role, but it cannot create databases or roles, run
+  programs on the server (`COPY ... TO PROGRAM`) or read its files. In production the app
+  refuses to start as a superuser.
+
+On a new volume, `infra/db/create-app-role.sh` creates the app role from `.env`. Postgres
+runs it only when the volume is empty, so on an existing database run it once by hand,
+before deploying the code that connects as the app role:
+
+1. Add `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` to `.env`.
+2. Pull the new code and recreate `db`, so it gets those variables and the script:
+
+       git pull
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d db
+
+3. Run the script:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+           sh /docker-entrypoint-initdb.d/create-app-role.sh
+
+   It creates the role if it is missing, sets its password from `.env`, and makes it the
+   owner of the database and of every table, sequence and view in `public`, including
+   `alembic_version`. The password is read from the container's environment, so it stays out
+   of the shell history and the process list, and the script keeps it out of the
+   Postgres log if the statement fails. Running it again
+   changes nothing, so it is also how to change the app's password: edit `.env`, then
+   repeat steps 2 and 3 and `./infra/deploy.sh`.
+4. Deploy with `./infra/deploy.sh`.
+
+To check, every table should be owned by the app role:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+        sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt"'
 
 ## Frontend
 

@@ -15,8 +15,10 @@ ENV_FILE = REPO_ROOT / ".env"
 # The JWT_SECRET value in .env.example. It is public, so anyone with the repository could
 # sign an admin session with it; it is accepted only for local development over HTTP.
 EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
-# The POSTGRES_PASSWORD value in .env.example, public for the same reason.
+# The POSTGRES_PASSWORD and POSTGRES_APP_PASSWORD values in .env.example, public for the
+# same reason.
 EXAMPLE_POSTGRES_PASSWORD = "dev"
+EXAMPLE_POSTGRES_APP_PASSWORD = "app"
 
 
 class Environment(StrEnum):
@@ -33,9 +35,14 @@ class Settings(BaseSettings):
 
     postgres_host: str
     postgres_port: int
-    postgres_user: str
-    postgres_password: SecretStr
     postgres_db: str
+    # The app connects as its own non-superuser role (infra/db/create-app-role.sh).
+    # POSTGRES_USER is the superuser Postgres creates on a new volume; the app never uses it.
+    postgres_app_user: str
+    postgres_app_password: SecretStr
+    # The superuser's password, read only so production can refuse the public value: its
+    # port is open on the server's localhost.
+    postgres_password: SecretStr
 
     redis_host: str
     redis_port: int
@@ -67,6 +74,10 @@ class Settings(BaseSettings):
             )
         if self.postgres_password.get_secret_value() == EXAMPLE_POSTGRES_PASSWORD:
             raise ValueError("POSTGRES_PASSWORD is the public .env.example value; set a real one")
+        if self.postgres_app_password.get_secret_value() == EXAMPLE_POSTGRES_APP_PASSWORD:
+            raise ValueError(
+                "POSTGRES_APP_PASSWORD is the public .env.example value; set a real one"
+            )
         if not self.session_cookie_secure:
             raise ValueError("SESSION_COOKIE_SECURE must be true in production (HTTPS only)")
         return self
@@ -86,8 +97,8 @@ class Settings(BaseSettings):
         """SQLAlchemy URL for PostgreSQL through the psycopg driver."""
         return URL.create(
             "postgresql+psycopg",
-            username=self.postgres_user,
-            password=self.postgres_password.get_secret_value(),
+            username=self.postgres_app_user,
+            password=self.postgres_app_password.get_secret_value(),
             host=self.postgres_host,
             port=self.postgres_port,
             database=self.postgres_db,

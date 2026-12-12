@@ -3,6 +3,7 @@ from pydantic import ValidationError
 
 from src.config import (
     EXAMPLE_JWT_SECRET,
+    EXAMPLE_POSTGRES_APP_PASSWORD,
     EXAMPLE_POSTGRES_PASSWORD,
     REPO_ROOT,
     Environment,
@@ -15,9 +16,10 @@ def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings
     environment = {
         "POSTGRES_HOST": "db.example",
         "POSTGRES_PORT": "6543",
-        "POSTGRES_USER": "alice",
-        "POSTGRES_PASSWORD": "p@ss:w/rd#1",
+        "POSTGRES_PASSWORD": "superuser-password",
         "POSTGRES_DB": "analysis",
+        "POSTGRES_APP_USER": "alice",
+        "POSTGRES_APP_PASSWORD": "p@ss:w/rd#1",
         "REDIS_HOST": "queue.example",
         "REDIS_PORT": "6390",
         "JWT_SECRET": "x" * 32,
@@ -67,9 +69,18 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
             {"POSTGRES_PASSWORD": EXAMPLE_POSTGRES_PASSWORD},
             "POSTGRES_PASSWORD is the public .env.example value",
         ),
+        (
+            {"POSTGRES_APP_PASSWORD": EXAMPLE_POSTGRES_APP_PASSWORD},
+            "POSTGRES_APP_PASSWORD is the public .env.example value",
+        ),
         ({"SESSION_COOKIE_SECURE": "false"}, "SESSION_COOKIE_SECURE must be true"),
     ],
-    ids=["example JWT secret", "example Postgres password", "insecure cookie"],
+    ids=[
+        "example JWT secret",
+        "example superuser password",
+        "example app password",
+        "insecure cookie",
+    ],
 )
 def test_production_refuses_development_values(
     monkeypatch: pytest.MonkeyPatch, overrides: dict[str, str], error: str
@@ -84,6 +95,7 @@ def test_settings_errors_do_not_print_secrets(monkeypatch: pytest.MonkeyPatch) -
 
     assert EXAMPLE_JWT_SECRET not in str(error.value)
     assert "p@ss:w/rd#1" not in str(error.value)
+    assert "superuser-password" not in str(error.value)
 
 
 def test_production_accepts_a_real_secret_with_secure_cookies(
@@ -102,6 +114,7 @@ def test_development_accepts_the_example_values(
         monkeypatch,
         JWT_SECRET=EXAMPLE_JWT_SECRET,
         POSTGRES_PASSWORD=EXAMPLE_POSTGRES_PASSWORD,
+        POSTGRES_APP_PASSWORD=EXAMPLE_POSTGRES_APP_PASSWORD,
         SESSION_COOKIE_SECURE=secure,
     )
 
@@ -114,3 +127,4 @@ def test_example_values_match_the_ones_in_env_example() -> None:
 
     assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
     assert f"POSTGRES_PASSWORD={EXAMPLE_POSTGRES_PASSWORD}\n" in env_example
+    assert f"POSTGRES_APP_PASSWORD={EXAMPLE_POSTGRES_APP_PASSWORD}\n" in env_example
