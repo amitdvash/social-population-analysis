@@ -38,6 +38,13 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
   );
 }
 
+/** What the login page may offer, e.g. whether password reset by email is set up. */
+export type AuthOptions = components["schemas"]["AuthOptionsOut"];
+
+export function getAuthOptions(): Promise<AuthOptions> {
+  return unwrap(api.GET("/api/auth/options"));
+}
+
 /** Emails a reset link if an active account has this email; the answer is the same either way. */
 export async function requestPasswordReset(email: string): Promise<void> {
   await unwrap(api.POST("/api/auth/forgot-password", { body: { email } }));

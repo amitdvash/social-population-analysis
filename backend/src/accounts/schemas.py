@@ -26,6 +26,12 @@ class ChangePasswordIn(BaseModel):
     new_password: str
 
 
+class AuthOptionsOut(BaseModel):
+    """What the login page may offer; public, so it holds nothing but feature switches."""
+
+    password_reset_enabled: bool
+
+
 class ForgotPasswordIn(BaseModel):
     # No email format check: every input gets the same 202, so it reveals nothing.
     email: str = Field(max_length=EMAIL_MAX_LENGTH)

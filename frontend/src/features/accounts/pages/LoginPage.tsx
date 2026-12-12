@@ -7,7 +7,8 @@ import { Link, Navigate, useLocation } from "react-router";
 import { ApiError } from "../../../api/client";
 import { Callout, LoadingState, TextInputField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { CONNECTION_FAILURE_MESSAGE } from "../api";
+import { useLoad } from "../../../shared/useLoad";
+import { CONNECTION_FAILURE_MESSAGE, getAuthOptions } from "../api";
 import { AuthCard } from "../components/AuthCard";
 import { returnPath, useSession } from "../session";
 import type { PasswordResetState } from "./ResetPasswordPage";
@@ -29,6 +30,9 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const options = useLoad(["authOptions"], getAuthOptions).load;
+  // Shown only when the API says reset emails go out; hidden while loading or on an error.
+  const passwordResetEnabled = options.state === "done" && options.data.password_reset_enabled;
   const wasPasswordReset = (location.state as PasswordResetState | null)?.passwordReset === true;
 
   if (session.status === "loading") return <LoadingState />;
@@ -74,14 +78,21 @@ export function LoginPage() {
             onChange={setPassword}
             error={failure ?? undefined}
           />
-          <Typography
-            variant="small"
-            component={Link}
-            to="/forgot-password"
-            sx={{ alignSelf: "flex-end", color: "text.secondary" }}
-          >
-            Forgot your password?
-          </Typography>
+          {passwordResetEnabled ? (
+            <Typography
+              variant="small"
+              component={Link}
+              to="/forgot-password"
+              sx={{ alignSelf: "flex-end", color: "text.secondary" }}
+            >
+              Forgot your password?
+            </Typography>
+          ) : (
+            // Keeps the line's height, so the form does not move when the link appears.
+            <Typography variant="small" aria-hidden>
+              &nbsp;
+            </Typography>
+          )}
         </Box>
         <Button type="submit" variant="contained" fullWidth loading={isLoggingIn}>
           Log in

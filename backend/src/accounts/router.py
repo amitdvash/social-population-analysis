@@ -8,6 +8,7 @@ from src.accounts.constants import SESSION_COOKIE_NAME, SESSION_COOKIE_PATH, SES
 from src.accounts.dependencies import get_current_user_allow_password_change, require_admin
 from src.accounts.models import User
 from src.accounts.schemas import (
+    AuthOptionsOut,
     ChangePasswordIn,
     CreateUserIn,
     ForgotPasswordIn,
@@ -80,6 +81,11 @@ def change_password(
     )
     # The token version changed, so the current session needs a new token to stay in.
     set_session_cookie(response, user)
+
+
+@router.get("/options")
+def options() -> AuthOptionsOut:
+    return AuthOptionsOut(password_reset_enabled=service.is_password_reset_enabled())
 
 
 # The email goes out after the response, so it takes as long whether or not the email exists.

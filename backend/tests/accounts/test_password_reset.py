@@ -311,3 +311,15 @@ def test_a_reset_locks_the_user_before_the_token_as_a_link_request_does(
         event.remove(engine, "before_cursor_execute", record_lock)
 
     assert locked_tables == ["users", "password_reset_tokens"]
+
+
+@pytest.mark.parametrize(("smtp_host", "enabled"), [("smtp.example", True), ("", False)])
+def test_options_say_whether_password_reset_is_enabled_without_a_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, smtp_host: str, enabled: bool
+) -> None:
+    monkeypatch.setattr(settings, "smtp_host", smtp_host)
+
+    response = client.get("/api/auth/options")
+
+    assert response.status_code == 200
+    assert response.json() == {"password_reset_enabled": enabled}

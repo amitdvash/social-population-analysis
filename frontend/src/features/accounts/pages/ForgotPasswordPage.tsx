@@ -5,9 +5,10 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { ApiError } from "../../../api/client";
-import { Callout, TextInputField } from "../../../design-system";
+import { Callout, LoadingState, TextInputField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { CONNECTION_FAILURE_MESSAGE, requestPasswordReset } from "../api";
+import { useLoad } from "../../../shared/useLoad";
+import { CONNECTION_FAILURE_MESSAGE, getAuthOptions, requestPasswordReset } from "../api";
 import { AuthCard } from "../components/AuthCard";
 
 const backToLogin = (
@@ -22,6 +23,7 @@ export function ForgotPasswordPage() {
   const [isSending, setIsSending] = useState(false);
   const [isSent, setIsSent] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const options = useLoad(["authOptions"], getAuthOptions).load;
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -35,6 +37,19 @@ export function ForgotPasswordPage() {
     } finally {
       setIsSending(false);
     }
+  }
+
+  if (options.state === "loading") return <LoadingState />;
+  // Opened directly while email is off: no form, since no email would ever arrive.
+  if (options.state === "done" && !options.data.password_reset_enabled) {
+    return (
+      <AuthCard
+        title="Forgot your password?"
+        description="Password reset by email isn't set up. Ask the lab admin to reset your password."
+      >
+        {backToLogin}
+      </AuthCard>
+    );
   }
 
   if (isSent) {

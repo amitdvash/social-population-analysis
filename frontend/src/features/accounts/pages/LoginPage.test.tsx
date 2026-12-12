@@ -80,13 +80,19 @@ test("a server that doesn't answer says to check the connection", async () => {
   ).toBeTruthy();
 });
 
+const resetEnabled = { status: 200, body: { password_reset_enabled: true } };
+
 test("the forgot password link opens the reset request page", async () => {
-  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  fakeApi({ "GET /api/auth/me": notLoggedIn, "GET /api/auth/options": resetEnabled });
   renderPage();
 
+  await screen.findByRole("link", { name: "Forgot your password?" });
+  // The logged-out session clears the query cache, so the options load again and the link
+  // is drawn anew; click the one that stays.
+  await new Promise((resolve) => setTimeout(resolve, 50));
   await userEvent.click(await screen.findByRole("link", { name: "Forgot your password?" }));
 
-  expect(screen.getByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
 });
 
 test("after a password reset the page says to log in with the new password", async () => {
@@ -96,4 +102,25 @@ test("after a password reset the page says to log in with the new password", asy
   expect(
     await screen.findByText("Your password is changed. Log in with the new one."),
   ).toBeTruthy();
+});
+
+test("without password reset by email there is no forgot password link", async () => {
+  fakeApi({
+    "GET /api/auth/me": notLoggedIn,
+    "GET /api/auth/options": { status: 200, body: { password_reset_enabled: false } },
+  });
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
+});
+
+test("if the options don't load, the forgot password link stays hidden", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.queryByRole("link", { name: "Forgot your password?" })).toBeNull();
 });

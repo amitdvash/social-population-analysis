@@ -6,28 +6,36 @@ import { expect, test } from "vitest";
 
 import { fakeApi } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { ForgotPasswordPage } from "./ForgotPasswordPage";
 
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/forgot-password"]}>
-        <Routes>
-          <Route path="forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="login" element={<h1>Log in</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/forgot-password"]}>
+          <Routes>
+            <Route path="forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="login" element={<h1>Log in</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }
 
+const resetEnabled = { status: 200, body: { password_reset_enabled: true } };
+
 async function requestLink(email: string) {
-  await userEvent.type(screen.getByLabelText("Email"), email);
+  await userEvent.type(await screen.findByLabelText("Email"), email);
   await userEvent.click(screen.getByRole("button", { name: "Send reset link" }));
 }
 
 test("sending the email shows the same neutral confirmation", async () => {
-  const requests = fakeApi({ "POST /api/auth/forgot-password": { status: 202, body: null } });
+  const requests = fakeApi({
+    "GET /api/auth/options": resetEnabled,
+    "POST /api/auth/forgot-password": { status: 202, body: null },
+  });
   renderPage();
 
   await requestLink("omri.h@example.com");
@@ -37,16 +45,21 @@ test("sending the email shows the same neutral confirmation", async () => {
   expect(await requests.at(-1)?.json()).toEqual({ email: "omri.h@example.com" });
 });
 
-test("the button is off until an email is typed", () => {
+test("the button is off until an email is typed", async () => {
+  fakeApi({ "GET /api/auth/options": resetEnabled });
   renderPage();
 
   expect(
-    (screen.getByRole("button", { name: "Send reset link" }) as HTMLButtonElement).disabled,
+    ((await screen.findByRole("button", { name: "Send reset link" })) as HTMLButtonElement)
+      .disabled,
   ).toBe(true);
 });
 
 test("too many requests says to wait and keeps the form", async () => {
-  fakeApi({ "POST /api/auth/forgot-password": { status: 429 } });
+  fakeApi({
+    "GET /api/auth/options": resetEnabled,
+    "POST /api/auth/forgot-password": { status: 429 },
+  });
   renderPage();
 
   await requestLink("omri.h@example.com");
@@ -56,9 +69,24 @@ test("too many requests says to wait and keeps the form", async () => {
 });
 
 test("back to log in opens the login page", async () => {
+  fakeApi({ "GET /api/auth/options": resetEnabled });
   renderPage();
 
-  await userEvent.click(screen.getByRole("link", { name: "Back to log in" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Back to log in" }));
 
+  expect(screen.getByRole("heading", { name: "Log in" })).toBeTruthy();
+});
+
+test("while password reset by email is off, the page says to ask the admin", async () => {
+  fakeApi({ "GET /api/auth/options": { status: 200, body: { password_reset_enabled: false } } });
+  renderPage();
+
+  expect(
+    await screen.findByText(
+      "Password reset by email isn't set up. Ask the lab admin to reset your password.",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Back to log in" }));
   expect(screen.getByRole("heading", { name: "Log in" })).toBeTruthy();
 });
