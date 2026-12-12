@@ -23,7 +23,7 @@ services:
 
   api:
     <<: *logging
-    image: &api-image "ghcr.io/amitdvash/social-population-analysis/api:${IMAGE_TAG:?IMAGE_TAG is not set, see Operations in infra/README.md}"
+    image: &api-image "ghcr.io/amitdvash/social-population-analysis/api:${IMAGE_TAG:?IMAGE_TAG is not set, see the top of infra/README.md}"
     # Only the api service runs migrations, once, before uvicorn starts its workers.
     # Other services built from this image (e.g. the worker, #39) must not run them, so
     # two processes never migrate the same database at once.
@@ -69,7 +69,7 @@ services:
   nginx:
     <<: *logging
     # The frontend, built into nginx by frontend/Dockerfile.
-    image: "ghcr.io/amitdvash/social-population-analysis/nginx:${IMAGE_TAG:?IMAGE_TAG is not set, see Operations in infra/README.md}"
+    image: "ghcr.io/amitdvash/social-population-analysis/nginx:${IMAGE_TAG:?IMAGE_TAG is not set, see the top of infra/README.md}"
     ports:
       - "80:80"
       - "443:443"
