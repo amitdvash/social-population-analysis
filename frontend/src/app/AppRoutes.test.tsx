@@ -323,6 +323,25 @@ test("Log out ends the session and opens the login page", async () => {
   );
 });
 
+test("the forgot password page opened directly shows its form once the session check fails", async () => {
+  fakeApi({
+    "GET /api/auth/me": notLoggedIn,
+    "GET /api/auth/options": { status: 200, body: { password_reset_enabled: true } },
+  });
+  // The session check's 401 arrives while the options request is still in flight, as on
+  // a real network: the page has already asked for its options by then.
+  const delays: Record<string, number> = { "/api/auth/me": 50, "/api/auth/options": 150 };
+  const answer = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const delay = delays[new URL((input as Request).url).pathname] ?? 0;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    return answer(input, init);
+  });
+  renderAt("/forgot-password");
+
+  expect(await screen.findByLabelText("Email", {}, { timeout: 2000 })).toBeTruthy();
+});
+
 test("Log out forgets everything loaded for the user, so the next one never sees it", async () => {
   fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 204 } });
   const queryClient = new QueryClient();
