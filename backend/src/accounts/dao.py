@@ -83,12 +83,20 @@ class UserDAO(BaseDAO[User]):
 class PasswordResetTokenDAO(BaseDAO[PasswordResetToken]):
     model = PasswordResetToken
 
+    def get_by_hash(self, token_hash: str) -> PasswordResetToken | None:
+        """Return the token with this hash, without a lock."""
+        return self.session.scalar(
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+        )
+
     def get_by_hash_for_update(self, token_hash: str) -> PasswordResetToken | None:
         """Return the token with this hash, locked so two requests cannot both use it."""
         return self.session.scalar(
             select(PasswordResetToken)
             .where(PasswordResetToken.token_hash == token_hash)
             .with_for_update()
+            # Values read before the lock wait would otherwise stay on an already loaded row.
+            .execution_options(populate_existing=True)
         )
 
     def expire_unused(self, user_id: int, now: datetime) -> None:

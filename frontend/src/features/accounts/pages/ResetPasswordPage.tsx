@@ -1,8 +1,8 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
-import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { ApiError } from "../../../api/client";
 import { tokens } from "../../../design-system/theme";
@@ -30,10 +30,15 @@ function InvalidLink() {
   );
 }
 
-/** Opened from the emailed link, `/reset-password?token=…`: choose a new password. */
+/** Opened from the emailed link, `/reset-password#token=…`: choose a new password. */
 export function ResetPasswordPage() {
-  const token = useSearchParams()[0].get("token");
+  const location = useLocation();
   const navigate = useNavigate();
+  // Read once, before the effect below clears it from the address bar and the history.
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get("token"));
+  useEffect(() => {
+    if (location.hash) navigate(location.pathname, { replace: true });
+  }, [location.hash, location.pathname, navigate]);
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
   const [failure, setFailure] = useState<{ code: string; message: string } | null>(null);

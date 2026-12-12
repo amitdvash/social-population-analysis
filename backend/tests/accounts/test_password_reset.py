@@ -8,7 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from src.accounts import security, service
@@ -48,7 +48,7 @@ def link_in(message: EmailMessage) -> str:
 
 
 def token_in(message: EmailMessage) -> str:
-    return link_in(message).split("token=")[1]
+    return link_in(message).split("#token=")[1]
 
 
 def request_token(client: TestClient, sent_emails: list[EmailMessage]) -> str:
@@ -71,7 +71,8 @@ def test_an_active_account_gets_an_email_with_a_reset_link(
     [message] = sent_emails
     assert message["To"] == EMAIL
     assert "noreply@lab.example" in message["From"]
-    assert link_in(message).startswith(f"{BASE_URL}/reset-password?token=")
+    # In the fragment, which browsers never send, so it stays out of the nginx access log.
+    assert link_in(message).startswith(f"{BASE_URL}/reset-password#token=")
     body = message.get_content()
     assert "within 1 hour" in body
     assert "ignore this email" in body
@@ -288,3 +289,25 @@ def test_events_are_logged_with_user_and_ip_but_never_the_token_or_password(
     assert f"Password reset by link for user {user.id} from testclient" in caplog.messages
     assert token not in caplog.text
     assert NEW_PASSWORD not in caplog.text
+
+
+def test_a_reset_locks_the_user_before_the_token_as_a_link_request_does(
+    client: TestClient, db_session: Session, sent_emails: list[EmailMessage]
+) -> None:
+    # Taking the two locks in opposite orders let a reset and a link request deadlock.
+    make_user(db_session)
+    token = request_token(client, sent_emails)
+    locked_tables: list[str] = []
+
+    def record_lock(conn: object, cursor: object, statement: str, *args: object) -> None:
+        if "FOR UPDATE" in statement or "FOR NO KEY UPDATE" in statement:
+            locked_tables.append(statement.split("FROM ", 1)[1].split()[0])
+
+    engine = db_session.get_bind()
+    event.listen(engine, "before_cursor_execute", record_lock)
+    try:
+        assert reset_password(client, token).status_code == 204
+    finally:
+        event.remove(engine, "before_cursor_execute", record_lock)
+
+    assert locked_tables == ["users", "password_reset_tokens"]

@@ -139,7 +139,9 @@ def request_password_reset(
     )
     session.commit()
     logger.info("Password reset link created for user %s from %s", user.id, client_ip)
-    link = f"{settings.public_base_url.rstrip('/')}/reset-password?{urlencode({'token': token})}"
+    # A fragment, not a query: browsers never send it, so the token stays out of the nginx
+    # access log and the Referer header.
+    link = f"{settings.public_base_url.rstrip('/')}/reset-password#{urlencode({'token': token})}"
     return PasswordResetEmail(
         user_id=user.id, email=user.email, full_name=user.full_name, link=SecretStr(link)
     )
@@ -176,11 +178,15 @@ def reset_password_with_link(
             is deactivated; nothing changes.
         InvalidPasswordError: ``new_password`` breaks the password rules; the link still works.
     """
-    reset_token = PasswordResetTokenDAO(session).get_by_hash_for_update(
-        security.hash_reset_token(token)
-    )
+    tokens = PasswordResetTokenDAO(session)
+    token_hash = security.hash_reset_token(token)
+    found = tokens.get_by_hash(token_hash)
     users = UserDAO(session)
-    user = users.get(reset_token.user_id) if reset_token else None
+    # The user row is locked before the token row, the order request_password_reset uses, so
+    # a reset and a new link request for the same user cannot deadlock. The token is read
+    # again under the lock, since another request may have used or expired it meanwhile.
+    user = users.get_for_update(found.user_id) if found else None
+    reset_token = tokens.get_by_hash_for_update(token_hash) if found else None
     now = datetime.now(UTC)
     if (
         reset_token is None

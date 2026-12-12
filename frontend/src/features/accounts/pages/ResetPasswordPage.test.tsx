@@ -15,7 +15,14 @@ function LoginStub() {
   return <h1>Log in {JSON.stringify(location.state)}</h1>;
 }
 
-function renderPage(path = "/reset-password?token=abc123") {
+function AddressBar() {
+  const location = useLocation();
+  return (
+    <output aria-label="address">{location.pathname + location.search + location.hash}</output>
+  );
+}
+
+function renderPage(path = "/reset-password#token=abc123") {
   return render(
     <ThemeProvider theme={theme}>
       <MemoryRouter initialEntries={[path]}>
@@ -24,6 +31,7 @@ function renderPage(path = "/reset-password?token=abc123") {
           <Route path="login" element={<LoginStub />} />
           <Route path="forgot-password" element={<h1>Forgot your password?</h1>} />
         </Routes>
+        <AddressBar />
       </MemoryRouter>
     </ThemeProvider>,
   );
@@ -47,6 +55,13 @@ test("a new password is sent with the token, then the login page says it changed
   expect(await requests.at(-1)?.json()).toEqual({ token: "abc123", new_password: NEW_PASSWORD });
 });
 
+test("the token is read from the link and removed from the address bar", async () => {
+  renderPage();
+
+  expect(await screen.findByLabelText("address")).toHaveProperty("textContent", "/reset-password");
+  expect(screen.getByRole("heading", { name: "Choose a new password" })).toBeTruthy();
+});
+
 test("an invalid or expired link offers to request a new one", async () => {
   fakeApi({
     "POST /api/auth/reset-password": {
@@ -64,7 +79,7 @@ test("an invalid or expired link offers to request a new one", async () => {
 });
 
 test("a link without a token says it doesn't work", () => {
-  renderPage("/reset-password");
+  renderPage("/reset-password#nothing=here");
 
   expect(screen.getByRole("heading", { name: "This link doesn't work" })).toBeTruthy();
 });
