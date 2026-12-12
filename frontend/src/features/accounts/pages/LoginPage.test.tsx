@@ -10,15 +10,16 @@ import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { SessionProvider } from "../SessionProvider";
 import { LoginPage } from "./LoginPage";
 
-function renderPage() {
+function renderPage(state: unknown = null) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
         <SessionProvider>
-          <MemoryRouter initialEntries={["/login"]}>
+          <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
             <Routes>
               <Route path="login" element={<LoginPage />} />
               <Route index element={<h1>Projects</h1>} />
+              <Route path="forgot-password" element={<h1>Forgot your password?</h1>} />
             </Routes>
           </MemoryRouter>
         </SessionProvider>
@@ -76,5 +77,23 @@ test("a server that doesn't answer says to check the connection", async () => {
 
   expect(
     await screen.findByText("Couldn't reach the server. Check your connection and try again."),
+  ).toBeTruthy();
+});
+
+test("the forgot password link opens the reset request page", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  renderPage();
+
+  await userEvent.click(await screen.findByRole("link", { name: "Forgot your password?" }));
+
+  expect(screen.getByRole("heading", { name: "Forgot your password?" })).toBeTruthy();
+});
+
+test("after a password reset the page says to log in with the new password", async () => {
+  fakeApi({ "GET /api/auth/me": notLoggedIn });
+  renderPage({ passwordReset: true });
+
+  expect(
+    await screen.findByText("Your password is changed. Log in with the new one."),
   ).toBeTruthy();
 });

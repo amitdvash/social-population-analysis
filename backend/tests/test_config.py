@@ -23,6 +23,7 @@ def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings
         "JWT_SECRET": "x" * 32,
         "SESSION_COOKIE_SECURE": "true",
         "ENVIRONMENT": "development",
+        "PUBLIC_BASE_URL": "https://analysis.example",
         **overrides,
     }
     for name, value in environment.items():
@@ -68,11 +69,13 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
             "POSTGRES_APP_PASSWORD is the public .env.example value",
         ),
         ({"SESSION_COOKIE_SECURE": "false"}, "SESSION_COOKIE_SECURE must be true"),
+        ({"PUBLIC_BASE_URL": "http://localhost:5173"}, "PUBLIC_BASE_URL must be an https://"),
     ],
     ids=[
         "example JWT secret",
         "example app password",
         "insecure cookie",
+        "http links",
     ],
 )
 def test_production_refuses_development_values(

@@ -219,14 +219,14 @@ erDiagram
   is inactive, login still verifies the password against a fixed dummy hash, so all
   failed logins take about as long as a wrong password for a real account. The same
   generic `401` alone is not enough, because the response time would give it away.
-- **Brute force:** nginx limits `/api/auth/login`, `/api/auth/change-password` and, once
-  #37 builds the endpoint, `/api/auth/forgot-password` to about 5 requests per minute per
-  IP. Change-password is included because it checks the current password: with a stolen
-  session cookie it would otherwise allow unlimited guesses. There is no per-account
-  throttle or lockout, because both let anyone lock out a known researcher. So guessing
-  spread over many IPs against one account is an accepted risk, limited by the
-  10-character password minimum, by accounts being created only by admins, and by logging
-  every failed login with its user id and IP.
+- **Brute force:** nginx limits `/api/auth/login`, `/api/auth/change-password`,
+  `/api/auth/forgot-password` and `/api/auth/reset-password` to about 5 requests per
+  minute per IP, in one shared budget. Change-password is included because it checks the
+  current password: with a stolen session cookie it would otherwise allow unlimited
+  guesses. There is no per-account throttle or lockout, because both let anyone lock out a
+  known researcher. So guessing spread over many IPs against one account is an accepted
+  risk, limited by the 10-character password minimum, by accounts being created only by
+  admins, and by logging every failed login with its user id and IP.
 - **CSRF:** `SameSite=Lax` plus a JSON-only API covers the cross-site form case.
   The frontend is served from the same origin through nginx, so no CORS is enabled.
 - **Secrets:** `JWT_SECRET` and SMTP credentials come from environment variables,

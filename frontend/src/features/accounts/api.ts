@@ -18,6 +18,10 @@ export function getCurrentUser(): Promise<Profile> {
   return unwrap(api.GET("/api/auth/me"));
 }
 
+/** For a request that got no answer from the API at all. */
+export const CONNECTION_FAILURE_MESSAGE =
+  "Couldn't reach the server. Check your connection and try again.";
+
 // Same limits as the backend (accounts/constants.py).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -31,6 +35,22 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
     api.POST("/api/auth/change-password", {
       body: { current_password: currentPassword, new_password: newPassword },
     }),
+  );
+}
+
+/** Emails a reset link if an active account has this email; the answer is the same either way. */
+export async function requestPasswordReset(email: string): Promise<void> {
+  await unwrap(api.POST("/api/auth/forgot-password", { body: { email } }));
+}
+
+/**
+ * Sets a new password from a reset link and ends every session of the user. A link that is
+ * unknown, expired, used or superseded is a 400 `invalid_reset_link`; a password that breaks
+ * the rules is a 400 `invalid_password`.
+ */
+export function resetPasswordWithLink(token: string, newPassword: string): Promise<void> {
+  return unwrap(
+    api.POST("/api/auth/reset-password", { body: { token, new_password: newPassword } }),
   );
 }
 

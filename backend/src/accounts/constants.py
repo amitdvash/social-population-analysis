@@ -22,5 +22,24 @@ PASSWORD_MAX_LENGTH = 128
 PASSWORD_ASCII_ONLY_MESSAGE = (
     "Use English letters, numbers and symbols only. Check that your keyboard is set to English."
 )
+RESET_LINK_LIFETIME = timedelta(hours=1)
+# secrets.token_urlsafe(32) is 43 characters; anything much longer is not a token.
+RESET_TOKEN_MAX_LENGTH = 100
 EMAIL_MAX_LENGTH = 254
 FULL_NAME_MAX_LENGTH = 100
+
+APP_NAME = "Population Analysis"
+RESET_EMAIL_SUBJECT = f"איפוס סיסמה ב-{APP_NAME} / Reset your password"
+RESET_EMAIL_BODY = """שלום {full_name},
+
+קיבלנו בקשה לאפס את הסיסמה שלך ב-{app_name}.
+לבחירת סיסמה חדשה, יש לפתוח את הקישור:
+
+{link}
+
+הקישור תקף לשעה אחת ולשימוש אחד. אם לא ביקשת לאפס את הסיסמה,
+אפשר להתעלם מהמייל הזה, והסיסמה לא תשתנה.
+
+To reset your {app_name} password, open the link above within 1 hour.
+If you didn't ask for this, ignore this email.
+"""

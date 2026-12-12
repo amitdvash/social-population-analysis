@@ -58,6 +58,15 @@ class Settings(BaseSettings):
     # take every light worker.
     max_active_jobs_per_user: int = Field(default=2, ge=1)
 
+    # Where password reset links point: the address users open the site at.
+    public_base_url: str = "http://localhost:5173"
+    # Outgoing mail for password reset links. An empty host turns the emails off; the
+    # admin reset is the fallback. Port 465 is implicit TLS, any other port STARTTLS.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
+
     @model_validator(mode="after")
     def reject_development_values_in_production(self) -> Self:
         if self.environment is not Environment.PRODUCTION:
@@ -73,6 +82,8 @@ class Settings(BaseSettings):
             )
         if not self.session_cookie_secure:
             raise ValueError("SESSION_COOKIE_SECURE must be true in production (HTTPS only)")
+        if not self.public_base_url.startswith("https://"):
+            raise ValueError("PUBLIC_BASE_URL must be an https:// address in production")
         return self
 
     @property

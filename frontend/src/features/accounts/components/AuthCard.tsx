@@ -11,7 +11,7 @@ type AuthCardProps = {
   children: React.ReactNode;
 };
 
-/** The centred card of the pages outside the app shell: login and the first password change. */
+/** The centred card of the pages outside the app shell: login and the password pages. */
 export function AuthCard({ title, description, children }: AuthCardProps) {
   return (
     <Box

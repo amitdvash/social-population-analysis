@@ -1,3 +1,5 @@
+import hashlib
+import secrets
 from datetime import UTC, datetime
 
 import jwt
@@ -23,6 +25,16 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     """Check a password against a stored hash."""
     return _password_hash.verify(password, password_hash)
+
+
+def new_reset_token() -> str:
+    """Return a random token for a password reset link: 32 bytes, URL-safe."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_reset_token(token: str) -> str:
+    """Return the SHA-256 hex digest stored for a reset token in place of the token."""
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def create_session_token(user_id: int, token_version: int) -> str:

@@ -2,17 +2,19 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import { useState } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 
 import { ApiError } from "../../../api/client";
-import { LoadingState, TextInputField } from "../../../design-system";
+import { Callout, LoadingState, TextInputField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { CONNECTION_FAILURE_MESSAGE } from "../api";
 import { AuthCard } from "../components/AuthCard";
 import { returnPath, useSession } from "../session";
+import type { PasswordResetState } from "./ResetPasswordPage";
 
 function failureMessage(error: unknown): string {
   if (!(error instanceof ApiError)) {
-    return "Couldn't reach the server. Check your connection and try again.";
+    return CONNECTION_FAILURE_MESSAGE;
   }
   return error.code === "invalid_credentials"
     ? "Email or password is wrong. Check both and try again."
@@ -27,6 +29,7 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const wasPasswordReset = (location.state as PasswordResetState | null)?.passwordReset === true;
 
   if (session.status === "loading") return <LoadingState />;
   if (session.status === "loggedIn") return <Navigate to={returnPath(location)} replace />;
@@ -45,6 +48,9 @@ export function LoginPage() {
 
   return (
     <AuthCard title="Log in" description="Use the account the lab admin created for you.">
+      {wasPasswordReset && (
+        <Callout tone="success">Your password is changed. Log in with the new one.</Callout>
+      )}
       <Box
         component="form"
         onSubmit={submit}
@@ -68,13 +74,21 @@ export function LoginPage() {
             onChange={setPassword}
             error={failure ?? undefined}
           />
+          <Typography
+            variant="small"
+            component={Link}
+            to="/forgot-password"
+            sx={{ alignSelf: "flex-end", color: "text.secondary" }}
+          >
+            Forgot your password?
+          </Typography>
         </Box>
         <Button type="submit" variant="contained" fullWidth loading={isLoggingIn}>
           Log in
         </Button>
       </Box>
       <Typography variant="small" sx={{ color: "text.secondary", textAlign: "center" }}>
-        No account, or forgot your password? Ask the lab admin. There is no self sign-up.
+        No account? Ask the lab admin. There is no self sign-up.
       </Typography>
     </AuthCard>
   );

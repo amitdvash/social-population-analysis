@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from src.accounts import security, service
@@ -10,9 +10,11 @@ from src.accounts.models import User
 from src.accounts.schemas import (
     ChangePasswordIn,
     CreateUserIn,
+    ForgotPasswordIn,
     LoginIn,
     ProfileOut,
     ResetPasswordIn,
+    ResetPasswordWithLinkIn,
     UpdateUserIn,
     UserOut,
 )
@@ -78,6 +80,21 @@ def change_password(
     )
     # The token version changed, so the current session needs a new token to stay in.
     set_session_cookie(response, user)
+
+
+# The email goes out after the response, so it takes as long whether or not the email exists.
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(
+    body: ForgotPasswordIn, request: Request, background_tasks: BackgroundTasks, db: DB
+) -> None:
+    reset = service.request_password_reset(db, body.email, client_ip(request))
+    if reset is not None:
+        background_tasks.add_task(service.send_password_reset_email, reset)
+
+
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password_with_link(body: ResetPasswordWithLinkIn, request: Request, db: DB) -> None:
+    service.reset_password_with_link(db, body.token, body.new_password, client_ip(request))
 
 
 @admin_router.get("")
