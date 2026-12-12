@@ -4,7 +4,7 @@
 # them, so an override cannot remove the source mount.
 #
 # The backend runs as uid 1000 (backend/Dockerfile), so on Linux ./data must be writable
-# by it; see "Local development" in infra/README.md.
+# by it (`mkdir -p data` first); see "Local development" in infra/README.md.
 services:
   api:
     volumes:

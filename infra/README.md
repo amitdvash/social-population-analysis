@@ -32,7 +32,10 @@ it theirs:
 
     sudo chown -R 1000:1000 data
 
-`deploy.sh` checks the owner of `data/` and stops before starting anything if it is wrong.
+`deploy.sh` checks the owner of `data/` and of everything inside it, and stops before
+starting anything if one is wrong. Run the `chown` before the first deploy of this
+version: that deploy still runs the old `deploy.sh` (bash keeps reading the file it
+loaded before `git pull` replaced it), so the check applies only from the next one.
 
 Then deploy with the script, which runs from any directory:
 
@@ -73,8 +76,10 @@ To bring the page back meanwhile, start nginx without waiting for the `api`:
 
 `docker compose up` also runs the backend as uid 1000, and mounts `./data` and the source
 read-write from your checkout. On macOS and Windows (Docker Desktop) file ownership is
-mapped and nothing needs doing. On Linux, uid 1000 is normally your own user, so it works
-too. If your uid is different, or `data/` was created by an older root container, run
+mapped and nothing needs doing. On Linux, run `mkdir -p data` before the first
+`docker compose up`: `data/` is gitignored, so it does not exist in a fresh clone, and
+Docker would create it owned by root. With uid 1000, normally your own user, that is
+enough. If your uid is different, or `data/` was created by an older root container, run
 `sudo chown -R 1000:1000 data` once. Without it uploads fail with a permission error. The
 source mount is only read (reload and workers read it), and Python skips writing
 `__pycache__` into it when it cannot.

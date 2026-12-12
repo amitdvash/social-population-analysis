@@ -8,8 +8,8 @@ git pull
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data.
 # Docker creates a missing bind-mount directory as root, so create it first.
 mkdir -p data
-if [ "$(stat -c %u data)" != 1000 ]; then
-    echo "data/ must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
+if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
+    echo "data/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
     exit 1
 fi
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
