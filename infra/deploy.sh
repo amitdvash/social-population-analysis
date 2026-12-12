@@ -5,6 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 git pull
+# The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data.
+# Docker creates a missing bind-mount directory as root, so create it first.
+mkdir -p data
+if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
+    echo "data/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
+    exit 1
+fi
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 # Every build leaves the previous images untagged, and they would fill the disk. Dangling
 # only (no -a): tagged images such as postgres and redis stay.

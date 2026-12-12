@@ -27,7 +27,7 @@ jobs:
     # The migration test needs a real Postgres to migrate a throwaway database.
     services:
       postgres:
-        image: postgres:18
+        image: postgres:18.7
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -45,6 +45,13 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
+      # The locked versions, dev tools included: CI and the pre-commit hooks run them.
+      # An advisory published later fails the next run until the package is bumped; if no
+      # fix exists, add --ignore-vuln <id> here with the reason.
+      - name: Audit locked dependencies for known vulnerabilities
+        run: |
+          uv export --frozen --no-emit-project --no-hashes --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --requirement "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
       # The frontend hooks need frontend/node_modules; frontend.yml runs those checks.
       - run: uv run pre-commit run --all-files --show-diff-on-failure
         env:
