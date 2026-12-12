@@ -33,9 +33,11 @@ server and the run fails with one line saying why:
 | `POSTGRES_...` / `data/ ...` | `.env` or the owner of `data/` is wrong; see below. |
 
 Then it checks out the commit (the checkout is always the deployed version), pulls the
-two images, recreates the stack with `docker compose ... up -d --wait`, removes the
-previous images, and checks `https://social-analysis.cis.bgu.ac.il/api/health` for up to
-five minutes. If that fails, the run fails.
+two images, recreates the stack with `docker compose ... up -d --no-build --wait`, removes
+the previous images, and checks `https://social-analysis.cis.bgu.ac.il/api/health` for up
+to five minutes, through nginx and TLS on the server itself (`curl --resolve` to
+`127.0.0.1`), since the server may not reach its own public address. If that fails, the
+run fails.
 
 **A PR that needs a new `.env` value names it in its Deploy line. Add the value to the
 server's `.env` (over VPN) before running the deploy**, or the new version starts without
@@ -126,7 +128,7 @@ recover, read the reason, merge a fix and deploy it:
 
 To bring the page back meanwhile, start nginx without waiting for the `api`:
 
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --no-deps nginx
 
 ## Runner setup
 
@@ -263,6 +265,10 @@ checkout is the deployed commit, so set it once per shell:
 
     export IMAGE_TAG=sha-$(git rev-parse HEAD)
 
+Pass `--no-build` to every production `up`: the services keep the `build` that
+development uses, so without it Compose would build an image it does not find instead of
+failing.
+
 Status of every service (state, health, restarts):
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
@@ -278,7 +284,7 @@ Restart one service, for example after changing `.env` (a restart does not rerea
 `.env`; `up -d` recreates the container with the new values):
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml restart <service>
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d <service>
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build <service>
 
 Disk: free space on the server, and how much of it Docker's images, containers and
 volumes take:
@@ -402,7 +408,7 @@ To repeat the check, run this from the repository root. Without `OPENROUTER_API_
 `.env` itself, so a key added there reaches the worker only after it is recreated: the
 next `up -d`, or
 
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d worker-light
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build worker-light
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light python - <<'EOF'
     import json, os, time, urllib.error, urllib.parse, urllib.request

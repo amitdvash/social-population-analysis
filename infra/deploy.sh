@@ -9,6 +9,8 @@ set -euo pipefail
 
 readonly IMAGE_PREFIX=ghcr.io/amitdvash/social-population-analysis
 readonly HEALTH_URL=https://social-analysis.cis.bgu.ac.il/api/health
+# Through nginx and TLS, but to this host: the server may not reach its own public address.
+readonly HEALTH_RESOLVE=social-analysis.cis.bgu.ac.il:443:127.0.0.1
 
 fail() {
     echo "$*" >&2
@@ -58,7 +60,7 @@ running_job_count() {
 site_is_healthy() {
     local attempt
     for attempt in $(seq 30); do
-        if curl -fs --max-time 10 -o /dev/null "$HEALTH_URL"; then
+        if curl -fs --max-time 10 -o /dev/null --resolve "$HEALTH_RESOLVE" "$HEALTH_URL"; then
             return 0
         fi
         echo "Health check $attempt/30 failed, retrying in 10 s"
@@ -116,7 +118,7 @@ main() {
 
     git checkout --quiet --detach "$target"
     export IMAGE_TAG="sha-$target"
-    compose up -d --wait
+    compose up -d --no-build --wait
     docker image prune -f
     # Our images stay tagged after the next deploy replaces them, so dangling-only pruning
     # never removes them. An older version is pulled again if it is ever deployed.
