@@ -71,3 +71,13 @@ class NoPostsKeptError(AppError):
             "No posts were left after validation. The report shows why each was rejected.",
             details=report.model_dump(mode="json"),
         )
+
+
+class DatasetNotFoundError(AppError):
+    """No dataset with this id in this project; one from another project is not found either."""
+
+    status_code = 404
+    code = "dataset_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("Dataset not found.")
