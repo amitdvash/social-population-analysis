@@ -22,7 +22,9 @@
 1. **הסכמה היא כלל-פלטפורמית, לא ספציפית לטוויטר:**
 
        posts:   post_seq | post_id | author_id | author_seq | text | created_at (UTC) | lang | metadata (JSON)
-       authors: author_seq | author_id | username | num_posts | metadata (JSON)
+       authors: author_seq | author_id | username | population | num_posts | metadata (JSON)
+
+   `population` נוספה ב-#115 (FR-6), ראו `docs/requirements/datasets-upload.md`.
 
    שדות ייעודיים לפלטפורמה (`is_retweet`, `metrics`, `subreddit`, תכונות אישיות וכו')
    עוברים ל-`metadata`. מודול ניתוח שצריך שדה ייעודי קורא אותו משם, ויודע שהוא לא קיים

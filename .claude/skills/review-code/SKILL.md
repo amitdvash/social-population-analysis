@@ -36,6 +36,16 @@ you report it; never report a guess. If the user names a PR, review that PR.
   or shared screens.
 - Docs are updated in the same PR when behavior or a decision changed (team guide,
   requirements, `.env.example`).
+- Code design: each function, component and module has one responsibility, and
+  dependencies point one way (pages and routers depend on services and shared code, never
+  the reverse; no feature imports another feature). Flag a unit that does several unrelated
+  things. This is not a call for extra layers or interfaces: `AGENTS.md` forbids
+  speculative abstractions, so suggest a split only where it makes the code simpler.
+- UI changes (screens, components, layout): check them against `frontend/AGENTS.md`,
+  `docs/requirements/frontend-design-system.md`, `docs/adr/frontend-design-system.md` and
+  the screen's Figma frame (the kit linked in `frontend/AGENTS.md`). Say in the summary
+  whether the Figma frames could be checked. A screen with no Figma frame is a
+  non-blocking finding that asks for the frame to be added.
 
 ## 4. Scale and efficiency
 - Real data sizes: thousands of authors, millions of posts. Memory, streaming or batching,

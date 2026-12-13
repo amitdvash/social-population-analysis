@@ -72,6 +72,109 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/auth/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Options */
+    get: operations["options_api_auth_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/forgot-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Forgot Password */
+    post: operations["forgot_password_api_auth_forgot_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/reset-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset Password With Link */
+    post: operations["reset_password_with_link_api_auth_reset_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/users": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Users */
+    get: operations["list_users_api_admin_users_get"];
+    put?: never;
+    /** Create User */
+    post: operations["create_user_api_admin_users_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/users/{user_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update User */
+    patch: operations["update_user_api_admin_users__user_id__patch"];
+    trace?: never;
+  };
+  "/api/admin/users/{user_id}/reset-password": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reset Password */
+    post: operations["reset_password_api_admin_users__user_id__reset_password_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects": {
     parameters: {
       query?: never;
@@ -142,6 +245,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Jobs */
+    get: operations["list_jobs_api_projects__project_id__jobs_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/jobs/{job_id}": {
     parameters: {
       query?: never;
@@ -176,6 +296,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs/{job_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel Job */
+    post: operations["cancel_job_api_projects__project_id__jobs__job_id__cancel_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/datasets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Datasets */
+    get: operations["list_datasets_api_projects__project_id__datasets_get"];
+    put?: never;
+    /** Upload Dataset */
+    post: operations["upload_dataset_api_projects__project_id__datasets_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -185,6 +340,23 @@ export interface paths {
     };
     /** Health */
     get: operations["health_api_health_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/health/disk": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Disk Health */
+    get: operations["disk_health_api_health_disk_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -204,12 +376,89 @@ export interface components {
       /** @default member */
       role: components["schemas"]["ProjectRole"];
     };
+    /**
+     * AuthOptionsOut
+     * @description What the login page may offer; public, so it holds nothing but feature switches.
+     */
+    AuthOptionsOut: {
+      /** Password Reset Enabled */
+      password_reset_enabled: boolean;
+    };
+    /**
+     * AuthorColumnMapping
+     * @description Maps the uploaded authors file's columns to the canonical author fields.
+     */
+    AuthorColumnMapping: {
+      /** Author Id */
+      author_id: string;
+      /** Username */
+      username?: string | null;
+      /** Population */
+      population?: string | null;
+      /** Metadata Columns */
+      metadata_columns?: string[];
+    };
+    /** Body_upload_dataset_api_projects__project_id__datasets_post */
+    Body_upload_dataset_api_projects__project_id__datasets_post: {
+      /** Name */
+      name: string;
+      /** Authors File */
+      authors_file: string;
+      /** Posts File */
+      posts_file: string;
+      /** Mapping */
+      mapping: string;
+    };
     /** ChangePasswordIn */
     ChangePasswordIn: {
       /** Current Password */
       current_password: string;
       /** New Password */
       new_password: string;
+    };
+    /**
+     * ColumnMapping
+     * @description The user-supplied mapping for one dataset upload, covering both files.
+     */
+    ColumnMapping: {
+      authors: components["schemas"]["AuthorColumnMapping"];
+      posts: components["schemas"]["PostColumnMapping"];
+    };
+    /** CreateUserIn */
+    CreateUserIn: {
+      /** Email */
+      email: string;
+      /** Full Name */
+      full_name: string;
+      role: components["schemas"]["Role"];
+      /** Temporary Password */
+      temporary_password: string;
+    };
+    /**
+     * DatasetOut
+     * @description A dataset as the API returns it; the column mapping and storage path stay internal.
+     */
+    DatasetOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Name */
+      name: string;
+      uploaded_by: components["schemas"]["DatasetUploader"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      report: components["schemas"]["IngestionReport"];
+    };
+    /** DatasetUploader */
+    DatasetUploader: {
+      /** User Id */
+      user_id: number;
+      /** Full Name */
+      full_name: string;
     };
     /**
      * ErrorResponse
@@ -221,6 +470,39 @@ export interface components {
       /** Message */
       message: string;
       details?: components["schemas"]["JsonValue"] | null;
+    };
+    /** ForgotPasswordIn */
+    ForgotPasswordIn: {
+      /** Email */
+      email: string;
+    };
+    /**
+     * IngestionReport
+     * @description Summary of one ingestion run, shown to the user after upload.
+     */
+    IngestionReport: {
+      /** Authors Read */
+      authors_read: number;
+      /** Authors Kept */
+      authors_kept: number;
+      /** Posts Read */
+      posts_read: number;
+      /** Posts Kept */
+      posts_kept: number;
+      /** Rejected Authors */
+      rejected_authors: {
+        [key: string]: number;
+      };
+      /** Rejected Posts */
+      rejected_posts: {
+        [key: string]: number;
+      };
+      /** Population Counts */
+      population_counts: {
+        [key: string]: number;
+      } | null;
+      /** Authors Without Population */
+      authors_without_population: number | null;
     };
     /** JobError */
     JobError: {
@@ -245,11 +527,18 @@ export interface components {
       progress: components["schemas"]["JobProgress"];
       error: components["schemas"]["JobError"] | null;
       requested_by: components["schemas"]["JobRequester"];
+      /** Attempt */
+      attempt: number;
       /**
        * Created At
        * Format: date-time
        */
       created_at: string;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
       /** Started At */
       started_at: string | null;
       /** Finished At */
@@ -273,7 +562,7 @@ export interface components {
      * JobStatus
      * @enum {string}
      */
-    JobStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted";
+    JobStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled";
     JsonValue: unknown;
     /** LoginIn */
     LoginIn: {
@@ -299,6 +588,28 @@ export interface components {
        */
       added_at: string;
     };
+    /** Page[DatasetOut] */
+    Page_DatasetOut_: {
+      /** Items */
+      items: components["schemas"]["DatasetOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
+    /** Page[JobOut] */
+    Page_JobOut_: {
+      /** Items */
+      items: components["schemas"]["JobOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
     /** Page[ProjectOut] */
     Page_ProjectOut_: {
       /** Items */
@@ -309,6 +620,35 @@ export interface components {
       page: number;
       /** Page Size */
       page_size: number;
+    };
+    /** Page[UserOut] */
+    Page_UserOut_: {
+      /** Items */
+      items: components["schemas"]["UserOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
+    /**
+     * PostColumnMapping
+     * @description Maps the uploaded posts file's columns to the canonical post fields.
+     */
+    PostColumnMapping: {
+      /** Post Id */
+      post_id: string;
+      /** Author Id */
+      author_id: string;
+      /** Text */
+      text: string;
+      /** Created At */
+      created_at: string;
+      /** Lang */
+      lang?: string | null;
+      /** Metadata Columns */
+      metadata_columns?: string[];
     };
     /**
      * ProfileOut
@@ -350,11 +690,72 @@ export interface components {
      */
     ProjectRole: "owner" | "member";
     /**
+     * RejectionReason
+     * @description Why a row was dropped during ingestion.
+     * @enum {string}
+     */
+    RejectionReason:
+      | "unknown_author"
+      | "empty_text"
+      | "invalid_timestamp"
+      | "duplicate_id"
+      | "missing_post_id"
+      | "missing_author_id";
+    /** ResetPasswordIn */
+    ResetPasswordIn: {
+      /** Temporary Password */
+      temporary_password: string;
+    };
+    /** ResetPasswordWithLinkIn */
+    ResetPasswordWithLinkIn: {
+      /** Token */
+      token: string;
+      /** New Password */
+      new_password: string;
+    };
+    /**
      * Role
      * @description Platform role: an admin sees and manages everything.
      * @enum {string}
      */
     Role: "admin" | "user";
+    /**
+     * UpdateUserIn
+     * @description Only the fields to change; a missing or null field stays as it is.
+     */
+    UpdateUserIn: {
+      /** Email */
+      email?: string | null;
+      /** Full Name */
+      full_name?: string | null;
+      role?: components["schemas"]["Role"] | null;
+      /** Is Active */
+      is_active?: boolean | null;
+    };
+    /**
+     * UserOut
+     * @description A user as the admin sees them.
+     */
+    UserOut: {
+      /** Id */
+      id: number;
+      /** Email */
+      email: string;
+      /** Full Name */
+      full_name: string;
+      role: components["schemas"]["Role"];
+      /** Is Active */
+      is_active: boolean;
+      /** Must Change Password */
+      must_change_password: boolean;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Last Login At */
+      last_login_at: string | null;
+    };
   };
   responses: never;
   parameters: never;
@@ -467,6 +868,241 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ChangePasswordIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  options_api_auth_options_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthOptionsOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  forgot_password_api_auth_forgot_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ForgotPasswordIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reset_password_with_link_api_auth_reset_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetPasswordWithLinkIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_users_api_admin_users_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        include_inactive?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_UserOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  create_user_api_admin_users_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateUserIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_user_api_admin_users__user_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateUserIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UserOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reset_password_api_admin_users__user_id__reset_password_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        user_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResetPasswordIn"];
       };
     };
     responses: {
@@ -692,6 +1328,43 @@ export interface operations {
       };
     };
   };
+  list_jobs_api_projects__project_id__jobs_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+        status?: components["schemas"]["JobStatus"][] | null;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_JobOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   get_job_api_projects__project_id__jobs__job_id__get: {
     parameters: {
       query?: never;
@@ -760,6 +1433,113 @@ export interface operations {
       };
     };
   };
+  cancel_job_api_projects__project_id__jobs__job_id__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_datasets_api_projects__project_id__datasets_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_DatasetOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  upload_dataset_api_projects__project_id__datasets_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_upload_dataset_api_projects__project_id__datasets_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   health_api_health_get: {
     parameters: {
       query?: never;
@@ -778,6 +1558,46 @@ export interface operations {
           "application/json": {
             [key: string]: string;
           };
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  disk_health_api_health_disk_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: string;
+          };
+        };
+      };
+      /** @description Free disk space is low */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description Error */

@@ -1,0 +1,316 @@
+# 0005: חוזה מודול ניתוח: פרמטרים, חלוקה, תוצאה, תור ורישום (Issue #77)
+
+תאריך: 06/12/2026 · לבחינה מחדש: כשמגיע מודול שלא נכנס לשלב batched אחד (מידול נושאים), או כשהממשק
+צריך רשימה דינמית של מודולים.
+
+מסמכים קודמים: `docs/adr/batch-pipeline-engine.md` (ADR 0002), `docs/adr/result-store-resume.md` (ADR 0003),
+`docs/requirements/jobs.md`.
+
+- **תלוי ב-PR #81, שעוד לא מוזג:** זהות הדאטהסט נשענת על `docs/adr/dataset-upload.md` (ADR 0004) ועל טבלת
+  `datasets`, שנמצאים בו. PR #92 ימוזג רק אחריו, אחרת ההפניות לא מצביעות על שום דבר ב-main.
+- **מחליף חלק מ-ADR 0003, החלטות 6 ו-7:** `RunMetadata` מקבל `config` (פרמטרים ו-provenance), כך שהתצורה לא
+  נמצאת רק ב-`processor_id`. metadata תקין ושונה נדחה ב-`RunMetadataMismatchError` (החלטות 5 ו-7 כאן).
+  ADR 0003 לא משתנה כאן. ההתאמה שלו שייכת ל-#13.
+
+## הקשר
+
+הפלטפורמה משווה אוכלוסיות של כותבים, והרחבה היא דרישה: ניתוח חדש נוסף כשמממשים ממשק ונרשמים, בלי
+לגעת במודולים אחרים. המנוע, השמירה וריצות הרקע קיימים, ו-`JOB_TYPES` עדיין ריק. חסרה הגדרה אחת של מודול
+ניתוח, שלפיה השאלון (#16) והרגשות יתחברו, ו-#73 יתעד.
+
+## החוזה בקצרה
+
+מודול ניתוח מספק:
+
+1. **הצהרה** `MODULE: AnalysisModule`: שם, גרסה, מודל פרמטרים, חלוקה לקבוצות וסכמת תוצאה.
+2. **`build_processor(params) -> Processor`**: יוצר פונקציה שמעבדת קבוצה אחת לטבלת תוצאה.
+3. **handler** `tasks.run(context)`: מאמת פרמטרים, מאתר את הדאטהסט וקורא ל-`run_analysis`.
+4. **שורה ב-`JOB_TYPES`**: ה-handler, התור וה-timeout.
+
+כל השאר משותף: `run_analysis` בודק את ה-metadata, בונה את ה-processor ומריץ את `run_pipeline`. `run_job` מנהל
+סטטוס, heartbeat, fencing ו-resume. מחוץ לתיקייה שלו, מודול מוסיף רק שורה ב-`JOB_TYPES`.
+
+"חייב" ו"אסור" הם חלק מהחוזה. "מומלץ" ו"דוגמאות" לא מוסיפים דרישות.
+
+## החלטה
+
+1. **`AnalysisModule` הוא אובייקט הצהרה, לא מחלקת אב.** frozen dataclass ב-`shared/analysis.py`. כל מודול
+   חייב להגדיר מופע אחד, `MODULE`, ב-`<module>/constants.py`. אסור שההצהרה תייבא ספריות ML, כי ה-API וה-light
+   workers טוענים אותה.
+
+   ```python
+   class AnalysisParams(BaseModel):
+       model_config = ConfigDict(frozen=True, extra="forbid")
+       dataset_id: int
+
+   @dataclass(frozen=True)
+   class AnalysisModule:
+       name: str                           # its key in JOB_TYPES
+       version: str                        # bump when the same input may give different output
+       params_model: type[AnalysisParams]
+       batch_unit: Literal["POST", "AUTHOR"]
+       batch_size: int
+       result_schema: pa.Schema
+       authors_per_batch: int | None = None
+
+       @property
+       def processor_id(self) -> str:
+           return f"{self.name}@{self.version}"
+   ```
+
+   `__post_init__` בודק את ההצהרה כדי שטעות תיכשל ב-import: עמודות הזהות (החלטה 4), בלי שמות כפולים,
+   `batch_size > 0`, וב-`AUTHOR` `authors_per_batch > 0`. ב-`POST`, `authors_per_batch` הוא `None`.
+
+2. **פרמטרים.** `params_model` חייב לרשת מ-`AnalysisParams`, ולכן תמיד כולל `dataset_id` (ה-id במסד) ודוחה שדות
+   לא מוכרים. ה-endpoint חייב לאמת את הפרמטרים ואת הדאטהסט (החלטה 6) לפני `runner.enqueue`, כך שריצה שגויה לא
+   נכנסת לתור. ה-handler מאמת שוב את `context.params`, שמגיע כ-JSON משורת ה-job, עם `parse_run_params`.
+
+3. **החלוקה לקבוצות היא תצורה של המודול, לא פרמטר של החוקר.** המודול קובע `batch_unit` (`POST` או `AUTHOR`),
+   `batch_size` ו-`authors_per_batch`. הם נשמרים ב-`RunMetadata`, ולכן resume דוחה גדלים אחרים.
+   - **אותה תוצאה לכל גודל:** התוצאה של כל יחידה (פוסט או כותב) לא תלויה בגבולות הקבוצה. הבדל מספרי קטן,
+     למשל מ-padding, מותר רק אם המודול מתעד אותו ובודק אותו.
+   - **משך ו-fencing:** ה-fencing מבוסס על זמנים ולא על נעילה (`jobs.md`). worker שלא כתב heartbeat 5 דקות
+     נעצר רק ב-`report_progress` הבא, כלומר אחרי batch. ניסיון חדש אפשרי אחרי 15 דקות. לכן כל batch חייב
+     להסתיים בפחות מ-10 דקות. לפני ה-batch הראשון אין בדיקה, ולכן גם `build_processor` יחד עם ה-batch
+     הראשון חייבים לעמוד במגבלה. זו הנחה שנמדדת, לא משהו שהמנוע אוכף. בדרך כלל ה-heartbeat ממשיך לרוץ
+     ב-thread משלו גם בזמן טעינת המודל, והמגבלה חשובה רק כשכתיבת ה-heartbeat נכשלת.
+
+4. **סכמת התוצאה מפורשת וקבועה למודול**, לכל הריצות שלו. שינוי בסכמה חייב להעלות `version`.
+
+   | עמודה | חובה | טיפוס | nullable |
+   |---|---|---|---|
+   | `author_id` | תמיד | `pa.string()` | `False` |
+   | `post_id` | ב-`POST`. ב-`AUTHOR` מותרת | `pa.string()` | `False` |
+   | כל עמודה אחרת | לפי המודול | כל טיפוס | מותר |
+
+   - **כמה שורות ליחידה מותרות.** אין חובה לשורה אחת לכל כותב או פוסט.
+   - **בדיקה בכל batch, לפני השמירה:** `table.schema.equals(module.result_schema, check_metadata=False)`
+     ו-`null_count == 0` בעמודות הזהות, כי pyarrow לא אוכף `nullable=False`. כשל זורק `ValueError`, כי זה באג
+     במודול. טבלה ריקה תקינה רק בסכמה המוצהרת (`result_schema.empty_table()`, ADR 0003, החלטה 8). ה-metadata
+     של סכמת Arrow לא נבדק ולא נושא provenance.
+   - **פלט שאפשר לפרש:** המודול חייב לשמור את מה שצריך כדי לפרש את התוצאה, למשל הסתברות לכל תווית ולא רק
+     התווית שנבחרה. ערך נגזר הוא עמודה נוספת, ולא מחליף את המקור שלו. אין חובה לשמור תשובת ספק גולמית.
+   - **ציונים הם הערכות מחקריות** של תכונות בטקסט, ולעולם לא אבחנה. מסמכי המודול והממשק חייבים לומר זאת.
+   - ייחודיות שורות, טווחי ערכים וקשרים בין עמודות נבדקים במודול עצמו.
+
+5. **שחזוריות.** `processor_id` נגזר מ-`name@version`. `run_analysis` ממלא את `RunMetadata.config` (שדה חדש,
+   `dict[str, JsonValue]`, ברירת מחדל `{}`) כך:
+   `{"params": params.model_dump(mode="json"), "provenance": <מה שהמודול מעביר>}`.
+   - **כלל:** כל מה שמשפיע על הפלט וידוע לפני הריצה חייב להופיע ב-`version`, ב-`params` או ב-`provenance`.
+     resume לא מזהה שינוי במשהו אחר. `params`, כולל שם המודל שהחוקר ביקש, נשמרים אוטומטית.
+   - **ב-`provenance` רק ערכים שידועים לפני הריצה וזהים בכל ניסיון:** revision של מודל מקומי (commit hash,
+     לא ענף או תג), גרסת פרומפט, וגרסת הגדרת שאלון שלא משתנה אחרי שפורסמה. ה-Store משווה ב-resume את כל
+     `RunMetadata`, כולל `config`, בשוויון. לכן ערך מתשובה של ספק אסור שם: הוא היה מכשיל את ה-resume.
+   - **מה שהספק מדווח** (המודל שענה בפועל) נשמר בתוצאה, בעמודה nullable `model_reported`. מודול עם ספק
+     חיצוני חייב לשמור אותו כשהספק מחזיר אותו.
+   - **alias צף מותר, עם מגבלה:** מבקשים גרסה נעוצה אם הספק מציע אותה. מודל free של OpenRouter, למשל, הוא
+     alias, והמודל שמאחוריו יכול להתחלף בין בקשות, גם באמצע ריצה. ריצה כזו לא ניתנת לשחזור מדויק,
+     ו-resume לא מזהה את ההחלפה. `model_reported` מראה מה ענה. מסמכי המודול חייבים לציין את המגבלה.
+   - **זהות הדאטהסט:** `RunMetadata.dataset_id` הוא שם התיקייה ב-`storage_dir` (`datasets/<uuid hex>`, ADR 0004,
+     החלטה 3). התיקייה לא משתנה אחרי שנכתבה, ולכן היא מזהה בדיוק את הקבצים שנקראו.
+
+6. **דאטהסט: `resolve_dataset` אחת, בתחום הדאטהסטים.** #13 מוסיף ל-`datasets/service.py`
+   `resolve_dataset(session, project_id, dataset_id) -> Path`. היא קוראת ל-`DatasetDAO(session).get` ומחזירה
+   `settings.data_dir / dataset.storage_dir`. אם הדאטהסט לא קיים, או שייך לפרויקט אחר, היא זורקת
+   `DatasetNotFoundError`. מפרויקט אחר נחשב לא קיים, כמו `job_not_found`.
+   - **ה-endpoint** קורא לה עם ה-session של הבקשה, לפני `runner.enqueue`.
+   - **ה-handler** קורא לה שוב, ב-session קצר משלו ועם `context.project_id`, כי הדאטהסט יכול להפוך ללא זמין
+     עד ההרצה או עד ה-resume.
+   - אסור למודול לאתר דאטהסט בדרך אחרת. `run_analysis` מקבל תיקייה, ולא פונה למסד.
+
+   **שגיאות** (כולן `AppError`. ב-worker, `run_job` שומר ב-job רק את `code` ואת `message`):
+
+   | מצב | איפה | HTTP | `code` | מקור |
+   |---|---|---|---|---|
+   | פרמטר לא תקין | endpoint | 422 | `validation_error` | קיים, `error_handlers.py` |
+   | לא חבר בפרויקט | endpoint | 403 | `project_access_denied` | קיים, `projects.dependencies` |
+   | דאטהסט לא קיים או מפרויקט אחר | endpoint ו-worker | 404 | `dataset_not_found` | חדש, `datasets/exceptions.py` (#13) |
+   | מגבלת ריצות פעילות / התור לא זמין | endpoint | 409 / 503 | `active_job_limit_reached` / `queue_unavailable` | קיים, `runner.enqueue` |
+   | config שונה ב-resume | worker | 409 | `run_config_changed` | `RunConfigChangedError`, `shared/exceptions.py` (#13) |
+
+   הפניה שהמודול בודק בעצמו, למשל שאלון שלא קיים, מקבלת `AppError` של המודול (404 `<x>_not_found`).
+
+7. **`run_analysis` מריץ שלב batched אחד, לכל המודולים** (#13, `shared/analysis.py`):
+
+   ```python
+   def run_analysis[P: AnalysisParams](
+       module: AnalysisModule,
+       params: P,
+       dataset_dir: Path,
+       provenance: dict[str, JsonValue],
+       build_processor: Callable[[P], Processor],
+       run_dir: Path,
+       report_progress: Callable[[int, int | None], None],
+   ) -> RunSummary: ...
+   ```
+
+   1. בונה `RunMetadata` מההצהרה, משם התיקייה ומה-config.
+   2. פותח `ParquetResultStore(run_dir, metadata)`. metadata שונה נדחה כאן, לפני שמודל או ספק נטענים.
+   3. קורא ל-`build_processor(params)`, פעם אחת לכל ניסיון.
+   4. בונה `ParquetDAO(dataset_dir, module.batch_size)` ואת המקור לפי `batch_unit`.
+   5. עוטף את ה-processor בבדיקת הסכמה (החלטה 4), וקורא ל-`run_pipeline` עם
+      `on_batch_done=lambda done: report_progress(done, total)`. `total` הוא `dao.num_batches()` ב-POST ו-`None`
+      ב-AUTHOR.
+
+   - **אין בה התניה לפי מודול,** ו-`run_pipeline` לא משתנה. `P` גנרי, כדי ש-`build_processor` יקבל את מודל
+     הפרמטרים של המודול.
+   - **fencing:** `report_progress` זורק `JobSupersededError` כש-worker כבר לא רשאי לכתוב. אסור לתפוס את
+     השגיאה.
+   - **resume:** אותו job id, אותם `params` שמורים ואותה תיקייה (`data/results/job_{id}`). לכן נוצר אותו
+     `RunMetadata`, ו-`run_pipeline` מדלג על כל batch שיש לו part.
+   - **metadata שונה:** ה-Store זורק `RunMetadataMismatchError(ValueError)` רק כשה-metadata השמור תקין ושונה, למשל
+     אחרי העלאת `version`. `run_analysis` הופך אותה ל-`RunConfigChangedError`, והריצה נכשלת עם הסיבה. resume של
+     אותו job ייכשל שוב, ולכן מתחילים ריצה חדשה. metadata פגום עובר הלאה כ-`ValueError`, ולא מוצג כשינוי תצורה.
+
+8. **`JOB_TYPES` הוא הרישום היחיד, וקבצי המודול מופרדים לפי מי טוען אותם.** כל מודול מוסיף ב-`jobs/constants.py`
+   `"<MODULE.name>": JobTypeConfig(handler="src.<module>.tasks.run", queue=..., timeout_seconds=...)`.
+   - המפתח חייב להיות `MODULE.name`.
+   - **התור:** `light` לעבודה שמחכה לשירות חיצוני, `heavy` למודל מקומי שמעסיק את המעבד.
+   - **ה-handler הוא מחרוזת import:** `jobs` לא מייבא מודולי ניתוח, ו-light worker לא טוען ספריות ML.
+   - כל מודול חייב לבדוק ש-`JOB_TYPES[MODULE.name].handler` מצביע על ה-`tasks.run` שלו.
+
+   | קובץ | תוכן | נטען ב- |
+   |---|---|---|
+   | `constants.py` | `MODULE`, `result_schema`, revisions וגרסאות | API ו-worker |
+   | `schemas.py` | `<X>RunParams(AnalysisParams)` | API ו-worker |
+   | `router.py`, `service.py` | endpoint ו-`start_run`: `resolve_dataset` ואז `runner.enqueue` | API בלבד |
+   | `tasks.py` | `run(context)`: פרמטרים (`parse_run_params`), `resolve_dataset`, `run_analysis` | worker בלבד |
+   | `processor.py` | `build_processor(params)`: טוען מודלים או ספק | worker בלבד |
+
+   אסור ש-`router.py` ו-`service.py` ייבאו את `tasks.py` או את `processor.py`, כדי שה-API לא יטען torch.
+
+## דוגמה: מודול חדש
+
+`example` נותן ציון לכל פוסט. זה פסאודו-קוד: השמות והחתימות מחייבים, ו-`...` הוא הקוד של המודול. ה-endpoint
+ב-`router.py` רק קורא ל-`start_run`.
+
+```python
+# src/example/schemas.py
+class ExampleRunParams(AnalysisParams):
+    threshold: float = 0.5
+
+# src/example/constants.py: no ML imports
+RESULT_SCHEMA = pa.schema([
+    pa.field("post_id", pa.string(), nullable=False),
+    pa.field("author_id", pa.string(), nullable=False),
+    pa.field("score", pa.float32()),
+])
+MODELS = {"<org>/<model>": "<commit sha>"}
+MODULE = AnalysisModule(
+    name="example", version="1", params_model=ExampleRunParams,
+    batch_unit="POST", batch_size=1000, result_schema=RESULT_SCHEMA,
+)
+
+# src/example/service.py
+def start_run(session: Session, access: ProjectAccess, params: ExampleRunParams) -> Job:
+    resolve_dataset(session, access.project_id, params.dataset_id)
+    return runner.enqueue(session, access, MODULE.name, params)
+
+# src/example/processor.py: worker only, heavy imports go here
+def build_processor(params: ExampleRunParams) -> Processor:
+    model = ...  # loaded once per attempt, at MODELS' revision
+
+    def process(batch: Batch) -> BatchResult:
+        scores = ...  # one score per row of batch.table
+        table = pa.table(
+            {"post_id": batch.table["post_id"], "author_id": batch.table["author_id"], "score": scores},
+            schema=RESULT_SCHEMA,
+        )
+        return BatchResult(index=batch.index, table=table)
+
+    return process
+
+# src/example/tasks.py
+def run(context: JobContext) -> None:
+    params = parse_run_params(ExampleRunParams, context.params, context.run_dir)
+    with SessionLocal() as session:
+        dataset_dir = resolve_dataset(session, context.project_id, params.dataset_id)
+    run_analysis(
+        MODULE, params, dataset_dir=dataset_dir, provenance={"models": MODELS},
+        build_processor=build_processor, run_dir=context.run_dir,
+        report_progress=context.report_progress,
+    )
+
+# src/jobs/constants.py: the only change outside the module, inside JOB_TYPES
+    "example": JobTypeConfig(
+        handler="src.example.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=12 * 3600
+    ),
+```
+
+**השאלון (#16)** הוא `AUTHOR` בתור `light`, עם שורה לכל כותב ופריט שאלון, כך שכל השאלונים חולקים סכמה
+אחת. הספק הוא חיצוני, ולכן:
+
+```python
+class QuestionnaireRunParams(AnalysisParams):
+    questionnaire_id: str
+    provider: str
+    model: str                               # as sent: a pinned version, or an alias (decision 5)
+
+RESULT_SCHEMA = pa.schema([
+    pa.field("author_id", pa.string(), nullable=False),
+    pa.field("item_id", pa.string(), nullable=False),
+    pa.field("score", pa.int8()),            # null when the evidence is insufficient
+    pa.field("model_reported", pa.string()), # what the provider says answered; null if not reported
+])
+```
+
+ה-`provenance` שלו: גרסת הפרומפט וגרסת הגדרת השאלון בלבד.
+
+**סנטימנט ורגשות** הם `POST` בתור `heavy`. כל 28 ההסתברויות `emotion_<label>` נשמרות לצד עמודות
+`ekman_<group>` הנגזרות. ה-`provenance` הוא ה-revision של כל מודל.
+
+## חלופות שנדחו
+
+- **מחלקת אב שמצהירה ומריצה** (כמו ב-4CAT): הקוד שמריץ טוען ספריות ML, וה-API לא רשאי לטעון אותן. מאותה
+  סיבה `build_processor` הוא לא שדה של `AnalysisModule`.
+- **רישום מודולים לצד `JOB_TYPES`, או תור בתוך `AnalysisModule`:** שני מקורות לאותו שם ולאותו תור.
+- **processor שה-handler בונה לפני `run_analysis`:** resume עם config שונה היה טוען מודל ורק אחר כך נכשל.
+- **הגרסה שהספק מדווח בתוך `provenance`:** משתנה בין תשובות, ולכן הייתה מכשילה כל resume.
+- **מודל Pydantic לתוצאה:** אסור אובייקט Pydantic לכל שורה (`backend/AGENTS.md`). הסכמה היא `pa.Schema`,
+  ונבדקת פעם אחת לכל batch.
+- **סכמה לכל ריצה** (עמודה לכל פריט שאלון): ה-parts של מודול אחד לא היו מתאחדים.
+- **hash של התצורה ב-`processor_id`, או provenance ב-metadata של Arrow:** לא קריא, או מקור אמת שני לצד
+  `metadata.json`.
+
+## השלכה
+
+**#13 מוכן כש:**
+- `AnalysisParams`, `AnalysisModule`, `run_analysis`, `parse_run_params`, `RunMetadata.config`,
+  `RunMetadataMismatchError` ו-`RunConfigChangedError` קיימים כמתואר בהחלטות 1, 2, 5 ו-7.
+- `resolve_dataset` ו-`DatasetNotFoundError` קיימים ב-`datasets/` (החלטה 6), אחרי ש-#81 מוזג.
+- `docs/adr/result-store-resume.md`, החלטות 6 ו-7, מפנה למסמך הזה בעניין `config` ו-`RunMetadataMismatchError`.
+- יש בדיקות ל:
+  - POST, AUTHOR, ו-resume שמדלג.
+  - metadata שונה (`run_config_changed`) בלי קריאה ל-`build_processor`, ו-`metadata.json` פגום שלא מסווג
+    כשינוי תצורה.
+  - סכמה לא תואמת, null בעמודת זהות, והצהרה שגויה.
+  - דאטהסט חסר ודאטהסט מפרויקט אחר.
+  - params שמורים שלא עוברים אימות: `run_config_changed` רק כשהם ה-params שב-`metadata.json`, אחרת `ValidationError`.
+- נבדק מול `Heartbeat` (`jobs/tasks.py`) שהמגבלה בהחלטה 3 מכסה גם את הבדיקה הראשונה, שמגיעה אחרי
+  `build_processor` וה-batch הראשון.
+- `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`), במקום
+  מודול אמיתי כמו ב-AC של #13. המודול האמיתי הראשון, השאלון (#16, PR #112), מתחבר ל-`run_analysis` אחרי #13.
+
+**מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים. מזהים בגרסה בלתי משתנה,
+ו-`model_reported` בספק חיצוני (החלטה 5). ה-endpoint בודק את הדאטהסט לפני `enqueue`. יש בדיקות ל-processor
+(עם ספק או מודל מדומה) ולרישום ב-`JOB_TYPES`. נמדד ש-`build_processor` וכל batch עומדים במגבלה של החלטה 3.
+
+**עוד:**
+- **הוחלט ב-#13:** resume אחרי deploy ששינה את `params_model` נכשל כ-`run_config_changed` ולא כ-`internal_error`.
+  אם ה-params השמורים עדיין עוברים אימות, `run_analysis` מזהה את השינוי בהשוואת ה-metadata (החלטה 7). אם לא,
+  `parse_run_params` זורקת `RunConfigChangedError` רק כשהם זהים ל-params ב-`metadata.json` של הריצה. בכל מקרה
+  אחר, כולל ריצה שעוד לא כתבה `metadata.json` ו-`metadata.json` פגום, נשארת `ValidationError` ומוצגת
+  כ-`internal_error`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
+- **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("מודולריות דרך מחלקות אב" ועץ
+  הקבצים) כך שיפנה אליו.
+- **סיכון:** שינוי בקוד שמשפיע על הפלט בלי להעלות `version`. resume יערבב אז פלטים, ובדיקת הסכמה תתפוס את
+  זה רק אם הסכמה השתנתה. ההגנה היא הכלל בהחלטה 5 וה-review.
+
+## מחוץ להיקף
+
+- **ניתוח על כל הקורפוס או בכמה שלבים,** כמו מידול נושאים (אימון אחד על כל הקורפוס). המסמך מגדיר רק שלב
+  batched אחד, `POST` או `AUTHOR`, ואין עדיין מקום לשמור מודל מאומן. ה-handler החופשי ו-`run_dir` כארגומנט
+  לא סוגרים את הדרך, אבל מודול כזה כנראה יצטרך ADR נוסף.
+- איסוף תוצאות לכל כותב, ייצוא וגרפים.
+- רשימת מודולים דינמית בממשק.
+- ניסיונות חוזרים ובידוד שורות בתוך batch.

@@ -95,8 +95,9 @@ password to them myself.
 
 **Given** I am an admin
 **When** I list users
-**Then** I see all users, active and deactivated, with email, full name, role,
-status, created date and last login. The list is paginated with `Page[T]`.
+**Then** I see the active users with email, full name, role, status, created date
+and last login, ordered by id. Deactivated users are hidden unless I ask for them
+(`include_inactive=true`). The list is paginated with `Page[T]`.
 
 **Given** I am an admin
 **When** I edit a user's email, full name or role
@@ -202,7 +203,7 @@ erDiagram
 |---|---|
 | `email` | Valid email format, trimmed, stored and compared lowercase, max 254 chars. |
 | `full_name` | Trimmed, 1–100 chars. |
-| `password` (any new one) | 10–128 chars. No composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
+| `password` (any new one) | 10–128 chars of printable ASCII only (0x20–0x7E: English letters, digits, symbols, space), everywhere a new password is set: password change, reset link, admin temporary password, first-admin CLI. Reason: a password saved on the Hebrew keyboard layout cannot be typed on the English one. Login accepts every existing password. No other composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
 | `role` | `admin` or `user`. |
 | Session lifetime | 12 hours from login, fixed (no sliding renewal). Decided for this version. |
 | Reset link lifetime | 1 hour, single use. Requesting a new link invalidates older unused ones. |
@@ -218,11 +219,14 @@ erDiagram
   is inactive, login still verifies the password against a fixed dummy hash, so all
   failed logins take about as long as a wrong password for a real account. The same
   generic `401` alone is not enough, because the response time would give it away.
-- **Brute force:** nginx limits `/api/auth/login`, `/api/auth/change-password` and
-  `/api/auth/forgot-password` to about 5 requests per minute per IP. Change-password
-  is included because it checks the current password: with a stolen session cookie it
-  would otherwise allow unlimited guesses. No account lockout, because lockout lets
-  anyone lock out a known researcher.
+- **Brute force:** nginx limits `/api/auth/login`, `/api/auth/change-password`,
+  `/api/auth/forgot-password` and `/api/auth/reset-password` to about 5 requests per
+  minute per IP, in one shared budget. Change-password is included because it checks the
+  current password: with a stolen session cookie it would otherwise allow unlimited
+  guesses. There is no per-account throttle or lockout, because both let anyone lock out a
+  known researcher. So guessing spread over many IPs against one account is an accepted
+  risk, limited by the 10-character password minimum, by accounts being created only by
+  admins, and by logging every failed login with its user id and IP.
 - **CSRF:** `SameSite=Lax` plus a JSON-only API covers the cross-site form case.
   The frontend is served from the same origin through nginx, so no CORS is enabled.
 - **Secrets:** `JWT_SECRET` and SMTP credentials come from environment variables,

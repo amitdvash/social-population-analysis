@@ -73,3 +73,33 @@ class EmailTakenError(AppError):
 
     def __init__(self) -> None:
         super().__init__("A user with this email already exists.")
+
+
+class UserNotFoundError(AppError):
+    """No user with this id."""
+
+    status_code = 404
+    code = "user_not_found"
+
+    def __init__(self) -> None:
+        super().__init__("User not found.")
+
+
+class LastActiveAdminError(AppError):
+    """The change would leave the platform without an active admin."""
+
+    status_code = 400
+    code = "last_active_admin"
+
+    def __init__(self) -> None:
+        super().__init__("The platform must keep at least one active admin.")
+
+
+class InvalidResetLinkError(AppError):
+    """A reset link that is unknown, expired, used, superseded or for a deactivated user."""
+
+    status_code = 400
+    code = "invalid_reset_link"
+
+    def __init__(self) -> None:
+        super().__init__("Invalid or expired link.")

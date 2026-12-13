@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { theme } from "../../../design-system/theme";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { EmotionsPage } from "./EmotionsPage";
 
@@ -43,12 +44,14 @@ const results: api.EmotionResults = {
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/emotions"]}>
-        <Routes>
-          <Route path="projects/:projectId/emotions" element={<EmotionsPage />} />
-          <Route path="projects/:projectId/runs" element={<h1>Runs</h1>} />
-        </Routes>
-      </MemoryRouter>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/emotions"]}>
+          <Routes>
+            <Route path="projects/:projectId/emotions" element={<EmotionsPage />} />
+            <Route path="projects/:projectId/runs" element={<h1>Runs</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
     </ThemeProvider>,
   );
 }

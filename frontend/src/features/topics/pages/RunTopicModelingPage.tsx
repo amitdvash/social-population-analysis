@@ -39,7 +39,7 @@ export function RunTopicModelingPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const topicsPath = `/projects/${projectId}/topics`;
-  const { load, retry } = useLoad(() => listTopicDatasets(projectId), String(projectId));
+  const { load, retry } = useLoad(["topicDatasets", projectId], () => listTopicDatasets(projectId));
   const [datasetId, setDatasetId] = useState("");
   const [minTopicSize, setMinTopicSize] = useState("50");
   const [topicCount, setTopicCount] = useState("auto");
@@ -82,10 +82,17 @@ export function RunTopicModelingPage() {
         {(datasets) => {
           const dataset = datasets.find((candidate) => String(candidate.id) === datasetId);
           return (
-            <Box sx={{ display: "flex", alignItems: "flex-start", gap: tokens.space.lg }}>
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "column", lg: "row" },
+                alignItems: { xs: "stretch", lg: "flex-start" },
+                gap: tokens.space.lg,
+              }}
+            >
               <Box
                 sx={{
-                  width: FORM_WIDTH,
+                  width: { md: FORM_WIDTH },
                   flexShrink: 0,
                   display: "flex",
                   flexDirection: "column",

@@ -19,6 +19,8 @@ https://www.figma.com/design/6fXinCKEcNeSksB65pUMzv (read its "How to use" page 
 
 ## Rules
 
+- Before building or changing a screen, read `docs/requirements/frontend-design-system.md` and
+  `docs/adr/frontend-design-system.md`, and compare the screen with its Figma frame.
 - Before building a component, check `design-system/components/` and the Figma kit. If it
   exists, use it. If a feature needs it too, propose moving it to the design system.
 - Never write a colour, font size or spacing value in a component. Take it from the theme

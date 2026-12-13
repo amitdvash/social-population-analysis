@@ -1,5 +1,5 @@
 export { AppShell } from "./components/AppShell/AppShell";
-export type { AppShellProps, NavItem } from "./components/AppShell/AppShell";
+export type { AppShellProps, AppShellUser, NavItem } from "./components/AppShell/AppShell";
 export { PageHeader } from "./components/PageHeader/PageHeader";
 export type { Breadcrumb, PageHeaderProps } from "./components/PageHeader/PageHeader";
 export { StatusBadge } from "./components/StatusBadge/StatusBadge";
@@ -36,3 +36,5 @@ export { ProgressBar } from "./components/ProgressBar/ProgressBar";
 export type { ProgressBarProps } from "./components/ProgressBar/ProgressBar";
 export { ChartLegend } from "./components/ChartLegend/ChartLegend";
 export type { ChartLegendProps, ChartSeries } from "./components/ChartLegend/ChartLegend";
+export { CardGrid } from "./components/CardGrid/CardGrid";
+export type { CardGridProps } from "./components/CardGrid/CardGrid";

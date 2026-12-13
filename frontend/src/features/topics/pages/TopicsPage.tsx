@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import {
+  CardGrid,
   DataTable,
   EmptyState,
   PageHeader,
@@ -62,7 +63,7 @@ function Results({ results }: { results: TopicResults }) {
   const inTopics = (results.posts_in_topics / results.posts_total) * 100;
   return (
     <>
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}>
+      <CardGrid columns="repeat(3, 1fr)">
         <StatCard
           label="Topics found"
           value={results.topics_found}
@@ -74,8 +75,8 @@ function Results({ results }: { results: TopicResults }) {
           caption={`${inTopics.toFixed(1)}% · the rest are outliers`}
         />
         <StatCard label="Model" value={results.model} caption={results.model_note} />
-      </Box>
-      <Box sx={{ display: "grid", gridTemplateColumns: "2fr 3fr", gap: tokens.space.md }}>
+      </CardGrid>
+      <CardGrid columns="2fr 3fr">
         <SectionCard
           title="Topic map"
           description="Each circle is a topic. Size is the number of posts; close circles are similar topics."
@@ -95,7 +96,7 @@ function Results({ results }: { results: TopicResults }) {
             Bold marks the population that writes more about the topic.
           </Typography>
         </SectionCard>
-      </Box>
+      </CardGrid>
     </>
   );
 }
@@ -103,14 +104,13 @@ function Results({ results }: { results: TopicResults }) {
 /** The topics BERTopic found in a dataset, and how much each population writes about them. */
 export function TopicsPage() {
   const projectId = useProjectId();
-  const datasets = useLoad(() => listTopicDatasets(projectId), String(projectId));
+  const datasets = useLoad(["topicDatasets", projectId], () => listTopicDatasets(projectId));
   const [chosenId, setChosenId] = useState<number | null>(null);
 
   const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
   const dataset = datasetList.find((candidate) => candidate.id === chosenId) ?? datasetList[0];
-  const results = useLoad(
-    () => (dataset ? getTopics(projectId, dataset.id) : Promise.resolve(null)),
-    `${projectId}:${dataset?.id}`,
+  const results = useLoad(["topics", projectId, dataset?.id], () =>
+    dataset ? getTopics(projectId, dataset.id) : Promise.resolve(null),
   );
 
   const runButton = (
@@ -139,8 +139,8 @@ export function TopicsPage() {
             />
           ) : (
             <>
-              <Box sx={{ display: "flex", gap: tokens.space.md }}>
-                <Box sx={{ width: FILTER_WIDTH }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.md }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Dataset"
                     value={String(dataset.id)}
@@ -151,7 +151,7 @@ export function TopicsPage() {
                     }))}
                   />
                 </Box>
-                <Box sx={{ width: FILTER_WIDTH }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Compare"
                     value={dataset.comparisons[0] ?? "all"}

@@ -14,7 +14,7 @@ from src.clients.postgres import get_db
 from src.config import settings
 from src.main import create_app
 from tests.auth_helpers import FAST_PASSWORD_HASH
-from tests.db import ALEMBIC_INI, rolled_back_session
+from tests.db import ALEMBIC_INI, rolled_back_session, superuser_url
 
 
 @pytest.fixture(scope="session")
@@ -22,13 +22,15 @@ def migrated_engine() -> Iterator[Engine]:
     """Engine for a throwaway database created for this test run and migrated to head.
 
     The database sits next to the configured one, so the developer's data is untouched,
-    and it is dropped when the run ends.
+    and it is dropped when the run ends. The superuser creates it and the app's role owns
+    and migrates it, as on the server.
     """
     name = f"test_{uuid4().hex}"
-    admin_engine = create_engine(settings.database_url, isolation_level="AUTOCOMMIT")
+    admin_engine = create_engine(superuser_url(), isolation_level="AUTOCOMMIT")
+    owner = admin_engine.dialect.identifier_preparer.quote(settings.postgres_app_user)
     try:
         with admin_engine.connect() as connection:
-            connection.execute(text(f'CREATE DATABASE "{name}"'))
+            connection.execute(text(f'CREATE DATABASE "{name}" OWNER {owner}'))
         engine = create_engine(settings.database_url.set(database=name))
         try:
             with engine.begin() as connection:

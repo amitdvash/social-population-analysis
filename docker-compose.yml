@@ -6,10 +6,17 @@ x-backend: &backend
   # Inside the compose network Postgres and Redis are services on their container ports;
   # the .env values point at the ports published on the host for running outside Docker.
   environment: &backend-environment
+    # The default (<repo root>/data) resolves to /data in the image, outside the mount
+    # below, so data would stay in each container and be lost when it is recreated.
+    DATA_DIR: /app/data
     POSTGRES_HOST: db
     POSTGRES_PORT: "5432"
     REDIS_HOST: redis
     REDIS_PORT: "6379"
+    # Overrides the superuser's credentials from env_file: code running in the app must not
+    # be able to read them and connect as the superuser. The app uses POSTGRES_APP_*.
+    POSTGRES_USER: ""
+    POSTGRES_PASSWORD: ""
   volumes:
     - ./data:/app/data
   depends_on: &backend-depends-on
@@ -31,15 +38,22 @@ x-worker: &worker
 
 services:
   db:
-    image: postgres:18
+    # Images are pinned to an exact version so a deploy never changes them on its own.
+    # Postgres stays on major 18: the data volume cannot be opened by another major.
+    image: postgres:18.7
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      # Read by create-app-role.sh (infra/README.md). Required: without them a new volume's
+      # init stops half done, and Postgres never runs it again on that volume.
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:?add POSTGRES_APP_USER to .env, see .env.example}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?add POSTGRES_APP_PASSWORD to .env, see .env.example}
     ports:
       - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ./infra/db/create-app-role.sh:/docker-entrypoint-initdb.d/create-app-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -47,7 +61,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:8
+    image: redis:8.12.2
     # AOF, so queued jobs survive a Redis restart.
     command: ["redis-server", "--appendonly", "yes"]
     volumes:

@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 
 import {
   Callout,
+  CardGrid,
   DataTable,
   EmptyState,
   FormDialog,
@@ -64,12 +65,12 @@ const authorColumns: GridColDef<AuthorScores>[] = [
 function Results({ results }: { results: EmotionResults }) {
   return (
     <>
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}>
+      <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Posts analysed" value={results.posts_analysed} />
         <StatCard label="Authors" value={results.authors} caption={results.authors_note} />
         <StatCard label="Model" value={results.model} caption={results.model_note} />
-      </Box>
-      <Box sx={{ display: "grid", gridTemplateColumns: "3fr 2fr", gap: tokens.space.md }}>
+      </CardGrid>
+      <CardGrid columns="3fr 2fr">
         <SectionCard
           title="Emotions by population"
           description={`Average share of each emotion in an author's posts. Top ${results.emotions.length} emotions.`}
@@ -87,7 +88,7 @@ function Results({ results }: { results: EmotionResults }) {
             hideFooter
           />
         </SectionCard>
-      </Box>
+      </CardGrid>
     </>
   );
 }
@@ -96,7 +97,7 @@ function Results({ results }: { results: EmotionResults }) {
 export function EmotionsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const datasets = useLoad(() => listEmotionDatasets(projectId), String(projectId));
+  const datasets = useLoad(["emotionDatasets", projectId], () => listEmotionDatasets(projectId));
   const [chosenId, setChosenId] = useState<number | null>(null);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
   const [runDatasetId, setRunDatasetId] = useState("");
@@ -104,9 +105,8 @@ export function EmotionsPage() {
 
   const datasetList: EmotionDataset[] = datasets.load.state === "done" ? datasets.load.data : [];
   const dataset = datasetList.find((candidate) => candidate.id === chosenId) ?? datasetList[0];
-  const results = useLoad(
-    () => (dataset ? getEmotions(projectId, dataset.id) : Promise.resolve(null)),
-    `${projectId}:${dataset?.id}`,
+  const results = useLoad(["emotions", projectId, dataset?.id], () =>
+    dataset ? getEmotions(projectId, dataset.id) : Promise.resolve(null),
   );
 
   function openRunDialog() {
@@ -145,8 +145,8 @@ export function EmotionsPage() {
             />
           ) : (
             <>
-              <Box sx={{ display: "flex", gap: tokens.space.md }}>
-                <Box sx={{ width: FILTER_WIDTH }}>
+              <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.md }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Dataset"
                     value={String(dataset.id)}
@@ -157,7 +157,7 @@ export function EmotionsPage() {
                     }))}
                   />
                 </Box>
-                <Box sx={{ width: FILTER_WIDTH }}>
+                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Compare"
                     value={dataset.comparisons[0] ?? "all"}

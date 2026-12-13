@@ -8,8 +8,8 @@ Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScr
 Vite, MUI).
 
 The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
-Side-specific rules: `backend/AGENTS.md` and `frontend/AGENTS.md`. Read the one for the
-side you are changing before writing code.
+Side-specific rules: `backend/AGENTS.md`, `frontend/AGENTS.md` and `infra/AGENTS.md` (nginx,
+Docker and server changes). Read the one for the side you are changing before writing code.
 
 ## Product principles
 - The platform compares populations of authors. An analysis may run per post or per
@@ -23,7 +23,7 @@ side you are changing before writing code.
 
 ## Plan and pace
 `docs/roadmap.md` (Hebrew) lists what each team member must finish in each iteration to
-reach the hackathon on 7/1. At the start of every task:
+reach the hackathon on 24/12. At the start of every task:
 1. Read it and find the current iteration by today's date.
 2. Find who you are working with: look up their GitHub user (`gh api user --jq .login`)
    in the table at the top of the file. If that fails, ask.

@@ -2,20 +2,34 @@ import Button from "@mui/material/Button";
 import { Suspense } from "react";
 import { Link, Outlet } from "react-router";
 
-import { AppShell, EmptyState, LoadingState, type NavItem } from "../design-system";
-import { getCurrentUser } from "../features/accounts/api";
+import {
+  AppShell,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  type AppShellUser,
+  type NavItem,
+} from "../design-system";
+import { useCurrentUser, useSession } from "../features/accounts/session";
 import { countActiveRuns } from "../features/jobs/api";
-import { listProjects } from "../features/projects/api";
-import { Loaded } from "../shared/Loaded";
+import { REFRESH_MS } from "../features/jobs/run";
+import { ApiError } from "../api/client";
+import { getProject, listProjects } from "../features/projects/api";
+import { ProjectContext } from "../features/projects/project";
 import { useLoad } from "../shared/useLoad";
 import { useProjectId } from "../shared/useProjectId";
 
 // The first name, as the top bar shows it ("Omri").
 const firstName = (fullName: string) => fullName.split(" ")[0];
 
-function useUserName() {
-  const { load } = useLoad(getCurrentUser);
-  return load.state === "done" ? firstName(load.data.full_name) : undefined;
+function useShellUser(): AppShellUser {
+  const user = useCurrentUser();
+  const { logOut } = useSession();
+  return {
+    name: firstName(user.full_name),
+    isAdmin: user.role === "admin",
+    onLogOut: () => void logOut(),
+  };
 }
 
 function Page() {
@@ -29,7 +43,7 @@ function Page() {
 /** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
 export function GlobalLayout() {
   return (
-    <AppShell userName={useUserName()}>
+    <AppShell user={useShellUser()}>
       <Page />
     </AppShell>
   );
@@ -38,9 +52,12 @@ export function GlobalLayout() {
 /** Pages inside a project, `/projects/:projectId/…`, with the project's left menu. */
 export function ProjectLayout() {
   const projectId = useProjectId();
-  const userName = useUserName();
-  const { load, retry } = useLoad(listProjects);
-  const activeRuns = useLoad(() => countActiveRuns(projectId), String(projectId)).load;
+  const user = useShellUser();
+  const projectLoad = useLoad(["project", projectId], () => getProject(projectId));
+  const projectList = useLoad(["projects"], listProjects).load;
+  const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId), {
+    refreshAfter: (count) => (count > 0 ? REFRESH_MS : false),
+  }).load;
   const base = `/projects/${projectId}`;
   const navItems: NavItem[] = [
     { label: "Overview", to: base, end: true },
@@ -55,12 +72,12 @@ export function ProjectLayout() {
     },
     { label: "Members", to: `${base}/members` },
   ];
-  const projects = load.state === "done" ? load.data : [];
-  const project = projects.find((candidate) => candidate.id === projectId);
+  const project = projectLoad.load.state === "done" ? projectLoad.load.data : undefined;
+  const projects = projectList.state === "done" ? projectList.data : [];
 
   return (
     <AppShell
-      userName={userName}
+      user={user}
       projectName={project?.name}
       projectLinks={projects.map((candidate) => ({
         label: candidate.name,
@@ -68,23 +85,49 @@ export function ProjectLayout() {
       }))}
       navItems={navItems}
     >
-      <Loaded load={load} onRetry={retry} errorMessage="The project didn't load.">
-        {() =>
-          project ? (
-            <Page />
-          ) : (
-            <EmptyState
-              title="Project not found"
-              description="This project doesn't exist, or you aren't a member of it."
-              action={
-                <Button variant="outlined" component={Link} to="/">
-                  Back to Projects
-                </Button>
-              }
-            />
-          )
-        }
-      </Loaded>
+      {projectLoad.load.state === "loading" && <LoadingState variant="table" />}
+      {projectLoad.load.state === "error" && (
+        <ProjectError error={projectLoad.load.error} onRetry={projectLoad.retry} />
+      )}
+      {project && (
+        <ProjectContext.Provider value={project}>
+          <Page />
+        </ProjectContext.Provider>
+      )}
     </AppShell>
+  );
+}
+
+// Asking again cannot fix these two, so they offer a way back instead of a retry.
+function ProjectError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const code = error instanceof ApiError ? error.code : undefined;
+  const backToProjects = (
+    <Button variant="outlined" component={Link} to="/">
+      Back to Projects
+    </Button>
+  );
+  if (code === "project_access_denied") {
+    return (
+      <EmptyState
+        title="No access to this project"
+        description="You aren't a member of this project, or it doesn't exist. Ask a project owner to add you, or choose another project."
+        action={backToProjects}
+      />
+    );
+  }
+  if (code === "project_not_found") {
+    return (
+      <EmptyState
+        title="Project not found"
+        description="This project doesn't exist. Check the address or choose another project."
+        action={backToProjects}
+      />
+    );
+  }
+  return (
+    <ErrorState
+      description="The project didn't load. Check your connection and try again."
+      onRetry={onRetry}
+    />
   );
 }

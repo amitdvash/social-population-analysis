@@ -1,27 +1,44 @@
 import logging
+import smtplib
 from datetime import UTC, datetime
+from email.message import EmailMessage
+from email.utils import formataddr
+from urllib.parse import urlencode
 
 from email_validator import EmailNotValidError, validate_email
+from psycopg.errors import UniqueViolation
+from pydantic import SecretStr
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.accounts import security
 from src.accounts.constants import (
+    APP_NAME,
     EMAIL_MAX_LENGTH,
     FULL_NAME_MAX_LENGTH,
+    PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
+    RESET_EMAIL_BODY,
+    RESET_EMAIL_SUBJECT,
+    RESET_LINK_LIFETIME,
     Role,
 )
-from src.accounts.dao import UserDAO
+from src.accounts.dao import PasswordResetTokenDAO, UserDAO
 from src.accounts.exceptions import (
     EmailTakenError,
     InvalidAccountFieldError,
     InvalidCredentialsError,
     InvalidPasswordError,
+    InvalidResetLinkError,
+    LastActiveAdminError,
+    UserNotFoundError,
     WrongPasswordError,
 )
-from src.accounts.models import User
-from src.accounts.types import SessionClaims
+from src.accounts.models import PasswordResetToken, User
+from src.accounts.types import PasswordResetEmail, SessionClaims
+from src.clients import smtp
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +98,116 @@ def change_password(
         raise InvalidPasswordError("The new password must differ from the current one.")
     validate_new_password(new_password, user.email)
 
-    UserDAO(session).replace_password(user, security.hash_password(new_password))
+    UserDAO(session).replace_password(
+        user, security.hash_password(new_password), must_change_password=False
+    )
     session.commit()
     logger.info("Password changed by user %s from %s", user.id, client_ip)
     return user
+
+
+def is_password_reset_enabled() -> bool:
+    """Whether "forgot password" emails can go out, i.e. ``SMTP_HOST`` is set."""
+    return settings.smtp_host != ""
+
+
+def request_password_reset(
+    session: Session, email: str, client_ip: str | None
+) -> PasswordResetEmail | None:
+    """Create a reset link for the active account with this email, and return it to send.
+
+    Returns None, and the caller answers the same, when the email is unknown, the account
+    is deactivated or sending email is turned off (empty ``SMTP_HOST``). A new link makes
+    the user's older unused ones expire.
+    """
+    if not is_password_reset_enabled():
+        logger.warning("Password reset requested from %s, but SMTP_HOST is empty", client_ip)
+        return None
+    users = UserDAO(session)
+    user = users.get_by_email(normalize_email(email))
+    if user is None or not user.is_active:
+        logger.info("Password reset requested for no active account from %s", client_ip)
+        return None
+    # Locked, so two requests at once cannot both leave a valid link.
+    users.get_for_update(user.id)
+
+    now = datetime.now(UTC)
+    token = security.new_reset_token()
+    tokens = PasswordResetTokenDAO(session)
+    tokens.expire_unused(user.id, now)
+    tokens.create(
+        PasswordResetToken(
+            user_id=user.id,
+            token_hash=security.hash_reset_token(token),
+            expires_at=now + RESET_LINK_LIFETIME,
+        )
+    )
+    session.commit()
+    logger.info("Password reset link created for user %s from %s", user.id, client_ip)
+    # A fragment, not a query: browsers never send it, so the token stays out of the nginx
+    # access log and the Referer header.
+    link = f"{settings.public_base_url.rstrip('/')}/reset-password#{urlencode({'token': token})}"
+    return PasswordResetEmail(
+        user_id=user.id, email=user.email, full_name=user.full_name, link=SecretStr(link)
+    )
+
+
+def send_password_reset_email(reset: PasswordResetEmail) -> None:
+    """Email a reset link; a failure is logged, since the request was already answered."""
+    message = EmailMessage()
+    message["Subject"] = RESET_EMAIL_SUBJECT
+    message["From"] = formataddr((APP_NAME, settings.smtp_user))
+    message["To"] = reset.email
+    message.set_content(
+        RESET_EMAIL_BODY.format(
+            full_name=reset.full_name, app_name=APP_NAME, link=reset.link.get_secret_value()
+        )
+    )
+    try:
+        smtp.send_email(message)
+    except (smtplib.SMTPException, OSError):
+        # Runs after the response, so nobody else would see it; the admin reset is the
+        # fallback.
+        logger.exception("Password reset email to user %s failed", reset.user_id)
+        return
+    logger.info("Password reset email sent to user %s", reset.user_id)
+
+
+def reset_password_with_link(
+    session: Session, token: str, new_password: str, client_ip: str | None
+) -> None:
+    """Set a new password from a reset link, use the link up and revoke every session.
+
+    Raises:
+        InvalidResetLinkError: the link is unknown, expired, used, superseded, or its user
+            is deactivated; nothing changes.
+        InvalidPasswordError: ``new_password`` breaks the password rules; the link still works.
+    """
+    tokens = PasswordResetTokenDAO(session)
+    token_hash = security.hash_reset_token(token)
+    found = tokens.get_by_hash(token_hash)
+    users = UserDAO(session)
+    # The user row is locked before the token row, the order request_password_reset uses, so
+    # a reset and a new link request for the same user cannot deadlock. The token is read
+    # again under the lock, since another request may have used or expired it meanwhile.
+    user = users.get_for_update(found.user_id) if found else None
+    reset_token = tokens.get_by_hash_for_update(token_hash) if found else None
+    now = datetime.now(UTC)
+    if (
+        reset_token is None
+        or reset_token.used_at is not None
+        or reset_token.expires_at <= now
+        or user is None
+        or not user.is_active
+    ):
+        logger.warning("Invalid password reset link from %s", client_ip)
+        raise InvalidResetLinkError()
+    validate_new_password(new_password, user.email)
+
+    reset_token.used_at = now
+    users.replace_password(user, security.hash_password(new_password), must_change_password=False)
+    session.commit()
+    logger.info("Password reset by link for user %s from %s", user.id, client_ip)
 
 
 def create_first_admin(session: Session, email: str, full_name: str, password: str) -> User:
@@ -140,10 +263,174 @@ def validate_full_name(full_name: str) -> str:
 
 
 def validate_new_password(password: str, email: str) -> None:
-    """Raise ``InvalidPasswordError`` if a new password breaks the password rules."""
+    """Raise ``InvalidPasswordError`` if a new password breaks the password rules.
+
+    Only new passwords are checked; login accepts whatever was saved before.
+    """
+    validate_password_format(password)
+    if password.strip().lower() == normalize_email(email):
+        raise InvalidPasswordError("The password must differ from the email.")
+
+
+def validate_password_format(password: str) -> str:
+    """Return the password if its characters and length are allowed for a new one.
+
+    Raises:
+        InvalidPasswordError: the password breaks those rules.
+    """
+    if not all(" " <= char <= "~" for char in password):
+        raise InvalidPasswordError(PASSWORD_ASCII_ONLY_MESSAGE)
     if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         raise InvalidPasswordError(
             f"The password must be {PASSWORD_MIN_LENGTH}-{PASSWORD_MAX_LENGTH} characters."
         )
-    if password.strip().lower() == normalize_email(email):
-        raise InvalidPasswordError("The password must differ from the email.")
+    return password
+
+
+# Admin user management. The request schemas already applied the field rules (format,
+# length, role), so these functions check only what needs the database or another field.
+
+
+def list_users(
+    session: Session, page: int, page_size: int, *, include_inactive: bool
+) -> tuple[list[User], int]:
+    """Return one page of users ordered by id, and the total; deactivated ones only if asked."""
+    return UserDAO(session).page_users(page, page_size, include_inactive=include_inactive)
+
+
+def create_user(
+    session: Session,
+    admin: User,
+    email: str,
+    full_name: str,
+    role: Role,
+    temporary_password: str,
+    client_ip: str | None,
+) -> User:
+    """Create a user who must replace the temporary password at first login.
+
+    Raises:
+        EmailTakenError: a user with this email exists; nothing is created.
+        InvalidPasswordError: the password breaks the password rules, e.g. equals the email.
+    """
+    dao = UserDAO(session)
+    if dao.get_by_email(email) is not None:
+        raise EmailTakenError()
+    validate_new_password(temporary_password, email)
+
+    try:
+        user = dao.create(
+            User(
+                email=email,
+                full_name=full_name,
+                password_hash=security.hash_password(temporary_password),
+                role=role,
+                must_change_password=True,
+            )
+        )
+    except IntegrityError as exc:
+        # Another request created this email after the check above; the email is the
+        # table's only unique constraint besides the key.
+        session.rollback()
+        if isinstance(exc.orig, UniqueViolation):
+            raise EmailTakenError() from exc
+        raise
+    session.commit()
+    logger.info("Admin %s created user %s as %s from %s", admin.id, user.id, role, client_ip)
+    return user
+
+
+def update_user(
+    session: Session,
+    admin: User,
+    user_id: int,
+    *,
+    email: str | None,
+    full_name: str | None,
+    role: Role | None,
+    is_active: bool | None,
+    client_ip: str | None,
+) -> User:
+    """Change the given fields of a user; None leaves a field as it is.
+
+    Deactivating revokes the user's sessions. Changes to the role and the other fields
+    take effect on the user's next request, which reloads the user.
+
+    Raises:
+        UserNotFoundError: no user with this id.
+        LastActiveAdminError: the change would leave no active admin.
+        EmailTakenError: another user has the new email.
+    """
+    dao = UserDAO(session)
+    removes_an_admin = is_active is False or role == Role.USER
+    # Locked before the target row, so two such requests run one after the other and
+    # the second counts the admins the first one left.
+    locked_admin_ids = dao.lock_active_admin_ids() if removes_an_admin else []
+    user = dao.get_for_update(user_id)
+    if user is None:
+        raise UserNotFoundError()
+    if (
+        removes_an_admin
+        and user.role == Role.ADMIN
+        and user.is_active
+        and not any(admin_id != user.id for admin_id in locked_admin_ids)
+    ):
+        raise LastActiveAdminError()
+    if email is not None and email != user.email and dao.get_by_email(email) is not None:
+        raise EmailTakenError()
+
+    changed = []
+    if email is not None and email != user.email:
+        user.email = email
+        changed.append("email")
+    if full_name is not None and full_name != user.full_name:
+        user.full_name = full_name
+        changed.append("full_name")
+    if role is not None and role != user.role:
+        user.role = role
+        changed.append("role")
+    if is_active is not None and is_active != user.is_active:
+        user.is_active = is_active
+        if not is_active:
+            user.token_version += 1
+        changed.append("is_active")
+    try:
+        session.commit()
+    except IntegrityError as exc:
+        # Another request took the new email after the check above. The rollback also
+        # releases the row locks, and nothing of this change is saved.
+        session.rollback()
+        if isinstance(exc.orig, UniqueViolation):
+            raise EmailTakenError() from exc
+        raise
+    # Field names only: the values (e.g. an email) stay out of the logs.
+    logger.info(
+        "Admin %s updated user %s (%s) from %s",
+        admin.id,
+        user.id,
+        ", ".join(changed) or "no changes",
+        client_ip,
+    )
+    return user
+
+
+def reset_password(
+    session: Session, admin: User, user_id: int, temporary_password: str, client_ip: str | None
+) -> None:
+    """Give a user a new temporary password, revoke their sessions and force a change.
+
+    Raises:
+        UserNotFoundError: no user with this id.
+        InvalidPasswordError: the password breaks the password rules, e.g. equals the email.
+    """
+    dao = UserDAO(session)
+    user = dao.get(user_id)
+    if user is None:
+        raise UserNotFoundError()
+    validate_new_password(temporary_password, user.email)
+
+    dao.replace_password(
+        user, security.hash_password(temporary_password), must_change_password=True
+    )
+    session.commit()
+    logger.info("Admin %s reset the password of user %s from %s", admin.id, user.id, client_ip)

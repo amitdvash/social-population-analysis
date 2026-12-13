@@ -117,6 +117,7 @@ _AUTHOR_RUN = {
     "batch_size": 1000,
     "authors_per_batch": 1,
     "processor_id": "echo-v1",
+    "config": {"params": {"dataset_id": 7, "threshold": 0.5}, "provenance": {"models": ["m@1"]}},
 }
 
 
@@ -136,6 +137,26 @@ def test_run_metadata_for_post_has_no_authors_per_batch() -> None:
     assert metadata.authors_per_batch is None
 
 
+def test_run_metadata_written_before_config_existed_loads_with_an_empty_config() -> None:
+    stored = {key: value for key, value in _AUTHOR_RUN.items() if key != "config"}
+
+    metadata = RunMetadata.model_validate(stored)
+
+    assert metadata.config == {}
+
+
+def test_run_metadata_config_survives_a_json_round_trip() -> None:
+    metadata = RunMetadata.model_validate(_AUTHOR_RUN)
+
+    assert RunMetadata.model_validate_json(metadata.model_dump_json()) == metadata
+
+
+def test_run_metadata_with_another_config_is_another_run() -> None:
+    metadata = RunMetadata.model_validate(_AUTHOR_RUN)
+
+    assert metadata != RunMetadata.model_validate(_AUTHOR_RUN | {"config": {"params": {}}})
+
+
 @pytest.mark.parametrize(
     "invalid",
     [
@@ -147,6 +168,7 @@ def test_run_metadata_for_post_has_no_authors_per_batch() -> None:
         {"batch_unit": "USER"},
         {"dataset_id": ""},
         {"processor_id": ""},
+        {"config": {"params": object()}},
     ],
 )
 def test_run_metadata_rejects_invalid_fields(invalid: dict[str, object]) -> None:

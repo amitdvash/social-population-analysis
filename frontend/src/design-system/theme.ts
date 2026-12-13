@@ -49,6 +49,19 @@ export const tokens = {
   },
 } as const;
 
+// Phone sizes, applied below the `md` breakpoint. The kit has no mobile frames, so these
+// come from the platforms: Apple and Google ask for touch targets of at least 44 px, and
+// iOS Safari zooms the page when an input with text under 16 px gets focus.
+export const TOUCH_TARGET_SIZE = 44;
+const MOBILE_INPUT_FONT_SIZE = 16;
+
+// For full-height layouts. On iOS Safari 100vh is taller than the visible page while the
+// toolbar shows, so 100dvh wins where the browser has it.
+export const FULL_VIEWPORT_HEIGHT = {
+  minHeight: "100vh",
+  "@supports (min-height: 100dvh)": { minHeight: "100dvh" },
+};
+
 declare module "@mui/material/styles" {
   interface TypographyVariants {
     pageTitle: React.CSSProperties;
@@ -190,6 +203,7 @@ export const theme = createTheme({
           padding: `${tokens.space.sm} ${tokens.space.md}`,
           gap: tokens.space.sm,
           textTransform: "none",
+          [theme.breakpoints.down("md")]: { minHeight: TOUCH_TARGET_SIZE },
         }),
       },
       variants: [
@@ -249,6 +263,10 @@ export const theme = createTheme({
             backgroundColor: tokens.color.disabled,
             "& .MuiOutlinedInput-notchedOutline": { borderColor: tokens.color.disabled },
           },
+          [theme.breakpoints.down("md")]: {
+            fontSize: MOBILE_INPUT_FONT_SIZE,
+            minHeight: TOUCH_TARGET_SIZE,
+          },
         }),
         input: {
           padding: `${tokens.space.sm} ${tokens.space.md}`,
@@ -292,6 +310,7 @@ export const theme = createTheme({
           color: tokens.color.text,
           minHeight: "auto",
           padding: `${tokens.space.sm} ${tokens.space.md}`,
+          [theme.breakpoints.down("md")]: { minHeight: TOUCH_TARGET_SIZE },
           "&:hover": { backgroundColor: tokens.color.tableHeader },
           "&.Mui-selected, &.Mui-selected:hover, &.Mui-selected.Mui-focusVisible": {
             ...theme.typography.bodyStrong,
@@ -303,7 +322,12 @@ export const theme = createTheme({
     // The kit's Checkbox: the box and its label, sm apart, with no extra padding.
     MuiFormControlLabel: {
       styleOverrides: {
-        root: { marginLeft: 0, marginRight: 0, gap: tokens.space.sm },
+        root: ({ theme }) => ({
+          marginLeft: 0,
+          marginRight: 0,
+          gap: tokens.space.sm,
+          [theme.breakpoints.down("md")]: { minHeight: TOUCH_TARGET_SIZE },
+        }),
         label: ({ theme }) => ({ ...theme.typography.body, color: tokens.color.text }),
       },
     },
@@ -313,6 +337,13 @@ export const theme = createTheme({
     },
     // The kit's Tabs: Body text, the current tab in Body strong over a 2 px accent line.
     MuiTabs: {
+      // Tabs that don't fit a phone scroll, with arrows, instead of being cut off; where
+      // they fit nothing changes.
+      defaultProps: {
+        variant: "scrollable",
+        scrollButtons: "auto",
+        allowScrollButtonsMobile: true,
+      },
       styleOverrides: {
         root: { minHeight: "auto", borderBottom: `1px solid ${tokens.color.surfaceSecondary}` },
         indicator: { backgroundColor: tokens.color.accent, height: 2 },
@@ -328,9 +359,14 @@ export const theme = createTheme({
           padding: `${tokens.space.sm} ${tokens.space.md}`,
           textTransform: "none",
           color: tokens.color.heading,
+          [theme.breakpoints.down("md")]: { minHeight: TOUCH_TARGET_SIZE },
           "&.Mui-selected": { ...theme.typography.bodyStrong, color: tokens.color.heading },
         }),
       },
+    },
+    // viewport-fit=cover (index.html) lets the page run under the iOS home indicator.
+    MuiSnackbar: {
+      styleOverrides: { root: { marginBottom: "env(safe-area-inset-bottom)" } },
     },
     MuiTypography: {
       defaultProps: {

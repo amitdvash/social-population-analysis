@@ -73,7 +73,13 @@ export function AddQuestionnairePage() {
         description="Enter the items and the scoring rule exactly as in the validated questionnaire."
       />
       <Box
-        sx={{ width: FORM_WIDTH, display: "flex", flexDirection: "column", gap: tokens.space.lg }}
+        sx={{
+          width: FORM_WIDTH,
+          maxWidth: "100%",
+          display: "flex",
+          flexDirection: "column",
+          gap: tokens.space.lg,
+        }}
       >
         <TextInputField label="Name" placeholder="e.g. GAD-7" value={name} onChange={setName} />
         <TextInputField
