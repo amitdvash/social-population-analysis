@@ -2,11 +2,19 @@ from enum import StrEnum
 
 import pyarrow as pa
 
+from src.questionnaires.schemas import QuestionnaireRunParams
+from src.shared.analysis import AnalysisModule
+
 # author_v3 is Listing 1 of arXiv:2611.16586, with the questionnaire's own scale in place
 # of the paper's and a rule against instructions hidden in posts.
 PROMPT_VERSION = "author_v3"
 # How the prompt tells the LLM to answer when the posts are not enough.
 NO_ANSWER = "NA"
+# With less text than this the LLM invents a profile instead of answering NA.
+MIN_WORDS = 100
+# Bytes, not characters: Hebrew takes about four times as many tokens per character as
+# English, and a prompt longer than the model's context window fails the whole run.
+MAX_POSTS_BYTES = 12_000
 
 
 class AnswerStatus(StrEnum):
@@ -14,7 +22,7 @@ class AnswerStatus(StrEnum):
 
     ANSWERED = "answered"
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
-    NO_USABLE_POSTS = "no_usable_posts"
+    NOT_ENOUGH_DATA = "not_enough_data"
     INVALID_RESPONSE = "invalid_response"
 
 
@@ -27,4 +35,15 @@ RESULT_SCHEMA = pa.schema(
         # As answered, before reverse scoring; null unless status is "answered".
         pa.field("score", pa.int8()),
     ]
+)
+
+MODULE = AnalysisModule(
+    name="questionnaire",
+    version="1",
+    params_model=QuestionnaireRunParams,
+    batch_unit="AUTHOR",
+    batch_size=10_000,
+    # A slow model may need minutes per author, and a batch must end within 10 (ADR 0005).
+    authors_per_batch=1,
+    result_schema=RESULT_SCHEMA,
 )

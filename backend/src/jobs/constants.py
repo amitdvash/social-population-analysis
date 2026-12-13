@@ -49,5 +49,11 @@ class JobTypeConfig:
     timeout_seconds: int
 
 
-# The first entry comes with the questionnaire run (#16).
-JOB_TYPES: dict[str, JobTypeConfig] = {}
+JOB_TYPES: dict[str, JobTypeConfig] = {
+    "questionnaire": JobTypeConfig(
+        handler="src.questionnaires.tasks.run",
+        queue=JobQueue.LIGHT,
+        # One LLM call per author, on a server without a GPU.
+        timeout_seconds=7 * 24 * 3600,
+    ),
+}

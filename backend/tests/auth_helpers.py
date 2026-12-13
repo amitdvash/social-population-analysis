@@ -13,6 +13,7 @@ from src.accounts.models import User
 
 PASSWORD = "correct horse battery"
 EMAIL = "researcher@lab.example"
+OWNER_EMAIL = "owner@lab.example"
 
 # Production Argon2 costs 50-100 ms per hash by design; tests hash on almost every call.
 FAST_PASSWORD_HASH = PasswordHash((Argon2Hasher(time_cost=1, memory_cost=1024, parallelism=1),))

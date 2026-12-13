@@ -57,5 +57,20 @@ def test_a_failed_request_is_an_error(response: httpx.Response | Exception, mess
         complete(response, [])
 
 
+def revision(model: str, response: httpx.Response) -> str:
+    return OllamaProvider(httpx.MockTransport(lambda _: response)).model_revision(model)
+
+
+def test_the_revision_is_the_digest_of_the_installed_model() -> None:
+    models = [{"name": "other:1b", "digest": "d1"}, {"name": "llama3.1:8b", "digest": "d2"}]
+
+    assert revision("llama3.1:8b", httpx.Response(200, json={"models": models})) == "d2"
+
+
+def test_the_revision_of_a_missing_model_is_an_error() -> None:
+    with pytest.raises(LLMRequestError, match="not installed"):
+        revision("llama3.1:8b", httpx.Response(200, json={"models": []}))
+
+
 def test_the_provider_is_registered() -> None:
     assert isinstance(get_provider("ollama"), OllamaProvider)

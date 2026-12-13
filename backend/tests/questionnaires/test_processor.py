@@ -1,79 +1,19 @@
 import json
-from collections.abc import Callable
-from pathlib import Path
-from typing import override
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from src.clients.llm.base import LLMProvider
-from src.clients.llm.registry import PROVIDERS, get_provider
-from src.datasets.ingestion import build_dataset
-from src.datasets.mapping_loader import load_mapping
-from src.datasets.parquet_dao import ParquetDAO
-from src.questionnaires.constants import RESULT_SCHEMA
+from src.clients.llm.registry import get_provider
+from src.questionnaires import processor
+from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
 from src.questionnaires.processor import MAX_ATTEMPTS, build_processor, parse_reply
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
-from src.shared.batch_source import AuthorBatchSource
-from src.shared.pipeline import run_pipeline
-from src.shared.result_store import ParquetResultStore
-from src.shared.types import Batch, RunMetadata, RunSummary
-
-FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
-PARAMS = QuestionnaireRunParams(
-    dataset_id=1, questionnaire_id="big_five_demo", provider="fake", model="test-model"
-)
-ITEM_IDS = ["O01", "O02", "C01", "C02", "E01", "E02", "A01", "A02", "N01", "N02"]
-
-
-LABELS = {
-    1: "Very inaccurate",
-    2: "Somewhat inaccurate",
-    3: "Neither accurate nor inaccurate",
-    4: "Somewhat accurate",
-    5: "Very accurate",
-    None: "NA",
-}
-
-
-def reply(**scores: int | None) -> str:
-    """A valid reply that scores every item 4, except the scores given."""
-    return json.dumps(
-        {
-            str(number): LABELS[scores.get(item_id, 4)]
-            for number, item_id in enumerate(ITEM_IDS, start=1)
-        }
-    )
-
-
-def sent_posts(call: dict[str, str]) -> list[str]:
-    """The posts in a request, one per line between its two headings."""
-    return call["user"].split("TEXT:\n")[1].split("\n\nQUESTIONS")[0].split("\n")
-
-
-class FakeProvider(LLMProvider):
-    """Records each call and answers it with ``respond``."""
-
-    def __init__(self, respond: Callable[[], str] = reply) -> None:
-        self.respond = respond
-        self.calls: list[dict[str, str]] = []
-
-    @override
-    def complete(self, *, model: str, system: str, user: str) -> str:
-        self.calls.append({"model": model, "system": system, "user": user})
-        return self.respond()
-
-
-@pytest.fixture
-def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
-    fake = FakeProvider()
-    monkeypatch.setitem(PROVIDERS, "fake", lambda: fake)
-    return fake
+from src.shared.types import Batch
+from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:
@@ -136,7 +76,38 @@ def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: Fak
 
     assert provider.calls == []
     assert len(rows) == len(ITEM_IDS)
-    assert {(row["status"], row["score"]) for row in rows} == {("no_usable_posts", None)}
+    assert {(row["status"], row["score"]) for row in rows} == {("not_enough_data", None)}
+
+
+def test_an_author_with_too_little_text_is_recorded_without_a_call(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
+    half = " ".join(["word"] * (MIN_WORDS // 2))
+    # The excluded post has enough words, but it is not sent.
+    short = [half, half.removesuffix(" word"), "My MBTI is INTJ " + half]
+
+    rows = build_processor(PARAMS)(author_batch(a1=short, a2=[half, half])).table.to_pylist()
+
+    assert len(provider.calls) == 1
+    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"not_enough_data"}
+    assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
+
+
+def test_only_the_newest_posts_that_fit_are_sent(provider: FakeProvider) -> None:
+    # Two bytes per character, so two of these fit and a third does not.
+    long = "א" * (MAX_POSTS_BYTES // 5)
+
+    build_processor(PARAMS)(author_batch(a1=["old", long, long, long, "newest"]))
+
+    assert sent_posts(provider.calls[0]) == ["newest", long, long]
+
+
+def test_a_newest_post_that_does_not_fit_is_cut(provider: FakeProvider) -> None:
+    # The first character shifts the rest, so the limit falls inside a character.
+    build_processor(PARAMS)(author_batch(a1=["old", "x" + "א" * MAX_POSTS_BYTES]))
+
+    assert sent_posts(provider.calls[0]) == ["x" + "א" * (MAX_POSTS_BYTES // 2 - 1)]
 
 
 def test_an_invalid_reply_is_retried(provider: FakeProvider) -> None:
@@ -213,38 +184,6 @@ def test_scale_labels_that_do_not_identify_a_score_are_rejected(scale: dict[int,
 
     with pytest.raises(ValidationError, match="scale labels"):
         Questionnaire.model_validate(data)
-
-
-def test_a_run_over_a_dataset_is_saved_and_resumes_without_new_calls(
-    provider: FakeProvider, tmp_path: Path
-) -> None:
-    dataset_dir, run_dir = tmp_path / "dataset", tmp_path / "run"
-    build_dataset(
-        FIXTURES / "authors.csv",
-        FIXTURES / "posts.csv",
-        load_mapping(FIXTURES / "mapping.json"),
-        dataset_dir,
-    )
-    metadata = RunMetadata(
-        dataset_id="sample",
-        batch_unit="AUTHOR",
-        batch_size=1,
-        authors_per_batch=1,
-        processor_id="questionnaire@1",
-    )
-
-    def run() -> RunSummary:
-        source = AuthorBatchSource(ParquetDAO(dataset_dir, batch_size=1), authors_per_batch=1)
-        store = ParquetResultStore(run_dir, metadata)
-        return run_pipeline(source.iter_batches(), build_processor(PARAMS), store)
-
-    assert run() == RunSummary(processed=2, skipped=0)
-    assert run() == RunSummary(processed=0, skipped=2)
-
-    assert len(provider.calls) == 2
-    assert sent_posts(provider.calls[0]) == ["Second post", "Hello world"]
-    saved = pa.concat_tables(pq.read_table(path) for path in sorted(run_dir.glob("part-*.parquet")))
-    assert saved.num_rows == 2 * len(ITEM_IDS)
 
 
 def test_an_unknown_questionnaire_is_not_found() -> None:

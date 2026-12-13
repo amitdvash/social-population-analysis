@@ -10,7 +10,14 @@ import pyarrow.compute as pc
 from pydantic import TypeAdapter, ValidationError
 
 from src.clients.llm.registry import get_provider
-from src.questionnaires.constants import NO_ANSWER, PROMPT_VERSION, RESULT_SCHEMA, AnswerStatus
+from src.questionnaires.constants import (
+    MAX_POSTS_BYTES,
+    MIN_WORDS,
+    NO_ANSWER,
+    PROMPT_VERSION,
+    RESULT_SCHEMA,
+    AnswerStatus,
+)
 from src.questionnaires.exceptions import InvalidResponseError
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import load_questionnaire
@@ -38,8 +45,8 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
 
     def answer_author(author_id: str, texts: list[str]) -> list[dict[str, Any]]:
         posts = select_posts(texts, questionnaire, params.posts_per_author)
-        if not posts:
-            return unscored_rows(author_id, questionnaire, AnswerStatus.NO_USABLE_POSTS)
+        if sum(len(post.split()) for post in posts) < MIN_WORDS:
+            return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA)
         user = build_user_prompt(posts, questionnaire)
         for _ in range(MAX_ATTEMPTS):
             reply = provider.complete(model=params.model, system=system, user=user)
@@ -74,10 +81,23 @@ def iter_authors(table: pa.Table) -> Iterator[tuple[str, list[str]]]:
 
 
 def select_posts(texts: list[str], questionnaire: Questionnaire, limit: int) -> list[str]:
-    """Return the latest posts that do not reveal the answer, newest first."""
+    """Return the latest posts that do not reveal the answer, newest first.
+
+    Stops at the first post that does not fit in ``MAX_POSTS_BYTES``. If that is the newest
+    one, it is cut to fit.
+    """
     pattern = questionnaire.exclude_posts_matching
     usable = (text for text in reversed(texts) if pattern is None or not pattern.search(text))
-    return list(islice(usable, limit))
+    selected: list[str] = []
+    free_bytes = MAX_POSTS_BYTES
+    for text in islice(usable, limit):
+        encoded = text.encode()
+        if len(encoded) > free_bytes:
+            # errors="ignore" drops a character the cut splits.
+            return selected or [encoded[:free_bytes].decode(errors="ignore")]
+        selected.append(text)
+        free_bytes -= len(encoded)
+    return selected
 
 
 def read_prompt(part: str) -> Template:

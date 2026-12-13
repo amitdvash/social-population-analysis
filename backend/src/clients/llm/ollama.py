@@ -1,5 +1,5 @@
 import logging
-from typing import override
+from typing import Any, override
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -10,10 +10,12 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 
-# The first request also loads the model, which can take a minute.
-TIMEOUT_SECONDS = 300
+# The first request also loads the model, which can take a minute. Three attempts at one
+# author must end within the 10 minutes a batch may take (ADR 0005).
+TIMEOUT = httpx.Timeout(180, connect=10)
 # Ollama's default can be as low as 4096 tokens; a larger window needs more GPU memory.
 CONTEXT_TOKENS = 8192
+MODEL_NOT_INSTALLED = "The model is not installed in Ollama."
 
 
 class ChatMessage(BaseModel):
@@ -26,12 +28,23 @@ class ChatResponse(BaseModel):
     message: ChatMessage
 
 
+class InstalledModel(BaseModel):
+    name: str
+    digest: str
+
+
+class TagsResponse(BaseModel):
+    """The models installed in Ollama."""
+
+    models: list[InstalledModel]
+
+
 class OllamaProvider(LLMProvider):
     """Models that run on this machine through Ollama, so posts are not sent out."""
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(
-            base_url=settings.ollama_url, transport=transport, timeout=TIMEOUT_SECONDS
+            base_url=settings.ollama_url, transport=transport, timeout=TIMEOUT
         )
 
     @override
@@ -48,18 +61,30 @@ class OllamaProvider(LLMProvider):
             "truncate": False,
             "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},
         }
+        return self._request("POST", "/api/chat", ChatResponse, body).message.content
+
+    @override
+    def model_revision(self, model: str) -> str:
+        for installed in self._request("GET", "/api/tags", TagsResponse).models:
+            if installed.name == model:
+                return installed.digest
+        raise LLMRequestError(MODEL_NOT_INSTALLED)
+
+    def _request[R: BaseModel](
+        self, method: str, path: str, response_type: type[R], body: dict[str, Any] | None = None
+    ) -> R:
         try:
-            response = self._client.post("/api/chat", json=body)
+            response = self._client.request(method, path, json=body)
         except httpx.TransportError as exc:
             raise LLMRequestError("Ollama is not running or did not answer.") from exc
         if response.status_code == 404:
-            raise LLMRequestError("The model is not installed in Ollama.")
+            raise LLMRequestError(MODEL_NOT_INSTALLED)
         if not response.is_success:
             # Not the body: an error may quote the posts that were sent.
             logger.warning("Ollama answered %s", response.status_code)
             raise LLMRequestError("Ollama could not run the request.")
         try:
-            return ChatResponse.model_validate_json(response.content).message.content
+            return response_type.model_validate_json(response.content)
         except ValidationError:
             # Not chained: the validation error quotes the response.
             raise LLMRequestError("Ollama returned an unexpected response.") from None
