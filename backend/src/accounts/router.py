@@ -1,19 +1,33 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
 from src.accounts import security, service
 from src.accounts.constants import SESSION_COOKIE_NAME, SESSION_COOKIE_PATH, SESSION_LIFETIME
-from src.accounts.dependencies import get_current_user_allow_password_change
+from src.accounts.dependencies import get_current_user_allow_password_change, require_admin
 from src.accounts.models import User
-from src.accounts.schemas import ChangePasswordIn, LoginIn, ProfileOut
+from src.accounts.schemas import (
+    AuthOptionsOut,
+    ChangePasswordIn,
+    CreateUserIn,
+    ForgotPasswordIn,
+    LoginIn,
+    ProfileOut,
+    ResetPasswordIn,
+    ResetPasswordWithLinkIn,
+    UpdateUserIn,
+    UserOut,
+)
 from src.clients.postgres import get_db
 from src.config import settings
+from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+admin_router = APIRouter(prefix="/api/admin/users", tags=["admin"])
 
 CurrentUser = Annotated[User, Depends(get_current_user_allow_password_change)]
+Admin = Annotated[User, Depends(require_admin)]
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -67,3 +81,76 @@ def change_password(
     )
     # The token version changed, so the current session needs a new token to stay in.
     set_session_cookie(response, user)
+
+
+@router.get("/options")
+def options() -> AuthOptionsOut:
+    return AuthOptionsOut(password_reset_enabled=service.is_password_reset_enabled())
+
+
+# The email goes out after the response, so it takes as long whether or not the email exists.
+@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+def forgot_password(
+    body: ForgotPasswordIn, request: Request, background_tasks: BackgroundTasks, db: DB
+) -> None:
+    reset = service.request_password_reset(db, body.email, client_ip(request))
+    if reset is not None:
+        background_tasks.add_task(service.send_password_reset_email, reset)
+
+
+@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password_with_link(body: ResetPasswordWithLinkIn, request: Request, db: DB) -> None:
+    service.reset_password_with_link(db, body.token, body.new_password, client_ip(request))
+
+
+@admin_router.get("")
+def list_users(
+    params: Annotated[PageParams, Query()], admin: Admin, db: DB, include_inactive: bool = False
+) -> Page[UserOut]:
+    users, total = service.list_users(
+        db, params.page, params.page_size, include_inactive=include_inactive
+    )
+    return Page(
+        items=[UserOut.model_validate(user) for user in users],
+        total=total,
+        page=params.page,
+        page_size=params.page_size,
+    )
+
+
+@admin_router.post("", status_code=status.HTTP_201_CREATED)
+def create_user(body: CreateUserIn, admin: Admin, request: Request, db: DB) -> UserOut:
+    user = service.create_user(
+        db,
+        admin,
+        body.email,
+        body.full_name,
+        body.role,
+        body.temporary_password,
+        client_ip(request),
+    )
+    return UserOut.model_validate(user)
+
+
+@admin_router.patch("/{user_id}")
+def update_user(
+    user_id: int, body: UpdateUserIn, admin: Admin, request: Request, db: DB
+) -> UserOut:
+    user = service.update_user(
+        db,
+        admin,
+        user_id,
+        email=body.email,
+        full_name=body.full_name,
+        role=body.role,
+        is_active=body.is_active,
+        client_ip=client_ip(request),
+    )
+    return UserOut.model_validate(user)
+
+
+@admin_router.post("/{user_id}/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+def reset_password(
+    user_id: int, body: ResetPasswordIn, admin: Admin, request: Request, db: DB
+) -> None:
+    service.reset_password(db, admin, user_id, body.temporary_password, client_ip(request))

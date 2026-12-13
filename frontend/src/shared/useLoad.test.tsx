@@ -1,10 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { TestQueryProvider } from "../test/TestQueryProvider";
 import { useLoad, useReloadAfterChange } from "./useLoad";
 
 const wrapper = TestQueryProvider;
+
+afterEach(() => vi.useRealTimers());
 
 test("is loading until the data arrives, then done with the data", async () => {
   const { result } = renderHook(() => useLoad(["datasets"], async () => ["pandora_v1"]), {
@@ -22,7 +24,9 @@ test("after an error, retry shows loading again and then the data", async () => 
     .mockRejectedValueOnce(new Error("offline"))
     .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
   const { result } = renderHook(() => useLoad(["overview"], fetch), { wrapper });
-  await waitFor(() => expect(result.current.load).toEqual({ state: "error" }));
+  await waitFor(() =>
+    expect(result.current.load).toEqual({ state: "error", error: new Error("offline") }),
+  );
 
   act(() => result.current.retry());
 
@@ -93,4 +97,40 @@ test("data that loaded stays on screen when a later refresh fails", async () => 
 
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(result.current.members.load).toEqual({ state: "done", data: ["Omri"] });
+});
+
+test("reloads by itself while refreshAfter gives a delay, and stops when it gives false", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let runStatus = "running";
+  const fetch = vi.fn(async () => runStatus);
+  const { result } = renderHook(
+    () =>
+      useLoad(["run", 1], fetch, {
+        refreshAfter: (status) => (status === "running" ? 5000 : false),
+      }),
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current.load).toEqual({ state: "done", data: "running" }));
+
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(fetch).toHaveBeenCalledTimes(2);
+
+  runStatus = "succeeded";
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  expect(result.current.load).toEqual({ state: "done", data: "succeeded" });
+  expect(fetch).toHaveBeenCalledTimes(3);
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test("without refreshAfter the data never reloads by itself", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const fetch = vi.fn(async () => "once");
+  const { result } = renderHook(() => useLoad(["once"], fetch), { wrapper });
+  await waitFor(() => expect(result.current.load.state).toBe("done"));
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

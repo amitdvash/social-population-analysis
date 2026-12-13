@@ -38,7 +38,7 @@ export function ChooseFilesStep({
         title="Choose files"
         description="Name the dataset and upload both files. Each must be a CSV with a header row."
       />
-      <Box sx={{ width: NAME_WIDTH }}>
+      <Box sx={{ width: NAME_WIDTH, maxWidth: "100%" }}>
         <TextInputField
           label="Dataset name"
           placeholder="e.g. twitter_mental_health"
@@ -49,7 +49,7 @@ export function ChooseFilesStep({
           onChange={onNameChange}
         />
       </Box>
-      <Box sx={{ width: FILE_UPLOAD_WIDTH }}>
+      <Box sx={{ width: FILE_UPLOAD_WIDTH, maxWidth: "100%" }}>
         <FileUpload
           label="Authors CSV"
           file={authors?.file ?? null}
@@ -57,7 +57,7 @@ export function ChooseFilesStep({
           error={authors?.error}
         />
       </Box>
-      <Box sx={{ width: FILE_UPLOAD_WIDTH }}>
+      <Box sx={{ width: FILE_UPLOAD_WIDTH, maxWidth: "100%" }}>
         <FileUpload
           label="Posts CSV"
           file={posts?.file ?? null}

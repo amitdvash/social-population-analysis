@@ -15,6 +15,14 @@ function lazyPage<Name extends string>(
 }
 
 const LoginPage = lazyPage(() => import("../features/accounts/pages/LoginPage"), "LoginPage");
+const ForgotPasswordPage = lazyPage(
+  () => import("../features/accounts/pages/ForgotPasswordPage"),
+  "ForgotPasswordPage",
+);
+const ResetPasswordPage = lazyPage(
+  () => import("../features/accounts/pages/ResetPasswordPage"),
+  "ResetPasswordPage",
+);
 const ChangePasswordPage = lazyPage(
   () => import("../features/accounts/pages/ChangePasswordPage"),
   "ChangePasswordPage",
@@ -108,6 +116,8 @@ export function AppRoutes() {
     <Routes>
       {KitPage && <Route path="kit" element={standalone(<KitPage />)} />}
       <Route path="login" element={standalone(<LoginPage />)} />
+      <Route path="forgot-password" element={standalone(<ForgotPasswordPage />)} />
+      <Route path="reset-password" element={standalone(<ResetPasswordPage />)} />
       <Route element={<RequireSession />}>
         <Route path="change-password" element={standalone(<ChangePasswordPage />)} />
         <Route element={<RequirePasswordChanged />}>

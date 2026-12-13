@@ -236,6 +236,19 @@ type FormWizardProps = {
   text, e.g. the API's message for a dataset name that is taken, that text replaces the
   generic one and Try again is hidden, since only changing an entry can fix it.
 
+### CardGrid · not in Figma yet
+
+```ts
+type CardGridProps = {
+  columns: string;             // desktop grid-template-columns, e.g. "repeat(3, 1fr)", "2fr 3fr"
+  children: React.ReactNode;   // StatCards or SectionCards
+};
+```
+
+- A row of cards on a detail page (stats, charts side by side), `md` gap.
+- One column below `md`, so each card gets the phone's full width (issue #114).
+- Extracted from nine page grids; Omri to add it to the kit.
+
 ## C5: Datasets list page
 
 `src/features/datasets/pages/DatasetsPage.tsx`, built only from the kit: AppShell,
@@ -261,13 +274,28 @@ by eye.
 - **Accessibility:** text contrast at least 4.5:1 (this is why primary buttons use
   dark text on orange and why `warning` is the dark `#a35200`). Every interactive
   element is reachable and usable with the keyboard, with a visible focus ring.
-- **Screen size:** desktop only, from 1280 px wide. The kit is drawn at 1440 px.
+- **Screen size:** desktop from 1280 px wide, as drawn in the kit (1440 px), and phones
+  from 360 px wide in portrait, iOS Safari and Android Chrome (issue #114). The kit has no
+  mobile frames; phones get the same components, adapted with MUI breakpoints:
+  - Below `md` (900 px): the left menu and the global links move into a drawer behind a
+    menu button in the top bar, which closes when a page is chosen. Touch targets
+    (buttons, menu items, tabs, checkboxes) are at least 44 px; inputs use 16 px text so
+    iOS doesn't zoom on focus. `CardGrid` stacks its cards in one column. The wizard
+    shows only the current step's label. Tabs that don't fit scroll, with arrows.
+  - Below `sm` (600 px): `FormDialog` is full screen; the app name and the user's name
+    leave the top bar (the logo and avatar stay).
+  - Tables scroll sideways inside their card; a flexible column keeps at least 160 px on
+    a phone. The page itself never scrolls sideways.
+  - Full-height layouts use `100dvh` (falling back to `100vh`) and respect the safe-area
+    insets (notch, home indicator).
+  - At 1280 px and wider nothing changes. Omri to review the phone layouts and add
+    mobile frames to the kit.
 - **Offline server:** no runtime requests to Google Fonts or any CDN.
 - **Bundle:** DataGrid loads only on pages that use it (lazy route).
 
 ## Out of scope
 
-- Dark mode, right-to-left, mobile layouts.
+- Dark mode, right-to-left, landscape phone layouts.
 - Charts and `ChartCard` (they come with the first graph, per the team guide).
 - Real data behind the top bar (current user, project list), auth and routing guards.
 - A Storybook. `/kit` serves the same purpose at a fraction of the setup.

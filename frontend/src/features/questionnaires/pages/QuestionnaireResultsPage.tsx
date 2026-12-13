@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import {
+  CardGrid,
   DataTable,
   KeyValueList,
   PageHeader,
@@ -14,7 +15,6 @@ import {
   StatCard,
   StrongCell,
 } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
@@ -95,9 +95,7 @@ export function QuestionnaireResultsPage() {
                 </Button>
               }
             />
-            <Box
-              sx={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: tokens.space.md }}
-            >
+            <CardGrid columns="repeat(3, 1fr)">
               <StatCard
                 label="Authors scored"
                 value={results.authors_scored}
@@ -111,7 +109,7 @@ export function QuestionnaireResultsPage() {
                   caption={`${formatCount(population.authors)} authors · ${population.band}`}
                 />
               ))}
-            </Box>
+            </CardGrid>
             <Tabs value={tab} onChange={(_event, value: ResultsTab) => setTab(value)}>
               {TABS.map((label) => (
                 <Tab key={label} label={label} value={label} />

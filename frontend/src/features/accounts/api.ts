@@ -1,5 +1,6 @@
 import { api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
+import { fetchAllPages } from "../../shared/fetchAllPages";
 
 /** The logged-in user, as login and GET /api/auth/me return it. */
 export type Profile = components["schemas"]["ProfileOut"];
@@ -17,6 +18,10 @@ export function getCurrentUser(): Promise<Profile> {
   return unwrap(api.GET("/api/auth/me"));
 }
 
+/** For a request that got no answer from the API at all. */
+export const CONNECTION_FAILURE_MESSAGE =
+  "Couldn't reach the server. Check your connection and try again.";
+
 // Same limits as the backend (accounts/constants.py).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -30,6 +35,29 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
     api.POST("/api/auth/change-password", {
       body: { current_password: currentPassword, new_password: newPassword },
     }),
+  );
+}
+
+/** What the login page may offer, e.g. whether password reset by email is set up. */
+export type AuthOptions = components["schemas"]["AuthOptionsOut"];
+
+export function getAuthOptions(): Promise<AuthOptions> {
+  return unwrap(api.GET("/api/auth/options"));
+}
+
+/** Emails a reset link if an active account has this email; the answer is the same either way. */
+export async function requestPasswordReset(email: string): Promise<void> {
+  await unwrap(api.POST("/api/auth/forgot-password", { body: { email } }));
+}
+
+/**
+ * Sets a new password from a reset link and ends every session of the user. A link that is
+ * unknown, expired, used or superseded is a 400 `invalid_reset_link`; a password that breaks
+ * the rules is a 400 `invalid_password`.
+ */
+export function resetPasswordWithLink(token: string, newPassword: string): Promise<void> {
+  return unwrap(
+    api.POST("/api/auth/reset-password", { body: { token, new_password: newPassword } }),
   );
 }
 
@@ -66,104 +94,79 @@ export async function removeLlmKey(): Promise<void> {
   mockLlmAccount = { provider: "openrouter", masked_key: null, last_used: null };
 }
 
-/** A user account, as the admin's Users page shows it. */
-export type UserAccount = {
-  id: number;
-  full_name: string;
-  email: string;
-  role: Profile["role"];
-  is_active: boolean;
-  /** ISO 8601 date and time, with a timezone; null before the first login. */
-  last_login_at: string | null;
-};
+/** A user as the admin's Users page shows them. */
+export type UserAccount = components["schemas"]["UserOut"];
 
-/** A new account and the password it logs in with once. */
-export type CreatedUser = { user: UserAccount; temporary_password: string };
+export type Role = components["schemas"]["Role"];
 
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+/** The fields the admin can change; a field left out stays as it is. */
+export type UserChanges = components["schemas"]["UpdateUserIn"];
 
-let mockUsers: UserAccount[] = [
-  {
-    id: 1,
-    full_name: "Noa Tal",
-    email: "noa.tal@example.com",
-    role: "user",
-    is_active: true,
-    last_login_at: hoursAgo(1),
-  },
-  {
-    id: 2,
-    full_name: "Omri Hershkovich",
-    email: "omri.h@example.com",
-    role: "admin",
-    is_active: true,
-    last_login_at: hoursAgo(0),
-  },
-  {
-    id: 3,
-    full_name: "Amit Dvash",
-    email: "amit.d@example.com",
-    role: "admin",
-    is_active: true,
-    last_login_at: hoursAgo(26),
-  },
-  {
-    id: 4,
-    full_name: "Dana Levi",
-    email: "dana.levi@example.com",
-    role: "user",
-    is_active: true,
-    last_login_at: "2026-12-02T10:00:00Z",
-  },
-  {
-    id: 5,
-    full_name: "Yoav Cohen",
-    email: "yoav.c@example.com",
-    role: "user",
-    is_active: false,
-    last_login_at: "2026-09-03T10:00:00Z",
-  },
-];
-
-function temporaryPassword(): string {
-  const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from(
-    crypto.getRandomValues(new Uint32Array(14)),
-    (value) => alphabet[value % alphabet.length],
-  ).join("");
-}
-
-// Mocks of the admin user endpoints (#36).
-export async function listUsers(): Promise<UserAccount[]> {
-  return mockUsers;
-}
-
-export async function createUser(
-  fullName: string,
-  email: string,
-  role: Profile["role"],
-): Promise<CreatedUser> {
-  if (mockUsers.some((user) => user.email === email.trim().toLowerCase())) throw new Error("409");
-  const user: UserAccount = {
-    id: Math.max(...mockUsers.map((candidate) => candidate.id)) + 1,
-    full_name: fullName.trim(),
-    email: email.trim().toLowerCase(),
-    role,
-    is_active: true,
-    last_login_at: null,
-  };
-  mockUsers = [...mockUsers, user];
-  return { user, temporary_password: temporaryPassword() };
-}
-
-/** Returns the new temporary password; the user changes it at the next login. */
-export async function resetPassword(userId: number): Promise<string> {
-  if (!mockUsers.some((user) => user.id === userId)) throw new Error("404");
-  return temporaryPassword();
-}
-
-export async function setUserActive(userId: number, isActive: boolean): Promise<void> {
-  mockUsers = mockUsers.map((user) =>
-    user.id === userId ? { ...user, is_active: isActive } : user,
+/** Every user, active ones only unless `includeInactive`; ordered by id. */
+export function listUsers(includeInactive: boolean): Promise<UserAccount[]> {
+  return fetchAllPages((page, pageSize) =>
+    unwrap(
+      api.GET("/api/admin/users", {
+        params: { query: { page, page_size: pageSize, include_inactive: includeInactive } },
+      }),
+    ),
   );
+}
+
+/**
+ * The user must change `temporaryPassword` at the first login. An email that is taken is a
+ * 409 `email_taken`; a bad email, name or password is a 400 `invalid_field` or `invalid_password`.
+ */
+export function createUser(
+  email: string,
+  fullName: string,
+  role: Role,
+  temporaryPassword: string,
+): Promise<UserAccount> {
+  return unwrap(
+    api.POST("/api/admin/users", {
+      body: { email, full_name: fullName, role, temporary_password: temporaryPassword },
+    }),
+  );
+}
+
+/**
+ * An email that is taken is a 409 `email_taken`. Deactivating or demoting the last active
+ * admin is a 400 `last_active_admin`.
+ */
+export function updateUser(userId: number, changes: UserChanges): Promise<UserAccount> {
+  return unwrap(
+    api.PATCH("/api/admin/users/{user_id}", {
+      params: { path: { user_id: userId } },
+      body: changes,
+    }),
+  );
+}
+
+/** Ends the user's sessions; they change `temporaryPassword` at the next login. */
+export function resetPassword(userId: number, temporaryPassword: string): Promise<void> {
+  return unwrap(
+    api.POST("/api/admin/users/{user_id}/reset-password", {
+      params: { path: { user_id: userId } },
+      body: { temporary_password: temporaryPassword },
+    }),
+  );
+}
+
+const PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const TEMPORARY_PASSWORD_LENGTH = 16;
+
+/** A random password for the admin to pass on; letters and digits that are hard to confuse. */
+export function generateTemporaryPassword(): string {
+  const limit = 256 - (256 % PASSWORD_ALPHABET.length);
+  let password = "";
+  while (password.length < TEMPORARY_PASSWORD_LENGTH) {
+    // Bytes above `limit` are skipped so that every character is equally likely.
+    for (const byte of crypto.getRandomValues(new Uint8Array(TEMPORARY_PASSWORD_LENGTH))) {
+      if (byte < limit && password.length < TEMPORARY_PASSWORD_LENGTH) {
+        password += PASSWORD_ALPHABET[byte % PASSWORD_ALPHABET.length];
+      }
+    }
+  }
+  return password;
 }

@@ -1,3 +1,8 @@
+import Button from "@mui/material/Button";
+import OutlinedInput from "@mui/material/OutlinedInput";
+import { ThemeProvider } from "@mui/material/styles";
+import { render } from "@testing-library/react";
+import { createElement } from "react";
 import { expect, test } from "vitest";
 
 import { theme, tokens } from "./theme";
@@ -40,4 +45,23 @@ test("shape.borderRadius uses the Figma radius/sm token", () => {
 
 test("the Danger button's hover colour is the Figma error-dark token", () => {
   expect(theme.palette.error.dark).toBe(tokens.color.errorDark);
+});
+
+test("below the md breakpoint, buttons are touch-sized and inputs too large for iOS to zoom", () => {
+  render(
+    createElement(
+      ThemeProvider,
+      { theme },
+      createElement(Button, null, "Save"),
+      createElement(OutlinedInput),
+    ),
+  );
+
+  // jsdom doesn't apply media queries, so check the rules the theme ships with.
+  const css = Array.from(document.querySelectorAll("style"))
+    .map((style) => style.textContent)
+    .join("");
+  const phone = String.raw`@media \(max-width:899.95px\)\{[^}]*`;
+  expect(css).toMatch(new RegExp(`${phone}min-height:44px`));
+  expect(css).toMatch(new RegExp(`${phone}font-size:16px`));
 });

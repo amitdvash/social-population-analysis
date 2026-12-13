@@ -2,6 +2,9 @@
 # passes `-f docker-compose.yml -f docker-compose.prod.yml`, which skips it. Kept out
 # of docker-compose.yml because Compose merges `volumes` lists instead of replacing
 # them, so an override cannot remove the source mount.
+#
+# The backend runs as uid 1000 (backend/Dockerfile), so on Linux ./data must be writable
+# by it (`mkdir -p data` first); see "Local development" in infra/README.md.
 services:
   api:
     volumes:

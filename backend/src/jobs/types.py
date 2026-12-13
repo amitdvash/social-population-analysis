@@ -17,6 +17,6 @@ class JobContext(BaseModel):
     run_dir: Path
     # report_progress(done, total): batches finished, and the total once known. Handlers
     # call it after every batch, by passing it to run_pipeline as on_batch_done. It raises
-    # JobSupersededError, which they must not catch, when this worker may no longer write
-    # results, so a fenced worker stops before its next batch.
+    # JobSupersededError, which they must not catch, when the job was cancelled or this
+    # worker may no longer write results, so the worker stops before its next batch.
     report_progress: Callable[[int, int | None], None]

@@ -9,7 +9,12 @@ from src.accounts.models import User
 from src.config import settings
 from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
-from src.jobs.exceptions import ActiveJobLimitError, JobNotFoundError, JobNotResumableError
+from src.jobs.exceptions import (
+    ActiveJobLimitError,
+    JobNotCancellableError,
+    JobNotFoundError,
+    JobNotResumableError,
+)
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 
@@ -56,6 +61,22 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     return _find_job(session, project_id, job_id)
 
 
+def list_jobs(
+    session: Session,
+    project_id: int,
+    statuses: list[JobStatus] | None,
+    page: int,
+    page_size: int,
+) -> tuple[list[tuple[Job, User]], int]:
+    """Return one page of the project's jobs with their requesters, newest first, and the total.
+
+    Stale jobs are marked interrupted first. ``statuses`` limits the list to jobs in any of
+    them; None lists every status.
+    """
+    interrupt_stale_jobs(session)
+    return JobDAO(session).list_in_project(project_id, statuses, page, page_size)
+
+
 def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
     """Move a job back to queued at its next attempt, commit, and return it and its requester.
 
@@ -83,6 +104,30 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     session.commit()
     log_transition(resumed, "resumed")
     return resumed, requester
+
+
+def cancel_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+    """Mark a queued or running job cancelled, commit, and return it and its requester.
+
+    Only the row changes. A queued job stays on its RQ queue, and ``mark_running`` skips it
+    when a worker reaches it. A running job's worker stops at its next ``report_progress``.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        JobNotCancellableError: the job is not queued or running.
+    """
+    # A running job whose worker died is interrupted, not cancelled.
+    interrupt_stale_jobs(session)
+    job, requester = _find_job(session, access.project_id, job_id)
+    # No attempt condition: cancelling targets the job, and a resume between the read and
+    # this update must not turn the cancel into a 409. Status alone fences every worker.
+    cancelled = JobDAO(session).cancel_if_active(job.id)
+    if cancelled is None:
+        raise JobNotCancellableError()
+    session.commit()
+    # Any member can cancel another member's run, so the log says who did.
+    log_transition(cancelled, f"cancelled by user {access.user.id}")
+    return cancelled, requester
 
 
 def interrupt_stale_jobs(session: Session) -> None:
@@ -152,12 +197,17 @@ def mark_failed(
 
 def record_progress(
     session: Session, job_id: int, attempt: int, done: int, total: int | None
-) -> None:
-    """Store the job's progress, in its own short transaction, if it is still running."""
-    JobDAO(session).update_if(
+) -> bool:
+    """Store the job's progress, in its own short transaction; False if it is no longer running.
+
+    False means the job was cancelled or interrupted, or a newer attempt owns it, and the
+    worker must stop.
+    """
+    job = JobDAO(session).update_if(
         job_id, attempt, JobStatus.RUNNING, {"progress_done": done, "progress_total": total}
     )
     session.commit()
+    return job is not None
 
 
 def record_heartbeat(session: Session, job_id: int, attempt: int) -> bool:

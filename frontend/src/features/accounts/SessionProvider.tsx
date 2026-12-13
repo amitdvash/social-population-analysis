@@ -1,7 +1,7 @@
 import Alert from "@mui/material/Alert";
 import Snackbar from "@mui/material/Snackbar";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError, onLoggedOut, onPasswordChangeRequired } from "../../api/client";
 import * as accountsApi from "./api";
@@ -32,9 +32,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [attempt]);
 
   // The cache holds what the last user was allowed to see; the next user on this tab must
-  // not see it, even for a moment.
+  // not see it, even for a moment. Only when a session ends: on the first check nobody was
+  // logged in, and clearing then would drop the public pages' requests still in flight,
+  // leaving them loading forever.
+  const previousStatus = useRef(session.status);
   useEffect(() => {
-    if (session.status === "loggedOut") queryClient.clear();
+    if (previousStatus.current === "loggedIn" && session.status === "loggedOut") {
+      queryClient.clear();
+    }
+    previousStatus.current = session.status;
   }, [session.status, queryClient]);
 
   useEffect(() => {

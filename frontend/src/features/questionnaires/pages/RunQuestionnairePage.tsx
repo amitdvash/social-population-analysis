@@ -137,10 +137,17 @@ export function RunQuestionnairePage() {
           ];
 
           return (
-            <Box sx={{ display: "flex", alignItems: "flex-start", gap: tokens.space.lg }}>
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "column", lg: "row" },
+                alignItems: { xs: "stretch", lg: "flex-start" },
+                gap: tokens.space.lg,
+              }}
+            >
               <Box
                 sx={{
-                  width: FORM_WIDTH,
+                  width: { md: FORM_WIDTH },
                   flexShrink: 0,
                   display: "flex",
                   flexDirection: "column",

@@ -21,8 +21,16 @@ export type PageHeaderProps = {
 /** Title, optional description and the page's main action, at the top of every page. */
 export function PageHeader({ breadcrumbs, title, description, action }: PageHeaderProps) {
   return (
-    <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.md }}>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+    <Box
+      sx={{
+        display: "flex",
+        flexWrap: { xs: "wrap", md: "nowrap" },
+        alignItems: "center",
+        gap: tokens.space.md,
+      }}
+    >
+      {/* On a phone the title takes the whole row and the action goes below it. */}
+      <Box sx={{ flex: 1, minWidth: 0, flexBasis: { xs: "100%", sm: 0 } }}>
         {breadcrumbs && (
           <Typography
             variant="small"
