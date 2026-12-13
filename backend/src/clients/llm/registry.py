@@ -1,9 +1,7 @@
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.huggingface import HuggingFaceProvider
 from src.clients.llm.ollama import OllamaProvider
 
 PROVIDERS: dict[str, type[LLMProvider]] = {
-    "huggingface": HuggingFaceProvider,
     "ollama": OllamaProvider,
 }
 
