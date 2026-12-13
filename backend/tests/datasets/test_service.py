@@ -9,12 +9,14 @@ from src.datasets import service
 from src.datasets.dao import DatasetDAO
 from src.datasets.exceptions import (
     DatasetNameTakenError,
+    DatasetNotFoundError,
     FileTooLargeError,
     NoPostsKeptError,
     TooManyPopulationsError,
     UnreadableCsvError,
 )
 from src.datasets.types import ColumnMapping, IngestionReport
+from src.projects import service as projects_service
 from src.projects.types import ProjectAccess
 from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV, dataset_count, saved_files
 
@@ -125,3 +127,37 @@ def test_a_population_column_with_more_than_four_values_is_refused_and_saves_not
 
     assert dataset_count(db_session) == 0
     assert saved_files(data_dir) == []
+
+
+def test_resolve_dataset_returns_the_folder_the_upload_wrote(
+    db_session: Session, access: ProjectAccess, data_dir: Path
+) -> None:
+    dataset, _ = service.upload_dataset(
+        db_session, access, "Pilot tweets", BytesIO(AUTHORS_CSV), BytesIO(POSTS_CSV), MAPPING
+    )
+
+    folder = service.resolve_dataset(db_session, access.project_id, dataset.id)
+
+    assert folder == data_dir / dataset.storage_dir
+    assert (folder / "posts.parquet").is_file()
+
+
+def test_resolve_dataset_refuses_a_dataset_that_does_not_exist(
+    db_session: Session, access: ProjectAccess, data_dir: Path
+) -> None:
+    with pytest.raises(DatasetNotFoundError) as raised:
+        service.resolve_dataset(db_session, access.project_id, 999_999)
+
+    assert raised.value.code == "dataset_not_found"
+
+
+def test_resolve_dataset_treats_a_dataset_of_another_project_as_missing(
+    db_session: Session, access: ProjectAccess, data_dir: Path
+) -> None:
+    dataset, _ = service.upload_dataset(
+        db_session, access, "Pilot tweets", BytesIO(AUTHORS_CSV), BytesIO(POSTS_CSV), MAPPING
+    )
+    other = projects_service.create_project(db_session, access.user, "Other")
+
+    with pytest.raises(DatasetNotFoundError):
+        service.resolve_dataset(db_session, other.id, dataset.id)
