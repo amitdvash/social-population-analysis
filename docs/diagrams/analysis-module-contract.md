@@ -95,9 +95,9 @@ sequenceDiagram
             Pipeline->>Store: save part-N.parquet
         end
         Pipeline->>Job: report_progress(done, total)
-        break worker fenced (newer attempt, or no heartbeat for 5 min)
+        break job cancelled, or worker fenced (newer attempt, or no heartbeat for 5 min)
             Job-->>Pipeline: raises JobSupersededError
-            Note over Job: run_job returns with no status change:<br/>the newer attempt or the stale check owns the job
+            Note over Job: run_job returns with no status change:<br/>the cancel, the newer attempt or the stale check owns the job
         end
         Job->>DB: progress_done, progress_total
     end
