@@ -91,9 +91,10 @@ What the cards do not cover:
      0.14 threshold.
    - **Deleting** them moved scores by up to 0.32, and loses the fact that they were there.
 
-   This shows the scores are sensitive to links. It does not show which form is more accurate. The placeholders
-   follow the team guide's rule for this model and keep a link or a mention as one neutral token. The helpers go in `shared/text.py`, as `backend/AGENTS.md` asks,
-   with a `PREPROCESSING_VERSION` constant next to them that goes into the provenance.
+   This shows the scores are sensitive to links. It does not show which form is more accurate. The
+   placeholders follow the team guide's rule for this model and keep a link or a mention as one neutral token.
+   The helpers go in `shared/text.py`, as `backend/AGENTS.md` asks, with a `PREPROCESSING_VERSION` constant
+   next to them that goes into the provenance.
    - **Empty posts:** ingestion rejects empty texts but keeps whitespace-only ones.
    - **Neutral cases:** a post that was only a link reaches the models as `http`. That, and empty or blank text,
      scored `neutral` (0.97–1.00).
@@ -104,17 +105,20 @@ What the cards do not cover:
    - The scores are put back in input order.
 
    Sorting puts posts of similar length together, which reduces padding. On full-length and long posts, 8 was
-   as fast as 16 or 32, or faster. Short posts were measured at 1, 16 and 32, not at 8. onnxruntime's memory arena keeps the largest buffers it has needed, so its peak grows with micro-batch size
-   times length: on long posts, 3.4 GiB at 8 and 4.2 GiB at 16. The arena stays on: without it the peak stayed at
-   3.3 GB, but full-length posts ran about 30% slower at micro-batch 8. The micro-batch size is internal to the processor. `MODULE.batch_size`, the pipeline batch and the unit of progress, resume and cancellation, is a
-   separate number: **256 posts**, so that a batch of posts that are all cut at the maximum length still
-   finishes in under half the 10-minute limit of ADR 0005 decision 3.
+   as fast as 16 or 32, or faster. Short posts were measured at 1, 16 and 32, not at 8. onnxruntime's memory
+   arena keeps the largest buffers it has needed, so its peak grows with micro-batch size times length: on
+   long posts, 3.4 GiB at 8 and 4.2 GiB at 16. The arena stays on: without it the peak stayed at 3.3 GiB, but
+   full-length posts ran about 30% slower at micro-batch 8. The micro-batch size is internal to the processor.
+   `MODULE.batch_size`, the pipeline batch and the unit of progress, resume and cancellation, is a separate
+   number: **256 posts**, so that a batch of posts that are all cut at the maximum length still finishes in
+   under half the 10-minute limit of ADR 0005 decision 3.
    - Measured worst case: 258 s for 256 such posts.
    - The same batch with model loading, from process start: 262 s (4.4 minutes).
    - 256 posts of X's full length took 41 s, or 48 s from process start.
 
-   Cancelling (#104) and progress are checked between batches, so they also react within one batch. The cost is
-   one part file of about 40 KB per 256 posts, ids included: about 3,900 files for a million posts (ADR 0003, "Consequences").
+   Cancelling (#104) and progress are checked between batches, so they also react within one batch. The cost
+   is one part file of about 40 KB per 256 posts, ids included: about 3,900 files for a million posts (ADR
+   0003, "Consequences").
 
 7. **Result schema, version `"1"`:** one row per post, 33 columns:
    - `post_id` and `author_id`, non-null strings, as ADR 0005 requires.
@@ -127,8 +131,8 @@ What the cards do not cover:
    124 bytes of scores before compression, plus its two ids.
 
 8. **Tolerance: 1e-4 absolute on every probability.** #122 uses it to test that a post's scores do not depend
-   on its batch (ADR 0005 decision 3). The cases measured were a post alone, among short posts or among long ones, first or last, sorted or not,
-   ONNX against torch, and our code against the transformers `pipeline`.
+   on its batch (ADR 0005 decision 3). The cases measured were a post alone, among short posts or among long
+   ones, first or last, sorted or not, ONNX against torch, and our code against the transformers `pipeline`.
    - **ONNX batch composition:** moved a score by at most 3.6e-7.
    - **Any comparison:** the largest difference was 4.3e-6 (the `pipeline` against ONNX).
    The tolerance is 23 times the largest difference, and still 100 times below 0.01, the finest step a researcher reads (the
@@ -147,10 +151,10 @@ What the cards do not cover:
    needed. Library versions are left out, because `uv.lock` pins them. This assumes that an upgrade of
    `onnxruntime` or `tokenizers` moves scores less than the tolerance. Only a change of runtime was measured
    (ONNX against torch, 2.4e-6), not an upgrade. So #122's opt-in test checks a few fixed expected scores at
-   1e-4, and fails an upgrade that breaks the assumption. A resume refuses a run whose values differ (`run_config_changed`).
-   A code change that alters the output without changing them needs a new `version`, or a new `preprocessing`
-   for a change in `shared/text.py`. The SHA256 of the files is checked once, when #124 puts them in the worker's model cache, not on
-   every load (hashing 2.5 GB takes seconds).
+   1e-4, and fails an upgrade that breaks the assumption. A resume refuses a run whose values differ
+   (`run_config_changed`). A code change that alters the output without changing them needs a new `version`,
+   or a new `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
+   #124 puts them in the worker's model cache, not on every load (hashing 2.5 GB takes seconds).
 
 10. **What #125 derives when results are read.** #125 runs in the API, which has no model cache (#124), so
     #122 copies `thresholds.json` and `ekman_mapping.json` into `emotions/constants.py`, with the revision they
