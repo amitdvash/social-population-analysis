@@ -185,8 +185,12 @@ def test_a_model_of_another_revision_is_not_loaded(
         build_processor(PARAMS)
 
 
+@pytest.mark.parametrize(("setting", "intra_op"), [(3, 3), (None, 0)])
 def test_the_thread_setting_reaches_the_session_options(
-    fake_models: tuple[FakeModel, FakeModel], monkeypatch: pytest.MonkeyPatch
+    fake_models: tuple[FakeModel, FakeModel],
+    monkeypatch: pytest.MonkeyPatch,
+    setting: int | None,
+    intra_op: int,
 ) -> None:
     seen: list[ort.SessionOptions] = []
     real_session = ort.InferenceSession
@@ -196,26 +200,9 @@ def test_the_thread_setting_reaches_the_session_options(
         return real_session(path, options, **kwargs)
 
     monkeypatch.setattr(processor_module.ort, "InferenceSession", spy)
-    monkeypatch.setattr(settings, "omp_num_threads", 3)
+    monkeypatch.setattr(settings, "omp_num_threads", setting)
 
     build_processor(PARAMS)
 
-    assert [(o.intra_op_num_threads, o.inter_op_num_threads) for o in seen] == [(3, 1), (3, 1)]
-
-
-def test_without_a_thread_setting_onnxruntime_chooses(
-    fake_models: tuple[FakeModel, FakeModel], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    seen: list[ort.SessionOptions] = []
-    real_session = ort.InferenceSession
-
-    def spy(path: str, options: ort.SessionOptions, **kwargs: object) -> ort.InferenceSession:
-        seen.append(options)
-        return real_session(path, options, **kwargs)
-
-    monkeypatch.setattr(processor_module.ort, "InferenceSession", spy)
-    monkeypatch.setattr(settings, "omp_num_threads", None)
-
-    build_processor(PARAMS)
-
-    assert [o.intra_op_num_threads for o in seen] == [0, 0]
+    # 0 is onnxruntime's own choice.
+    assert [(o.intra_op_num_threads, o.inter_op_num_threads) for o in seen] == [(intra_op, 1)] * 2

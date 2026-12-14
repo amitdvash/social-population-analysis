@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pyarrow as pa
 
@@ -20,7 +21,8 @@ def test_importing_the_constants_loads_no_ml_library() -> None:
         "assert not loaded, loaded\n"
     )
 
-    subprocess.run([sys.executable, "-c", code], check=True)
+    backend = Path(__file__).parents[2]
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=backend)
 
 
 def test_result_schema_has_the_ids_and_one_float32_column_per_label() -> None:
