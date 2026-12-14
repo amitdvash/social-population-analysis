@@ -30,7 +30,7 @@ export function populationsOf(report: IngestionReport): (string | null)[] {
 }
 
 function colorOf(population: string | null, index: number): string {
-  return population === null ? tokens.color.border : POPULATION_COLORS[index];
+  return population === null ? tokens.color.surfaceSecondary : POPULATION_COLORS[index];
 }
 
 /** One series per population, or one neutral series when no population column was mapped. */
@@ -41,7 +41,7 @@ export function postsOverTimeSeries(stats: DatasetStats, report: IngestionReport
     return [
       {
         label: "Posts",
-        color: tokens.color.heading,
+        color: tokens.color.accent,
         values: periods.map((item) =>
           item.posts_by_population.reduce((sum, entry) => sum + entry.posts, 0),
         ),

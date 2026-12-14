@@ -56,20 +56,20 @@ test("posts over time are one series per population, in its colour, with 0 where
   expect(postsOverTimeSeries(stats, report({ Nurses: 3, Doctors: 6 }, 1))).toEqual([
     { label: "Doctors", color: POPULATION_COLORS[0], values: [0, 0, 6] },
     { label: "Nurses", color: POPULATION_COLORS[1], values: [4, 0, 0] },
-    { label: "No population", color: tokens.color.border, values: [1, 0, 0] },
+    { label: "No population", color: tokens.color.surfaceSecondary, values: [1, 0, 0] },
   ]);
 });
 
-test("without a population column the posts are one series in the neutral colour", () => {
+test("without a population column the posts are one series in the site's orange", () => {
   expect(postsOverTimeSeries(stats, report(null, null))).toEqual([
-    { label: "Posts", color: tokens.color.heading, values: [5, 0, 6] },
+    { label: "Posts", color: tokens.color.accent, values: [5, 0, 6] },
   ]);
 });
 
 test("authors per population keep each population's colour, and need a population column", () => {
   expect(authorsPerPopulation(report({ Nurses: 3, Doctors: 6 }, 1))).toEqual({
     categories: ["Doctors", "Nurses", "No population"],
-    colors: [POPULATION_COLORS[0], POPULATION_COLORS[1], tokens.color.border],
+    colors: [POPULATION_COLORS[0], POPULATION_COLORS[1], tokens.color.surfaceSecondary],
     values: [6, 3, 1],
   });
   expect(authorsPerPopulation(report(null, null))).toBeNull();

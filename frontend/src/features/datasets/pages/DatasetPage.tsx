@@ -82,7 +82,7 @@ function DatasetBody({ dataset, stats }: { dataset: DatasetOut; stats: DatasetSt
             series={[
               {
                 label: "Authors",
-                color: tokens.color.heading,
+                color: tokens.color.accent,
                 values: stats.posts_per_author.map((bucket) => bucket.authors),
               },
             ]}
@@ -98,7 +98,7 @@ function DatasetBody({ dataset, stats }: { dataset: DatasetOut; stats: DatasetSt
               categories={byPopulation.categories}
               categoryColors={byPopulation.colors}
               series={[
-                { label: "Authors", color: tokens.color.heading, values: byPopulation.values },
+                { label: "Authors", color: tokens.color.accent, values: byPopulation.values },
               ]}
             />
           </SectionCard>

@@ -70,7 +70,7 @@ name as `tokens.space["2xl"]`.
 | color/error, -tint | `error`, `errorTint` | `#d32f2f`, `#fdecea` | `palette.error.main / light` |
 | color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
 | color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
-| chart/population-1 … 4 | `chartPopulation1` … `4` | `#2a78d6`, `#1baf7a`, `#6250d6`, `#c2478a` | `POPULATION_COLORS`, populations only |
+| chart/accent-light | `chartAccentLight` | `#fbc483` | third of `POPULATION_COLORS`: `accent`, `heading`, `chartAccentLight`, `border` |
 
 `primary.contrastText` is `color/text`, never white: text on orange is always dark.
 

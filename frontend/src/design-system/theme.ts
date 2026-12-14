@@ -29,10 +29,7 @@ export const tokens = {
     textDisabled: "#a7a9ac",
     overlay: "#2b2c2e",
     errorDark: "#b3261e",
-    chartPopulation1: "#2a78d6",
-    chartPopulation2: "#1baf7a",
-    chartPopulation3: "#6250d6",
-    chartPopulation4: "#c2478a",
+    chartAccentLight: "#fbc483",
   },
   space: {
     xs: "4px",
@@ -53,14 +50,14 @@ export const tokens = {
   },
 } as const;
 
-// A population keeps its colour on every chart, so these are for populations only. No
-// orange: it marks highlights. Neighbours stay apart under colour blindness. Authors
-// without a population use `border`; a chart not split by population uses `heading`.
+// The site's own colours, as in the Figma charts, and a population keeps its colour on every
+// chart. Neighbours differ in lightness, so they stay apart under colour blindness. Authors
+// without a population use `surfaceSecondary`; a chart not split by population uses `accent`.
 export const POPULATION_COLORS = [
-  tokens.color.chartPopulation1,
-  tokens.color.chartPopulation2,
-  tokens.color.chartPopulation3,
-  tokens.color.chartPopulation4,
+  tokens.color.accent,
+  tokens.color.heading,
+  tokens.color.chartAccentLight,
+  tokens.color.border,
 ] as const;
 
 // Phone sizes, applied below the `md` breakpoint. The kit has no mobile frames, so these
