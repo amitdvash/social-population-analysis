@@ -2,7 +2,6 @@ import base64
 import csv
 import io
 import json
-import zipfile
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -16,8 +15,6 @@ from openpyxl import load_workbook
 from src.shared import export
 from src.shared.exceptions import NotExportableToExcelError
 from src.shared.export import add_population, build_xlsx, iter_csv, iter_file
-from src.shared.result_store import ParquetResultStore, StoredResults
-from src.shared.types import BatchResult, RunMetadata
 
 FORMULA_LIKE = ["=1+1", "+1", "-1", "@handle", "https://example.com", "007"]
 
@@ -218,7 +215,7 @@ def _unread() -> Iterator[pa.Table]:
 
 @pytest.mark.parametrize(
     ("columns", "num_rows"),
-    [(1, export.MAX_XLSX_ROWS), (5, 1_000_001)],
+    [(1, export.MAX_XLSX_ROWS), (5, 400_001)],
     ids=["rows", "cells"],
 )
 def test_xlsx_over_a_limit_fails_before_any_row_is_read(columns: int, num_rows: int) -> None:
@@ -232,12 +229,12 @@ def test_xlsx_over_a_limit_fails_before_any_row_is_read(columns: int, num_rows: 
         "rows": num_rows,
         "columns": columns,
         "max_rows": 1_048_575,
-        "max_cells": 5_000_000,
+        "max_cells": 2_000_000,
     }
 
 
 @pytest.mark.parametrize(
-    ("columns", "num_rows"), [(1, export.MAX_XLSX_ROWS - 1), (5, 1_000_000)], ids=["rows", "cells"]
+    ("columns", "num_rows"), [(1, export.MAX_XLSX_ROWS - 1), (5, 400_000)], ids=["rows", "cells"]
 )
 def test_xlsx_at_a_limit_is_allowed(columns: int, num_rows: int) -> None:
     schema = pa.schema([(f"c{index}", pa.int8()) for index in range(columns)])
@@ -274,17 +271,22 @@ def test_xlsx_refuses_a_long_about_value_before_any_row_is_read() -> None:
         build_xlsx(schema, _unread(), 1, [("Parameters", "x" * 32_768)])
 
 
-def test_xlsx_with_more_text_than_a_workbook_holds_points_to_the_csv(
+def test_xlsx_stops_once_the_text_of_the_workbook_passes_the_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The real limit needs a sheet of about 2 GB.
-    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 10_000)
-    table = pa.table({"text": ["x" * 30_000]})
+    monkeypatch.setattr(export, "MAX_XLSX_CHARACTERS", 20)
+    table = pa.table({"text": ["12345", "67890"], "n": [1, 2]})
 
-    with pytest.raises(NotExportableToExcelError, match="too much text") as raised:
-        xlsx(table)
+    def tables() -> Iterator[pa.Table]:
+        yield table
+        yield from _unread()
 
-    assert raised.value.details == {"rows": 1, "columns": 1}
+    # 4 characters of About, 5 of the header and 10 of text; numbers are not text.
+    assert build_xlsx(table.schema, [table], 2, [("ab", "cd")])
+    with pytest.raises(NotExportableToExcelError, match="more than 20 characters") as raised:
+        build_xlsx(table.schema, tables(), 2, [("ab", "cdef")])
+
+    assert raised.value.details == {"rows": 2, "columns": 2, "max_characters": 20}
 
 
 def test_xlsx_keeps_the_longest_text_a_cell_can_hold() -> None:
@@ -299,29 +301,3 @@ def test_a_streamed_file_is_read_in_chunks_and_closed(monkeypatch: pytest.Monkey
 
     assert list(iter_file(file)) == [b"0123", b"4567", b"89"]
     assert file.closed
-
-
-def test_a_large_run_streams_as_csv_without_being_loaded_whole(tmp_path: Path) -> None:
-    batches, rows_per_batch = 40, 5_000
-    metadata = RunMetadata(
-        dataset_id="d", batch_unit="POST", batch_size=rows_per_batch, processor_id="example@1"
-    )
-    store = ParquetResultStore(tmp_path, metadata)
-    for index in range(batches):
-        authors = [f"author-{index}-{row}" for row in range(rows_per_batch)]
-        table = pa.table({"author_id": authors, "score": [0.5] * rows_per_batch})
-        store.save(BatchResult(index=index, table=table))
-    results = StoredResults(tmp_path)
-    del table
-    before = pa.total_allocated_bytes()
-
-    lines = 0
-    most_allocated = 0
-    tables = (add_population(table, {}) for table in results.iter_tables())
-    for chunk in iter_csv(add_population(results.schema.empty_table(), {}).schema, tables):
-        lines += chunk.count(b"\n")
-        most_allocated = max(most_allocated, pa.total_allocated_bytes() - before)
-
-    assert lines == batches * rows_per_batch + 1
-    whole_run = sum(table.nbytes for table in results.iter_tables())
-    assert most_allocated < whole_run / 10

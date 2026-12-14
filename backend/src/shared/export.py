@@ -14,19 +14,20 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pyarrow import csv
 from xlsxwriter import Workbook
-from xlsxwriter.exceptions import FileSizeError
 from xlsxwriter.worksheet import Worksheet
 
 from src.shared.exceptions import NotExportableToExcelError
 
 # Excel's own limit, header row included.
 MAX_XLSX_ROWS = 1_048_576
-# Our limit on rows x columns. The workbook is built completely before the first byte is
-# sent, so the time and disk space of a request grow with its cells; 150-190 thousand cells
-# a second were measured on a laptop. It bounds the work of one request. It does NOT
-# guarantee that the workbook is ready within nginx's 60 s proxy timeout, which was not
+# Our limits on rows x columns, and on the characters of text in the whole workbook. The
+# workbook is built completely before the first byte is sent, so the time and disk space of a
+# request grow with both. At both limits (2M cells of 49 random letters each) one build took
+# 28 s and 460 MB of temporary files on a laptop. They bound the work of one request. They do
+# NOT guarantee that the workbook is ready within nginx's 60 s proxy timeout, which was not
 # measured on the server.
-MAX_XLSX_CELLS = 5_000_000
+MAX_XLSX_CELLS = 2_000_000
+MAX_XLSX_CHARACTERS = 100_000_000
 # Excel's own limit on the text of one cell, in UTF-16 units.
 MAX_XLSX_CELL_LENGTH = 32_767
 # Excel numbers are doubles, which are exact for integers only up to here.
@@ -88,19 +89,33 @@ def build_xlsx(
         The file, at its start; closing it deletes it.
 
     Raises:
-        NotExportableToExcelError: The table is over a limit, a text does not fit in a cell,
-            or all the text together does not fit in a workbook.
+        NotExportableToExcelError: The table is over a limit, or a text does not fit in a cell.
     """
     _check_xlsx_limits(num_rows, len(schema))
     file = tempfile.TemporaryFile()  # noqa: SIM115 - returned open
-    try:
-        _write_workbook(file, schema, tables, about)
-    except FileSizeError as exc:
-        # A sheet over about 2 GB. ZIP64 would allow it, but Excel then asks to repair the file.
-        raise NotExportableToExcelError(
-            "The table holds too much text for an Excel file.",
-            details={"rows": num_rows, "columns": len(schema)},
-        ) from exc
+    # xlsxwriter leaves its own temporary files behind if writing fails, so they get a
+    # directory that is always deleted.
+    with (
+        tempfile.TemporaryDirectory() as scratch_dir,
+        Workbook(file, {"constant_memory": True, "tmpdir": scratch_dir}) as workbook,
+    ):
+        results_sheet = workbook.add_worksheet("Results")
+        about_sheet = workbook.add_worksheet("About")
+        num_characters = 0
+        # About first, so a value of it that does not fit fails before the long part.
+        for sheet, rows in ((about_sheet, about), (results_sheet, _iter_rows(schema, tables))):
+            for row_index, row in enumerate(rows):
+                num_characters += _write_row(sheet, row_index, row)
+                if num_characters > MAX_XLSX_CHARACTERS:
+                    raise NotExportableToExcelError(
+                        "The table is too large for Excel: it holds more than "
+                        f"{MAX_XLSX_CHARACTERS:,} characters of text.",
+                        details={
+                            "rows": num_rows,
+                            "columns": len(schema),
+                            "max_characters": MAX_XLSX_CHARACTERS,
+                        },
+                    )
     file.seek(0)
     return file
 
@@ -112,31 +127,11 @@ def iter_file(file: IO[bytes]) -> Iterator[bytes]:
             yield chunk
 
 
-def _write_workbook(
-    file: IO[bytes],
-    schema: pa.Schema,
-    tables: Iterable[pa.Table],
-    about: Sequence[tuple[str, str]],
-) -> None:
-    # xlsxwriter leaves its own temporary files behind if writing fails, so they get a
-    # directory that is deleted. It also leaves them open, which Windows cannot delete; that
-    # must not replace the error that says what failed.
-    with (
-        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch_dir,
-        Workbook(file, {"constant_memory": True, "tmpdir": scratch_dir}) as workbook,
-    ):
-        results = workbook.add_worksheet("Results")
-        about_sheet = workbook.add_worksheet("About")
-        # Before the results, so a value that does not fit fails before the long part.
-        for index, entry in enumerate(about):
-            _write_row(about_sheet, index, entry)
-        _write_row(results, 0, schema.names)
-        row_index = 0
-        for table in tables:
-            columns = [_to_plain(column.combine_chunks()).to_pylist() for column in table.columns]
-            for row in zip(*columns, strict=True):
-                row_index += 1
-                _write_row(results, row_index, row)
+def _iter_rows(schema: pa.Schema, tables: Iterable[pa.Table]) -> Iterator[Sequence[Any]]:
+    yield schema.names
+    for table in tables:
+        columns = [_to_plain(column.combine_chunks()).to_pylist() for column in table.columns]
+        yield from zip(*columns, strict=True)
 
 
 def _csv_bytes(table: pa.Table, *, include_header: bool) -> bytes:
@@ -215,18 +210,24 @@ def _check_xlsx_limits(num_rows: int, num_columns: int) -> None:
         )
 
 
-def _write_row(sheet: Worksheet, row_index: int, values: Iterable[Any]) -> None:
+def _write_row(sheet: Worksheet, row_index: int, values: Iterable[Any]) -> int:
+    """Write one row and return how many characters of text it holds."""
+    num_characters = 0
     for column_index, value in enumerate(values):
         if value is None:
             continue
         if isinstance(value, bool):
             sheet.write_boolean(row_index, column_index, value)
-        elif (isinstance(value, int) and abs(value) <= _MAX_EXACT_INTEGER) or (
+            continue
+        if (isinstance(value, int) and abs(value) <= _MAX_EXACT_INTEGER) or (
             isinstance(value, float) and math.isfinite(value)
         ):
             sheet.write_number(row_index, column_index, value)
+            continue
+        text = str(value)
+        num_characters += len(text)
         # write_string truncates a text that is too long and reports it only in its result.
-        elif sheet.write_string(row_index, column_index, str(value)) != 0:
+        if sheet.write_string(row_index, column_index, text) != 0:
             raise NotExportableToExcelError(
                 f"Row {row_index + 1}, column {column_index + 1} of the {sheet.get_name()} sheet "
                 f"holds a text longer than an Excel cell can ({MAX_XLSX_CELL_LENGTH:,} "
@@ -238,3 +239,4 @@ def _write_row(sheet: Worksheet, row_index: int, values: Iterable[Any]) -> None:
                     "max_cell_length": MAX_XLSX_CELL_LENGTH,
                 },
             )
+    return num_characters
