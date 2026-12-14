@@ -1,4 +1,6 @@
-from pydantic import Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from src.shared.analysis import AnalysisParams
 
@@ -11,3 +13,74 @@ class QuestionnaireRunParams(AnalysisParams):
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
     posts_per_author: int = Field(default=20, ge=1, le=200)
+
+
+class QuestionnaireItemOut(BaseModel):
+    """A statement without its scoring key."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    item_id: str
+    text: str
+
+
+class QuestionnaireOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    questionnaire_id: str
+    version: int
+    title: str
+    language: str
+    # Each allowed score and its label.
+    scale: dict[int, str]
+    items: list[QuestionnaireItemOut]
+    traits: list[str]
+
+
+class ModelOut(BaseModel):
+    provider: str
+    model: str
+    label: str
+    # The run form warns about this before the run starts.
+    sends_posts_out: bool
+
+
+# "scored" means the LLM gave a valid reply, even if it answered NA to every item.
+AuthorOutcome = Literal["scored", "not_enough_data", "invalid_response"]
+
+
+class TraitSummary(BaseModel):
+    name: str
+    # Authors who have a score for this trait.
+    authors: int
+    mean: float | None
+    # Sample standard deviation, so None for fewer than two authors.
+    std: float | None
+
+
+class ItemSummary(BaseModel):
+    item_id: str
+    text: str
+    # Authors per score as answered, before reversing, and per status without a score.
+    counts: dict[str, int]
+
+
+class RunSummaryOut(BaseModel):
+    """Scores are research estimates of traits in text, never a diagnosis."""
+
+    job_id: int
+    params: dict[str, JsonValue]
+    provenance: dict[str, JsonValue]
+    authors_total: int
+    authors_by_outcome: dict[AuthorOutcome, int]
+    traits: list[TraitSummary]
+    items: list[ItemSummary]
+
+
+class AuthorScoresOut(BaseModel):
+    """One author's research estimates, never a diagnosis."""
+
+    author_id: str
+    outcome: AuthorOutcome
+    # None for a trait with fewer than half of its items answered.
+    scores: dict[str, float | None]

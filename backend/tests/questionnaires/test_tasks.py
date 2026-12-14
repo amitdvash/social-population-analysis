@@ -1,7 +1,6 @@
 """The questionnaire job's handler, run over a real dataset with a fake LLM."""
 
 import json
-from io import BytesIO
 from pathlib import Path
 
 import pyarrow as pa
@@ -9,9 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 from sqlalchemy.orm import Session
 
-from src.config import settings
-from src.datasets.service import upload_dataset
-from src.datasets.types import ColumnMapping
+from src.datasets.models import Dataset
 from src.jobs.constants import JOB_TYPES
 from src.jobs.tasks import load_handler
 from src.jobs.types import JobContext
@@ -19,7 +16,6 @@ from src.projects.types import ProjectAccess
 from src.questionnaires import tasks
 from src.questionnaires.constants import MODULE, PROMPT_VERSION
 from src.shared.exceptions import RunConfigChangedError
-from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, sent_posts
 
 
@@ -32,30 +28,22 @@ def progress() -> list[tuple[int, int | None]]:
 def context(
     db_session: Session,
     access: ProjectAccess,
+    dataset: Dataset,
     progress: list[tuple[int, int | None]],
-    tmp_path: Path,
+    data_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> JobContext:
     """A job over the sample dataset, in which two authors have posts."""
-    monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(
         tasks,
         "SessionLocal",
         lambda: Session(bind=db_session.connection(), join_transaction_mode="create_savepoint"),
     )
-    dataset, _ = upload_dataset(
-        db_session,
-        access,
-        "Pilot tweets",
-        BytesIO(AUTHORS_CSV),
-        BytesIO(POSTS_CSV),
-        ColumnMapping.model_validate_json(MAPPING_JSON),
-    )
     return JobContext(
         job_id=1,
         project_id=access.project_id,
         params=PARAMS.model_copy(update={"dataset_id": dataset.id}).model_dump(mode="json"),
-        run_dir=tmp_path / "run",
+        run_dir=data_dir / "run",
         report_progress=lambda done, total: progress.append((done, total)),
     )
 

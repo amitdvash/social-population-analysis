@@ -11,6 +11,8 @@ from src.exceptions import AppError
 from src.jobs.router import router as jobs_router
 from src.logging_setup import configure_logging
 from src.projects.router import router as projects_router
+from src.questionnaires.router import router as questionnaires_router
+from src.questionnaires.router import runs_router as questionnaire_runs_router
 from src.shared.schemas import ErrorResponse
 
 configure_logging()
@@ -40,6 +42,8 @@ def create_app() -> FastAPI:
     app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
+    app.include_router(questionnaires_router)
+    app.include_router(questionnaire_runs_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

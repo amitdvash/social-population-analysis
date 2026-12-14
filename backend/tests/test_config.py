@@ -121,3 +121,11 @@ def test_example_values_match_the_ones_in_env_example() -> None:
 
     assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
     assert f"POSTGRES_APP_PASSWORD={EXAMPLE_POSTGRES_APP_PASSWORD}\n" in env_example
+
+
+def test_the_llm_models_are_read_as_a_json_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    value = '[{"provider": "ollama", "model": "qwen3:4b", "label": "Qwen"}]'
+
+    [model] = load_settings(monkeypatch, LLM_MODELS=value).llm_models
+
+    assert (model.provider, model.model, model.label) == ("ollama", "qwen3:4b", "Qwen")

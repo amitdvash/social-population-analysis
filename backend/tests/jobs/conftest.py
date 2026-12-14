@@ -1,10 +1,8 @@
 import threading
 
-import fakeredis
 import pytest
 from sqlalchemy.orm import Session
 
-from src.clients import redis as redis_client
 from src.jobs import tasks
 from src.jobs.constants import JOB_TYPES, JobQueue, JobTypeConfig
 from tests.jobs import handlers
@@ -34,14 +32,6 @@ def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(handlers, "processed_batches", [])
     monkeypatch.setattr(handlers, "crash_at_batch", None)
     monkeypatch.setattr(handlers, "between_reports", None)
-
-
-@pytest.fixture
-def redis_server(monkeypatch: pytest.MonkeyPatch) -> fakeredis.FakeServer:
-    """An in-memory Redis of its own for each test, so queues never carry over."""
-    server = fakeredis.FakeServer()
-    monkeypatch.setattr(redis_client, "get_redis", lambda: fakeredis.FakeRedis(server=server))
-    return server
 
 
 @pytest.fixture

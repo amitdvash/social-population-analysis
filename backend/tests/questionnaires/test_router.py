@@ -1,0 +1,305 @@
+import fakeredis
+import pyarrow as pa
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from src.config import LLMModel, settings
+from src.datasets.models import Dataset
+from src.jobs.constants import JobQueue, JobStatus
+from src.jobs.models import Job
+from src.jobs.service import create_job, get_run_dir
+from src.projects import service as projects_service
+from src.projects.models import Project
+from src.projects.types import ProjectAccess
+from src.questionnaires import service
+from src.questionnaires.constants import MODULE, RESULT_SCHEMA
+from src.shared.result_store import ParquetResultStore
+from src.shared.types import BatchResult, RunMetadata
+from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
+from tests.jobs.helpers import queued_jobs
+from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider
+
+PROVENANCE = {"prompt_version": "v", "questionnaire_version": 1, "model_revision": "sha-1"}
+TRAITS = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
+
+
+@pytest.fixture(autouse=True)
+def allowed_models(monkeypatch: pytest.MonkeyPatch, provider: FakeProvider) -> None:
+    allowed = LLMModel(provider="fake", model="test-model", label="Test")
+    monkeypatch.setattr(settings, "llm_models", [allowed])
+
+
+def runs_url(project: Project) -> str:
+    return f"/api/projects/{project.id}/questionnaire-runs"
+
+
+def run_body(dataset: Dataset, **changes: object) -> dict[str, object]:
+    return {**PARAMS.model_dump(), "dataset_id": dataset.id, **changes}
+
+
+def saved_rows(author_id: str, **answers: int | str) -> list[dict[str, object]]:
+    """An author's rows: every item is 3, except the scores or statuses given."""
+    rows: list[dict[str, object]] = []
+    for item_id in ITEM_IDS:
+        answer = answers.get(item_id, 3)
+        scored = isinstance(answer, int)
+        rows.append(
+            {
+                "author_id": author_id,
+                "item_id": item_id,
+                "status": "answered" if scored else answer,
+                "score": answer if scored else None,
+            }
+        )
+    return rows
+
+
+def add_run(session: Session, access: ProjectAccess, *authors: list[dict[str, object]]) -> Job:
+    """A succeeded run with one saved batch per author."""
+    params = PARAMS.model_dump(mode="json")
+    job = create_job(session, access, MODULE.name, params)
+    job.status = JobStatus.SUCCEEDED
+    session.flush()
+    metadata = RunMetadata(
+        dataset_id="sample",
+        batch_unit="AUTHOR",
+        batch_size=1,
+        authors_per_batch=1,
+        processor_id=MODULE.processor_id,
+        config={"params": params, "provenance": PROVENANCE},
+    )
+    store = ParquetResultStore(get_run_dir(job.id), metadata)
+    for index, rows in enumerate(authors):
+        table = pa.Table.from_pylist(rows, schema=RESULT_SCHEMA)
+        store.save(BatchResult(index=index, table=table))
+    return job
+
+
+@pytest.fixture
+def finished_run(db_session: Session, access: ProjectAccess, data_dir: object) -> Job:
+    skipped: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "not_enough_data")
+    invalid: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "invalid_response")
+    na = "insufficient_evidence"
+    return add_run(
+        db_session,
+        access,
+        # E02 and O02 are reverse items.
+        saved_rows("a1", E01=5, E02=2, O01=na, O02=1),
+        saved_rows("a3", **skipped),
+        saved_rows("a2", E01=1, E02=4, O01=na, O02=na),
+        saved_rows("a4", **invalid),
+    )
+
+
+def test_the_questionnaires_are_listed_without_their_scoring_key(
+    client: TestClient, owner: object
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    [questionnaire] = client.get("/api/questionnaires").json()
+
+    assert questionnaire["questionnaire_id"] == "big_five_demo"
+    assert questionnaire["scale"]["1"] == "Very inaccurate"
+    assert questionnaire["traits"] == TRAITS
+    assert [item["item_id"] for item in questionnaire["items"]] == ITEM_IDS
+    assert questionnaire["items"][0].keys() == {"item_id", "text"}
+
+
+def test_the_models_say_whether_posts_are_sent_out(
+    client: TestClient, owner: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local = LLMModel(provider="ollama", model="llama3.1:8b", label="Local")
+    monkeypatch.setattr(settings, "llm_models", [local])
+    log_in(client, OWNER_EMAIL)
+
+    assert client.get("/api/questionnaires/models").json() == [
+        {
+            "provider": "ollama",
+            "model": "llama3.1:8b",
+            "label": "Local",
+            "sends_posts_out": False,
+        }
+    ]
+
+
+@pytest.mark.parametrize("path", ["/api/questionnaires", "/api/questionnaires/models"])
+def test_the_lists_need_a_login(client: TestClient, path: str) -> None:
+    assert client.get(path).status_code == 401
+
+
+def test_a_member_starts_a_run(
+    client: TestClient, project: Project, dataset: Dataset, redis_server: fakeredis.FakeServer
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(runs_url(project), json=run_body(dataset))
+
+    assert response.status_code == 201
+    job = response.json()
+    assert (job["type"], job["status"]) == ("questionnaire", "queued")
+    assert job["params"] == run_body(dataset)
+    [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
+    assert queued.args == (job["id"], 1)
+
+
+@pytest.mark.parametrize(
+    ("changes", "status", "code"),
+    [
+        ({"model": "other"}, 422, "llm_model_not_allowed"),
+        ({"questionnaire_id": "missing"}, 404, "questionnaire_not_found"),
+        ({"dataset_id": 999_999}, 404, "dataset_not_found"),
+        ({"posts_per_author": 0}, 422, "validation_error"),
+        ({"unknown": 1}, 422, "validation_error"),
+    ],
+)
+def test_an_invalid_run_is_not_created(
+    client: TestClient,
+    project: Project,
+    dataset: Dataset,
+    changes: dict[str, object],
+    status: int,
+    code: str,
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(runs_url(project), json=run_body(dataset, **changes))
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert client.get(runs_url(project)).json()["total"] == 0
+
+
+def test_a_dataset_of_another_project_is_not_found(
+    client: TestClient, db_session: Session, access: ProjectAccess, dataset: Dataset
+) -> None:
+    other = projects_service.create_project(db_session, access.user, "Other")
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(runs_url(other), json=run_body(dataset))
+
+    assert (response.status_code, response.json()["code"]) == (404, "dataset_not_found")
+
+
+def test_only_questionnaire_runs_are_listed(
+    client: TestClient, db_session: Session, access: ProjectAccess, project: Project
+) -> None:
+    run = create_job(db_session, access, MODULE.name, {})
+    create_job(db_session, access, "other", {})
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(runs_url(project)).json()
+
+    assert ([job["id"] for job in body["items"]], body["total"]) == ([run.id], 1)
+
+
+def test_the_summary_scores_traits_and_counts_answers(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(f"{runs_url(project)}/{finished_run.id}/summary").json()
+
+    assert (body["job_id"], body["provenance"]) == (finished_run.id, PROVENANCE)
+    assert body["params"] == PARAMS.model_dump()
+    assert body["authors_total"] == 4
+    assert body["authors_by_outcome"] == {
+        "scored": 2,
+        "not_enough_data": 1,
+        "invalid_response": 1,
+    }
+    traits = {trait["name"]: trait for trait in body["traits"]}
+    assert list(traits) == TRAITS
+    # a1 is (5 + 4) / 2 and a2 is (1 + 2) / 2, after reversing E02.
+    assert traits["extraversion"] == {
+        "name": "extraversion",
+        "authors": 2,
+        "mean": 3.0,
+        "std": pytest.approx(4.5**0.5),
+    }
+    # Only a1 answered at least half of the items, with a reversed 1.
+    assert traits["openness"] == {"name": "openness", "authors": 1, "mean": 5.0, "std": None}
+    items = {item["item_id"]: item["counts"] for item in body["items"]}
+    assert items["E02"] == {
+        "1": 0,
+        "2": 1,
+        "3": 0,
+        "4": 1,
+        "5": 0,
+        "insufficient_evidence": 0,
+        "not_enough_data": 1,
+        "invalid_response": 1,
+    }
+
+
+def test_authors_are_paged_by_id_with_their_scores(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    url = f"{runs_url(project)}/{finished_run.id}/authors"
+
+    first = client.get(url, params={"page_size": 3}).json()
+    second = client.get(url, params={"page_size": 3, "page": 2}).json()
+
+    assert (first["total"], second["total"]) == (4, 4)
+    assert [(author["author_id"], author["outcome"]) for author in first["items"]] == [
+        ("a1", "scored"),
+        ("a2", "scored"),
+        ("a3", "not_enough_data"),
+    ]
+    assert first["items"][1]["scores"] == {
+        "openness": None,
+        "conscientiousness": 3.0,
+        "extraversion": 1.5,
+        "agreeableness": 3.0,
+        "neuroticism": 3.0,
+    }
+    assert [author["author_id"] for author in second["items"]] == ["a4"]
+    assert set(second["items"][0]["scores"].values()) == {None}
+
+
+@pytest.mark.parametrize("view", ["summary", "authors"])
+def test_a_run_that_has_not_succeeded_has_no_results(
+    client: TestClient, db_session: Session, access: ProjectAccess, project: Project, view: str
+) -> None:
+    job = create_job(db_session, access, MODULE.name, {})
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{job.id}/{view}")
+
+    assert (response.status_code, response.json()["code"]) == (409, "results_not_ready")
+
+
+def test_a_job_of_another_type_is_not_found(
+    client: TestClient, db_session: Session, access: ProjectAccess, project: Project
+) -> None:
+    job = create_job(db_session, access, "other", {})
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{job.id}/summary")
+
+    assert (response.status_code, response.json()["code"]) == (404, "job_not_found")
+
+
+def test_a_changed_questionnaire_is_not_used_to_score_an_old_run(
+    client: TestClient, project: Project, finished_run: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    newer = service.load_questionnaire("big_five_demo").model_copy(update={"version": 2})
+    monkeypatch.setattr(service, "load_questionnaire", lambda _: newer)
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{finished_run.id}/summary")
+
+    assert (response.status_code, response.json()["code"]) == (
+        409,
+        "questionnaire_version_changed",
+    )
+
+
+@pytest.mark.parametrize("path", ["", "/1/summary", "/1/authors"])
+def test_a_non_member_is_refused(
+    client: TestClient, db_session: Session, project: Project, path: str
+) -> None:
+    make_user(db_session, email="outsider@lab.example")
+    log_in(client, "outsider@lab.example")
+
+    assert client.get(runs_url(project) + path).status_code == 403

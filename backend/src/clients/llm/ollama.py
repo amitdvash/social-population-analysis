@@ -42,6 +42,8 @@ class TagsResponse(BaseModel):
 class OllamaProvider(LLMProvider):
     """Models that run on this machine through Ollama, so posts are not sent out."""
 
+    sends_posts_out = False
+
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(
             base_url=settings.ollama_url, transport=transport, timeout=TIMEOUT

@@ -8,7 +8,6 @@ from typing import Self
 from rq.timeouts import JobTimeoutException
 
 from src.clients.postgres import SessionLocal
-from src.config import settings
 from src.exceptions import AppError
 from src.jobs import service
 from src.jobs.constants import (
@@ -56,7 +55,7 @@ def run_job(job_id: int, attempt: int) -> None:
                 job_id=job.id,
                 project_id=job.project_id,
                 params=job.params,
-                run_dir=settings.data_dir / "results" / f"job_{job.id}",
+                run_dir=service.get_run_dir(job.id),
                 report_progress=report_progress,
             )
             try:
