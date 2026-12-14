@@ -24,7 +24,7 @@ parameters.
 
 #39 builds the queue, the table and the status endpoint. Interruption detection and
 resume (#67, sprint 4) need a job type that runs long enough to be interrupted; the
-first one is the questionnaire run (#16). They are specified here so #39's design leaves
+first one is the emotions run (#123). They are specified here so #39's design leaves
 room for them; their columns come with #67's migration.
 
 | Part | Issue |
@@ -34,7 +34,7 @@ room for them; their columns come with #67's migration.
 | `GET /api/projects/{project_id}/jobs/{job_id}` | #39 |
 | `GET /api/projects/{project_id}/jobs`, with a `status` filter | #105 |
 | `run_pipeline`'s per-batch hook (`on_batch_done`) | #67 |
-| Passing `report_progress` to that hook | #16, with the first job type |
+| Passing `report_progress` to that hook | #13, in `run_analysis` |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 | `cancelled`, `POST .../cancel` | #104 |
 | `GET .../results`, a finished run's results as CSV or Excel | #121 |
