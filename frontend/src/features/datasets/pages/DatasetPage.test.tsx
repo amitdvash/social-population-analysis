@@ -1,11 +1,9 @@
-import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { theme } from "../../../design-system/theme";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
-import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import { expectAccessible } from "../../../test/expectAccessible";
+import { renderWithProviders } from "../../../test/renderWithProviders";
 import { getDatasetStats, listDatasets, type DatasetOut, type DatasetStats } from "../api";
 import { DatasetPage } from "./DatasetPage";
 
@@ -48,17 +46,10 @@ const stats: DatasetStats = {
 };
 
 function renderPage() {
-  return render(
-    <ThemeProvider theme={theme}>
-      <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/7/datasets/4"]}>
-          <Routes>
-            <Route path="projects/:projectId/datasets/:datasetId" element={<DatasetPage />} />
-          </Routes>
-        </MemoryRouter>
-      </TestQueryProvider>
-    </ThemeProvider>,
-  );
+  return renderWithProviders(<DatasetPage />, {
+    url: "/projects/7/datasets/4",
+    path: "projects/:projectId/datasets/:datasetId",
+  });
 }
 
 const chart = (name: string) =>
@@ -99,6 +90,16 @@ test("shows the dataset's cards and its three charts, split by population", asyn
   expect(getDatasetStats).toHaveBeenCalledWith(7, 4);
 });
 
+test("the average posts per author has a thousands separator, like the other cards", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([
+    { ...dataset, report: { ...dataset.report, posts_kept: 1_234_500, authors_kept: 1_000 } },
+  ]);
+  vi.mocked(getDatasetStats).mockResolvedValue(stats);
+  renderPage();
+
+  expect(await screen.findByText("1,234.5")).toBeTruthy();
+});
+
 test("a dataset without a population column has no population chart", async () => {
   vi.mocked(listDatasets).mockResolvedValue([
     {
@@ -131,4 +132,13 @@ test("charts that fail to load say so, under the dataset's header", async () => 
     await screen.findByText("The charts didn't load. Check your connection and try again."),
   ).toBeTruthy();
   expect(screen.getByRole("heading", { level: 1, name: "covid_healthcare_workers" })).toBeTruthy();
+});
+
+test("the dataset page passes the accessibility check", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([dataset]);
+  vi.mocked(getDatasetStats).mockResolvedValue(stats);
+  const { container } = renderPage();
+  await screen.findByRole("list", { name: "Authors per population" });
+
+  await expectAccessible(container);
 });

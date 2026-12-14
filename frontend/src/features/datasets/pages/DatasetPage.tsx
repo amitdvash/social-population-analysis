@@ -25,6 +25,11 @@ import {
 const sumOf = (counts: Record<string, number>) =>
   Object.values(counts).reduce((sum, count) => sum + count, 0);
 
+const averageFormat = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 function DatasetBody({ dataset, stats }: { dataset: DatasetOut; stats: DatasetStats }) {
   const { report } = dataset;
   const range = dateRange(stats);
@@ -47,7 +52,7 @@ function DatasetBody({ dataset, stats }: { dataset: DatasetOut; stats: DatasetSt
         <StatCard label="Date range" value={range.span} caption={range.dates} />
         <StatCard
           label="Posts per author"
-          value={(report.posts_kept / report.authors_kept).toFixed(1)}
+          value={averageFormat.format(report.posts_kept / report.authors_kept)}
           caption="On average"
         />
       </CardGrid>
