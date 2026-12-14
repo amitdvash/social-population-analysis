@@ -13,7 +13,7 @@ NO_ANSWER = "NA"
 # With less text than this the LLM invents a profile instead of answering NA.
 MIN_WORDS = 100
 # Bytes, not characters: Hebrew takes about four times as many tokens per character as
-# English, and a prompt longer than the model's context window fails the whole run.
+# English, and the LLM refuses a prompt longer than its context window.
 MAX_POSTS_BYTES = 12_000
 
 

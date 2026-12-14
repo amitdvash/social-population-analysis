@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from src.clients.llm.exceptions import LLMRequestError
-from src.clients.llm.ollama import OllamaProvider
+from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
+from src.clients.llm.ollama import MAX_REPLY_TOKENS, OllamaProvider
 from src.clients.llm.registry import get_provider
 from src.config import settings
 
@@ -38,6 +38,7 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     assert body["stream"] is False
     assert body["truncate"] is False
     assert body["options"]["temperature"] == 0
+    assert body["options"]["num_predict"] == MAX_REPLY_TOKENS
 
 
 @pytest.mark.parametrize(
@@ -55,6 +56,21 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
 def test_a_failed_request_is_an_error(response: httpx.Response | Exception, message: str) -> None:
     with pytest.raises(LLMRequestError, match=message):
         complete(response, [])
+
+
+@pytest.mark.parametrize(
+    "response", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), httpx.Response(503)]
+)
+def test_a_temporary_failure_can_be_retried(response: httpx.Response | Exception) -> None:
+    with pytest.raises(LLMUnavailableError):
+        complete(response, [])
+
+
+def test_a_prompt_over_the_context_window_has_its_own_error() -> None:
+    message = "request (9000 tokens) exceeds the available context size (8192 tokens)"
+
+    with pytest.raises(PromptTooLongError):
+        complete(httpx.Response(400, json={"error": message}), [])
 
 
 def revision(model: str, response: httpx.Response) -> str:

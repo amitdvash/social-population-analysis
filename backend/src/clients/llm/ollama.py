@@ -5,16 +5,20 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.exceptions import LLMRequestError
+from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
 from src.config import settings
 
 logger = logging.getLogger(__name__)
 
 # The first request also loads the model, which can take a minute. Three attempts at one
-# author must end within the 10 minutes a batch may take (ADR 0005).
-TIMEOUT = httpx.Timeout(180, connect=10)
+# author, with the waits between them, must end within the 10 minutes a batch may take
+# (ADR 0005).
+TIMEOUT = httpx.Timeout(170, connect=10)
 # Ollama's default can be as low as 4096 tokens; a larger window needs more GPU memory.
 CONTEXT_TOKENS = 8192
+# Without a limit, a model that never ends its JSON runs until the timeout. A questionnaire
+# of 50 items needs about 600.
+MAX_REPLY_TOKENS = 1024
 MODEL_NOT_INSTALLED = "The model is not installed in Ollama."
 
 
@@ -61,7 +65,11 @@ class OllamaProvider(LLMProvider):
             "format": "json",
             # Fail instead of silently dropping the start of a long prompt.
             "truncate": False,
-            "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},
+            "options": {
+                "temperature": 0,
+                "num_ctx": CONTEXT_TOKENS,
+                "num_predict": MAX_REPLY_TOKENS,
+            },
         }
         return self._request("POST", "/api/chat", ChatResponse, body).message.content
 
@@ -78,13 +86,16 @@ class OllamaProvider(LLMProvider):
         try:
             response = self._client.request(method, path, json=body)
         except httpx.TransportError as exc:
-            raise LLMRequestError("Ollama is not running or did not answer.") from exc
+            raise LLMUnavailableError("Ollama is not running or did not answer.") from exc
         if response.status_code == 404:
             raise LLMRequestError(MODEL_NOT_INSTALLED)
+        if response.status_code == 400 and "context size" in response.text:
+            raise PromptTooLongError("The posts are too long for the model.")
         if not response.is_success:
             # Not the body: an error may quote the posts that were sent.
             logger.warning("Ollama answered %s", response.status_code)
-            raise LLMRequestError("Ollama could not run the request.")
+            error = LLMUnavailableError if response.is_server_error else LLMRequestError
+            raise error("Ollama could not run the request.")
         try:
             return response_type.model_validate_json(response.content)
         except ValidationError:
