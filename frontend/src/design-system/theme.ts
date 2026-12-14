@@ -29,6 +29,10 @@ export const tokens = {
     textDisabled: "#a7a9ac",
     overlay: "#2b2c2e",
     errorDark: "#b3261e",
+    chartPopulation1: "#2a78d6",
+    chartPopulation2: "#1baf7a",
+    chartPopulation3: "#6250d6",
+    chartPopulation4: "#c2478a",
   },
   space: {
     xs: "4px",
@@ -48,6 +52,16 @@ export const tokens = {
     raised: "0 4px 16px #2b2b2e29",
   },
 } as const;
+
+// A population keeps its colour on every chart, so these are for populations only. No
+// orange: it marks highlights. Neighbours stay apart under colour blindness. Authors
+// without a population use `border`; a chart not split by population uses `heading`.
+export const POPULATION_COLORS = [
+  tokens.color.chartPopulation1,
+  tokens.color.chartPopulation2,
+  tokens.color.chartPopulation3,
+  tokens.color.chartPopulation4,
+] as const;
 
 // Phone sizes, applied below the `md` breakpoint. The kit has no mobile frames, so these
 // come from the platforms: Apple and Google ask for touch targets of at least 44 px, and

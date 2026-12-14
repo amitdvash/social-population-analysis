@@ -38,3 +38,5 @@ export { ChartLegend } from "./components/ChartLegend/ChartLegend";
 export type { ChartLegendProps, ChartSeries } from "./components/ChartLegend/ChartLegend";
 export { CardGrid } from "./components/CardGrid/CardGrid";
 export type { CardGridProps } from "./components/CardGrid/CardGrid";
+export { BarChart } from "./components/BarChart/BarChart";
+export type { BarChartProps, BarSeries } from "./components/BarChart/BarChart";
