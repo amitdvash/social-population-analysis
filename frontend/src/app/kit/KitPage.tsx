@@ -206,6 +206,7 @@ function FileUploadExample() {
 export function KitPage() {
   return (
     <Box sx={{ maxWidth: 1000, mx: "auto", p: tokens.space["2xl"] }}>
+      {/* CI looks for this description in the production build; change it there too. */}
       <PageHeader
         title="UI kit"
         description="Every component, in every state, named as in the Figma kit. Development only."

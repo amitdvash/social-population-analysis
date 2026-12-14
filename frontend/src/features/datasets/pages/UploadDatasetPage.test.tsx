@@ -1,12 +1,12 @@
-import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, Route } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
-import { theme } from "../../../design-system/theme";
 import { uploadDataset, type DatasetOut } from "../api";
+import { expectAccessible } from "../../../test/expectAccessible";
+import { renderWithProviders } from "../../../test/renderWithProviders";
 import { UploadDatasetPage } from "./UploadDatasetPage";
 
 vi.mock("../api");
@@ -39,16 +39,11 @@ const cellTexts = (rowHeader: string) =>
     .map((cell) => cell.textContent);
 
 function renderPage() {
-  return render(
-    <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/projects/1/datasets/upload"]}>
-        <Routes>
-          <Route path="/projects/:projectId/datasets" element={<h1>Datasets list</h1>} />
-          <Route path="/projects/:projectId/datasets/upload" element={<UploadDatasetPage />} />
-        </Routes>
-      </MemoryRouter>
-    </ThemeProvider>,
-  );
+  return renderWithProviders(<UploadDatasetPage />, {
+    url: "/projects/1/datasets/upload",
+    path: "/projects/:projectId/datasets/upload",
+    routes: <Route path="/projects/:projectId/datasets" element={<h1>Datasets list</h1>} />,
+  });
 }
 
 const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
@@ -119,27 +114,31 @@ test("Upload dataset sends the mapping and shows the ingestion report; Done goes
   await userEvent.click(screen.getByLabelText("subreddit"));
   await userEvent.click(button("Upload dataset"));
 
-  expect(uploadDataset).toHaveBeenCalledWith(1, {
-    name: "pandora_v1",
-    authorsFile: AUTHORS,
-    postsFile: POSTS,
-    mapping: {
-      authors: {
-        author_id: "author_id",
-        username: "username",
-        population: null,
-        metadata_columns: [],
-      },
-      posts: {
-        post_id: "post_id",
-        author_id: "author_id",
-        text: "text",
-        created_at: "created_utc",
-        lang: "lang",
-        metadata_columns: ["subreddit"],
+  expect(uploadDataset).toHaveBeenCalledWith(
+    1,
+    {
+      name: "pandora_v1",
+      authorsFile: AUTHORS,
+      postsFile: POSTS,
+      mapping: {
+        authors: {
+          author_id: "author_id",
+          username: "username",
+          population: null,
+          metadata_columns: [],
+        },
+        posts: {
+          post_id: "post_id",
+          author_id: "author_id",
+          text: "text",
+          created_at: "created_utc",
+          lang: "lang",
+          metadata_columns: ["subreddit"],
+        },
       },
     },
-  });
+    expect.any(Function),
+  );
   expect(await screen.findByText("Done · 145,488 rows rejected")).toBeTruthy();
   expect(screen.getByText("99.8% of authors read")).toBeTruthy();
   expect(cellTexts("Duplicate id")).toEqual(["Duplicate id", "12", "—"]);
@@ -149,6 +148,35 @@ test("Upload dataset sends the mapping and shows the ingestion report; Done goes
   await userEvent.click(button("Done"));
 
   expect(screen.getByRole("heading", { name: "Datasets list" })).toBeTruthy();
+});
+
+test("leaving the page during the upload keeps it going, and a toast says when it's done", async () => {
+  let finish: (dataset: DatasetOut) => void = () => undefined;
+  vi.mocked(uploadDataset).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+  renderWithProviders(
+    <>
+      <Link to="/projects/1/runs">Runs</Link>
+      <UploadDatasetPage />
+    </>,
+    {
+      url: "/projects/1/datasets/upload",
+      path: "/projects/:projectId/datasets/upload",
+      routes: <Route path="/projects/:projectId/runs" element={<h1>Runs</h1>} />,
+    },
+  );
+  await chooseFiles();
+  await vi.waitFor(() => expect(button("Next").disabled).toBe(false));
+  await userEvent.click(button("Next"));
+  await choose("Timestamp", "created_utc");
+  await userEvent.click(button("Upload dataset"));
+
+  await userEvent.click(screen.getByRole("link", { name: "Runs" }));
+  await act(async () => finish(dataset));
+
+  expect(screen.getByRole("heading", { name: "Runs" })).toBeTruthy();
+  expect(
+    await screen.findByText("Dataset pandora_v1 uploaded. 3,104,552 posts kept."),
+  ).toBeTruthy();
 });
 
 test("Select all keeps every extra column", async () => {
@@ -247,4 +275,11 @@ test.each([
     await screen.findByText("Nothing was saved. Try again; if it keeps failing, tell the team."),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("the first step passes the accessibility check", async () => {
+  const { container } = renderPage();
+  await chooseFiles();
+
+  await expectAccessible(container);
 });

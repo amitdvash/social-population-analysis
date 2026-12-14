@@ -1,8 +1,9 @@
 import Button from "@mui/material/Button";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
-import { Link, Route, Routes } from "react-router";
+import { Link, Outlet, Route, Routes } from "react-router";
 
 import { LoadingState, PageHeader } from "../design-system";
+import { DatasetUploadsProvider } from "../features/datasets/DatasetUploadsProvider";
 import { RequireAdmin, RequirePasswordChanged, RequireSession } from "./guards";
 import { GlobalLayout, ProjectLayout } from "./layouts";
 
@@ -111,6 +112,15 @@ function NotFound() {
   );
 }
 
+// Uploads belong to the logged-in user: Log out unmounts them with the pages.
+function WithUploads() {
+  return (
+    <DatasetUploadsProvider>
+      <Outlet />
+    </DatasetUploadsProvider>
+  );
+}
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -121,30 +131,32 @@ export function AppRoutes() {
       <Route element={<RequireSession />}>
         <Route path="change-password" element={standalone(<ChangePasswordPage />)} />
         <Route element={<RequirePasswordChanged />}>
-          <Route path="projects/:projectId" element={<ProjectLayout />}>
-            <Route index element={<ProjectOverviewPage />} />
-            <Route path="datasets" element={<DatasetsPage />} />
-            <Route path="datasets/upload" element={<UploadDatasetPage />} />
-            <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
-            <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
-            <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
-            <Route path="emotions" element={<EmotionsPage />} />
-            <Route path="topics" element={<TopicsPage />} />
-            <Route path="topics/new" element={<RunTopicModelingPage />} />
-            <Route path="runs" element={<RunsPage />} />
-            <Route path="runs/:runId" element={<RunDetailPage />} />
-            <Route path="members" element={<MembersPage />} />
-            <Route path="*" element={<NotFound />} />
-          </Route>
-          <Route element={<GlobalLayout />}>
-            <Route index element={<ProjectsPage />} />
-            <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
-            <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route element={<RequireAdmin />}>
-              <Route path="admin" element={<UsersPage />} />
+          <Route element={<WithUploads />}>
+            <Route path="projects/:projectId" element={<ProjectLayout />}>
+              <Route index element={<ProjectOverviewPage />} />
+              <Route path="datasets" element={<DatasetsPage />} />
+              <Route path="datasets/upload" element={<UploadDatasetPage />} />
+              <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
+              <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
+              <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
+              <Route path="emotions" element={<EmotionsPage />} />
+              <Route path="topics" element={<TopicsPage />} />
+              <Route path="topics/new" element={<RunTopicModelingPage />} />
+              <Route path="runs" element={<RunsPage />} />
+              <Route path="runs/:runId" element={<RunDetailPage />} />
+              <Route path="members" element={<MembersPage />} />
+              <Route path="*" element={<NotFound />} />
             </Route>
-            <Route path="*" element={<NotFound />} />
+            <Route element={<GlobalLayout />}>
+              <Route index element={<ProjectsPage />} />
+              <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
+              <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route element={<RequireAdmin />}>
+                <Route path="admin" element={<UsersPage />} />
+              </Route>
+              <Route path="*" element={<NotFound />} />
+            </Route>
           </Route>
         </Route>
       </Route>

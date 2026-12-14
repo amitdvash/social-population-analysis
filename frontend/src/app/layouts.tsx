@@ -11,6 +11,7 @@ import {
   type NavItem,
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
+import { UploadStatus } from "../features/datasets/components/UploadStatus";
 import { countActiveRuns } from "../features/jobs/api";
 import { REFRESH_MS } from "../features/jobs/run";
 import { ApiError } from "../api/client";
@@ -59,7 +60,7 @@ function Page() {
 /** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
 export function GlobalLayout() {
   return (
-    <AppShell user={useShellUser()}>
+    <AppShell user={useShellUser()} status={<UploadStatus />}>
       <ServerStatusBanner />
       <Page />
     </AppShell>
@@ -101,6 +102,7 @@ export function ProjectLayout() {
         to: `/projects/${candidate.id}`,
       }))}
       navItems={navItems}
+      status={<UploadStatus />}
     >
       <ServerStatusBanner />
       {projectLoad.load.state === "loading" && <LoadingState variant="table" />}
