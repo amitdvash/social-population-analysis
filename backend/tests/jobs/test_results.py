@@ -3,9 +3,11 @@
 import csv
 import io
 import json
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
@@ -25,7 +27,7 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from src.shared import export
 from src.shared.export import ExportFormat
-from src.shared.result_store import read_run_metadata
+from src.shared.result_store import StoredResults, read_run_metadata
 from tests.auth_helpers import log_in, make_user
 from tests.jobs.analysis_example import AUTHOR_MODULE, MODULE
 from tests.jobs.helpers import run_module
@@ -123,6 +125,32 @@ def test_a_dataset_from_before_populations_gives_an_empty_population_column(
     assert header[-1] == "population"
     assert len(rows) == 4
     assert {row[-1] for row in rows} == {""}
+
+
+def test_a_csv_export_reads_each_batch_only_when_its_chunk_is_sent(
+    db_session: Session, post_run: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tables_read = 0
+    iter_tables = StoredResults.iter_tables
+
+    def counting(results: StoredResults) -> Iterator[pa.Table]:
+        nonlocal tables_read
+        for table in iter_tables(results):
+            tables_read += 1
+            yield table
+
+    monkeypatch.setattr(StoredResults, "iter_tables", counting)
+
+    _, content = service.export_results(
+        db_session, post_run.project_id, post_run.id, ExportFormat.CSV
+    )
+
+    assert next(content).startswith(b'"post_id"')
+    assert tables_read == 0
+    assert next(content).startswith(b'"p2"')
+    assert tables_read == 1
+    assert len(list(content)) == 3
+    assert tables_read == 4
 
 
 @pytest.mark.parametrize("export_format", list(ExportFormat))

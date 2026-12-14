@@ -320,11 +320,13 @@ if the dataset has no population column.
   significant digits. Everything else is text as in the CSV, and so are the values that an
   Excel number cannot hold: NaN, infinity, and integers beyond 2^53.
 - **Excel limits:** 1,048,576 rows including the header and 32,767 characters in a cell
-  (Excel's own), about 2 GB of cell content (the file format's), and 5,000,000 cells, rows x
-  columns (ours). The workbook is built completely
-  before the first byte is sent, so its time and disk space grow with the cells. The limit
-  bounds that work (150-190 thousand cells a second on a laptop). It does not guarantee that
-  a workbook is ready within nginx's 60 s timeout: that was not measured on the server.
+  (Excel's own), 2,000,000 cells, rows x columns, and 100,000,000 characters of text in the
+  workbook (ours). The workbook is built completely before the first byte is sent, so its
+  time and disk space grow with the cells and the text. Our limits bound that work: at both
+  of them, one build took 28 s and 460 MB of temporary files on a laptop. They do not
+  guarantee that a workbook is ready within nginx's 60 s timeout: that was not measured on
+  the server. A build continues after the client disconnects, and concurrent builds slow
+  each other down.
 
 ### Data model
 

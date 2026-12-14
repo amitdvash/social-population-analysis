@@ -71,6 +71,13 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
 
+    # Layout: <models_dir>/<org>/<name>/<revision>/<file>. Filled at deploy time (#124);
+    # the emotions processor only opens files from here and never downloads.
+    models_dir: Path = REPO_ROOT / "models"
+    # onnxruntime ignores the OMP_NUM_THREADS variable itself, so the processor reads the
+    # value here. None lets onnxruntime choose.
+    omp_num_threads: int | None = Field(default=None, ge=1)
+
     # Jobs one user may have queued or running at once, so one person's long runs cannot
     # take every light worker.
     max_active_jobs_per_user: int = Field(default=2, ge=1)
