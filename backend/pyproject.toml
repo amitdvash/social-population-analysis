@@ -20,6 +20,7 @@ dependencies = [
     "rq>=3.0.1",
     "sqlalchemy>=2.1.6",
     "uvicorn[standard]>=0.34.0",
+    "xlsxwriter>=3.3.6",
 ]
 
 [tool.ruff]
@@ -39,7 +40,7 @@ disallow_untyped_defs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = "pyarrow.*"
+module = ["pyarrow.*", "xlsxwriter.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -50,6 +51,7 @@ pythonpath = ["."]
 dev = [
     "fakeredis>=2.41.0",
     "mypy>=2.4.0",
+    "openpyxl>=3.1.5",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
     "ruff>=0.17.2",

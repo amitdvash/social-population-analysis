@@ -4,6 +4,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from src.jobs.models import Job
+from src.shared.types import RunMetadata
+
 
 class JobContext(BaseModel):
     """What ``run_job`` passes to a job type's handler."""
@@ -20,3 +23,14 @@ class JobContext(BaseModel):
     # JobSupersededError, which they must not catch, when the job was cancelled or this
     # worker may no longer write results, so the worker stops before its next batch.
     report_progress: Callable[[int, int | None], None]
+
+
+class FinishedRun(BaseModel):
+    """A succeeded analysis run: its job, and where its results and its dataset are."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    job: Job
+    metadata: RunMetadata
+    run_dir: Path
+    dataset_dir: Path

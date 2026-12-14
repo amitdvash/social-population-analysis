@@ -1,4 +1,7 @@
+import json
 import logging
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func
@@ -7,6 +10,8 @@ from sqlalchemy.orm import Session
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
 from src.config import settings
+from src.datasets.parquet_dao import ParquetDAO
+from src.datasets.service import resolve_dataset
 from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
@@ -14,11 +19,19 @@ from src.jobs.exceptions import (
     JobNotCancellableError,
     JobNotFoundError,
     JobNotResumableError,
+    JobNotSucceededError,
 )
 from src.jobs.models import Job
+from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
+from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
+from src.shared.result_store import StoredResults, read_run_metadata
 
 logger = logging.getLogger(__name__)
+
+RESEARCH_ESTIMATES_NOTE = (
+    "The scores are research estimates of traits in text, not a diagnosis of any person."
+)
 
 
 def create_job(
@@ -128,6 +141,76 @@ def cancel_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     # Any member can cancel another member's run, so the log says who did.
     log_transition(cancelled, f"cancelled by user {access.user.id}")
     return cancelled, requester
+
+
+def run_directory(job_id: int) -> Path:
+    """Return the directory of the job's results, the same on every attempt."""
+    return settings.data_dir / "results" / f"job_{job_id}"
+
+
+def find_finished_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
+    """Return the project's succeeded analysis run, for reading its results.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        JobNotSucceededError: the job is in any other status.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+    """
+    job, _ = get_job(session, project_id, job_id)
+    if job.status != JobStatus.SUCCEEDED:
+        raise JobNotSucceededError()
+    run_dir = run_directory(job.id)
+    metadata = read_run_metadata(run_dir)
+    if metadata is None:
+        raise FileNotFoundError(f"Job {job.id} succeeded, but {run_dir} holds no run")
+    dataset_dir = resolve_dataset(session, project_id, job.params["dataset_id"])
+    return FinishedRun(job=job, metadata=metadata, run_dir=run_dir, dataset_dir=dataset_dir)
+
+
+def export_results(
+    session: Session, project_id: int, job_id: int, export_format: ExportFormat
+) -> tuple[str, Iterator[bytes]]:
+    """Return the file name and the content of a finished run's results, with populations.
+
+    The rows are the stored ones, in stored order, plus a ``population`` column. Every
+    expected error is raised here, before the first byte of the content.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        JobNotSucceededError: the job has not succeeded.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+        NotExportableToExcelError: the results do not fit in an Excel workbook.
+    """
+    run = find_finished_run(session, project_id, job_id)
+    # The request's session closes only after the whole response is sent. Without this, a
+    # slow download would keep a pooled connection for its entire length.
+    session.commit()
+    populations = ParquetDAO(run.dataset_dir).read_populations()
+    results = StoredResults(run.run_dir)
+    schema = add_population(results.schema.empty_table(), populations).schema
+    tables = (add_population(table, populations) for table in results.iter_tables())
+    filename = f"job-{run.job.id}-{run.job.type}.{export_format}"
+    if export_format is ExportFormat.CSV:
+        return filename, iter_csv(schema, tables)
+    workbook = build_xlsx(schema, tables, results.count_rows(), describe_run(run))
+    return filename, iter_file(workbook)
+
+
+def describe_run(run: FinishedRun) -> list[tuple[str, str]]:
+    """Return the labels and values that state where a file made from this run came from."""
+    analysis, _, version = run.metadata.processor_id.partition("@")
+    finished_at = run.job.finished_at
+    return [
+        ("Analysis", analysis),
+        ("Analysis version", version),
+        ("Job id", str(run.job.id)),
+        ("Finished at", finished_at.isoformat() if finished_at else ""),
+        ("Dataset id", str(run.job.params["dataset_id"])),
+        ("Dataset folder", run.metadata.dataset_id),
+        ("Parameters", json.dumps(run.job.params, ensure_ascii=False)),
+        ("Provenance", json.dumps(run.metadata.config.get("provenance"), ensure_ascii=False)),
+        ("Note", RESEARCH_ESTIMATES_NOTE),
+    ]
 
 
 def interrupt_stale_jobs(session: Session) -> None:

@@ -37,6 +37,7 @@ room for them; their columns come with #67's migration.
 | Passing `report_progress` to that hook | #16, with the first job type |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 | `cancelled`, `POST .../cancel` | #104 |
+| `GET .../results`, a finished run's results as CSV or Excel | #121 |
 
 ## User stories
 
@@ -122,6 +123,21 @@ next one. Batches already finished stay on disk.
 **Given** a job is `cancelled`
 **When** I try to resume it
 **Then** I get `409` `job_not_resumable`.
+
+### Downloading a run's results (#121)
+
+**Given** an analysis run is `succeeded`
+**When** a project member downloads its results as CSV or Excel
+**Then** they get the run's stored rows, in their stored order, plus a `population` column
+with each author's population, empty for an author without one.
+
+**Given** the results are too large for an Excel workbook
+**When** I download them as Excel
+**Then** I get `422` and a message that tells me to download the CSV.
+
+**Given** a job is in any other status
+**When** I download its results
+**Then** I get `409` `job_not_succeeded`.
 
 ## Statuses and transitions
 
@@ -267,6 +283,7 @@ job `interrupted`") is stopped.
 | GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
+| GET | `/api/projects/{project_id}/jobs/{job_id}/results?format=csv\|xlsx` | member (#121) | `200`, a file download |
 
 The list is the project's jobs only, newest first (`created_at`, then `id`, both
 descending), paginated with `page` and `page_size` like the other lists. `status` is
@@ -286,6 +303,30 @@ check runs first, as for a single job.
   unexpectedly.", the same rule as the API's error handler.
 
 The UI polls this endpoint every few seconds while a job is `queued` or `running`.
+
+### Results files (#121)
+
+The same code exports every analysis module's results, whatever its columns. `population`
+comes from the run's dataset, by `author_id`. It is always present, and empty for every row
+if the dataset has no population column.
+
+- **CSV** is streamed one batch file at a time, so a run of any size can be downloaded. It
+  is UTF-8 without a byte order mark, so in Excel import it as UTF-8 rather than
+  double-clicking it. Values are exactly as stored. A null is an empty field, and an empty text is
+  `""`. A nested value is written as JSON, and a binary one as base64.
+- **Excel** has a Results sheet and an About sheet: the analysis and its version, the job,
+  the dataset, the parameters, the provenance, and a note that the scores are research
+  estimates, not a diagnosis. Numbers and booleans are native cells, with up to 16
+  significant digits. Everything else is text as in the CSV, and so are the values that an
+  Excel number cannot hold: NaN, infinity, and integers beyond 2^53.
+- **Excel limits:** 1,048,576 rows including the header and 32,767 characters in a cell
+  (Excel's own), 2,000,000 cells, rows x columns, and 100,000,000 characters of text in the
+  workbook (ours). The workbook is built completely before the first byte is sent, so its
+  time and disk space grow with the cells and the text. Our limits bound that work: at both
+  of them, one build took 28 s and 460 MB of temporary files on a laptop. They do not
+  guarantee that a workbook is ready within nginx's 60 s timeout: that was not measured on
+  the server. A build continues after the client disconnects, and concurrent builds slow
+  each other down.
 
 ### Data model
 
@@ -384,6 +425,8 @@ erDiagram
 | Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
 | Cancel a job that is not `queued` or `running` | `409` `job_not_cancellable` (#104) |
 | Resume while the user who started the job has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
+| Download the results of a job that is not `succeeded` | `409` `job_not_succeeded` (#121) |
+| Download as Excel results that are over a limit | `422` `not_exportable_to_excel`, with the numbers in `details` (#121) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
 
 ## Permissions
@@ -394,6 +437,7 @@ erDiagram
 | See a job's status | no | yes | yes | yes |
 | Resume a job (#67) | no | yes | yes | yes |
 | Cancel a job (#104) | no | yes | yes | yes |
+| Download a run's results (#121) | no | yes | yes | yes |
 
 Any member can resume or cancel any job in the project, not only the one who started it:
 members share the project's data and runs.
@@ -417,7 +461,8 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 ## Dependencies
 
 #38 (`projects`, `get_project_member`), #47 (`ParquetResultStore`). New packages: `rq`,
-`redis`; `fakeredis` for tests, so CI needs no Redis service.
+`redis`; `fakeredis` for tests, so CI needs no Redis service. #121 adds `xlsxwriter`, and
+`openpyxl` for tests.
 
 ## Decisions
 
@@ -439,3 +484,8 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 5. **A running job shows `cancelled` at once, with no `cancelling` status.** The user's
    limit frees immediately, and the worker stops within one batch. A worker cannot stop
    in the middle of a batch, so the batch it is on still finishes and stays on disk.
+6. **The CSV does not escape values that look like formulas (#121).** Adding a character
+   before a leading `=`, `+`, `-` or `@`, as OWASP suggests, would change research data and
+   break joins on ids such as `@handle` or `-1`. The remaining risk is opening a CSV with
+   untrusted text directly in a spreadsheet program. The Excel download is the safe way to
+   do that: it never writes a formula.
