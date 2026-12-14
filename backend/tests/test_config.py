@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -121,3 +123,29 @@ def test_example_values_match_the_ones_in_env_example() -> None:
 
     assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
     assert f"POSTGRES_APP_PASSWORD={EXAMPLE_POSTGRES_APP_PASSWORD}\n" in env_example
+
+
+def test_models_dir_defaults_to_models_at_the_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MODELS_DIR", raising=False)
+
+    assert load_settings(monkeypatch).models_dir == REPO_ROOT / "models"
+
+
+def test_models_dir_and_omp_num_threads_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    settings = load_settings(monkeypatch, MODELS_DIR=str(tmp_path), OMP_NUM_THREADS="6")
+
+    assert settings.models_dir == tmp_path
+    assert settings.omp_num_threads == 6
+
+
+def test_omp_num_threads_is_unset_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+
+    assert load_settings(monkeypatch).omp_num_threads is None
+
+
+def test_settings_reject_zero_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError):
+        load_settings(monkeypatch, OMP_NUM_THREADS="0")

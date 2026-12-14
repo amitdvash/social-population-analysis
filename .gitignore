@@ -12,6 +12,7 @@ __pycache__/
 # Secrets and data
 .env
 /data/
+/models/
 
 # Personal Claude Code settings
 .claude/settings.local.json
