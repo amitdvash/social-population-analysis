@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.clients.postgres import get_db
@@ -9,6 +10,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
+from src.shared.export import ExportFormat
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/projects/{project_id}/jobs", tags=["jobs"])
@@ -38,6 +40,33 @@ def get_job(
 ) -> JobOut:
     job, requester = service.get_job(db, access.project_id, job_id)
     return JobOut.from_job(job, requester)
+
+
+@router.get(
+    "/{job_id}/results",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "The run's stored rows, with each author's population",
+            "content": {
+                ExportFormat.CSV.media_type: {"schema": {"type": "string"}},
+                ExportFormat.XLSX.media_type: {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    },
+)
+def download_results(
+    job_id: int,
+    export_format: Annotated[ExportFormat, Query(alias="format")],
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> StreamingResponse:
+    filename, content = service.export_results(db, access.project_id, job_id, export_format)
+    return StreamingResponse(
+        content,
+        media_type=export_format.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/{job_id}/resume")

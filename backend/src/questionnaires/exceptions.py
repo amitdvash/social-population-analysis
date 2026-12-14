@@ -21,16 +21,6 @@ class LLMModelNotAllowedError(AppError):
         super().__init__("This model is not available. Choose one from the list.")
 
 
-class ResultsNotReadyError(AppError):
-    """The run has not succeeded, so its results are missing or partial."""
-
-    status_code = 409
-    code = "results_not_ready"
-
-    def __init__(self) -> None:
-        super().__init__("This run has no results yet. They are available once it succeeds.")
-
-
 class QuestionnaireVersionChangedError(AppError):
     """The scoring key on disk is not the one of the version the run used."""
 

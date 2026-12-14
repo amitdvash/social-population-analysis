@@ -121,6 +121,19 @@ class ParquetDAO:
                 params=[author_seq],
             ).to_arrow_table()
 
+    def read_populations(self) -> dict[str, str]:
+        """Return the population of each author that has one, by author_id.
+
+        Empty for a dataset uploaded before authors.parquet had a population column.
+        """
+        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        with duckdb_client.connection() as conn:
+            authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
+            if "population" not in authors.columns:
+                return {}
+            known = authors.filter("population IS NOT NULL")
+            return dict(known.project("author_id, population").fetchall())
+
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
         # DuckDB treats the reader's batch size as a hint and emits a short batch at
         # each internal partition boundary (every 122,880 rows), which would shift every

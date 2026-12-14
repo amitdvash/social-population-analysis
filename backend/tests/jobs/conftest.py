@@ -1,11 +1,13 @@
 import threading
+from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import Session
 
+from src.config import settings
 from src.jobs import tasks
 from src.jobs.constants import JOB_TYPES, JobQueue, JobTypeConfig
-from tests.jobs import handlers
+from tests.jobs import analysis_example, handlers
 
 TEST_JOB_TYPES = {
     "record": JobTypeConfig("tests.jobs.handlers.record_context", JobQueue.LIGHT, 60),
@@ -46,3 +48,16 @@ def task_sessions(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
             expire_on_commit=False,
         ),
     )
+
+
+@pytest.fixture
+def example_modules(task_sessions: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Register the modules of analysis_example.py, with a data directory of the test's own."""
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    for module, handler in [
+        (analysis_example.MODULE, "tests.jobs.analysis_example.run"),
+        (analysis_example.AUTHOR_MODULE, "tests.jobs.analysis_example.run_author"),
+    ]:
+        monkeypatch.setitem(JOB_TYPES, module.name, JobTypeConfig(handler, JobQueue.LIGHT, 60))
+    # The handler opens its own session, like a real one; keep it on the test's connection.
+    monkeypatch.setattr(analysis_example, "SessionLocal", lambda: tasks.SessionLocal())

@@ -9,9 +9,9 @@ from src.config import settings
 from src.datasets.service import resolve_dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
-from src.jobs.constants import JobStatus
 from src.jobs.exceptions import JobNotFoundError
 from src.jobs.models import Job
+from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.questionnaires.constants import MODULE, AnswerStatus
 from src.questionnaires.dao import open_results
@@ -19,7 +19,6 @@ from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
     QuestionnaireNotFoundError,
     QuestionnaireVersionChangedError,
-    ResultsNotReadyError,
 )
 from src.questionnaires.schemas import (
     AuthorScoresOut,
@@ -30,7 +29,6 @@ from src.questionnaires.schemas import (
     TraitSummary,
 )
 from src.questionnaires.types import Questionnaire
-from src.shared.result_store import read_run_metadata
 
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
@@ -90,12 +88,12 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
 
     Raises:
         JobNotFoundError: no such questionnaire run in this project.
-        ResultsNotReadyError: the run has not succeeded.
+        JobNotSucceededError: the run has not succeeded.
         QuestionnaireVersionChangedError: the run used another version of the questionnaire.
     """
-    job = _get_succeeded_run(session, project_id, job_id)
-    questionnaire, provenance = _load_scoring_key(job)
-    with open_results(jobs_service.get_run_dir(job.id), questionnaire) as results:
+    run = _find_run(session, project_id, job_id)
+    questionnaire, provenance = _load_scoring_key(run)
+    with open_results(run.run_dir, questionnaire) as results:
         by_outcome = results.count_authors_by_outcome()
         traits = results.summarize_traits()
         answers = results.count_answers()
@@ -104,8 +102,8 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         *(status.value for status in AnswerStatus if status is not AnswerStatus.ANSWERED),
     ]
     return RunSummaryOut(
-        job_id=job.id,
-        params=job.params,
+        job_id=run.job.id,
+        params=run.job.params,
         provenance=provenance,
         authors_total=sum(by_outcome.values()),
         authors_by_outcome={
@@ -132,9 +130,9 @@ def list_author_scores(
 
     Raises the same errors as ``summarize_run``.
     """
-    job = _get_succeeded_run(session, project_id, job_id)
-    questionnaire, _ = _load_scoring_key(job)
-    with open_results(jobs_service.get_run_dir(job.id), questionnaire) as results:
+    run = _find_run(session, project_id, job_id)
+    questionnaire, _ = _load_scoring_key(run)
+    with open_results(run.run_dir, questionnaire) as results:
         rows = results.list_authors(page, page_size)
         total = sum(results.count_authors_by_outcome().values())
     authors = [
@@ -150,22 +148,18 @@ def list_author_scores(
     return authors, total
 
 
-def _get_succeeded_run(session: Session, project_id: int, job_id: int) -> Job:
+def _find_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
     job, _ = jobs_service.get_job(session, project_id, job_id)
     if job.type != MODULE.name:
         raise JobNotFoundError()
-    if job.status != JobStatus.SUCCEEDED:
-        raise ResultsNotReadyError()
-    return job
+    return jobs_service.find_finished_run(session, project_id, job_id)
 
 
-def _load_scoring_key(job: Job) -> tuple[Questionnaire, dict[str, JsonValue]]:
+def _load_scoring_key(run: FinishedRun) -> tuple[Questionnaire, dict[str, JsonValue]]:
     """Return the questionnaire the run used and the run's provenance."""
-    metadata = read_run_metadata(jobs_service.get_run_dir(job.id))
-    assert metadata is not None  # A succeeded run wrote it before its first batch.
-    provenance = metadata.config["provenance"]
+    provenance = run.metadata.config["provenance"]
     assert isinstance(provenance, dict)
-    questionnaire = load_questionnaire(job.params["questionnaire_id"])
+    questionnaire = load_questionnaire(run.job.params["questionnaire_id"])
     if questionnaire.version != provenance["questionnaire_version"]:
         raise QuestionnaireVersionChangedError()
     return questionnaire, provenance

@@ -8,7 +8,7 @@ from src.config import LLMModel, settings
 from src.datasets.models import Dataset
 from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.models import Job
-from src.jobs.service import create_job, get_run_dir
+from src.jobs.service import create_job, run_directory
 from src.projects import service as projects_service
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
@@ -55,9 +55,11 @@ def saved_rows(author_id: str, **answers: int | str) -> list[dict[str, object]]:
     return rows
 
 
-def add_run(session: Session, access: ProjectAccess, *authors: list[dict[str, object]]) -> Job:
+def add_run(
+    session: Session, access: ProjectAccess, dataset: Dataset, *authors: list[dict[str, object]]
+) -> Job:
     """A succeeded run with one saved batch per author."""
-    params = PARAMS.model_dump(mode="json")
+    params = run_body(dataset)
     job = create_job(session, access, MODULE.name, params)
     job.status = JobStatus.SUCCEEDED
     session.flush()
@@ -69,7 +71,7 @@ def add_run(session: Session, access: ProjectAccess, *authors: list[dict[str, ob
         processor_id=MODULE.processor_id,
         config={"params": params, "provenance": PROVENANCE},
     )
-    store = ParquetResultStore(get_run_dir(job.id), metadata)
+    store = ParquetResultStore(run_directory(job.id), metadata)
     for index, rows in enumerate(authors):
         table = pa.Table.from_pylist(rows, schema=RESULT_SCHEMA)
         store.save(BatchResult(index=index, table=table))
@@ -77,13 +79,14 @@ def add_run(session: Session, access: ProjectAccess, *authors: list[dict[str, ob
 
 
 @pytest.fixture
-def finished_run(db_session: Session, access: ProjectAccess, data_dir: object) -> Job:
+def finished_run(db_session: Session, access: ProjectAccess, dataset: Dataset) -> Job:
     skipped: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "not_enough_data")
     invalid: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "invalid_response")
     na = "insufficient_evidence"
     return add_run(
         db_session,
         access,
+        dataset,
         # E02 and O02 are reverse items.
         saved_rows("a1", E01=5, E02=2, O01=na, O02=1),
         saved_rows("a3", **skipped),
@@ -193,14 +196,14 @@ def test_only_questionnaire_runs_are_listed(
 
 
 def test_the_summary_scores_traits_and_counts_answers(
-    client: TestClient, project: Project, finished_run: Job
+    client: TestClient, project: Project, dataset: Dataset, finished_run: Job
 ) -> None:
     log_in(client, OWNER_EMAIL)
 
     body = client.get(f"{runs_url(project)}/{finished_run.id}/summary").json()
 
     assert (body["job_id"], body["provenance"]) == (finished_run.id, PROVENANCE)
-    assert body["params"] == PARAMS.model_dump()
+    assert body["params"] == run_body(dataset)
     assert body["authors_total"] == 4
     assert body["authors_by_outcome"] == {
         "scored": 2,
@@ -266,7 +269,7 @@ def test_a_run_that_has_not_succeeded_has_no_results(
 
     response = client.get(f"{runs_url(project)}/{job.id}/{view}")
 
-    assert (response.status_code, response.json()["code"]) == (409, "results_not_ready")
+    assert (response.status_code, response.json()["code"]) == (409, "job_not_succeeded")
 
 
 def test_a_job_of_another_type_is_not_found(

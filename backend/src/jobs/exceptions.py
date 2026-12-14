@@ -48,6 +48,16 @@ class JobNotCancellableError(AppError):
         super().__init__("Only a queued or running job can be cancelled.")
 
 
+class JobNotSucceededError(AppError):
+    """Only a job that succeeded has complete results to read."""
+
+    status_code = 409
+    code = "job_not_succeeded"
+
+    def __init__(self) -> None:
+        super().__init__("Results are available only for a job that has succeeded.")
+
+
 class QueueUnavailableError(AppError):
     """Redis could not be reached, so the job was recorded as failed instead of queued."""
 

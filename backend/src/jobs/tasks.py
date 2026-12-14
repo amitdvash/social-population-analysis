@@ -55,7 +55,7 @@ def run_job(job_id: int, attempt: int) -> None:
                 job_id=job.id,
                 project_id=job.project_id,
                 params=job.params,
-                run_dir=service.get_run_dir(job.id),
+                run_dir=service.run_directory(job.id),
                 report_progress=report_progress,
             )
             try:

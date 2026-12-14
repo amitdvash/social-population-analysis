@@ -279,6 +279,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs/{job_id}/results": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Results */
+    get: operations["download_results_api_projects__project_id__jobs__job_id__results_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/jobs/{job_id}/resume": {
     parameters: {
       query?: never;
@@ -574,6 +591,11 @@ export interface components {
       message: string;
       details?: components["schemas"]["JsonValue"] | null;
     };
+    /**
+     * ExportFormat
+     * @enum {string}
+     */
+    ExportFormat: "csv" | "xlsx";
     /** ForgotPasswordIn */
     ForgotPasswordIn: {
       /** Email */
@@ -1607,6 +1629,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_results_api_projects__project_id__jobs__job_id__results_get: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The run's stored rows, with each author's population */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
         };
       };
       /** @description Error */
