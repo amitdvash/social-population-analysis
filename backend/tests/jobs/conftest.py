@@ -5,16 +5,10 @@ import fakeredis
 import pytest
 from sqlalchemy.orm import Session
 
-from src.accounts.models import User
 from src.clients import redis as redis_client
 from src.config import settings
 from src.jobs import tasks
 from src.jobs.constants import JOB_TYPES, JobQueue, JobTypeConfig
-from src.projects import service as projects_service
-from src.projects.constants import ProjectRole
-from src.projects.models import Project
-from src.projects.types import ProjectAccess
-from tests.auth_helpers import make_user
 from tests.jobs import analysis_example, handlers
 
 TEST_JOB_TYPES = {
@@ -34,7 +28,7 @@ TEST_JOB_TYPES = {
 
 @pytest.fixture
 def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Register the test handlers; the real registry has no entries yet."""
+    """Register the test handlers next to the real ones."""
     for name, config in TEST_JOB_TYPES.items():
         monkeypatch.setitem(JOB_TYPES, name, config)
     monkeypatch.setattr(handlers, "received", [])
@@ -77,18 +71,3 @@ def example_modules(task_sessions: None, monkeypatch: pytest.MonkeyPatch, tmp_pa
         monkeypatch.setitem(JOB_TYPES, module.name, JobTypeConfig(handler, JobQueue.LIGHT, 60))
     # The handler opens its own session, like a real one; keep it on the test's connection.
     monkeypatch.setattr(analysis_example, "SessionLocal", lambda: tasks.SessionLocal())
-
-
-@pytest.fixture
-def owner(db_session: Session) -> User:
-    return make_user(db_session, email="owner@lab.example")
-
-
-@pytest.fixture
-def project(db_session: Session, owner: User) -> Project:
-    return projects_service.create_project(db_session, owner, "Pilot")
-
-
-@pytest.fixture
-def access(project: Project, owner: User) -> ProjectAccess:
-    return ProjectAccess(project_id=project.id, user=owner, role=ProjectRole.OWNER)

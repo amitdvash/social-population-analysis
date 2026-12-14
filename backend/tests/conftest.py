@@ -10,10 +10,15 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from src.accounts import security
+from src.accounts.models import User
 from src.clients.postgres import get_db
 from src.config import settings
 from src.main import create_app
-from tests.auth_helpers import FAST_PASSWORD_HASH
+from src.projects import service as projects_service
+from src.projects.constants import ProjectRole
+from src.projects.models import Project
+from src.projects.types import ProjectAccess
+from tests.auth_helpers import FAST_PASSWORD_HASH, OWNER_EMAIL, make_user
 from tests.db import ALEMBIC_INI, rolled_back_session, superuser_url
 
 
@@ -70,3 +75,18 @@ def app(db_session: Session, fast_password_hashing: None) -> FastAPI:
 def client(app: FastAPI) -> TestClient:
     # HTTPS, so the client sends the session cookie whatever SESSION_COOKIE_SECURE is.
     return TestClient(app, base_url="https://testserver")
+
+
+@pytest.fixture
+def owner(db_session: Session) -> User:
+    return make_user(db_session, email=OWNER_EMAIL)
+
+
+@pytest.fixture
+def project(db_session: Session, owner: User) -> Project:
+    return projects_service.create_project(db_session, owner, "Pilot")
+
+
+@pytest.fixture
+def access(project: Project, owner: User) -> ProjectAccess:
+    return ProjectAccess(project_id=project.id, user=owner, role=ProjectRole.OWNER)

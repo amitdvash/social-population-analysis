@@ -8,6 +8,12 @@ from typing import Literal
 
 import pyarrow as pa
 
+from src.emotions.schemas import EmotionsRunParams
+from src.shared.analysis import AnalysisModule
+
+# The weights file inside each model repository.
+ONNX_FILE = "onnx/model.onnx"
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -70,6 +76,15 @@ RESULT_SCHEMA = pa.schema(
         *(pa.field(f"sentiment_{label}", pa.float32()) for label in SENTIMENT_MODEL.labels),
         *(pa.field(f"emotion_{label}", pa.float32()) for label in EMOTIONS_MODEL.labels),
     ]
+)
+
+MODULE = AnalysisModule(
+    name="emotions",
+    version="1",
+    params_model=EmotionsRunParams,
+    batch_unit="POST",
+    batch_size=256,
+    result_schema=RESULT_SCHEMA,
 )
 
 # thresholds.json and ekman_mapping.json of EMOTIONS_MODEL at its revision, copied as they
