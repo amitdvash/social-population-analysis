@@ -1,6 +1,7 @@
 import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import { useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../../../shared/format";
 import { tokens } from "../../theme";
@@ -12,6 +13,8 @@ const AXIS_WIDTH = 44;
 const MAX_BAR_WIDTH = 40;
 // The surface line between neighbouring bars and between stacked segments.
 const BAR_GAP = "2px";
+// The least space between two labels under the axis, about one space character.
+const LABEL_GAP = 4;
 
 const tickFormat = new Intl.NumberFormat("en-US", {
   notation: "compact",
@@ -36,8 +39,6 @@ export type BarChartProps = {
   min?: number;
   /** Highest value on the axis; by default a round number above the tallest bar. */
   max?: number;
-  /** Write every n-th category under the axis, so a long time axis stays readable. */
-  labelEvery?: number;
   /** A colour per category instead of the series colour, e.g. one bar per population. */
   categoryColors?: string[];
 };
@@ -57,9 +58,28 @@ export function BarChart({
   layout = "grouped",
   min = 0,
   max,
-  labelEvery = 1,
   categoryColors,
 }: BarChartProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // A label goes under every labelStep-th column: as often as labels fit side by side.
+  const [labelStep, setLabelStep] = useState(1);
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const labels = Array.from(list.querySelectorAll("[data-axis-label]"));
+    const observer = new ResizeObserver(() => {
+      const pitch = list.getBoundingClientRect().width / labels.length;
+      const widest = Math.max(
+        ...labels.map((axisLabel) => axisLabel.getBoundingClientRect().width),
+      );
+      // A chart that isn't laid out (display: none) is 0 px wide; it measures again when shown.
+      if (pitch > 0) setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
+    });
+    // The labels too, since they widen when the web font arrives.
+    for (const element of [list, ...labels]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [categories]);
+
   const stacked = layout === "stacked";
   const totals = categories.map((_, index) =>
     stacked
@@ -103,6 +123,7 @@ export function BarChart({
           ))}
         </Box>
         <Box
+          ref={listRef}
           role="list"
           aria-label={label}
           sx={{ flex: 1, minWidth: 0, display: "flex", gap: BAR_GAP }}
@@ -167,15 +188,20 @@ export function BarChart({
                     ))
                   )}
                 </Box>
-                {/* A flex row centres a label wider than its column over the blank
-                    neighbours labelEvery leaves, instead of cutting it off. */}
+                {/* A flex row centres a label wider than its column over its hidden
+                    neighbours, instead of cutting it off. */}
                 <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
                   <Typography
+                    data-axis-label
                     variant="small"
-                    sx={{ color: "text.secondary", whiteSpace: "nowrap" }}
+                    sx={{
+                      color: "text.secondary",
+                      whiteSpace: "nowrap",
+                      // Hidden, not left out: every column keeps its height, every label its width.
+                      visibility: index % labelStep === 0 ? "visible" : "hidden",
+                    }}
                   >
-                    {/* A blank keeps every column the same height, so the axis stays level. */}
-                    {index % labelEvery === 0 ? category : " "}
+                    {category}
                   </Typography>
                 </Box>
               </Box>

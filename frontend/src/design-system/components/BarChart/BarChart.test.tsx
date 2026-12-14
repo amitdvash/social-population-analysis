@@ -1,7 +1,8 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
+import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { theme } from "../../theme";
 import { BarChart, type BarChartProps } from "./BarChart";
 
@@ -12,6 +13,10 @@ function renderChart(props: Omit<BarChartProps, "label">) {
     </ThemeProvider>,
   );
 }
+
+beforeEach(() => {
+  mockElementWidths(() => 0);
+});
 
 const bars = () =>
   within(screen.getByRole("list", { name: "Chart" }))
@@ -99,14 +104,34 @@ test("a stacked bar is as tall as its series together and reads out each one", (
   expect(firstBarHeight()).toBe("50%");
 });
 
-test("labelEvery writes only every n-th category under the axis", () => {
-  renderChart({
-    categories: ["Jan", "Feb", "Mar"],
-    series: [{ label: "Posts", color: "grey", values: [1, 2, 3] }],
-    labelEvery: 2,
-  });
+const months = {
+  categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+  series: [{ label: "Posts", color: "grey", values: [1, 2, 3, 4, 5, 6] }],
+};
 
-  expect(screen.getByText("Jan")).toBeTruthy();
-  expect(screen.queryByText("Feb")).toBeNull();
-  expect(screen.getByText("Mar")).toBeTruthy();
+/** The labels under the axis that can be seen; the others are hidden so they don't collide. */
+const shownLabels = () =>
+  Array.from(document.querySelectorAll("[data-axis-label]"))
+    .filter((axisLabel) => getComputedStyle(axisLabel).visibility !== "hidden")
+    .map((axisLabel) => axisLabel.textContent);
+
+test("labels too wide for their columns go under every few columns, so they don't collide", () => {
+  // 6 columns in 120 px are 20 px apart, and a 50 px label needs 3 of them.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 50 : 120));
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(["Jan", "Apr"]);
+});
+
+test("labels that fit their columns all show", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 15 : 120));
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(months.categories);
+});
+
+test("a chart that isn't laid out shows every label until it is", () => {
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(months.categories);
 });
