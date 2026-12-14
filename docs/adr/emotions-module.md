@@ -62,8 +62,8 @@ What the cards do not cover:
 2. **Runtime: ONNX Runtime on CPU, fp32, with each repository's `onnx/model.onnx`.** Tokenization uses the
    `tokenizers` library with each model's own `tokenizer.json`, so the worker needs neither torch nor transformers.
    Compared with PyTorch fp32 on the same inputs and threads (evidence below):
-   - **Speed:** ONNX was as fast as torch, or up to 12% faster, on short and full-length posts, and as fast on
-     long posts. The runs varied by up to 13% between repeats, so the speed difference is small.
+   - **Speed:** no clear difference. ONNX was 12% faster on short posts and as fast on long ones. On full-length
+     posts it ran at 6.0–7.1 posts/s against torch's 6.3, and that spread is as large as any difference.
    - **Start-up:** import and loading took 7 s instead of 13–22 s.
    - **Memory:** 0.2 GiB less resident after loading. The peak was 0.1–0.3 GiB higher at micro-batch 8, and
      1.1 GiB higher at micro-batch 16 on long posts (decision 6).
@@ -73,11 +73,13 @@ What the cards do not cover:
    gain `onnxruntime`, `tokenizers` and the few packages they need, instead of torch and transformers.
 
    onnxruntime does not read `OMP_NUM_THREADS`, which caps `worker-heavy` at 6 threads in the compose files. So
-   the processor sets `intra_op_num_threads` from a setting (6 on the server) and `inter_op_num_threads=1`, as
-   the script does. Otherwise onnxruntime would use one thread per core of the whole server.
+   the processor sets `intra_op_num_threads` itself, and `inter_op_num_threads=1`, as the script does. Otherwise
+   onnxruntime would use one thread per core of the whole server. #122 adds `omp_num_threads` to
+   `config.settings`, so the 6 that `docker-compose.yml` already gives `worker-heavy` applies here too, with no
+   second value to keep in step. Unset, as in local development, onnxruntime chooses.
 
 3. **Precision: fp32.** The int8 files quantize only the embedding table. They lowered the peak by 1.6 GiB on
-   full-length posts and by 1.1 GiB on long ones, but were no faster (5.7 posts/s against 6.3–7.1 on full-length
+   full-length posts and by 1.1 GiB on long ones, but were no faster (5.7 posts/s against 6.0–7.1 on full-length
    posts). Their scores moved by up to 0.021, and 0.12% of the threshold decisions flipped. They are the fallback
    if the server runs short of memory.
 
@@ -94,9 +96,10 @@ What the cards do not cover:
    two short posts moved a sentiment score by up to 0.87.
 
    A link starts with `http://` or `https://`, or with `www.` at the start of a word, in any letter case. It
-   runs over the characters a URL may hold, letters of any script included, so an emoji ends it. Punctuation at
-   its end is not part of it. A mention is `@` and the letters, digits and underscores after it, unless a Latin
-   letter, a digit or an underscore comes right before the `@`, as in an email address.
+   runs over the characters a URL may hold, letters of any script included, so an emoji ends it. Closing
+   punctuation (`.` `,` `!` `?` `:` `;`, quotes and brackets) at its end is not part of it. A mention is `@` and the
+   Latin letters, digits and underscores after it, the characters of a name on X, unless one of them also comes
+   right before the `@`, as in an email address.
 
    | Case | Input | Output |
    |---|---|---|
@@ -107,6 +110,7 @@ What the cards do not cover:
    | Bare domain: unchanged | `t.co/abc and example.com` | `t.co/abc and example.com` |
    | Mention and punctuation | `thanks @user_a!` | `thanks @user!` |
    | Mention after a Hebrew prefix | `תודה ל@user_b` | `תודה ל@user` |
+   | Hebrew word touching a mention | `@user_aאיזה יופי` | `@userאיזה יופי` |
    | Email address: unchanged | `mail me@example.com` | `mail me@example.com` |
    | Everything else: unchanged | `SO happy!!! 🎉 #grateful` | `SO happy!!! 🎉 #grateful` |
 
@@ -124,7 +128,8 @@ What the cards do not cover:
    placeholders follow the team guide's rule for this model and keep a link or a mention as one neutral token.
    The helpers go in `shared/text.py`, as `backend/AGENTS.md` asks, with a `PREPROCESSING_VERSION` constant
    next to them that goes into the provenance.
-   - **Empty posts:** ingestion rejects empty texts but keeps whitespace-only ones.
+   - **Empty posts:** ingestion rejects empty texts and texts of spaces only, but keeps ones of only tabs or line
+     breaks.
    - **Neutral cases:** a post that was only a link reaches the models as `http`. That, and empty or blank text,
      scored `neutral` (0.94–1.00, *one-off*).
 
@@ -206,7 +211,8 @@ What the cards do not cover:
     - **Presence of an emotion:** what makes an emotion "present" in a post, and what presence means for an
       author and for a population.
 
-    The others are unambiguous as written, and wait for Noa's confirmation (items 3 and 4):
+    The others are unambiguous, and #125 can build them as written. Noa still has to confirm them (items 3 and
+    4), and a change needs no new run:
     - Polarity: `sentiment_positive - sentiment_negative`, from -1 to 1.
     - A score per author is the mean over the author's posts. A score per population is the mean over its
       authors, so each author counts once.
@@ -224,7 +230,7 @@ one cold batch.
 | torch fp32 | short (15 tokens) | 16 | 13.6 | 30.1 | 3.1 |
 | ONNX fp32 | short (15 tokens) | 16 | 6.6 | 33.7 | 3.25 |
 | torch fp32 | full (78 tokens) | 8 | 10.4 | 6.3 | 3.05 |
-| ONNX fp32 | full (78 tokens) | 8 | 6.3–6.5 | 6.3–7.1 | 3.25 |
+| ONNX fp32 | full (78 tokens) | 8 | 6.3–6.5 | 6.0–7.1 | 3.25 |
 | ONNX int8 | full (78 tokens) | 8 | 5.0 | 5.7 | 1.6 |
 | torch fp32 | long (512 / 256) | 8 | 9.6 | 1.0 | 3.1 |
 | ONNX fp32 | long (512 / 256) | 8 | 6.3 | 1.0 | 3.4 |
@@ -233,8 +239,8 @@ one cold batch.
 
 - **Units:** posts/s counts posts through both models. Load time is both models, and import adds 0.2 s for
   ONNX and 4–7 s for torch.
-- **Repeat variation:** the same configuration varied by up to 13% between runs on this laptop (ONNX, full
-  posts: 6.3 to 7.1 posts/s).
+- **Repeat variation:** the same configuration varied by up to 18% between runs on this laptop (ONNX, full
+  posts: 7.1 and 6.3 posts/s in the sweeps, 6.0 in the one-off arena run).
 - **Threads:**
   - 4 threads ran as fast as 6, because the laptop has 4 physical cores. The server has 8.
   - ONNX runs one operator at a time (`inter_op_num_threads=1`). torch keeps its default inter-op threads.
@@ -290,9 +296,9 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 
 ## Rejected alternatives
 
-- **PyTorch and transformers:** the same scores, to 2.4e-6, and the same speed on long posts. On short and
-  full-length posts they were as fast or up to 12% slower. They were twice as slow to start, and a larger image
-  and dependency audit. Their only gain was a peak 0.1–0.3 GiB lower at micro-batch 8.
+- **PyTorch and transformers:** the same scores, to 2.4e-6, and no clear difference in speed. They were twice as
+  slow to start, and mean a larger image and dependency audit. Their only gain was a peak 0.1–0.3 GiB lower at
+  micro-batch 8.
 - **ONNX int8:** saves memory, but was no faster, and changed scores by up to 0.021 and 0.12% of threshold
   decisions. fp32 fits the memory limit, so int8 stays a fallback.
 - **Two modules, one per model:** two runs and two passes over the dataset for one research question. Their
@@ -319,7 +325,7 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 - **#122:**
   - The processor and the constants as above, the thresholds and the Ekman mapping included.
   - Dependencies: `onnxruntime` and `tokenizers`, not torch.
-  - The thread count comes from a setting (decision 2).
+  - The thread count comes from `OMP_NUM_THREADS`, through `config.settings` (decision 2).
   - `preprocess` in `shared/text.py`, tested with the table in decision 5.
   - Loading the models waits for the open decision in "Where the models are", below.
   - A label check when the processor is built, and the 1e-4 tolerance.
@@ -329,13 +335,15 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   - The run parameters, `EmotionsRunParams(AnalysisParams)`: `dataset_id` and nothing else. The models, maximum
     lengths, precision and preprocessing are the module's configuration, recorded in the provenance, and not
     the researcher's choice. Thresholds and groups are applied on read, so they are not run parameters either.
+    FR-7 also asks that a run can be limited to one population. No run supports that yet and no issue covers it.
+    It belongs in the shared `AnalysisParams`, for every module, so it is listed for Amit and not added here.
   - The `JOB_TYPES` entry: `queue=JobQueue.HEAVY`, `timeout_seconds=48 * 3600`.
   - The provenance of decision 9, the library versions included.
-- **Large datasets do not fit in one 48-hour attempt.** At the local 6.3–7.1 posts/s, 48 hours covers 1.1–1.2
-  million full-length posts. 3 million would take 4.9–5.5 days: the job stops twice as `failed` at its timeout,
+- **Large datasets do not fit in one 48-hour attempt.** At the local 6.0–7.1 posts/s, 48 hours covers 1.0–1.2
+  million full-length posts. 3 million would take 4.9–5.8 days: the job stops twice as `failed` at its timeout,
   a project member resumes it each time from its finished batches (`jobs.md`), and no other heavy job runs
   meanwhile, because there is one heavy worker. This is a known limit, not solved here. #128 measures the
-  server's speed and sets the timeout.
+  server's speed and sets the timeout, and #135 studies how heavy jobs share the server.
 - **#124:**
   - The cache holds about 2.5 GB, not the 6.3 GB of all the files:
     - `config.json`, `tokenizer.json` and `onnx/model.onnx` of each model;
@@ -346,7 +354,10 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):
   - `docs/current-state-and-requirements.md`: the technology table, where sentiment is "to be decided" and
-    emotions are "model under evaluation", and the paragraph about deriving sentiment from emotions.
+    emotions are "model under evaluation", the "Emotion classification" paragraph, where the model "will be
+    chosen", and the "Sentiment" paragraph, about deriving it from emotions.
+  - `infra/README.md`, "Outbound access": jobs reach Hugging Face for the emotion model weights. Here only #124's
+    deploy step does.
   - The ADR 0005 example: it stores `ekman_<group>` columns, which decision 7 replaces with derivation on read.
   - `docs/requirements/jobs.md`, "The heavy worker cannot starve the API": it says `OMP_NUM_THREADS=6` caps the
     threads, which onnxruntime ignores (decision 2).

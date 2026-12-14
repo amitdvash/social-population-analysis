@@ -171,9 +171,9 @@ ENDING = {
 URL = re.compile(
     r"(?:https?://|(?<!\w)www\.)\w(?:[\w\-.~:/?#\[\]@!$&'()*+,;=%]*[\w/=&#%+-])?", re.IGNORECASE
 )
-# Only a Latin letter or digit before the @ rules out a mention (an email address): Hebrew
-# attaches its prepositions to the name.
-MENTION = re.compile(r"(?<![A-Za-z0-9_])@\w+")
+# Names on X hold only these characters, so a Hebrew word touching one is kept. Before the @,
+# they rule out a mention (an email address).
+MENTION = re.compile(r"(?<![A-Za-z0-9_])@[A-Za-z0-9_]+")
 
 # The examples in docs/adr/emotions-module.md, decision 5. `check` fails if one is not met.
 PREPROCESSING_EXAMPLES = {
@@ -187,6 +187,7 @@ PREPROCESSING_EXAMPLES = {
     "Awww...so cute": "Awww...so cute",
     "thanks @user_a!": "thanks @user!",
     "תודה ל@user_b": "תודה ל@user",
+    "@user_aאיזה יופי": "@userאיזה יופי",
     "mail me@example.com": "mail me@example.com",
     "SO happy!!! 🎉 #grateful": "SO happy!!! 🎉 #grateful",
 }
