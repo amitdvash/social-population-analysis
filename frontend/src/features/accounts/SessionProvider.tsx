@@ -1,9 +1,8 @@
-import Alert from "@mui/material/Alert";
-import Snackbar from "@mui/material/Snackbar";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, onLoggedOut, onPasswordChangeRequired } from "../../api/client";
+import { useToast } from "../../design-system";
 import * as accountsApi from "./api";
 import { SessionContext, type Session } from "./session";
 
@@ -11,8 +10,8 @@ import { SessionContext, type Session } from "./session";
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [hasLogOutFailed, setHasLogOutFailed] = useState(false);
   const queryClient = useQueryClient();
+  const showToast = useToast();
 
   useEffect(() => {
     let isStale = false;
@@ -69,14 +68,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function logOut() {
-    setHasLogOutFailed(false);
     try {
       await accountsApi.logOut();
     } catch (error) {
       // A 401 means the session had already ended; anything else leaves the cookie valid,
       // so the user is still logged in.
       if (!(error instanceof ApiError && error.status === 401)) {
-        setHasLogOutFailed(true);
+        showToast({
+          tone: "error",
+          message: "Couldn't log out. Check your connection and try again.",
+        });
         return;
       }
     }
@@ -102,12 +103,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return (
     <SessionContext value={{ session, logIn, logOut, changePassword, retry }}>
       {children}
-      {/* Moves to the kit's useToast when #55 task 4 adds it. */}
-      <Snackbar open={hasLogOutFailed}>
-        <Alert severity="error" onClose={() => setHasLogOutFailed(false)}>
-          Couldn't log out. Check your connection and try again.
-        </Alert>
-      </Snackbar>
     </SessionContext>
   );
 }
