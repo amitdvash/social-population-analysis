@@ -74,8 +74,8 @@ What the cards do not cover:
 
    onnxruntime does not read `OMP_NUM_THREADS`, which caps `worker-heavy` at 6 threads in the compose files. So
    the processor sets `intra_op_num_threads` itself, and `inter_op_num_threads=1`, as the script does. Otherwise
-   onnxruntime would use one thread per core of the whole server. #122 adds `omp_num_threads` to
-   `config.settings`, so the 6 that `docker-compose.yml` already gives `worker-heavy` applies here too, with no
+   onnxruntime would use one thread per core of the whole server. `config.settings` reads `OMP_NUM_THREADS` as
+   `omp_num_threads`, so the 6 that `docker-compose.yml` already gives `worker-heavy` applies here too, with no
    second value to keep in step. Unset, as in local development, onnxruntime chooses.
 
 3. **Precision: fp32.** The int8 files quantize only the embedding table. They lowered the peak by 1.6 GiB on
@@ -327,7 +327,7 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   - Dependencies: `onnxruntime` and `tokenizers`, not torch.
   - The thread count comes from `OMP_NUM_THREADS`, through `config.settings` (decision 2).
   - `preprocess` in `shared/text.py`, tested with the table in decision 5.
-  - Loading the models waits for the open decision in "Where the models are", below.
+  - The models are read from `MODELS_DIR`, see "Where the models are", below.
   - A label check when the processor is built, and the 1e-4 tolerance.
   - Unit tests use a fake model, and one opt-in test runs the real models.
 - **#123:**
@@ -371,20 +371,25 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   the nightly backup copies (#72) and every backend service mounts. The API and the light workers do not get it.
 - **Readable by uid 1000,** the user the backend image runs as (`backend/Dockerfile`).
 - **The revision is part of the path,** so files of another commit are never loaded under the pinned name.
-- **The location comes from `config.settings`,** never from `os.environ` (`backend/AGENTS.md`), and is added to
+- **The location comes from `config.settings`,** never from `os.environ` (`backend/AGENTS.md`), and is in
   `.env.example`.
 - **The worker never downloads.** #124's deploy step fills the cache and checks `SHA256SUMS`. If a file is
   missing, `build_processor` fails before the first batch.
 
-**Open technical decision, to close before #122 implements the loading:** the setting's name and the folder
-layout. Ran (#122) decides it together with whoever implements #124. The options:
-- **A plain folder:** `<models dir>/<repository>/<revision>/<file>`, with a setting such as `MODELS_DIR`. The
-  suggested option: the code only opens files, so it has no way to reach the network.
-- **The Hugging Face hub layout,** resolved with `huggingface_hub`, which `tokenizers` already installs. The
-  download command fills it as is, but the library must be forced offline, and it reads its own environment
-  variables (`HF_HOME`, `HF_HUB_OFFLINE`).
+**Decision (Ran, #122): a plain folder.** The setting is `models_dir`, from the environment variable
+`MODELS_DIR`, and defaults to `<repo root>/models` (ignored by git). The layout is
+`<models_dir>/<org>/<name>/<revision>/<file>`, for example
+`models/Horizon-Labs/multilingual-sentiment-base/527798bd…/onnx/model.onnx`, with the files listed under
+"#124" below, each at its own path inside the revision folder. The code only opens files, so it has no way to reach
+the network, and it needs no Hugging Face library or environment variable. #124 fills this layout, for example
+with a download into `--local-dir`, and mounts `MODELS_DIR` read-only into `worker-heavy`.
 
-The rest of #122 (constants, schema, preprocessing, scoring with a fake model) does not depend on it.
+The Hugging Face hub layout, resolved with `huggingface_hub`, was rejected: the library would have to be forced
+offline, and it reads its own environment variables (`HF_HOME`, `HF_HUB_OFFLINE`).
+
+The opt-in test of #122 (`tests/emotions/test_real_models.py`, marker `real_models`, deselected by default) runs
+the real models from `MODELS_DIR`: `MODELS_DIR=<models folder> uv run pytest -m real_models
+tests/emotions/test_real_models.py`.
 
 ### Server measurements
 
