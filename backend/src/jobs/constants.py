@@ -49,5 +49,9 @@ class JobTypeConfig:
     timeout_seconds: int
 
 
-# The first entry comes with the questionnaire run (#16).
-JOB_TYPES: dict[str, JobTypeConfig] = {}
+JOB_TYPES: dict[str, JobTypeConfig] = {
+    # About a million full-length posts fit in 48 hours on CPU (docs/adr/emotions-module.md).
+    "emotions": JobTypeConfig(
+        handler="src.emotions.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=48 * 3600
+    ),
+}

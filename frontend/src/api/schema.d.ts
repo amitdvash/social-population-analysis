@@ -348,6 +348,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/emotions/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Run */
+    post: operations["start_run_api_projects__project_id__emotions_runs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -476,6 +493,14 @@ export interface components {
       user_id: number;
       /** Full Name */
       full_name: string;
+    };
+    /**
+     * EmotionsRunParams
+     * @description The parameters of an emotions run: the dataset, and nothing else (ADR 0006).
+     */
+    EmotionsRunParams: {
+      /** Dataset Id */
+      dataset_id: number;
     };
     /**
      * ErrorResponse
@@ -1586,6 +1611,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  start_run_api_projects__project_id__emotions_runs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmotionsRunParams"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobOut"];
         };
       };
       /** @description Error */
