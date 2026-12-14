@@ -66,9 +66,10 @@ export const onPasswordChangeRequired = passwordChangeRequired.subscribe;
 export async function unwrap<Data>(
   call: Promise<{ data?: Data; error?: unknown; response: Response }>,
 ): Promise<Data> {
-  // fetch rejects, with a TypeError, only when no answer arrives.
+  // fetch rejects with a TypeError only when no answer arrives. Anything else, such as a
+  // SyntaxError from an answer that isn't JSON, means the server did answer.
   const { data, error, response } = await call.catch((cause: unknown) => {
-    throw new NetworkError(cause);
+    throw cause instanceof TypeError ? new NetworkError(cause) : cause;
   });
   if (!response.ok) {
     const apiError = new ApiError(

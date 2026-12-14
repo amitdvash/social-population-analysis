@@ -87,6 +87,14 @@ describe("api client", () => {
     await expect(getProject()).rejects.toBeInstanceOf(NetworkError);
   });
 
+  it("doesn't blame the network for an answer that isn't JSON", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("<html>Index</html>", { status: 200 }));
+
+    const error = await getProject().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SyntaxError);
+  });
+
   it("turns nginx's bare 429 into a message that says to wait", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response("<html>Too Many Requests</html>", { status: 429 }),

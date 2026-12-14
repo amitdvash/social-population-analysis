@@ -46,14 +46,6 @@ const loggedIn: FakeRoutes = {
     status: 404,
     body: { code: "project_not_found", message: "Project not found." },
   },
-  "GET /api/projects/98/jobs": {
-    status: 403,
-    body: { code: "project_access_denied", message: "You do not have access to this project." },
-  },
-  "GET /api/projects/99/jobs": {
-    status: 404,
-    body: { code: "project_not_found", message: "Project not found." },
-  },
 };
 
 function renderAt(path: string) {
