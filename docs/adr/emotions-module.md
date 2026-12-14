@@ -4,7 +4,13 @@ Date: 13/12/2026 · Revisit: when the server measurements (#124, #128) disagree 
 when a model revision changes, or when Noa changes a research decision in "Open research decisions".
 
 Builds on `docs/adr/analysis-module-contract.md` (ADR 0005), whose contract this module follows without
-changes to the engine, the store or the jobs. Measurements: `backend/scripts/benchmark_emotions.py`.
+changes to the engine, the store or the jobs. Measurements: `backend/scripts/benchmark_emotions.py`, except the
+ones marked *one-off*, which "One-off measurements" lists with their conditions.
+
+**Validation status: open.** Every score and measurement here comes from synthetic posts on a local laptop. No
+lab post has been scored. The research validation #120 asks for, scoring 200 lab posts and reading 50 of them
+with Noa, has not been done, so nothing here says how good the scores are on real posts. #120 stays open until
+it is done, and its results are recorded here.
 
 ## Context
 
@@ -64,32 +70,55 @@ What the cards do not cover:
    - **Scores:** they differed from torch by at most 2.4e-6.
 
    The deciding difference is the dependencies. The image and the CI dependency audit (`pip-audit` on `uv.lock`)
-   gain only `onnxruntime` and `tokenizers`, instead of torch and transformers.
+   gain `onnxruntime`, `tokenizers` and the few packages they need, instead of torch and transformers.
 
    onnxruntime does not read `OMP_NUM_THREADS`, which caps `worker-heavy` at 6 threads in the compose files. So
    the processor sets `intra_op_num_threads` from a setting (6 on the server) and `inter_op_num_threads=1`, as
    the script does. Otherwise onnxruntime would use one thread per core of the whole server.
 
-3. **Precision: fp32.** The int8 files quantize only the embedding table. They saved 0.9–1.6 GiB at peak, but
-   were no faster (5.7 posts/s against 7.0 on full-length posts). Their scores moved by up to 0.021, and 0.12% of the
-   threshold decisions flipped. They are the fallback if the server runs short of memory.
+3. **Precision: fp32.** The int8 files quantize only the embedding table. They lowered the peak by 1.6 GiB on
+   full-length posts and by 1.1 GiB on long ones, but were no faster (5.7 posts/s against 6.3–7.1 on full-length
+   posts). Their scores moved by up to 0.021, and 0.12% of the threshold decisions flipped. They are the fallback
+   if the server runs short of memory.
 
 4. **Maximum length: each model's training length, sentiment 512 tokens and emotions 256, cut from the end.**
    These are the values the `tokenizer.json` files already set. A post up to X's 280-character limit fits in
-   both (Hebrew averaged 2.3 characters per token and English 3.2 on our synthetic posts). A longer post loses its
-   end, and with it anything stated only at the end. In a 518-token English post and a 903-token Hebrew post,
-   both negative only in their last sentence, sentiment's top label was `neutral` at every length up to 512.
-   It became `negative` only at 1024 tokens. The read of lab posts with Noa counts how many posts are cut.
+   both (Hebrew averaged 2.3 characters per token and English 3.2 on our synthetic posts, *one-off*). A longer
+   post loses its end, and with it anything stated only at the end. In a 518-token English post and a 903-token
+   Hebrew post, both negative only in their last sentence, sentiment's top label was `neutral` at every length up
+   to 512. It became `negative` only at 1024 tokens. How many real posts are cut is not known yet: the pending
+   read of lab posts will count them, for each model's limit.
 
 5. **Preprocessing: links become `http` and mentions become `@user`. Nothing else changes.** Emoji, hashtags,
    punctuation, letter case and repeated characters stay, because they carry the emotion: removing the emoji from
    two short posts moved a sentiment score by up to 0.87.
 
+   A link starts with `http://` or `https://`, or with `www.` at the start of a word, in any letter case. It
+   runs over the characters a URL may hold, letters of any script included, so an emoji ends it. Punctuation at
+   its end is not part of it. A mention is `@` and the letters, digits and underscores after it, unless a Latin
+   letter, a digit or an underscore comes right before the `@`, as in an email address.
+
+   | Case | Input | Output |
+   |---|---|---|
+   | Emoji touching a link | `so angry https://t.co/abc😡😡` | `so angry http😡😡` |
+   | Punctuation touching a link | `(see https://t.co/abc), wow!` | `(see http), wow!` |
+   | Upper case, and `www.` | `HTTPS://T.CO/ABC and WWW.Example.com` | `http and http` |
+   | Hebrew inside a link | `https://he.wikipedia.org/wiki/שלום` | `http` |
+   | Bare domain: unchanged | `t.co/abc and example.com` | `t.co/abc and example.com` |
+   | Mention and punctuation | `thanks @user_a!` | `thanks @user!` |
+   | Mention after a Hebrew prefix | `תודה ל@user_b` | `תודה ל@user` |
+   | Email address: unchanged | `mail me@example.com` | `mail me@example.com` |
+   | Everything else: unchanged | `SO happy!!! 🎉 #grateful` | `SO happy!!! 🎉 #grateful` |
+
+   Known limits: a word typed right after a link, with no space, is taken as part of it, and a link that ends in
+   `)` leaves the `)` behind. The script's `preprocess` implements these rules, and `check` fails if an example is
+   not met. #122 implements them in `shared/text.py`, with the table as its test cases.
+
    With mean pooling every token weighs the same, so a link that splits into many tokens dilutes a short post.
-   - **Replacing** links and mentions moved emotion scores by up to 0.09 in `check`, and by 0.10 in a separate
+   - **Replacing** links and mentions moved emotion scores by up to 0.09 in `check`, and by 0.10 in a *one-off*
      probe. In that probe, `annoyance` went from 0.05 to 0.15 in "@x you are a disgrace <link>", crossing its
      0.14 threshold.
-   - **Deleting** them moved scores by up to 0.32, and loses the fact that they were there.
+   - **Deleting** them moved scores by up to 0.32 (*one-off*), and loses the fact that they were there.
 
    This shows the scores are sensitive to links. It does not show which form is more accurate. The
    placeholders follow the team guide's rule for this model and keep a link or a mention as one neutral token.
@@ -97,7 +126,7 @@ What the cards do not cover:
    next to them that goes into the provenance.
    - **Empty posts:** ingestion rejects empty texts but keeps whitespace-only ones.
    - **Neutral cases:** a post that was only a link reaches the models as `http`. That, and empty or blank text,
-     scored `neutral` (0.97–1.00).
+     scored `neutral` (0.94–1.00, *one-off*).
 
 6. **Inference inside a batch, which the engine does not see:**
    - Each model tokenizes the batch once.
@@ -108,8 +137,8 @@ What the cards do not cover:
    as fast as 16 or 32, or faster. Short posts were measured at 1, 16 and 32, not at 8. onnxruntime's memory
    arena keeps the largest buffers it has needed, so its peak grows with micro-batch size times length: on
    long posts, 3.4 GiB at 8 and 4.2 GiB at 16. The arena stays on: without it the peak stayed at 3.3 GiB, but
-   full-length posts ran about 30% slower at micro-batch 8. The micro-batch size is internal to the processor.
-   `MODULE.batch_size`, the pipeline batch and the unit of progress, resume and cancellation, is a separate
+   full-length posts ran about 30% slower at micro-batch 8 (*one-off*). The micro-batch size is internal to the
+   processor. `MODULE.batch_size`, the pipeline batch and the unit of progress, resume and cancellation, is a separate
    number: **256 posts**, so that a batch of posts that are all cut at the maximum length still finishes in
    under half the 10-minute limit of ADR 0005 decision 3.
    - Measured worst case: 258 s for 256 such posts.
@@ -135,8 +164,10 @@ What the cards do not cover:
    ones, first or last, sorted or not, ONNX against torch, and our code against the transformers `pipeline`.
    - **ONNX batch composition:** moved a score by at most 3.6e-7.
    - **Any comparison:** the largest difference was 4.3e-6 (the `pipeline` against ONNX).
-   The tolerance is 23 times the largest difference, and still 100 times below 0.01, the finest step a researcher reads (the
-   thresholds in `thresholds.json` are on a 0.02 grid). Repeated runs on the same batches gave identical scores.
+
+   The tolerance is 23 times the largest difference, and still 100 times below 0.01, the finest step a
+   researcher reads (the thresholds in `thresholds.json` are on a 0.02 grid). Repeated runs on the same batches
+   gave identical scores.
 
 9. **Provenance** (`RunMetadata.config["provenance"]`, ADR 0005 decision 5):
 
@@ -144,25 +175,39 @@ What the cards do not cover:
    {"models": {"Horizon-Labs/multilingual-sentiment-base": "527798bd…",
                "Horizon-Labs/multilingual-emotions-base": "e45e74a5…"},
     "runtime": "onnxruntime-cpu", "weights": "onnx/model.onnx", "precision": "fp32",
+    "libraries": {"onnxruntime": "1.32.0", "tokenizers": "0.23.3"},
     "max_length": {"sentiment": 512, "emotions": 256}, "preprocessing": "1"}
    ```
 
    The revision fixes every file of a model, its tokenizer included, so no separate tokenizer fingerprint is
-   needed. Library versions are left out, because `uv.lock` pins them. This assumes that an upgrade of
-   `onnxruntime` or `tokenizers` moves scores less than the tolerance. Only a change of runtime was measured
-   (ONNX against torch, 2.4e-6), not an upgrade. So #122's opt-in test checks a few fixed expected scores at
-   1e-4, and fails an upgrade that breaks the assumption. A resume refuses a run whose values differ
-   (`run_config_changed`). A code change that alters the output without changing them needs a new `version`,
-   or a new `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
+   needed. `libraries` holds the installed versions, read when the job starts (`importlib.metadata.version`), so
+   they always match what runs.
+
+   A resume refuses a run whose values differ (`run_config_changed`). So no run mixes two
+   versions: after a deploy that upgrades `onnxruntime` or `tokenizers`, an unfinished run cannot be resumed and
+   has to start again. Upgrade them when no emotions run is unfinished. How much an upgrade moves the scores was not measured, only a change
+   of runtime (ONNX against torch, 2.4e-6). #122's opt-in test compares a few fixed expected scores at 1e-4, to
+   run by hand before merging such an upgrade.
+
+   A code change that alters the output without changing these values needs a new `version`, or a new
+   `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
    #124 puts them in the worker's model cache, not on every load (hashing 2.5 GB takes seconds).
 
 10. **What #125 derives when results are read.** #125 runs in the API, which has no model cache (#124), so
     #122 copies `thresholds.json` and `ekman_mapping.json` into `emotions/constants.py`, with the revision they
-    come from. These are the defaults until Noa decides otherwise (see "Open research decisions"):
-    - Ekman groups: the highest score among each group's labels, the emotions card's rule and the GoEmotions paper's
-      mapping (`ekman_mapping.json`). `neutral` is in no group.
+    come from. They are the model's own data. How they are used is a research decision, and **none of the rules
+    below is final**: they are proposals for Noa.
+
+    Two of them have more than one reasonable reading, with different results. #125 does not implement them
+    until Noa decides (items 1 and 2 in "Open research decisions"):
+    - **Ekman groups:** which labels belong to which group is known (`ekman_mapping.json`, as in the GoEmotions
+      paper, with `neutral` in no group). The card takes the highest label score in the group, for one text. For
+      an author, the order of that maximum and the mean is open.
+    - **Presence of an emotion:** what makes an emotion "present" in a post, and what presence means for an
+      author and for a population.
+
+    The others are unambiguous as written, and wait for Noa's confirmation (items 3 and 4):
     - Polarity: `sentiment_positive - sentiment_negative`, from -1 to 1.
-    - An emotion is present when its score reaches its threshold in `thresholds.json`.
     - A score per author is the mean over the author's posts. A score per population is the mean over its
       authors, so each author counts once.
     - Authors without a population form their own group.
@@ -192,8 +237,8 @@ one cold batch.
   posts: 6.3 to 7.1 posts/s).
 - **Threads:**
   - 4 threads ran as fast as 6, because the laptop has 4 physical cores. The server has 8.
-  - ONNX runs one operator at a time (`inter_op_num_threads=1`). torch keeps its default inter-op threads:
-    pinned to 1, it fell to 4.6 posts/s on full-length posts, so the table shows torch at its best.
+  - ONNX runs one operator at a time (`inter_op_num_threads=1`). torch keeps its default inter-op threads.
+    The effect of that setting on torch was not measured.
 - **One model at a time,** on long posts: sentiment ran at 1.4 posts/s and emotions at 3.1 posts/s. Its 512
   tokens make sentiment two thirds of the cost of a long post.
 - **Pipeline batch of 256 posts, ONNX fp32, micro-batch 8:**
@@ -230,6 +275,19 @@ DuckDB runs in the same worker and is capped at 2 GB (`DUCKDB_MEMORY_LIMIT`).
   0.6 GiB for what the cap does not count.
 - **Platform:** a Windows working set is not a Linux cgroup's count, so #124 measures it again on the server.
 
+### One-off measurements
+
+These were run once, outside the script's commands, so the script does not reproduce them. Same laptop, versions
+and pinned models as above, synthetic posts only. Read them as indications, not as results to compare against.
+
+| Measurement | Conditions | Result |
+|---|---|---|
+| Characters per token (decision 4) | the script's 30 short posts (16 with Hebrew, 14 without), their tokenizer, start and end tokens counted | 2.3 with Hebrew, 3.2 without |
+| Links and mentions replaced or deleted (decision 5) | 5 posts with links or mentions, ONNX fp32, 6 threads, each scored as is, replaced and deleted | largest change 0.10 replaced, 0.32 deleted |
+| A link only, empty and blank text (decision 5) | `http`, an empty string and one space, ONNX fp32, 6 threads | top label `neutral` in both models, 0.94–1.00 |
+| Memory arena off (decision 6) | ONNX fp32, 6 threads, micro-batch 8, 128 full-length posts, median of 2 warm batches, one process per setting | 4.1 posts/s off, 6.0 on; peak 3.3 GiB in both |
+| Memory arena off, long posts (decision 6) | the same, 64 long posts, micro-batches 8 and 16 | 1.05 posts/s and a 3.3 GiB peak in both |
+
 ## Rejected alternatives
 
 - **PyTorch and transformers:** the same scores, to 2.4e-6, and the same speed on long posts. On short and
@@ -262,22 +320,28 @@ DuckDB runs in the same worker and is capped at 2 GB (`DUCKDB_MEMORY_LIMIT`).
   - The processor and the constants as above, the thresholds and the Ekman mapping included.
   - Dependencies: `onnxruntime` and `tokenizers`, not torch.
   - The thread count comes from a setting (decision 2).
-  - `preprocess` in `shared/text.py`.
+  - `preprocess` in `shared/text.py`, tested with the table in decision 5.
+  - Loading the models waits for the open decision in "Where the models are", below.
   - A label check when the processor is built, and the 1e-4 tolerance.
   - Unit tests use a fake model, and one opt-in test runs the real models.
-- **#123:** the `JOB_TYPES` entry: `queue=HEAVY`, `MODULE.batch_size=256`, `timeout_seconds=48 * 3600`.
-  - At the local 6–7 posts/s, 48 hours covers about a million full-length posts.
-  - A larger run times out as `failed`, and a resume continues from its finished batches (`jobs.md`).
+- **#123:**
+  - The declaration, `MODULE` in `emotions/constants.py`: `batch_unit="POST"`, `batch_size=256`.
+  - The run parameters, `EmotionsRunParams(AnalysisParams)`: `dataset_id` and nothing else. The models, maximum
+    lengths, precision and preprocessing are the module's configuration, recorded in the provenance, and not
+    the researcher's choice. Thresholds and groups are applied on read, so they are not run parameters either.
+  - The `JOB_TYPES` entry: `queue=JobQueue.HEAVY`, `timeout_seconds=48 * 3600`.
+  - The provenance of decision 9, the library versions included.
+- **Large datasets do not fit in one 48-hour attempt.** At the local 6.3–7.1 posts/s, 48 hours covers 1.1–1.2
+  million full-length posts. 3 million would take 4.9–5.5 days: the job stops twice as `failed` at its timeout,
+  a project member resumes it each time from its finished batches (`jobs.md`), and no other heavy job runs
+  meanwhile, because there is one heavy worker. This is a known limit, not solved here. #128 measures the
+  server's speed and sets the timeout.
 - **#124:**
   - The cache holds about 2.5 GB, not the 6.3 GB of all the files:
     - `config.json`, `tokenizer.json` and `onnx/model.onnx` of each model;
     - `SHA256SUMS`, to check the files against when the cache is filled.
-  - #122 and #124 agree on how the processor finds the cache. One way is the HF hub layout under `HF_HOME`,
-    with `HF_HUB_OFFLINE=1`, added to `.env.example`.
-  - The backend runs as uid 1000 with a read-only venv (`backend/Dockerfile`), so the cache needs a mount that
-    user can read.
-  - The server smoke test repeats `measure` from the script on the server.
-- **#125:** the derivations of decision 10, and the open decisions below.
+  - The server smoke test measures the real `worker-heavy`, see "Server measurements", below.
+- **#125:** the derivations of decision 10. The Ekman and presence aggregations wait for Noa.
 - **#128:** sets the batch size and timeout from the server's own numbers. Ollama shares the CPU, so the server
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):
@@ -289,21 +353,67 @@ DuckDB runs in the same worker and is capped at 2 GB (`DUCKDB_MEMORY_LIMIT`).
   - `docs/team-guide.md` needs no change: its preprocessing rule matches decision 5. Its open question about
     which emotions to measure is "Open research decisions" item 5.
 
+### Where the models are: the contract between #122 and #124
+
+#122 writes the code that loads the models, and #124 puts them on the server. What both must keep:
+- **One place, read-only.** `worker-heavy` gets the files through its own mount. It is outside `./data`, which
+  the nightly backup copies (#72) and every backend service mounts. The API and the light workers do not get it.
+- **Readable by uid 1000,** the user the backend image runs as (`backend/Dockerfile`).
+- **The revision is part of the path,** so files of another commit are never loaded under the pinned name.
+- **The location comes from `config.settings`,** never from `os.environ` (`backend/AGENTS.md`), and is added to
+  `.env.example`.
+- **The worker never downloads.** #124's deploy step fills the cache and checks `SHA256SUMS`. If a file is
+  missing, `build_processor` fails before the first batch.
+
+**Open technical decision, to close before #122 implements the loading:** the setting's name and the folder
+layout. Ran (#122) decides it together with whoever implements #124. The options:
+- **A plain folder:** `<models dir>/<repository>/<revision>/<file>`, with a setting such as `MODELS_DIR`. The
+  suggested option: the code only opens files, so it has no way to reach the network.
+- **The Hugging Face hub layout,** resolved with `huggingface_hub`, which `tokenizers` already installs. The
+  download command fills it as is, but the library must be forced offline, and it reads its own environment
+  variables (`HF_HOME`, `HF_HUB_OFFLINE`).
+
+The rest of #122 (constants, schema, preprocessing, scoring with a fake model) does not depend on it.
+
+### Server measurements
+
+The server numbers come from the real worker, in #124's smoke test and #128's full run: an emotions job started
+through the API and run by `worker-heavy`, with its image, its memory limit and the other services running.
+Recorded here: model loading time, the first batch, posts/s and the container's peak memory.
+
+The script does not run on the server. Its environment installs torch and transformers, which do not enter the
+production image, and the image does not contain `backend/scripts/`.
+
 ## Open research decisions (Noa)
 
-These do not block #122–#124, which store only probabilities. They shape #125 and the screen (#127):
+These do not block #122–#124, which store only probabilities. Items 1 and 2 must be closed before #125
+implements the aggregation that depends on them. The rest shape #125 and the screen (#127):
 
-1. **Presence of an emotion:** per-label thresholds from `thresholds.json` (tuned on English Reddit), a single
-   0.5, or only mean scores with no presence counts.
-2. **Ekman view:** the highest score in the group (the card's rule), or another rule. Also, whether `neutral` is
-   shown next to the six groups.
+1. **Presence of an emotion.**
+   - *In a post:* its score reaches the label's threshold in `thresholds.json` (tuned on English Reddit), or a
+     single 0.5, or no presence at all, only mean scores.
+   - *For an author:* the share of the author's posts where it is present, or a yes/no (in at least one post, or
+     when the mean score reaches the threshold).
+   - *For a population:* the mean of its authors' shares, or the share of its authors with a "yes".
+   - *For an Ekman group,* which has no threshold of its own: present when any of its labels is, or not defined.
+   - Our proposal: the label's threshold, then shares at both levels, and a group is present when any of its
+     labels is.
+2. **Ekman score of an author and a population.**
+   - *The order:* the highest label in each post and then the mean over posts, or each label's mean over posts
+     and then the highest. For two posts with anger and annoyance (both in the anger group) at 0.9 / 0.1 and
+     0.1 / 0.9, the first gives 0.9 and the second 0.5. The first measures how strongly the posts express any
+     emotion of the group, the second how strong its leading emotion is.
+   - *The rule itself:* the highest score in the group (the card's rule), or another one. Also, whether
+     `neutral` is shown next to the six groups.
+   - Our proposal: the highest label in each post, then the mean over the author's posts, then the mean over
+     authors. The card defines its rule for one text.
 3. **Polarity:** whether `positive − negative` is a useful single number, or whether the three sentiment shares
    are shown as they are.
 4. **Author weighting:** confirm that each author counts once in a population mean, rather than each post. Also,
    whether authors with very few posts are left out, and from how many posts an author counts.
 5. **Default emotions on the screen:** the open question in `docs/team-guide.md`.
-6. **Quality:** whether the manual read of lab posts in this issue is good enough for population-level research,
-   in Hebrew and in English.
+6. **Quality:** whether the scores are good enough for population-level research, in Hebrew and in English.
+   This needs the manual read of lab posts, which has not been done yet ("Validation status").
 
 ## Out of scope
 

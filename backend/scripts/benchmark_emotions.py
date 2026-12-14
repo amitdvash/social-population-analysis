@@ -166,13 +166,41 @@ ENDING = {
 }
 
 
-URL = re.compile(r"https?://\S+|www\.\S+")
-MENTION = re.compile(r"(?<!\w)@\w+")
+# A link runs over the characters a URL may hold, so an emoji ends it, and it ends in a letter,
+# a digit or one of /=&#%+-, so punctuation that closes the sentence is not part of it.
+URL = re.compile(
+    r"(?:https?://|(?<!\w)www\.)\w(?:[\w\-.~:/?#\[\]@!$&'()*+,;=%]*[\w/=&#%+-])?", re.IGNORECASE
+)
+# Only a Latin letter or digit before the @ rules out a mention (an email address): Hebrew
+# attaches its prepositions to the name.
+MENTION = re.compile(r"(?<![A-Za-z0-9_])@\w+")
+
+# The examples in docs/adr/emotions-module.md, decision 5. `check` fails if one is not met.
+PREPROCESSING_EXAMPLES = {
+    "so angry https://t.co/abc😡😡": "so angry http😡😡",
+    "(see https://t.co/abc), wow!": "(see http), wow!",
+    "really? https://t.co/abc?!": "really? http?!",
+    "HTTPS://T.CO/ABC and WWW.Example.com": "http and http",
+    "https://example.com/a?q=1&b=2#top": "http",
+    "https://he.wikipedia.org/wiki/שלום": "http",
+    "t.co/abc and example.com": "t.co/abc and example.com",
+    "Awww...so cute": "Awww...so cute",
+    "thanks @user_a!": "thanks @user!",
+    "תודה ל@user_b": "תודה ל@user",
+    "mail me@example.com": "mail me@example.com",
+    "SO happy!!! 🎉 #grateful": "SO happy!!! 🎉 #grateful",
+}
 
 
 def preprocess(text: str) -> str:
     """Links and mentions become one placeholder each; emoji, hashtags and the rest stay."""
     return MENTION.sub("@user", URL.sub("http", text))
+
+
+def check_preprocessing() -> None:
+    for text, expected in PREPROCESSING_EXAMPLES.items():
+        if preprocess(text) != expected:
+            raise SystemExit(f"preprocess({text!r}) gave {preprocess(text)!r}, not {expected!r}")
 
 
 def long_post(language: str, repeats: int) -> str:
@@ -250,8 +278,6 @@ class Scorer:
             import torch
             from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-            # Inter-op threads stay at torch's default: pinned to 1 as for onnxruntime, torch was
-            # slower (docs/adr/emotions-module.md), and the comparison should show it at its best.
             torch.set_num_threads(threads)
             self.tokenizer = AutoTokenizer.from_pretrained(path)
             self.model = AutoModelForSequenceClassification.from_pretrained(
@@ -464,6 +490,7 @@ def max_diff(a: np.ndarray, b: np.ndarray) -> float:
 
 def check(args: argparse.Namespace) -> None:
     """Correctness, batch independence, runtime differences, truncation and preprocessing."""
+    check_preprocessing()
     print(environment(), "\n")
     texts = POSTS
     for name, spec in MODELS.items():
@@ -547,10 +574,7 @@ def check(args: argparse.Namespace) -> None:
             "Thank you @user_a for the amazing talk today https://t.co/abc123 #grateful",
             "תודה רבה @user_b על ההרצאה המעולה https://example.com/talk #תודה",
         ]
-        replaced = [
-            "Thank you @user for the amazing talk today http #grateful",
-            "תודה רבה @user על ההרצאה המעולה http #תודה",
-        ]
+        replaced = [preprocess(text) for text in raw]
         print(
             f"- links and mentions replaced by placeholders: max |dp| "
             f"{max_diff(base.score(raw, 2), base.score(replaced, 2)):.2e}"
@@ -598,17 +622,20 @@ def review(args: argparse.Namespace) -> None:
 
     with open(args.input, encoding="utf-8-sig", newline="") as file:
         rows = list(csv.DictReader(file))
+    if not rows:
+        raise SystemExit(f"{args.input} has no rows to score")
     texts = [preprocess(row["text"]) for row in rows]
     sentiment = Scorer(SENTIMENT, args.runtime, args.threads, SENTIMENT.max_length)
     emotions = Scorer(EMOTIONS, args.runtime, args.threads, EMOTIONS.max_length)
     sentiment_scores = sentiment.score(texts, 8)
     emotion_scores = emotions.score(texts, 8)
     # One token past the limit is enough to tell a cut post from one that fits exactly.
-    lengths = [len(ids) for ids in emotions.tokenize(texts, EMOTIONS.max_length + 1)]
+    for name, scorer in (("sentiment", sentiment), ("emotions", emotions)):
+        limit = scorer.spec.max_length
+        for row, ids in zip(rows, scorer.tokenize(texts, limit + 1), strict=True):
+            row[f"truncated_for_{name}"] = str(len(ids) > limit)
     thresholds = json.loads((model_dir(EMOTIONS) / "thresholds.json").read_text())
-    for row, scores, emotion, length in zip(
-        rows, sentiment_scores, emotion_scores, lengths, strict=True
-    ):
+    for row, scores, emotion in zip(rows, sentiment_scores, emotion_scores, strict=True):
         row.update(
             {
                 f"sentiment_{label}": f"{p:.3f}"
@@ -620,7 +647,6 @@ def review(args: argparse.Namespace) -> None:
             f"{label} {p:.2f}" for label, p in ranked if p >= thresholds[label]
         )
         row["top_3_emotions"] = "; ".join(f"{label} {p:.2f}" for label, p in ranked[:3])
-        row["truncated_for_emotions"] = str(length > EMOTIONS.max_length)
         row.update(reviewer_sentiment="", reviewer_emotions="", reviewer_note="")
     with open(args.output, "w", encoding="utf-8-sig", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=list(rows[0]))
