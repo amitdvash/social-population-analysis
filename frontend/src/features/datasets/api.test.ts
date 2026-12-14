@@ -68,7 +68,8 @@ class FakeRequest {
   upload: {
     onprogress:
       ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null;
-  } = { onprogress: null };
+    onload: (() => void) | null;
+  } = { onprogress: null, onload: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
@@ -109,15 +110,17 @@ test("uploadDataset sends the name, both files and the mapping as one form, with
   expect(request.body?.get("mapping")).toBe(JSON.stringify(mapping));
 });
 
-test("uploadDataset reports the bytes sent so far", () => {
+test("uploadDataset reports the share sent so far, and 1 once everything is sent", () => {
   const onProgress = vi.fn();
   void uploadDataset(3, upload, onProgress);
 
   FakeRequest.last.upload.onprogress?.({ lengthComputable: true, loaded: 450, total: 1000 });
   // Without a known size there is no percent to show.
   FakeRequest.last.upload.onprogress?.({ lengthComputable: false, loaded: 600, total: 0 });
+  // Sent in full: known even when the size never was.
+  FakeRequest.last.upload.onload?.();
 
-  expect(onProgress.mock.calls).toEqual([[450, 1000]]);
+  expect(onProgress.mock.calls).toEqual([[0.45], [1]]);
 });
 
 test("an error answer becomes an ApiError with the API's code and message", async () => {

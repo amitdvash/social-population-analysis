@@ -1,12 +1,18 @@
 import Button from "@mui/material/Button";
-import { act, screen } from "@testing-library/react";
+import { ThemeProvider } from "@mui/material/styles";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../api/client";
+import { ToastProvider } from "../../design-system";
+import { theme } from "../../design-system/theme";
 import { renderWithProviders } from "../../test/renderWithProviders";
+import { TestQueryProvider } from "../../test/TestQueryProvider";
 import { uploadDataset, type DatasetOut, type DatasetUpload } from "./api";
 import { UploadStatus } from "./components/UploadStatus";
+import { DatasetUploadsProvider } from "./DatasetUploadsProvider";
 import { useStartUpload, type StartedUpload } from "./uploads";
 
 vi.mock("./api");
@@ -35,7 +41,7 @@ const dataset = {
 } as DatasetOut;
 
 let answer: { resolve: (dataset: DatasetOut) => void; reject: (error: unknown) => void };
-let reportProgress: (sentBytes: number, totalBytes: number) => void;
+let reportProgress: (sentFraction: number) => void;
 let started: StartedUpload;
 
 function StartButton() {
@@ -44,14 +50,13 @@ function StartButton() {
 }
 
 async function startUpload() {
-  const rendered = renderWithProviders(
+  renderWithProviders(
     <>
       <UploadStatus />
       <StartButton />
     </>,
   );
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
-  return rendered;
 }
 
 beforeEach(() => {
@@ -66,12 +71,12 @@ test("the top bar shows how much is sent, then that the server is converting, th
   const chip = () => screen.getByRole("status", { name: /pandora_v1/ });
   expect(chip().textContent).toBe("Uploading pandora_v1 · 0%");
 
-  act(() => reportProgress(450, 1000));
+  act(() => reportProgress(0.45));
   expect(chip().textContent).toBe("Uploading pandora_v1 · 45%");
   // Announced by phase only, so a screen reader doesn't read out every percent.
   expect(chip().getAttribute("aria-label")).toBe("Uploading pandora_v1");
 
-  act(() => reportProgress(1000, 1000));
+  act(() => reportProgress(1));
   expect(chip().textContent).toBe("Converting pandora_v1…");
   expect(chip().getAttribute("aria-label")).toBe("Converting pandora_v1");
 
@@ -115,25 +120,47 @@ test("after the page left, a failed upload says why in a toast that stays", asyn
   );
 });
 
-test("closing the tab during an upload asks first, and not once it's done", async () => {
+test("closing the tab while files are sent asks first, and not once the server has them", async () => {
   await startUpload();
   const closing = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(closing);
   expect(closing.defaultPrevented).toBe(true);
 
-  await act(async () => answer.resolve(dataset));
+  // Converting: the server saves the dataset even if the tab closes.
+  act(() => reportProgress(1));
 
   const closingLater = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(closingLater);
   expect(closingLater.defaultPrevented).toBe(false);
 });
 
-test("after Log out unmounts the uploads, one still in flight says nothing to the next user", async () => {
-  const { rerender } = await startUpload();
+test("after Log out removes the uploads, one still in flight says nothing to the next user", async () => {
+  // Log out swaps the logged-in routes, the uploads with them, for the login page; the
+  // toasts stay, as they do in the app.
+  function App() {
+    const [isLoggedIn, setIsLoggedIn] = useState(true);
+    return (
+      <ToastProvider>
+        <Button onClick={() => setIsLoggedIn(false)}>Log out</Button>
+        {isLoggedIn && (
+          <DatasetUploadsProvider>
+            <StartButton />
+          </DatasetUploadsProvider>
+        )}
+      </ToastProvider>
+    );
+  }
+  render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <App />
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
   started.detach();
 
-  // Log out replaces the logged-in routes, and the provider with them.
-  rerender(<p>Log in</p>);
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   await act(async () => answer.resolve(dataset));
 
   expect(screen.queryByText(/uploaded\./)).toBeNull();

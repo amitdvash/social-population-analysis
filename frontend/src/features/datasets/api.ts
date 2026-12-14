@@ -42,12 +42,12 @@ export type DatasetUpload = {
 /**
  * Uploads both files and converts them; the answer carries the ingestion report. A taken
  * name is a 409, a file over 5 GB a 413, and a bad mapping or unreadable CSV a 422.
- * `onProgress` gets the bytes sent so far; once they are all sent, the server converts.
+ * `onProgress` gets the share of the files sent so far, 0 to 1; at 1 the server converts.
  */
 export function uploadDataset(
   projectId: number,
   upload: DatasetUpload,
-  onProgress?: (sentBytes: number, totalBytes: number) => void,
+  onProgress?: (sentFraction: number) => void,
 ): Promise<DatasetOut> {
   const form = new FormData();
   form.append("name", upload.name);
@@ -63,8 +63,10 @@ export function uploadDataset(
       request.open("POST", API_BASE_URL + UPLOAD_PATH.replace("{project_id}", String(projectId)));
       request.withCredentials = true;
       request.upload.onprogress = (event) => {
-        if (event.lengthComputable) onProgress?.(event.loaded, event.total);
+        if (event.lengthComputable) onProgress?.(event.loaded / event.total);
       };
+      // Fires once every byte is sent, even when the browser can't tell the size.
+      request.upload.onload = () => onProgress?.(1);
       request.onload = () => {
         try {
           const response = new Response(request.responseText, { status: request.status });

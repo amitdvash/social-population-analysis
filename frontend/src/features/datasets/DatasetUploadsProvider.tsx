@@ -9,7 +9,7 @@ import { StartUploadContext, UploadProgressContext, type UploadProgress } from "
 
 /**
  * Runs dataset uploads above the routes, so opening another page doesn't cancel one. While
- * one runs, closing the tab asks first: the upload can't continue without the page.
+ * files are being sent, closing the tab asks first: sending can't continue without the page.
  */
 export function DatasetUploadsProvider({ children }: { children: React.ReactNode }) {
   const [uploads, setUploads] = useState<UploadProgress[]>([]);
@@ -19,7 +19,9 @@ export function DatasetUploadsProvider({ children }: { children: React.ReactNode
   const isMounted = useRef(true);
   const queryClient = useQueryClient();
   const showToast = useToast();
-  const isUploading = uploads.length > 0;
+  // Only while files are still being sent: once they're all on the server, it finishes
+  // converting and saves the dataset even if the tab closes.
+  const isSending = uploads.some((upload) => !upload.isConverting);
 
   useEffect(() => {
     isMounted.current = true;
@@ -29,7 +31,7 @@ export function DatasetUploadsProvider({ children }: { children: React.ReactNode
   }, []);
 
   useEffect(() => {
-    if (!isUploading) return;
+    if (!isSending) return;
     const askFirst = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       // Older Chromium asks only when returnValue is set.
@@ -37,7 +39,7 @@ export function DatasetUploadsProvider({ children }: { children: React.ReactNode
     };
     window.addEventListener("beforeunload", askFirst);
     return () => window.removeEventListener("beforeunload", askFirst);
-  }, [isUploading]);
+  }, [isSending]);
 
   const start = useCallback(
     (projectId: number, upload: DatasetUpload) => {
@@ -49,8 +51,8 @@ export function DatasetUploadsProvider({ children }: { children: React.ReactNode
         { id, name: upload.name, percent: 0, isConverting: false },
       ]);
 
-      const result = uploadDataset(projectId, upload, (sentBytes, totalBytes) => {
-        const percent = Math.floor((sentBytes / totalBytes) * 100);
+      const result = uploadDataset(projectId, upload, (sentFraction) => {
+        const percent = Math.floor(sentFraction * 100);
         // Progress events come every few milliseconds; the top bar shows whole percents.
         if (percent === shownPercent || !isMounted.current) return;
         shownPercent = percent;

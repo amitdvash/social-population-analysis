@@ -199,9 +199,12 @@ race. The loser gets `409` and its files are deleted.
 - If the user stays on the page, the wizard shows the ingestion report as before. If
   they left, a toast says when it finished ("Dataset <name> uploaded. N posts kept.") or
   why it failed; a failure toast stays until closed.
-- Closing or reloading the tab while an upload runs asks first. An upload can't survive
-  the page: leaving anyway cancels it, nothing is saved, and the user uploads it again.
-  Resumable uploads are out of scope; most datasets upload in minutes.
+- Closing or reloading the tab while the files are being sent asks first. Sending can't
+  survive the page: leaving anyway cancels it, nothing is saved, and the user uploads it
+  again. Resumable uploads are out of scope; most datasets upload in minutes.
+- Once every byte is sent ("Converting"), the tab can close without asking: the server
+  receives the whole request before the endpoint runs, then finishes steps 2 to 4 even if
+  the browser has gone, and the dataset appears in the list.
 
 ## Non-functional requirements
 
