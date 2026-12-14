@@ -311,7 +311,8 @@ comes from the run's dataset, by `author_id`. It is always present, and empty fo
 if the dataset has no population column.
 
 - **CSV** is streamed one batch file at a time, so a run of any size can be downloaded. It
-  is UTF-8, and values are exactly as stored. A null is an empty field, and an empty text is
+  is UTF-8 without a byte order mark, so in Excel import it as UTF-8 rather than
+  double-clicking it. Values are exactly as stored. A null is an empty field, and an empty text is
   `""`. A nested value is written as JSON, and a binary one as base64.
 - **Excel** has a Results sheet and an About sheet: the analysis and its version, the job,
   the dataset, the parameters, the provenance, and a note that the scores are research
@@ -319,7 +320,8 @@ if the dataset has no population column.
   significant digits. Everything else is text as in the CSV, and so are the values that an
   Excel number cannot hold: NaN, infinity, and integers beyond 2^53.
 - **Excel limits:** 1,048,576 rows including the header and 32,767 characters in a cell
-  (Excel's own), and 5,000,000 cells, rows x columns (ours). The workbook is built completely
+  (Excel's own), about 2 GB of cell content (the file format's), and 5,000,000 cells, rows x
+  columns (ours). The workbook is built completely
   before the first byte is sent, so its time and disk space grow with the cells. The limit
   bounds that work (150-190 thousand cells a second on a laptop). It does not guarantee that
   a workbook is ready within nginx's 60 s timeout: that was not measured on the server.

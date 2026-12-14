@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 import json
+import zipfile
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -160,6 +161,29 @@ def test_xlsx_writes_numbers_and_booleans_natively_and_leaves_nulls_empty() -> N
     ]
 
 
+@pytest.mark.parametrize("kind", [pa.float16(), pa.float32()], ids=str)
+def test_low_precision_scores_are_the_same_number_in_both_formats(kind: pa.DataType) -> None:
+    scores = [0.1, 0.9, 1e-4, float("nan"), None]
+    table = pa.table(
+        {
+            "row": range(len(scores)),
+            "score": pa.array(scores, kind),
+            "nested": pa.array([[0.1]] * len(scores), pa.list_(kind)),
+        }
+    )
+
+    from_csv = csv_rows(table)[1:]
+    from_xlsx = xlsx_rows(table)[1:]
+
+    assert [row[1] for row in from_xlsx[:2]] == [float(row[1]) for row in from_csv[:2]]
+    assert [row[1] for row in from_csv[3:]] == ["nan", ""]
+    assert [row[1] for row in from_xlsx[3:]] == ["nan", None]
+    assert pa.array([float(row[1]) for row in from_csv[:3]], kind).equals(
+        pa.array(scores[:3], kind)
+    )
+    assert {row[2] for row in [*from_csv, *from_xlsx]} == {f"[{from_csv[0][1]}]"}
+
+
 def test_xlsx_writes_integers_a_double_cannot_hold_as_text() -> None:
     table = pa.table({"post_seq": [2**53 + 1, -(2**53) - 1]})
 
@@ -234,8 +258,33 @@ def test_xlsx_refuses_a_text_longer_than_a_cell_instead_of_truncating_it(
     with pytest.raises(NotExportableToExcelError, match="Download it as CSV instead") as raised:
         xlsx(table)
 
-    assert raised.value.details == {"row": 3, "column": 2, "max_cell_length": 32_767}
+    assert raised.value.details == {
+        "sheet": "Results",
+        "row": 3,
+        "column": 2,
+        "max_cell_length": 32_767,
+    }
     assert not [path for path in tmp_path.iterdir() if path.is_dir()]
+
+
+def test_xlsx_refuses_a_long_about_value_before_any_row_is_read() -> None:
+    schema = pa.schema([("author_id", pa.string())])
+
+    with pytest.raises(NotExportableToExcelError, match="column 2 of the About sheet"):
+        build_xlsx(schema, _unread(), 1, [("Parameters", "x" * 32_768)])
+
+
+def test_xlsx_with_more_text_than_a_workbook_holds_points_to_the_csv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The real limit needs a sheet of about 2 GB.
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 10_000)
+    table = pa.table({"text": ["x" * 30_000]})
+
+    with pytest.raises(NotExportableToExcelError, match="too much text") as raised:
+        xlsx(table)
+
+    assert raised.value.details == {"rows": 1, "columns": 1}
 
 
 def test_xlsx_keeps_the_longest_text_a_cell_can_hold() -> None:
