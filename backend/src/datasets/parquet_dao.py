@@ -1,5 +1,6 @@
 import math
 from collections.abc import Iterable, Iterator, Sequence
+from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
@@ -133,6 +134,43 @@ class ParquetDAO:
                 return {}
             known = authors.filter("population IS NOT NULL")
             return dict(known.project("author_id, population").fetchall())
+
+    def count_posts_by_month_and_population(self) -> list[tuple[date, str | None, int]]:
+        """Return (first day of the month, population, posts) for every month with posts.
+
+        The population is None for authors without one, and for every author of a
+        dataset uploaded before authors.parquet had a population column.
+        """
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        with duckdb_client.connection() as conn:
+            authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
+            population = "a.population" if "population" in authors.columns else "NULL"
+            return conn.execute(
+                f"""
+                SELECT
+                    date_trunc('month', p.created_at)::DATE AS month,
+                    {population}::VARCHAR AS population,
+                    count(*)
+                FROM read_parquet({posts_path}) p
+                JOIN read_parquet({authors_path}) a USING (author_seq)
+                GROUP BY ALL
+                ORDER BY month, population NULLS LAST
+                """
+            ).fetchall()
+
+    def count_authors_by_num_posts(self) -> list[tuple[int, int]]:
+        """Return (posts written, authors who wrote that many) for every count that occurs."""
+        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        with duckdb_client.connection() as conn:
+            return conn.execute(
+                f"""
+                SELECT num_posts, count(*)
+                FROM read_parquet({authors_path})
+                GROUP BY num_posts
+                ORDER BY num_posts
+                """
+            ).fetchall()
 
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
         # DuckDB treats the reader's batch size as a hint and emits a short batch at

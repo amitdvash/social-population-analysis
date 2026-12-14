@@ -255,7 +255,7 @@ CSVs, which are not kept in this version (open question 3).
 
 - Deleting a dataset and its files (owner only, separate issue).
 - A SQL database as a source; only CSV for now.
-- Dataset statistics and charts (`GET /datasets/{id}/stats`).
+- Dataset statistics and charts (`GET /datasets/{id}/stats`), added later in #161.
 - Comparing analysis results per population, and limiting a run to one population (FR-7).
 - Frontend screens: the upload wizard and the Datasets list come in sprint 3.
 

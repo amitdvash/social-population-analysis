@@ -3,7 +3,13 @@ import { expect, test, vi } from "vitest";
 import { ApiError, NetworkError } from "../../api/client";
 
 import { fakeApi } from "../../api/fakeApi";
-import { listDatasets, uploadDataset, type ColumnMapping, type DatasetOut } from "./api";
+import {
+  getDatasetStats,
+  listDatasets,
+  uploadDataset,
+  type ColumnMapping,
+  type DatasetOut,
+} from "./api";
 
 const aDataset = (id: number): DatasetOut => ({
   id,
@@ -153,4 +159,14 @@ test("a success that isn't JSON fails instead of returning nothing", async () =>
   FakeRequest.last.answer(200, "<html>Welcome</html>");
 
   await expect(uploading).rejects.toBeInstanceOf(SyntaxError);
+});
+
+test("getDatasetStats reads the stats of one dataset of the project", async () => {
+  const stats = { period: "month", posts_over_time: [], posts_per_author: [] };
+  const requests = fakeApi({
+    "GET /api/projects/3/datasets/9/stats": () => ({ status: 200, body: stats }),
+  });
+
+  expect(await getDatasetStats(3, 9)).toEqual(stats);
+  expect(requests).toHaveLength(1);
 });

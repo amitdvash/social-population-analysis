@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Route } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { expectAccessible } from "../../../test/expectAccessible";
@@ -117,4 +118,19 @@ test("the datasets table passes the accessibility check", async () => {
   await screen.findByRole("gridcell", { name: "pandora_v1" });
 
   await expectAccessible(container);
+});
+
+test("clicking a dataset opens its page", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  renderWithProviders(<DatasetsPage />, {
+    url: "/projects/7/datasets",
+    path: "projects/:projectId/datasets",
+    routes: (
+      <Route path="projects/:projectId/datasets/:datasetId" element={<h1>Dataset page</h1>} />
+    ),
+  });
+
+  await userEvent.click(await screen.findByRole("gridcell", { name: "twitter_mh" }));
+
+  expect(screen.getByRole("heading", { name: "Dataset page" })).toBeTruthy();
 });

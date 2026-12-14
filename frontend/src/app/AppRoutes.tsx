@@ -42,6 +42,7 @@ const DatasetsPage = lazyPage(
   "DatasetsPage",
 );
 
+const DatasetPage = lazyPage(() => import("../features/datasets/pages/DatasetPage"), "DatasetPage");
 const UploadDatasetPage = lazyPage(
   () => import("../features/datasets/pages/UploadDatasetPage"),
   "UploadDatasetPage",
@@ -136,6 +137,7 @@ export function AppRoutes() {
               <Route index element={<ProjectOverviewPage />} />
               <Route path="datasets" element={<DatasetsPage />} />
               <Route path="datasets/upload" element={<UploadDatasetPage />} />
+              <Route path="datasets/:datasetId" element={<DatasetPage />} />
               <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
               <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
               <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />

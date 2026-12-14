@@ -1,4 +1,5 @@
 import os
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from src.datasets.exceptions import (
     TooManyPopulationsError,
     UnreadableCsvError,
 )
+from src.datasets.schemas import PeriodPosts, PopulationPosts, PostCountBucket
 from src.datasets.types import ColumnMapping, IngestionReport
 from src.projects import service as projects_service
 from src.projects.types import ProjectAccess
@@ -161,3 +163,79 @@ def test_resolve_dataset_treats_a_dataset_of_another_project_as_missing(
 
     with pytest.raises(DatasetNotFoundError):
         service.resolve_dataset(db_session, other.id, dataset.id)
+
+
+def test_posts_over_time_keeps_each_population_and_fills_a_quiet_month() -> None:
+    period, posts = service.posts_over_time(
+        [
+            (date(2020, 11, 1), "Doctors", 5),
+            (date(2020, 11, 1), None, 1),
+            (date(2021, 1, 1), "Nurses", 2),
+        ]
+    )
+
+    assert period == "month"
+    assert posts == [
+        PeriodPosts(
+            start=date(2020, 11, 1),
+            posts_by_population=[
+                PopulationPosts(population="Doctors", posts=5),
+                PopulationPosts(population=None, posts=1),
+            ],
+        ),
+        PeriodPosts(start=date(2020, 12, 1), posts_by_population=[]),
+        PeriodPosts(
+            start=date(2021, 1, 1),
+            posts_by_population=[PopulationPosts(population="Nurses", posts=2)],
+        ),
+    ]
+
+
+def test_posts_over_time_counts_per_month_up_to_48_months() -> None:
+    period, posts = service.posts_over_time(
+        [(date(2020, 1, 1), None, 1), (date(2023, 12, 1), None, 1)]
+    )
+
+    assert period == "month"
+    assert len(posts) == 48
+
+
+def test_posts_over_time_counts_per_year_past_48_months() -> None:
+    period, posts = service.posts_over_time(
+        [
+            (date(2019, 12, 1), "Doctors", 1),
+            (date(2020, 3, 1), "Doctors", 2),
+            (date(2020, 7, 1), "Doctors", 3),
+            (date(2023, 12, 1), "Doctors", 4),
+        ]
+    )
+
+    assert period == "year"
+    assert [(item.start, item.posts_by_population) for item in posts] == [
+        (date(2019, 1, 1), [PopulationPosts(population="Doctors", posts=1)]),
+        (date(2020, 1, 1), [PopulationPosts(population="Doctors", posts=5)]),
+        (date(2021, 1, 1), []),
+        (date(2022, 1, 1), []),
+        (date(2023, 1, 1), [PopulationPosts(population="Doctors", posts=4)]),
+    ]
+
+
+def test_posts_over_time_of_no_posts_is_empty() -> None:
+    assert service.posts_over_time([]) == ("month", [])
+
+
+def test_bucket_authors_has_a_0_bucket_only_when_an_author_has_no_posts() -> None:
+    with_silent = service.bucket_authors([(0, 4), (3, 2), (10, 1), (11, 5), (900, 1)])
+    without_silent = service.bucket_authors([(3, 2)])
+
+    assert with_silent == [
+        PostCountBucket(min_posts=0, max_posts=0, authors=4),
+        PostCountBucket(min_posts=1, max_posts=10, authors=3),
+        PostCountBucket(min_posts=11, max_posts=50, authors=5),
+        PostCountBucket(min_posts=51, max_posts=100, authors=0),
+        PostCountBucket(min_posts=101, max_posts=250, authors=0),
+        PostCountBucket(min_posts=251, max_posts=500, authors=0),
+        PostCountBucket(min_posts=501, max_posts=None, authors=1),
+    ]
+    assert without_silent[0] == PostCountBucket(min_posts=1, max_posts=10, authors=2)
+    assert len(without_silent) == 6

@@ -1,5 +1,5 @@
-from datetime import datetime
-from typing import Annotated, Self
+from datetime import date, datetime
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, StringConstraints
 
@@ -50,3 +50,33 @@ class DatasetOut(BaseModel):
                 }
             ),
         )
+
+
+class PopulationPosts(BaseModel):
+    # None for authors without a population.
+    population: str | None
+    posts: int
+
+
+class PeriodPosts(BaseModel):
+    """The posts written in one month or year, by the population of their authors."""
+
+    start: date
+    posts_by_population: list[PopulationPosts]
+
+
+class PostCountBucket(BaseModel):
+    """The authors who wrote from min_posts to max_posts posts; None is no upper end."""
+
+    min_posts: int
+    max_posts: int | None
+    authors: int
+
+
+class DatasetStatsOut(BaseModel):
+    """What the dataset page charts, before any analysis runs (FR-5)."""
+
+    period: Literal["month", "year"]
+    # Every period from the first post to the last, empty ones included.
+    posts_over_time: list[PeriodPosts]
+    posts_per_author: list[PostCountBucket]

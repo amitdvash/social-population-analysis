@@ -7,6 +7,7 @@ exports[`the tokens match the checked-in snapshot 1`] = `
     "accentDark": "#f37421",
     "accentTint": "#fef0df",
     "border": "#9b9da0",
+    "chartAccentLight": "#fbc483",
     "disabled": "#e4e7e9",
     "error": "#d32f2f",
     "errorDark": "#b3261e",

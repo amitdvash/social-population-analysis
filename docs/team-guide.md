@@ -222,7 +222,7 @@
 | ruff, mypy, pre-commit    | בדיקות סגנון ואיכות בשרת. ESLint ו־Prettier נכנסים עם הממשק                                                          | ספרינט 1       |
 | DuckDB + Parquet          | אחסון הנתונים שהועלו והתוצאות, וקריאה שלהם בקבוצות (ראו "איפה הנתונים נשמרים")                                       | ספרינט 1       |
 | RQ + Redis                | תור משימות רקע. השרת שם משימה ב־Redis, ו־worker נפרד מושך אותה ומריץ                                                 | ספרינט 2       |
-| Plotly                    | גרפים. BERTopic מייצר גרפים בפורמט הזה                                                                               | עם הגרף הראשון |
+| Plotly                    | גרפים של BERTopic, אם נציג אותם. שאר הגרפים הם `BarChart` משותף במערכת העיצוב, בלי ספרייה (#161)                     | אם יהיה צורך   |
 
 ### תור המשימות: RQ
 
@@ -471,7 +471,7 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
     │   │   ├── app/                 # routing, layout, providers
     │   │   ├── design-system/
     │   │   │   ├── theme.ts         # colors, font, spacing (the only place they are defined)
-    │   │   │   └── components/      # PageHeader, JobStatusBadge, ChartCard, DataTable
+    │   │   │   └── components/      # PageHeader, JobStatusBadge, BarChart, DataTable
     │   │   ├── api/
     │   │   │   ├── schema.d.ts      # generated from OpenAPI, never edited by hand
     │   │   │   └── client.ts
