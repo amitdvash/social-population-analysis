@@ -9,13 +9,16 @@ import {
   EmptyState,
   ErrorState,
   FileUpload,
+  FormDialog,
   FormWizard,
   LoadingState,
   PageHeader,
   SelectField,
   StatCard,
   StatusBadge,
+  Toast,
   type Status,
+  type ToastMessage,
 } from "../../design-system";
 import { tokens } from "../../design-system/theme";
 
@@ -120,6 +123,16 @@ const FIELD_WIDTH = 320;
 const FILE_UPLOAD_WIDTH = 440;
 const STAT_CARD_WIDTH = 240;
 
+// The examples from the Figma kit's Toast frame.
+const TOASTS: ToastMessage[] = [
+  { tone: "success", message: "Dataset uploaded. 3,104,552 posts kept." },
+  { tone: "info", message: "Run queued. It starts when a worker is free." },
+  { tone: "warning", message: "Run finished with 37 skipped rows." },
+  { tone: "error", message: "Upload failed: the connection was lost. Try again." },
+];
+
+const TONE_NAMES = { success: "Success", info: "Info", warning: "Warning", error: "Error" };
+
 const QUESTIONNAIRES = [
   { value: "phq9", label: "PHQ-9 · v2" },
   { value: "gad7", label: "GAD-7 · v1" },
@@ -157,6 +170,30 @@ function CheckboxExample() {
         />
       ))}
     </Box>
+  );
+}
+
+function DialogExample({ destructive }: { destructive?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outlined" onClick={() => setOpen(true)}>
+        Open
+      </Button>
+      <FormDialog
+        open={open}
+        title={destructive ? "Delete pandora_v1?" : "Run the questionnaire?"}
+        description={
+          destructive
+            ? "Its 3,104,552 posts and every result computed from them will be deleted. This can't be undone."
+            : "It runs on 10,288 authors and takes about 2 hours."
+        }
+        confirmLabel={destructive ? "Delete dataset" : "Run questionnaire"}
+        destructive={destructive}
+        onConfirm={() => setOpen(false)}
+        onCancel={() => setOpen(false)}
+      />
+    </>
   );
 }
 
@@ -332,6 +369,23 @@ export function KitPage() {
           <Box sx={{ width: STAT_CARD_WIDTH }}>
             <StatCard label="Posts kept" value={3104552} caption="of 3,250,018 read" />
           </Box>
+        </Section>
+
+        <Section title="Dialog (FormDialog)">
+          <Example name="Type=Confirm">
+            <DialogExample />
+          </Example>
+          <Example name="Type=Destructive">
+            <DialogExample destructive />
+          </Example>
+        </Section>
+
+        <Section title="Toast (useToast)">
+          {TOASTS.map((toast) => (
+            <Example key={toast.tone} name={"Type=" + TONE_NAMES[toast.tone]}>
+              <Toast {...toast} onClose={() => undefined} />
+            </Example>
+          ))}
         </Section>
       </Box>
     </Box>

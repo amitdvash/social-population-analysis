@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
@@ -30,11 +31,13 @@ function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <SessionProvider>
-          <AfterLogin>
-            <SettingsPage />
-          </AfterLogin>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <AfterLogin>
+              <SettingsPage />
+            </AfterLogin>
+          </SessionProvider>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );

@@ -309,8 +309,8 @@ the screen that uses it:
 |---|---|---|
 | File upload (5 states) | Datasets › Upload (wizard step 1) | `FileUpload` component; MUI has none. Add to C4 or a new C4b |
 | Card · Type=Stat | Template · Detail | `StatCard` (label + number), with C3 |
-| Toast (bottom-left, 5 s, errors stay) | every action with feedback | `useToast()` over MUI Snackbar, with C3 |
-| Dialog · Confirm / Destructive | delete dataset, stop run | `ConfirmDialog` with `destructive` flag; Cancel always left |
+| Toast (bottom-left, 5 s, errors stay) | every action with feedback | Done: `useToast()` over MUI Snackbar; one toast at a time, a new one replaces it (#158) |
+| Dialog · Confirm / Destructive | delete dataset, stop run | Done: `FormDialog` with no fields; `destructive` makes the action red, Cancel is always left (#158) |
 | Nav item count badge | Runs in the left menu | `badgeCount` on `NavItem` (included above) |
 
 Button, Text input, Dropdown, Tabs, Progress bar and Card · Content are MUI
