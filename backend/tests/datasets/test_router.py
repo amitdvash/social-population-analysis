@@ -10,8 +10,7 @@ from src.accounts.models import User
 from src.datasets.models import Dataset
 from src.projects import service as projects_service
 from src.projects.models import Project
-from tests.auth_helpers import log_in, make_user
-from tests.datasets.conftest import OWNER_EMAIL
+from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
 from tests.datasets.helpers import (
     AUTHORS_CSV,
     MAPPING_JSON,

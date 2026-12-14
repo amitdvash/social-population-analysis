@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import { Suspense } from "react";
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 
 import {
   AppShell,
@@ -11,6 +11,7 @@ import {
   type NavItem,
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
+import { UploadStatus } from "../features/datasets/components/UploadStatus";
 import { countActiveRuns } from "../features/jobs/api";
 import { REFRESH_MS } from "../features/jobs/run";
 import { ApiError } from "../api/client";
@@ -18,6 +19,8 @@ import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";
 import { useLoad } from "../shared/useLoad";
 import { useProjectId } from "../shared/useProjectId";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { ServerStatusBanner } from "./ServerStatusBanner";
 
 // The first name, as the top bar shows it ("Omri").
 const firstName = (fullName: string) => fullName.split(" ")[0];
@@ -32,18 +35,33 @@ function useShellUser(): AppShellUser {
   };
 }
 
+// The menu stays usable when a page crashes, and opening another page clears the error.
+// Try again reloads: rendering again can't help when the page's code failed to download.
 function Page() {
+  const { pathname } = useLocation();
   return (
-    <Suspense fallback={<LoadingState variant="table" />}>
-      <Outlet />
-    </Suspense>
+    <ErrorBoundary
+      resetKey={pathname}
+      fallback={
+        <ErrorState
+          title="Something went wrong"
+          description="This page hit an unexpected error. Try again, or open another page from the menu."
+          onRetry={() => window.location.reload()}
+        />
+      }
+    >
+      <Suspense fallback={<LoadingState variant="table" />}>
+        <Outlet />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 
 /** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
 export function GlobalLayout() {
   return (
-    <AppShell user={useShellUser()}>
+    <AppShell user={useShellUser()} status={<UploadStatus />}>
+      <ServerStatusBanner />
       <Page />
     </AppShell>
   );
@@ -84,7 +102,9 @@ export function ProjectLayout() {
         to: `/projects/${candidate.id}`,
       }))}
       navItems={navItems}
+      status={<UploadStatus />}
     >
+      <ServerStatusBanner />
       {projectLoad.load.state === "loading" && <LoadingState variant="table" />}
       {projectLoad.load.state === "error" && (
         <ProjectError error={projectLoad.load.error} onRetry={projectLoad.retry} />

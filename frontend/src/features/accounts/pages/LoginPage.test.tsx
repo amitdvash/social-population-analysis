@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test } from "vitest";
 
 import { aProfile, fakeApi, notLoggedIn } from "../../../api/fakeApi";
+import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { SessionProvider } from "../SessionProvider";
@@ -14,15 +15,17 @@ function renderPage(state: unknown = null) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <SessionProvider>
-          <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
-            <Routes>
-              <Route path="login" element={<LoginPage />} />
-              <Route index element={<h1>Projects</h1>} />
-              <Route path="forgot-password" element={<h1>Forgot your password?</h1>} />
-            </Routes>
-          </MemoryRouter>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <MemoryRouter initialEntries={[{ pathname: "/login", state }]}>
+              <Routes>
+                <Route path="login" element={<LoginPage />} />
+                <Route index element={<h1>Projects</h1>} />
+                <Route path="forgot-password" element={<h1>Forgot your password?</h1>} />
+              </Routes>
+            </MemoryRouter>
+          </SessionProvider>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );
