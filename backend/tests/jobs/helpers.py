@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 from src.jobs import runner
 from src.jobs.constants import JobQueue
 from src.jobs.models import Job
+from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
+from src.shared.analysis import AnalysisModule
+from tests.jobs.analysis_example import ExampleRunParams
 
 
 class RunParams(BaseModel):
@@ -34,6 +37,16 @@ def queued_jobs(server: fakeredis.FakeServer, queue: JobQueue) -> list[RQJob]:
 def enqueue(session: Session, access: ProjectAccess, job_type: str = "record") -> Job:
     """Start a job of a test type with PARAMS, as an analysis module's endpoint would."""
     return runner.enqueue(session, access, job_type, PARAMS)
+
+
+def run_module(
+    session: Session, access: ProjectAccess, module: AnalysisModule, dataset_id: int
+) -> Job:
+    """Start a run of a module of analysis_example.py and run it to its end."""
+    job = runner.enqueue(session, access, module.name, ExampleRunParams(dataset_id=dataset_id))
+    run_job(job.id, 1)
+    session.refresh(job)
+    return job
 
 
 def db_now(session: Session) -> datetime:
