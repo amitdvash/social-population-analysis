@@ -1,9 +1,11 @@
 import json
+from collections.abc import Callable
 
 import pyarrow as pa
 import pytest
 from pydantic import ValidationError
 
+from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
 from src.clients.llm.registry import get_provider
 from src.questionnaires import processor
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
@@ -132,14 +134,66 @@ def test_an_author_whose_replies_stay_invalid_does_not_stop_the_batch(
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 
-def test_a_provider_error_stops_the_run(provider: FakeProvider) -> None:
-    def fail() -> str:
-        raise ConnectionError("provider is down")
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The seconds the processor waited between attempts, without waiting."""
+    waits: list[float] = []
+    monkeypatch.setattr(processor.time, "sleep", waits.append)
+    return waits
 
-    provider.respond = fail
 
-    with pytest.raises(ConnectionError):
+def answer_in_turn(*answers: str | Exception) -> Callable[[], str]:
+    """Return or raise one answer per call."""
+    remaining = iter(answers)
+
+    def respond() -> str:
+        answer = next(remaining)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return respond
+
+
+def test_a_short_outage_does_not_stop_the_run(provider: FakeProvider, waits: list[float]) -> None:
+    down = LLMUnavailableError("down")
+    provider.respond = answer_in_turn(down, down, reply())
+
+    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+
+    assert waits == [10, 30]
+    assert {row["status"] for row in rows} == {"answered"}
+
+
+def test_an_outage_that_outlasts_the_attempts_stops_the_run(
+    provider: FakeProvider, waits: list[float]
+) -> None:
+    provider.respond = answer_in_turn(*[LLMUnavailableError("down")] * MAX_ATTEMPTS)
+
+    with pytest.raises(LLMUnavailableError):
         build_processor(PARAMS)(author_batch(a1=["hello"]))
+
+    assert len(provider.calls) == MAX_ATTEMPTS
+
+
+def test_a_refused_request_stops_the_run_at_once(
+    provider: FakeProvider, waits: list[float]
+) -> None:
+    provider.respond = answer_in_turn(LLMRequestError("not installed"))
+
+    with pytest.raises(LLMRequestError):
+        build_processor(PARAMS)(author_batch(a1=["hello"]))
+
+    assert (len(provider.calls), waits) == (1, [])
+
+
+def test_an_author_whose_posts_do_not_fit_does_not_stop_the_batch(provider: FakeProvider) -> None:
+    provider.respond = answer_in_turn(PromptTooLongError("too long"), reply())
+
+    rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
+
+    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"invalid_response"}
+    assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 
 @pytest.mark.parametrize("answer", [True, 4, "4", None, "Agree strongly", ""])

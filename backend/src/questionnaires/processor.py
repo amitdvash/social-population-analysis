@@ -1,4 +1,5 @@
 import logging
+import time
 from collections.abc import Iterator
 from itertools import islice
 from pathlib import Path
@@ -9,6 +10,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic import TypeAdapter, ValidationError
 
+from src.clients.llm.exceptions import LLMUnavailableError, PromptTooLongError
 from src.clients.llm.registry import get_provider
 from src.questionnaires.constants import (
     MAX_POSTS_BYTES,
@@ -29,6 +31,8 @@ logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 MAX_ATTEMPTS = 3
+# Seconds to wait after each failed attempt but the last, so a run survives a short outage.
+RETRY_DELAYS = (10, 30)
 # Item number -> scale label or NO_ANSWER.
 REPLY = TypeAdapter(dict[str, str])
 
@@ -36,8 +40,9 @@ REPLY = TypeAdapter(dict[str, str])
 def build_processor(params: QuestionnaireRunParams) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
-    It makes one LLM call per author, repeated only if the reply is invalid. A provider
-    error propagates and stops the run, which can then be resumed.
+    It makes one LLM call per author, repeated if the reply is invalid or the provider is
+    unavailable. Any other provider error, or an outage that outlasts the attempts,
+    propagates and stops the run, which can then be resumed.
     """
     questionnaire = load_questionnaire(params.questionnaire_id)
     provider = get_provider(params.provider)
@@ -48,10 +53,19 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
         if sum(len(post.split()) for post in posts) < MIN_WORDS:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA)
         user = build_user_prompt(posts, questionnaire)
-        for _ in range(MAX_ATTEMPTS):
-            reply = provider.complete(model=params.model, system=system, user=user)
+        for attempt in range(MAX_ATTEMPTS):
             try:
+                reply = provider.complete(model=params.model, system=system, user=user)
                 return parse_reply(reply, author_id, questionnaire)
+            except PromptTooLongError:
+                # Posts of mostly emoji can pass MAX_POSTS_BYTES and still not fit.
+                logger.warning("An author's posts are too long for model %s", params.model)
+                break
+            except LLMUnavailableError:
+                if attempt == MAX_ATTEMPTS - 1:
+                    raise
+                logger.warning("The provider of model %s is unavailable", params.model)
+                time.sleep(RETRY_DELAYS[attempt])
             except InvalidResponseError:
                 # Not the reply itself: it may quote the author's posts.
                 logger.warning("Invalid questionnaire reply from model %s", params.model)

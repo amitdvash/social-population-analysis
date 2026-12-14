@@ -6,3 +6,11 @@ class LLMRequestError(AppError):
 
     status_code = 502
     code = "llm_request_failed"
+
+
+class LLMUnavailableError(LLMRequestError):
+    """The provider did not answer or failed; the same request may succeed later."""
+
+
+class PromptTooLongError(LLMRequestError):
+    """The prompt does not fit in the model's context window; other prompts may."""
