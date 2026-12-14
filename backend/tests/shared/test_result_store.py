@@ -16,6 +16,7 @@ from src.shared.pipeline import run_pipeline
 from src.shared.result_store import (
     ParquetResultStore,
     RunMetadataMismatchError,
+    StoredResults,
     read_run_metadata,
 )
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
@@ -312,3 +313,62 @@ def test_read_run_metadata_rejects_corrupted_metadata(tmp_path: Path) -> None:
 
     with pytest.raises(ValidationError):
         read_run_metadata(tmp_path)
+
+
+def _save_scores(run_dir: Path, scores_by_index: dict[int, list[float]]) -> None:
+    store = ParquetResultStore(run_dir, POST_RUN)
+    for index, scores in scores_by_index.items():
+        store.save(BatchResult(index=index, table=pa.table({"score": scores})))
+
+
+def test_stored_results_come_in_batch_order_past_five_digits(tmp_path: Path) -> None:
+    _save_scores(tmp_path, {100_000: [0.4], 99_999: [0.2, 0.3], 7: [0.1]})
+
+    tables = list(StoredResults(tmp_path).iter_tables())
+
+    assert [table["score"].to_pylist() for table in tables] == [[0.1], [0.2, 0.3], [0.4]]
+
+
+def test_stored_results_give_the_schema_and_row_count_without_reading_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save_scores(tmp_path, {0: [0.1, 0.2], 1: [], 2: [0.3]})
+
+    def failing_read(*args: object, **kwargs: object) -> None:
+        raise AssertionError("rows were read")
+
+    monkeypatch.setattr(pq, "ParquetFile", failing_read)
+    monkeypatch.setattr(pq, "read_table", failing_read)
+    results = StoredResults(tmp_path)
+
+    assert results.schema == pa.schema([("score", pa.float64())])
+    assert results.count_rows() == 3
+
+
+def test_stored_results_are_read_one_file_at_a_time(tmp_path: Path) -> None:
+    _save_scores(tmp_path, {0: [0.1], 1: [0.2]})
+    (tmp_path / "part-00001.parquet").write_bytes(b"not parquet")
+
+    tables = StoredResults(tmp_path).iter_tables()
+
+    assert next(tables)["score"].to_pylist() == [0.1]
+    with pytest.raises(pa.ArrowInvalid):
+        next(tables)
+
+
+def test_reading_stored_results_leaves_the_run_directory_as_it_was(tmp_path: Path) -> None:
+    _save_scores(tmp_path, {0: [0.1]})
+    (tmp_path / f"part-00001.parquet.{LEFTOVER_HEX}.tmp").write_bytes(b"partial")
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+
+    results = StoredResults(tmp_path)
+    assert len(list(results.iter_tables())) == 1
+
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+def test_a_directory_without_results_has_no_stored_results(tmp_path: Path) -> None:
+    ParquetResultStore(tmp_path, POST_RUN)
+
+    with pytest.raises(FileNotFoundError, match="no saved results"):
+        StoredResults(tmp_path)

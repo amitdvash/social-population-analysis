@@ -286,3 +286,26 @@ def test_rebatch_cuts_uneven_pieces_into_equal_batches() -> None:
 
 def test_rebatch_of_no_pieces_yields_nothing() -> None:
     assert list(ParquetDAO._rebatch([], size=7)) == []
+
+
+def _write_authors(dataset_dir: Path, columns: dict[str, list[str | None]]) -> ParquetDAO:
+    pq.write_table(pa.table(columns), dataset_dir / "authors.parquet")
+    return ParquetDAO(dataset_dir)
+
+
+def test_read_populations_returns_the_authors_that_have_one(tmp_path: Path) -> None:
+    dao = _write_authors(
+        tmp_path, {"author_id": ["a1", "a2", "a3"], "population": ["left", None, "right"]}
+    )
+
+    assert dao.read_populations() == {"a1": "left", "a3": "right"}
+
+
+def test_read_populations_is_empty_for_a_dataset_without_the_column(tmp_path: Path) -> None:
+    dao = _write_authors(tmp_path, {"author_id": ["a1"], "username": ["alice"]})
+
+    assert dao.read_populations() == {}
+
+
+def test_read_populations_is_empty_when_no_population_was_mapped(dao: ParquetDAO) -> None:
+    assert dao.read_populations() == {}
