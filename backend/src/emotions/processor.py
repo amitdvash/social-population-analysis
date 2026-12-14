@@ -1,6 +1,7 @@
 """Scores posts with the sentiment and the emotions model, on CPU, through onnxruntime."""
 
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,8 @@ from src.shared.analysis import AnalysisParams
 from src.shared.pipeline import Processor
 from src.shared.text import preprocess
 from src.shared.types import Batch, BatchResult
+
+logger = logging.getLogger(__name__)
 
 # Posts of similar length run together, which reduces padding; measured in ADR 0006.
 MICRO_BATCH_SIZE = 8
@@ -32,9 +35,14 @@ class _ModelScorer:
         config = json.loads(config_path.read_text(encoding="utf-8"))
         labels = tuple(config["id2label"][str(i)] for i in range(len(config["id2label"])))
         if labels != spec.labels:
-            raise ModelUnavailableError(
-                f"{spec.repository} has the labels {labels}, expected {spec.labels}."
+            logger.error(
+                "%s@%s has the labels %s, expected %s",
+                spec.repository,
+                spec.revision,
+                labels,
+                spec.labels,
             )
+            raise ModelUnavailableError()
         self.pad_id = int(config["pad_token_id"])
         self.tokenizer = Tokenizer.from_file(str(tokenizer_path))
         self.tokenizer.no_padding()
@@ -52,10 +60,13 @@ class _ModelScorer:
     def _file(self, folder: Path, name: str) -> Path:
         path = folder / name
         if not path.is_file():
-            raise ModelUnavailableError(
-                f"{self.spec.repository}@{self.spec.revision} is missing {name} "
-                "in the models folder."
+            logger.error(
+                "%s@%s is missing %s in the models folder",
+                self.spec.repository,
+                self.spec.revision,
+                name,
             )
+            raise ModelUnavailableError()
         return path
 
     def score(self, texts: list[str]) -> np.ndarray:

@@ -150,29 +150,50 @@ def test_links_and_mentions_are_replaced_before_scoring(
     np.testing.assert_allclose(with_link, replaced, atol=TOLERANCE)
 
 
+def assert_generic_message(error: ModelUnavailableError) -> None:
+    # The message is shown to the researcher; the specifics are only logged.
+    assert error.message == (
+        "The emotion models are not installed correctly on the server. Contact an administrator."
+    )
+
+
 @pytest.mark.parametrize("broken", [SENTIMENT_MODEL, EMOTIONS_MODEL], ids=["sentiment", "emotions"])
 def test_a_model_with_other_labels_fails_when_the_processor_is_built(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: ModelSpec
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    broken: ModelSpec,
 ) -> None:
     monkeypatch.setattr(settings, "models_dir", tmp_path)
     for spec in (SENTIMENT_MODEL, EMOTIONS_MODEL):
         labels = tuple(reversed(spec.labels)) if spec is broken else None
         write_fake_model(tmp_path, spec, labels=labels, seed=1)
 
-    with pytest.raises(ModelUnavailableError, match=f"{broken.repository} has the labels"):
+    with pytest.raises(ModelUnavailableError) as error:
         build_processor(PARAMS)
+
+    assert_generic_message(error.value)
+    assert f"{broken.repository}@{broken.revision} has the labels" in caplog.text
+    assert str(tuple(reversed(broken.labels))) in caplog.text
 
 
 @pytest.mark.parametrize("name", ["config.json", "tokenizer.json", "onnx/model.onnx"])
 @pytest.mark.parametrize("broken", [SENTIMENT_MODEL, EMOTIONS_MODEL], ids=["sentiment", "emotions"])
 def test_a_missing_file_fails_when_the_processor_is_built(
-    fake_models: tuple[FakeModel, FakeModel], tmp_path: Path, name: str, broken: ModelSpec
+    fake_models: tuple[FakeModel, FakeModel],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    name: str,
+    broken: ModelSpec,
 ) -> None:
     folder = tmp_path / broken.repository / broken.revision
     (folder / name).unlink()
 
-    with pytest.raises(ModelUnavailableError, match=f"missing {name}"):
+    with pytest.raises(ModelUnavailableError) as error:
         build_processor(PARAMS)
+
+    assert_generic_message(error.value)
+    assert f"{broken.repository}@{broken.revision} is missing {name}" in caplog.text
 
 
 def test_a_model_of_another_revision_is_not_loaded(
