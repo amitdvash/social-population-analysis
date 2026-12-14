@@ -9,6 +9,8 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.115.0",
     "httpx>=0.29.0",
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
     "psycopg[binary]>=3.3.6",
     "pwdlib[argon2]>=0.4.2",
     "pyarrow>=26.0.0",
@@ -19,6 +21,7 @@ dependencies = [
     "redis>=8.2.0",
     "rq>=3.0.1",
     "sqlalchemy>=2.1.6",
+    "tokenizers>=0.23.3",
     "uvicorn[standard]>=0.34.0",
     "xlsxwriter>=3.3.6",
 ]
@@ -40,17 +43,22 @@ disallow_untyped_defs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "xlsxwriter.*"]
+module = ["onnxruntime.*", "pyarrow.*", "xlsxwriter.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# The real-models test needs the model files; run it with
+# MODELS_DIR=<models folder> uv run pytest -m real_models
+addopts = "-m 'not real_models'"
+markers = ["real_models: loads the real sentiment and emotions models (opt-in, about 3.4 GiB)"]
 
 [dependency-groups]
 dev = [
     "fakeredis>=2.41.0",
     "mypy>=2.4.0",
+    "onnx>=1.23.2",
     "openpyxl>=3.1.5",
     "pre-commit>=4.7.0",
     "pytest>=9.1.1",
