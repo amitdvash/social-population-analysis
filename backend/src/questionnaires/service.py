@@ -1,11 +1,14 @@
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
+import pyarrow as pa
 from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from src.accounts.models import User
 from src.clients.llm.registry import PROVIDERS
 from src.config import settings
+from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
@@ -14,7 +17,7 @@ from src.jobs.models import Job
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.questionnaires.constants import MODULE, AnswerStatus
-from src.questionnaires.dao import open_results
+from src.questionnaires.dao import TraitStatistics, open_results
 from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
     QuestionnaireNotFoundError,
@@ -22,13 +25,16 @@ from src.questionnaires.exceptions import (
 )
 from src.questionnaires.schemas import (
     AuthorScoresOut,
+    AuthorsSummary,
     ItemSummary,
     ModelOut,
+    PopulationSummary,
     QuestionnaireRunParams,
     RunSummaryOut,
     TraitSummary,
 )
 from src.questionnaires.types import Questionnaire
+from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
 
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
@@ -84,18 +90,23 @@ def list_runs(
 
 
 def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryOut:
-    """Return a succeeded run's scores over all its authors.
+    """Return a succeeded run's scores over all its authors and per population.
 
     Raises:
         JobNotFoundError: no such questionnaire run in this project.
         JobNotSucceededError: the run has not succeeded.
         QuestionnaireVersionChangedError: the run used another version of the questionnaire.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     run = _find_run(session, project_id, job_id)
     questionnaire, provenance = _load_scoring_key(run)
-    with open_results(run.run_dir, questionnaire) as results:
-        by_outcome = results.count_authors_by_outcome()
-        traits = results.summarize_traits()
+    populations = ParquetDAO(run.dataset_dir).read_populations()
+    with open_results(run.run_dir, questionnaire, populations) as results:
+        everyone = _summarize_authors(
+            questionnaire, results.count_authors_by_outcome(), results.summarize_traits()
+        )
+        population_outcomes = results.count_outcomes_by_population()
+        population_traits = results.summarize_traits_by_population()
         answers = results.count_answers()
     answer_keys = [
         *(str(score) for score in sorted(questionnaire.scale)),
@@ -105,13 +116,16 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         job_id=run.job.id,
         params=run.job.params,
         provenance=provenance,
-        authors_total=sum(by_outcome.values()),
-        authors_by_outcome={
-            "scored": by_outcome.get("scored", 0),
-            "not_enough_data": by_outcome.get("not_enough_data", 0),
-            "invalid_response": by_outcome.get("invalid_response", 0),
-        },
-        traits=[TraitSummary(name=name, **traits[name]._asdict()) for name in questionnaire.traits],
+        **dict(everyone),
+        populations=[
+            PopulationSummary(
+                name=name,
+                **dict(_summarize_authors(questionnaire, by_outcome, population_traits[name])),
+            )
+            for name, by_outcome in population_outcomes.items()
+        ]
+        if populations
+        else [],
         items=[
             ItemSummary(
                 item_id=item.item_id,
@@ -132,20 +146,79 @@ def list_author_scores(
     """
     run = _find_run(session, project_id, job_id)
     questionnaire, _ = _load_scoring_key(run)
-    with open_results(run.run_dir, questionnaire) as results:
-        rows = results.list_authors(page, page_size)
+    populations = ParquetDAO(run.dataset_dir).read_populations()
+    with open_results(run.run_dir, questionnaire, populations) as results:
+        rows = results.list_authors(page_size, (page - 1) * page_size)
         total = sum(results.count_authors_by_outcome().values())
     authors = [
         AuthorScoresOut.model_validate(
             {
-                "author_id": author_id,
-                "outcome": outcome,
-                "scores": {trait: scores[trait] for trait in questionnaire.traits},
+                **row._asdict(),
+                "scores": {trait: row.scores[trait] for trait in questionnaire.traits},
             }
         )
-        for author_id, outcome, scores in rows
+        for row in rows
     ]
     return authors, total
+
+
+def export_scores(
+    session: Session, project_id: int, job_id: int, export_format: ExportFormat
+) -> tuple[str, Iterator[bytes]]:
+    """Return the file name and the content of a run's scores, one row per author by id.
+
+    Raises the same errors as ``summarize_run``, and NotExportableToExcelError when the
+    authors do not fit in an Excel workbook.
+    """
+    run = _find_run(session, project_id, job_id)
+    questionnaire, _ = _load_scoring_key(run)
+    # The request's session closes only after the whole response is sent (see
+    # jobs_service.export_results).
+    session.commit()
+    populations = ParquetDAO(run.dataset_dir).read_populations()
+    with open_results(run.run_dir, questionnaire, populations) as results:
+        rows = results.list_authors()
+    table = pa.table(
+        {
+            "author_id": pa.array([row.author_id for row in rows], pa.string()),
+            "population": pa.array([row.population for row in rows], pa.string()),
+            "outcome": pa.array([row.outcome for row in rows], pa.string()),
+            **{
+                trait: pa.array([row.scores[trait] for row in rows], pa.float64())
+                for trait in questionnaire.traits
+            },
+        }
+    )
+    filename = f"job-{run.job.id}-{MODULE.name}-scores.{export_format}"
+    if export_format is ExportFormat.CSV:
+        return filename, iter_csv(table.schema, [table])
+    about = [
+        *jobs_service.describe_run(run),
+        ("Questionnaire", questionnaire.title),
+        (
+            "Scores",
+            f"The mean of a trait's answered items, from {min(questionnaire.scale)} to "
+            f"{max(questionnaire.scale)}, after reversing the reverse items. Empty when fewer "
+            "than half of them were answered.",
+        ),
+    ]
+    return filename, iter_file(build_xlsx(table.schema, [table], table.num_rows, about))
+
+
+def _summarize_authors(
+    questionnaire: Questionnaire,
+    by_outcome: Mapping[str, int],
+    traits: Mapping[str, TraitStatistics],
+) -> AuthorsSummary:
+    return AuthorsSummary(
+        authors_total=sum(by_outcome.values()),
+        authors_by_outcome={
+            "scored": by_outcome.get("scored", 0),
+            "not_enough_data": by_outcome.get("not_enough_data", 0),
+            "invalid_response": by_outcome.get("invalid_response", 0),
+        },
+        traits=[TraitSummary(name=name, **traits[name]._asdict()) for name in questionnaire.traits],
+    )
 
 
 def _find_run(session: Session, project_id: int, job_id: int) -> FinishedRun:

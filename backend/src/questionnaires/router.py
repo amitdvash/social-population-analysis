@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.accounts.dependencies import get_current_user
@@ -16,6 +17,7 @@ from src.questionnaires.schemas import (
     QuestionnaireRunParams,
     RunSummaryOut,
 )
+from src.shared.export import ExportFormat
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(
@@ -72,3 +74,30 @@ def list_questionnaire_run_authors(
         db, access.project_id, job_id, params.page, params.page_size
     )
     return Page(items=authors, total=total, page=params.page, page_size=params.page_size)
+
+
+@runs_router.get(
+    "/{job_id}/scores",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "One row per author: population, outcome and a score per trait",
+            "content": {
+                ExportFormat.CSV.media_type: {"schema": {"type": "string"}},
+                ExportFormat.XLSX.media_type: {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    },
+)
+def download_questionnaire_run_scores(
+    job_id: int,
+    export_format: Annotated[ExportFormat, Query(alias="format")],
+    access: MemberAccess,
+    db: DB,
+) -> StreamingResponse:
+    filename, content = service.export_scores(db, access.project_id, job_id, export_format)
+    return StreamingResponse(
+        content,
+        media_type=export_format.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

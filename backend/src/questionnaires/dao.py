@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -16,6 +16,7 @@ from src.questionnaires.types import Questionnaire
 _OUTCOMES = f"""
     SELECT
         author_id,
+        any_value(population) AS population,
         CASE
             WHEN bool_or(status IN (
                 '{AnswerStatus.ANSWERED}', '{AnswerStatus.INSUFFICIENT_EVIDENCE}'
@@ -30,6 +31,7 @@ _OUTCOMES = f"""
 _TRAIT_SCORES = """
     SELECT
         author_id,
+        any_value(population) AS population,
         trait,
         CASE WHEN 2 * count(score) >= count(*) THEN
             avg(CASE WHEN is_reverse THEN score_sum - score ELSE score END)
@@ -45,6 +47,13 @@ class TraitStatistics(NamedTuple):
     authors: int
     mean: float | None
     std: float | None
+
+
+class AuthorScores(NamedTuple):
+    author_id: str
+    population: str | None
+    outcome: str
+    scores: dict[str, float | None]
 
 
 class QuestionnaireResultDAO:
@@ -73,6 +82,39 @@ class QuestionnaireResultDAO:
         ).fetchall()
         return {trait: TraitStatistics(*statistics) for trait, *statistics in rows}
 
+    def count_outcomes_by_population(self) -> dict[str | None, dict[str, int]]:
+        """Return the number of authors per outcome in each population, ordered by its name.
+
+        The authors without a population are last, under None.
+        """
+        rows = self._conn.execute(
+            f"""
+            SELECT population, outcome, count(*)
+            FROM ({_OUTCOMES})
+            GROUP BY population, outcome
+            ORDER BY population NULLS LAST
+            """
+        ).fetchall()
+        counts: dict[str | None, dict[str, int]] = {}
+        for population, outcome, count in rows:
+            counts.setdefault(population, {})[outcome] = count
+        return counts
+
+    def summarize_traits_by_population(self) -> dict[str | None, dict[str, TraitStatistics]]:
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                population, trait,
+                count(trait_score), avg(trait_score), stddev_samp(trait_score)
+            FROM ({_TRAIT_SCORES})
+            GROUP BY population, trait
+            """
+        ).fetchall()
+        traits: dict[str | None, dict[str, TraitStatistics]] = {}
+        for population, trait, *statistics in rows:
+            traits.setdefault(population, {})[trait] = TraitStatistics(*statistics)
+        return traits
+
     def count_answers(self) -> dict[tuple[str, str], int]:
         """Return the number of authors per item and answer: a score, or a status without one."""
         rows = self._conn.execute(
@@ -84,27 +126,36 @@ class QuestionnaireResultDAO:
         ).fetchall()
         return {(item_id, answer): count for item_id, answer, count in rows}
 
-    def list_authors(
-        self, page: int, page_size: int
-    ) -> list[tuple[str, str, dict[str, float | None]]]:
-        """Return one page of authors by id, each with its outcome and score per trait."""
-        return self._conn.execute(
+    def list_authors(self, limit: int | None = None, offset: int = 0) -> list[AuthorScores]:
+        """Return the authors by id, each with its score per trait; all of them by default."""
+        rows = self._conn.execute(
             f"""
             WITH page AS (
                 SELECT * FROM ({_OUTCOMES}) ORDER BY author_id LIMIT ? OFFSET ?
             )
-            SELECT author_id, any_value(outcome), map_from_entries(list((trait, trait_score)))
+            SELECT
+                author_id,
+                any_value(page.population),
+                any_value(outcome),
+                map_from_entries(list((trait, trait_score)))
             FROM page JOIN ({_TRAIT_SCORES}) USING (author_id)
             GROUP BY author_id
             ORDER BY author_id
             """,
-            [page_size, (page - 1) * page_size],
+            [limit, offset],
         ).fetchall()
+        return [AuthorScores(*row) for row in rows]
 
 
 @contextmanager
-def open_results(run_dir: Path, questionnaire: Questionnaire) -> Iterator[QuestionnaireResultDAO]:
-    """Load a run's answers once, for any number of queries on them."""
+def open_results(
+    run_dir: Path, questionnaire: Questionnaire, populations: Mapping[str, str]
+) -> Iterator[QuestionnaireResultDAO]:
+    """Load a run's answers once, for any number of queries on them.
+
+    Args:
+        populations: ``author_id`` to population, as ``ParquetDAO.read_populations`` returns it.
+    """
     lowest, highest = min(questionnaire.scale), max(questionnaire.scale)
     items = pa.Table.from_pylist(
         [
@@ -118,8 +169,20 @@ def open_results(run_dir: Path, questionnaire: Questionnaire) -> Iterator[Questi
             for item in questionnaire.items
         ]
     )
+    authors = pa.table(
+        {
+            "author_id": pa.array(populations.keys(), pa.string()),
+            "population": pa.array(populations.values(), pa.string()),
+        }
+    )
     parts = quote_literal(str(run_dir / "part-*.parquet"))
     with duckdb_client.connection() as conn:
         conn.register("items", items)
-        conn.execute(f"CREATE TEMP TABLE answers AS SELECT * FROM read_parquet({parts})")
+        conn.register("authors", authors)
+        conn.execute(
+            f"""
+            CREATE TEMP TABLE answers AS
+            SELECT * FROM read_parquet({parts}) LEFT JOIN authors USING (author_id)
+            """
+        )
         yield QuestionnaireResultDAO(conn)

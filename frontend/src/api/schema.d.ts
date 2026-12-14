@@ -434,6 +434,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/questionnaire-runs/{job_id}/scores": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Questionnaire Run Scores */
+    get: operations["download_questionnaire_run_scores_api_projects__project_id__questionnaire_runs__job_id__scores_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -508,6 +525,8 @@ export interface components {
     AuthorScoresOut: {
       /** Author Id */
       author_id: string;
+      /** Population */
+      population: string | null;
       /**
        * Outcome
        * @enum {string}
@@ -790,6 +809,19 @@ export interface components {
       /** Page Size */
       page_size: number;
     };
+    /** PopulationSummary */
+    PopulationSummary: {
+      /** Authors Total */
+      authors_total: number;
+      /** Authors By Outcome */
+      authors_by_outcome: {
+        [key: string]: number;
+      };
+      /** Traits */
+      traits: components["schemas"]["TraitSummary"][];
+      /** Name */
+      name: string | null;
+    };
     /**
      * PostColumnMapping
      * @description Maps the uploaded posts file's columns to the canonical post fields.
@@ -930,6 +962,14 @@ export interface components {
      * @description Scores are research estimates of traits in text, never a diagnosis.
      */
     RunSummaryOut: {
+      /** Authors Total */
+      authors_total: number;
+      /** Authors By Outcome */
+      authors_by_outcome: {
+        [key: string]: number;
+      };
+      /** Traits */
+      traits: components["schemas"]["TraitSummary"][];
       /** Job Id */
       job_id: number;
       /** Params */
@@ -940,14 +980,8 @@ export interface components {
       provenance: {
         [key: string]: components["schemas"]["JsonValue"];
       };
-      /** Authors Total */
-      authors_total: number;
-      /** Authors By Outcome */
-      authors_by_outcome: {
-        [key: string]: number;
-      };
-      /** Traits */
-      traits: components["schemas"]["TraitSummary"][];
+      /** Populations */
+      populations: components["schemas"]["PopulationSummary"][];
       /** Items */
       items: components["schemas"]["ItemSummary"][];
     };
@@ -2013,6 +2047,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Page_AuthorScoresOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_questionnaire_run_scores_api_projects__project_id__questionnaire_runs__job_id__scores_get: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One row per author: population, outcome and a score per trait */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
         };
       };
       /** @description Error */

@@ -1,11 +1,17 @@
+import csv
+import io
+
 import fakeredis
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from src.config import LLMModel, settings
+from src.datasets import service as datasets_service
 from src.datasets.models import Dataset
+from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMapping
 from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.models import Job
 from src.jobs.service import create_job, run_directory
@@ -14,6 +20,7 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from src.questionnaires import service
 from src.questionnaires.constants import MODULE, RESULT_SCHEMA
+from src.shared.export import ExportFormat
 from src.shared.result_store import ParquetResultStore
 from src.shared.types import BatchResult, RunMetadata
 from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
@@ -79,14 +86,31 @@ def add_run(
 
 
 @pytest.fixture
-def finished_run(db_session: Session, access: ProjectAccess, dataset: Dataset) -> Job:
+def two_camps(db_session: Session, access: ProjectAccess, data_dir: object) -> Dataset:
+    """The authors of ``finished_run``; a4 has no population."""
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", population="camp"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created"
+        ),
+    )
+    authors = b"author_id,camp\na1,right\na2,left\na3,left\na4,\n"
+    posts = b"id,author,body,created\np1,a1,Hello,1000000000\n"
+    uploaded, _ = datasets_service.upload_dataset(
+        db_session, access, "Two camps", io.BytesIO(authors), io.BytesIO(posts), mapping
+    )
+    return uploaded
+
+
+@pytest.fixture
+def finished_run(db_session: Session, access: ProjectAccess, two_camps: Dataset) -> Job:
     skipped: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "not_enough_data")
     invalid: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "invalid_response")
     na = "insufficient_evidence"
     return add_run(
         db_session,
         access,
-        dataset,
+        two_camps,
         # E02 and O02 are reverse items.
         saved_rows("a1", E01=5, E02=2, O01=na, O02=1),
         saved_rows("a3", **skipped),
@@ -196,14 +220,14 @@ def test_only_questionnaire_runs_are_listed(
 
 
 def test_the_summary_scores_traits_and_counts_answers(
-    client: TestClient, project: Project, dataset: Dataset, finished_run: Job
+    client: TestClient, project: Project, two_camps: Dataset, finished_run: Job
 ) -> None:
     log_in(client, OWNER_EMAIL)
 
     body = client.get(f"{runs_url(project)}/{finished_run.id}/summary").json()
 
     assert (body["job_id"], body["provenance"]) == (finished_run.id, PROVENANCE)
-    assert body["params"] == run_body(dataset)
+    assert body["params"] == run_body(two_camps)
     assert body["authors_total"] == 4
     assert body["authors_by_outcome"] == {
         "scored": 2,
@@ -234,6 +258,86 @@ def test_the_summary_scores_traits_and_counts_answers(
     }
 
 
+def test_the_summary_compares_populations(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(f"{runs_url(project)}/{finished_run.id}/summary").json()
+
+    left, right, without = body["populations"]
+    assert [group["name"] for group in body["populations"]] == ["left", "right", None]
+    assert (left["authors_total"], right["authors_total"], without["authors_total"]) == (2, 1, 1)
+    assert left["authors_by_outcome"] == {
+        "scored": 1,
+        "not_enough_data": 1,
+        "invalid_response": 0,
+    }
+    assert [trait["name"] for trait in left["traits"]] == TRAITS
+    # a2 is the only scored author of left, and a1 of right.
+    extraversion = TRAITS.index("extraversion")
+    assert left["traits"][extraversion] == {
+        "name": "extraversion",
+        "authors": 1,
+        "mean": 1.5,
+        "std": None,
+    }
+    assert right["traits"][extraversion]["mean"] == 4.5
+    assert without["traits"][extraversion]["authors"] == 0
+
+
+def test_a_dataset_without_populations_has_none_to_compare(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    dataset: Dataset,
+) -> None:
+    run = add_run(db_session, access, dataset, saved_rows("a1"))
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(f"{runs_url(project)}/{run.id}/summary").json()
+
+    assert (body["authors_total"], body["populations"]) == (1, [])
+
+
+def test_the_scores_download_as_csv_with_one_row_per_author(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{finished_run.id}/scores?format=csv")
+
+    filename = f"job-{finished_run.id}-questionnaire-scores.csv"
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+    assert list(csv.reader(io.StringIO(response.text))) == [
+        ["author_id", "population", "outcome", *TRAITS],
+        ["a1", "right", "scored", "5", "3", "4.5", "3", "3"],
+        ["a2", "left", "scored", "", "3", "1.5", "3", "3"],
+        ["a3", "left", "not_enough_data", "", "", "", "", ""],
+        ["a4", "", "invalid_response", "", "", "", "", ""],
+    ]
+
+
+def test_the_scores_download_as_excel_with_what_they_mean(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{finished_run.id}/scores?format=xlsx")
+
+    assert response.headers["content-type"] == ExportFormat.XLSX.media_type
+    workbook = load_workbook(io.BytesIO(response.content))
+    rows = list(workbook["Results"].iter_rows(values_only=True))
+    assert rows[0] == ("author_id", "population", "outcome", *TRAITS)
+    assert rows[1] == ("a1", "right", "scored", 5, 3, 4.5, 3, 3)
+    assert len(rows) == 5
+    about = dict(workbook["About"].iter_rows(values_only=True))
+    assert about["Job id"] == str(finished_run.id)
+    assert "not a diagnosis" in about["Note"]
+    assert "from 1 to 5" in about["Scores"]
+
+
 def test_authors_are_paged_by_id_with_their_scores(
     client: TestClient, project: Project, finished_run: Job
 ) -> None:
@@ -249,6 +353,7 @@ def test_authors_are_paged_by_id_with_their_scores(
         ("a2", "scored"),
         ("a3", "not_enough_data"),
     ]
+    assert [author["population"] for author in first["items"]] == ["right", "left", "left"]
     assert first["items"][1]["scores"] == {
         "openness": None,
         "conscientiousness": 3.0,
@@ -260,7 +365,7 @@ def test_authors_are_paged_by_id_with_their_scores(
     assert set(second["items"][0]["scores"].values()) == {None}
 
 
-@pytest.mark.parametrize("view", ["summary", "authors"])
+@pytest.mark.parametrize("view", ["summary", "authors", "scores?format=csv"])
 def test_a_run_that_has_not_succeeded_has_no_results(
     client: TestClient, db_session: Session, access: ProjectAccess, project: Project, view: str
 ) -> None:
@@ -298,7 +403,7 @@ def test_a_changed_questionnaire_is_not_used_to_score_an_old_run(
     )
 
 
-@pytest.mark.parametrize("path", ["", "/1/summary", "/1/authors"])
+@pytest.mark.parametrize("path", ["", "/1/summary", "/1/authors", "/1/scores?format=csv"])
 def test_a_non_member_is_refused(
     client: TestClient, db_session: Session, project: Project, path: str
 ) -> None:

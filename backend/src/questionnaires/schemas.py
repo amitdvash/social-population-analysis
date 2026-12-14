@@ -65,15 +65,25 @@ class ItemSummary(BaseModel):
     counts: dict[str, int]
 
 
-class RunSummaryOut(BaseModel):
+class AuthorsSummary(BaseModel):
+    authors_total: int
+    authors_by_outcome: dict[AuthorOutcome, int]
+    traits: list[TraitSummary]
+
+
+class PopulationSummary(AuthorsSummary):
+    # None for the authors without a population.
+    name: str | None
+
+
+class RunSummaryOut(AuthorsSummary):
     """Scores are research estimates of traits in text, never a diagnosis."""
 
     job_id: int
     params: dict[str, JsonValue]
     provenance: dict[str, JsonValue]
-    authors_total: int
-    authors_by_outcome: dict[AuthorOutcome, int]
-    traits: list[TraitSummary]
+    # By name; empty when the dataset has no populations.
+    populations: list[PopulationSummary]
     items: list[ItemSummary]
 
 
@@ -81,6 +91,7 @@ class AuthorScoresOut(BaseModel):
     """One author's research estimates, never a diagnosis."""
 
     author_id: str
+    population: str | None
     outcome: AuthorOutcome
     # None for a trait with fewer than half of its items answered.
     scores: dict[str, float | None]
