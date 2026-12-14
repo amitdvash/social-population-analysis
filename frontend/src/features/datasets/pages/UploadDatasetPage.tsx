@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { ApiError } from "../../../api/client";
 import { FormWizard, PageHeader } from "../../../design-system";
-import { uploadDataset, type IngestionReport } from "../api";
+import type { IngestionReport } from "../api";
 import {
   AUTHOR_FIELDS,
   guessDraft,
@@ -17,6 +16,8 @@ import { ChooseFilesStep, type ChosenCsv } from "../components/ChooseFilesStep";
 import { IngestionReportStep } from "../components/IngestionReportStep";
 import { MapColumnsStep } from "../components/MapColumnsStep";
 import { readCsvHeader } from "../csvHeader";
+import { describeUploadError } from "../uploadErrors";
+import { useStartUpload } from "../uploads";
 import { useProjectId } from "../../../shared/useProjectId";
 
 const DATASET_NAME = /^[A-Za-z0-9_]+$/;
@@ -25,28 +26,6 @@ const NO_HEADER =
 const UNREADABLE = "This file couldn't be read. Check that it's a CSV and choose it again.";
 
 type ReadyCsv = { file: File; columns: string[] };
-
-// The upload's own errors, whose API message says what to change; any other failure keeps
-// the wizard's generic message and Try again.
-const FIXABLE_UPLOAD_ERRORS = [
-  "dataset_name_taken",
-  "file_too_large",
-  "unknown_column",
-  "too_many_populations",
-  "unreadable_csv",
-  "no_posts_kept",
-];
-// nginx refuses a request over 10 GB with its own 413 page, before the API sees it.
-const FILES_TOO_LARGE_TOGETHER = "The two files together are larger than 10 GB.";
-
-function describeUploadError(error: unknown): string | undefined {
-  if (!(error instanceof ApiError)) return undefined;
-  if (error.status === 413 && error.code === "http_error") {
-    return `${FILES_TOO_LARGE_TOGETHER} Nothing was saved.`;
-  }
-  if (!FIXABLE_UPLOAD_ERRORS.includes(error.code)) return undefined;
-  return `${error.message} Nothing was saved.`;
-}
 
 function isReady(csv: ChosenCsv | null): csv is ReadyCsv & ChosenCsv {
   return csv !== null && csv.columns !== null && csv.columns.length > 0 && !csv.error;
@@ -91,6 +70,11 @@ export function UploadDatasetPage() {
   const authors = useCsvWithDraft<AuthorsDraft>((columns) => guessDraft(AUTHOR_FIELDS, columns));
   const posts = useCsvWithDraft<PostsDraft>((columns) => guessDraft(POST_FIELDS, columns));
   const [report, setReport] = useState<IngestionReport | null>(null);
+  const start = useStartUpload();
+  const detachUpload = useRef<(() => void) | null>(null);
+
+  // Leaving the page doesn't cancel the upload; the top bar and a toast take it over.
+  useEffect(() => () => detachUpload.current?.(), []);
 
   const trimmedName = name.trim();
   const nameError =
@@ -112,7 +96,7 @@ export function UploadDatasetPage() {
 
   async function upload() {
     if (!mapping) return;
-    const dataset = await uploadDataset(projectId, {
+    const { result, detach } = start(projectId, {
       name: trimmedName,
       authorsFile: mapping.authorsCsv.file,
       postsFile: mapping.postsCsv.file,
@@ -123,6 +107,9 @@ export function UploadDatasetPage() {
         mapping.postsDraft,
       ),
     });
+    detachUpload.current = detach;
+    const dataset = await result;
+    detachUpload.current = null;
     setReport(dataset.report);
   }
 

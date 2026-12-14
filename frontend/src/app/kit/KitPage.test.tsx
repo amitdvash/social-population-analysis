@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import { theme } from "../../design-system/theme";
+import { expectAccessible } from "../../test/expectAccessible";
 import { KitPage } from "./KitPage";
 
 test("renders every component under its Figma name", () => {
@@ -28,4 +29,14 @@ test("renders every component under its Figma name", () => {
     expect(screen.getAllByText(name).length).toBeGreaterThan(0);
   }
   expect(screen.getByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
+});
+
+test("every component in the gallery passes the accessibility check", async () => {
+  const { container } = render(
+    <ThemeProvider theme={theme}>
+      <KitPage />
+    </ThemeProvider>,
+  );
+
+  await expectAccessible(container);
 });

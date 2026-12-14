@@ -27,8 +27,11 @@ export class NetworkError extends Error {
   }
 }
 
+/** Where the API answers: the page's own origin, unless VITE_API_URL says otherwise. */
+export const API_BASE_URL = import.meta.env.VITE_API_URL || window.location.origin;
+
 export const api = createClient<paths>({
-  baseUrl: import.meta.env.VITE_API_URL || window.location.origin,
+  baseUrl: API_BASE_URL,
   // Sends the session cookie. Only the page's own origin works: the backend enables no
   // CORS and the cookie is SameSite=Lax.
   credentials: "include",
