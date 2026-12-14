@@ -183,11 +183,11 @@ What the cards do not cover:
    needed. `libraries` holds the installed versions, read when the job starts (`importlib.metadata.version`), so
    they always match what runs.
 
-   A resume refuses a run whose values differ (`run_config_changed`). So no run mixes two
-   versions: after a deploy that upgrades `onnxruntime` or `tokenizers`, an unfinished run cannot be resumed and
-   has to start again. Upgrade them when no emotions run is unfinished. How much an upgrade moves the scores was not measured, only a change
-   of runtime (ONNX against torch, 2.4e-6). #122's opt-in test compares a few fixed expected scores at 1e-4, to
-   run by hand before merging such an upgrade.
+   A resume refuses a run whose values differ (`run_config_changed`). So no run mixes two versions: after a deploy
+   that upgrades `onnxruntime` or `tokenizers`, an unfinished run cannot be resumed and has to start again.
+   Upgrade them when no emotions run is unfinished. How much an upgrade moves the scores was not measured, only a
+   change of runtime (ONNX against torch, 2.4e-6). #122's opt-in test compares a few fixed expected scores at
+   1e-4, to run by hand before merging such an upgrade.
 
    A code change that alters the output without changing these values needs a new `version`, or a new
    `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
