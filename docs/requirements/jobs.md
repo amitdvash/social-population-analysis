@@ -266,7 +266,8 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   needs, so the job can run, and be resumed, from the row alone.
 - `job_type` must be in the registry in `jobs/constants.py`, which maps each type to its
   handler (an import path string, so `jobs` never imports an analysis module), its queue
-  and its `job_timeout`. #39 ships the registry empty; #16 adds the first entry.
+  and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
+  entry.
 
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
