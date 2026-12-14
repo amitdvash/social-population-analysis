@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from src.clients.postgres import get_db
 from src.datasets import service
-from src.datasets.schemas import DatasetName, DatasetOut
+from src.datasets.schemas import DatasetName, DatasetOut, DatasetStatsOut
 from src.datasets.types import ColumnMapping
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
@@ -46,3 +46,8 @@ def list_datasets(
         page=params.page,
         page_size=params.page_size,
     )
+
+
+@router.get("/{dataset_id}/stats")
+def dataset_stats(dataset_id: int, access: MemberAccess, db: DB) -> DatasetStatsOut:
+    return service.dataset_stats(db, access.project_id, dataset_id)

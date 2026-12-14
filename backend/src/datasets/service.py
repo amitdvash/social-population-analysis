@@ -1,7 +1,9 @@
 import os
 import shutil
+from collections.abc import Iterator
+from datetime import date
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 from uuid import uuid4
 
 import duckdb
@@ -11,7 +13,11 @@ from sqlalchemy.orm import Session
 
 from src.accounts.models import User
 from src.config import settings
-from src.datasets.constants import MAX_UPLOAD_FILE_BYTES
+from src.datasets.constants import (
+    MAX_MONTHS_ON_CHART,
+    MAX_UPLOAD_FILE_BYTES,
+    POSTS_PER_AUTHOR_BUCKETS,
+)
 from src.datasets.dao import DatasetDAO
 from src.datasets.exceptions import (
     DatasetNameTakenError,
@@ -22,6 +28,8 @@ from src.datasets.exceptions import (
 )
 from src.datasets.ingestion import build_dataset
 from src.datasets.models import Dataset
+from src.datasets.parquet_dao import ParquetDAO
+from src.datasets.schemas import DatasetStatsOut, PeriodPosts, PopulationPosts, PostCountBucket
 from src.datasets.types import ColumnMapping, IngestionReport
 from src.projects.types import ProjectAccess
 
@@ -99,6 +107,84 @@ def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
     if dataset is None or dataset.project_id != project_id:
         raise DatasetNotFoundError()
     return settings.data_dir / dataset.storage_dir
+
+
+def dataset_stats(session: Session, project_id: int, dataset_id: int) -> DatasetStatsOut:
+    """Return the posts over time and the authors by number of posts, for the dataset page.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+    """
+    dao = ParquetDAO(resolve_dataset(session, project_id, dataset_id))
+    period, posts = posts_over_time(dao.count_posts_by_month_and_population())
+    return DatasetStatsOut(
+        period=period,
+        posts_over_time=posts,
+        posts_per_author=bucket_authors(dao.count_authors_by_num_posts()),
+    )
+
+
+def posts_over_time(
+    monthly: list[tuple[date, str | None, int]],
+) -> tuple[Literal["month", "year"], list[PeriodPosts]]:
+    """Group monthly post counts per month, or per year past MAX_MONTHS_ON_CHART months.
+
+    Every period from the first post to the last is returned, so a quiet month shows
+    as an empty bar instead of disappearing from the time axis.
+    """
+    if not monthly:
+        return "month", []
+    first, last = monthly[0][0], monthly[-1][0]
+    months = (last.year - first.year) * 12 + last.month - first.month + 1
+    period: Literal["month", "year"] = "year" if months > MAX_MONTHS_ON_CHART else "month"
+
+    def start_of(month: date) -> date:
+        return date(month.year, 1, 1) if period == "year" else month
+
+    counts: dict[date, dict[str | None, int]] = {}
+    for month, population, posts in monthly:
+        by_population = counts.setdefault(start_of(month), {})
+        by_population[population] = by_population.get(population, 0) + posts
+    return period, [
+        PeriodPosts(
+            start=start,
+            posts_by_population=[
+                PopulationPosts(population=population, posts=posts)
+                for population, posts in counts.get(start, {}).items()
+            ],
+        )
+        for start in _period_starts(start_of(first), start_of(last), period)
+    ]
+
+
+def _period_starts(first: date, last: date, period: Literal["month", "year"]) -> Iterator[date]:
+    start = first
+    while start <= last:
+        yield start
+        if period == "year":
+            start = date(start.year + 1, 1, 1)
+        else:
+            start = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+
+
+def bucket_authors(by_num_posts: list[tuple[int, int]]) -> list[PostCountBucket]:
+    """Count the authors in POSTS_PER_AUTHOR_BUCKETS, plus a 0 bucket when any have no posts."""
+
+    def authors_between(low: int, high: int | None) -> int:
+        return sum(
+            authors
+            for num_posts, authors in by_num_posts
+            if num_posts >= low and (high is None or num_posts <= high)
+        )
+
+    without_posts = authors_between(0, 0)
+    no_posts_bucket = (
+        [PostCountBucket(min_posts=0, max_posts=0, authors=without_posts)] if without_posts else []
+    )
+    return no_posts_bucket + [
+        PostCountBucket(min_posts=low, max_posts=high, authors=authors_between(low, high))
+        for low, high in POSTS_PER_AUTHOR_BUCKETS
+    ]
 
 
 def build_in_staging(

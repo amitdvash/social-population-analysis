@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pyarrow as pa
@@ -309,3 +310,52 @@ def test_read_populations_is_empty_for_a_dataset_without_the_column(tmp_path: Pa
 
 def test_read_populations_is_empty_when_no_population_was_mapped(dao: ParquetDAO) -> None:
     assert dao.read_populations() == {}
+
+
+def test_posts_are_counted_per_month_without_a_population_when_none_was_mapped(
+    dao: ParquetDAO,
+) -> None:
+    # The three kept sample posts were all written in September 2001.
+    assert dao.count_posts_by_month_and_population() == [(date(2001, 9, 1), None, 3)]
+
+
+def test_posts_are_counted_per_month_and_population(tmp_path: Path) -> None:
+    mapping = ColumnMapping(
+        authors=AuthorColumnMapping(author_id="author_id", population="country"),
+        posts=PostColumnMapping(
+            post_id="id", author_id="author", text="body", created_at="created_utc"
+        ),
+    )
+    build_dataset(FIXTURES / "authors.csv", FIXTURES / "posts.csv", mapping, tmp_path)
+
+    # a1 (IL) kept two posts and a2 (US) one.
+    assert ParquetDAO(tmp_path).count_posts_by_month_and_population() == [
+        (date(2001, 9, 1), "IL", 2),
+        (date(2001, 9, 1), "US", 1),
+    ]
+
+
+def test_posts_of_a_dataset_from_before_populations_have_none(tmp_path: Path) -> None:
+    pq.write_table(pa.table({"author_seq": [0], "author_id": ["a1"]}), tmp_path / "authors.parquet")
+    pq.write_table(
+        pa.table(
+            {
+                "author_seq": [0, 0],
+                "created_at": [
+                    datetime(2020, 1, 31, 23, 0, tzinfo=UTC),
+                    datetime(2020, 2, 1, 1, 0, tzinfo=UTC),
+                ],
+            }
+        ),
+        tmp_path / "posts.parquet",
+    )
+
+    assert ParquetDAO(tmp_path).count_posts_by_month_and_population() == [
+        (date(2020, 1, 1), None, 1),
+        (date(2020, 2, 1), None, 1),
+    ]
+
+
+def test_authors_are_counted_by_how_many_posts_they_kept(dao: ParquetDAO) -> None:
+    # a3 kept no post, a2 one and a1 two.
+    assert dao.count_authors_by_num_posts() == [(0, 1), (1, 1), (2, 1)]

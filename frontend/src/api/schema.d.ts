@@ -348,6 +348,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/datasets/{dataset_id}/stats": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Dataset Stats */
+    get: operations["dataset_stats_api_projects__project_id__datasets__dataset_id__stats_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -469,6 +486,21 @@ export interface components {
        */
       created_at: string;
       report: components["schemas"]["IngestionReport"];
+    };
+    /**
+     * DatasetStatsOut
+     * @description What the dataset page charts, before any analysis runs (FR-5).
+     */
+    DatasetStatsOut: {
+      /**
+       * Period
+       * @enum {string}
+       */
+      period: "month" | "year";
+      /** Posts Over Time */
+      posts_over_time: components["schemas"]["PeriodPosts"][];
+      /** Posts Per Author */
+      posts_per_author: components["schemas"]["PostCountBucket"][];
     };
     /** DatasetUploader */
     DatasetUploader: {
@@ -655,6 +687,26 @@ export interface components {
       page_size: number;
     };
     /**
+     * PeriodPosts
+     * @description The posts written in one month or year, by the population of their authors.
+     */
+    PeriodPosts: {
+      /**
+       * Start
+       * Format: date
+       */
+      start: string;
+      /** Posts By Population */
+      posts_by_population: components["schemas"]["PopulationPosts"][];
+    };
+    /** PopulationPosts */
+    PopulationPosts: {
+      /** Population */
+      population: string | null;
+      /** Posts */
+      posts: number;
+    };
+    /**
      * PostColumnMapping
      * @description Maps the uploaded posts file's columns to the canonical post fields.
      */
@@ -671,6 +723,18 @@ export interface components {
       lang?: string | null;
       /** Metadata Columns */
       metadata_columns?: string[];
+    };
+    /**
+     * PostCountBucket
+     * @description The authors who wrote from min_posts to max_posts posts; None is no upper end.
+     */
+    PostCountBucket: {
+      /** Min Posts */
+      min_posts: number;
+      /** Max Posts */
+      max_posts: number | null;
+      /** Authors */
+      authors: number;
     };
     /**
      * ProfileOut
@@ -1586,6 +1650,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DatasetOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  dataset_stats_api_projects__project_id__datasets__dataset_id__stats_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DatasetStatsOut"];
         };
       };
       /** @description Error */
