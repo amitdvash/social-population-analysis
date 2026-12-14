@@ -9,6 +9,9 @@ export type IngestionReport = components["schemas"]["IngestionReport"];
 
 export type DatasetOut = components["schemas"]["DatasetOut"];
 
+/** What the dataset page charts: posts over time and authors by number of posts. */
+export type DatasetStats = components["schemas"]["DatasetStatsOut"];
+
 /** Which column of each file holds each field. */
 export type ColumnMapping = components["schemas"]["ColumnMapping"];
 
@@ -30,6 +33,15 @@ export async function listDatasets(projectId: number): Promise<DatasetOut[]> {
     datasets.push(...result.items);
     if (datasets.length >= result.total || result.items.length === 0) return datasets;
   }
+}
+
+/** A 404 when the dataset isn't in this project. */
+export function getDatasetStats(projectId: number, datasetId: number): Promise<DatasetStats> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/datasets/{dataset_id}/stats", {
+      params: { path: { project_id: projectId, dataset_id: datasetId } },
+    }),
+  );
 }
 
 export type DatasetUpload = {

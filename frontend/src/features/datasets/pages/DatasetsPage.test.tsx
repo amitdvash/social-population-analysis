@@ -129,3 +129,23 @@ test("Upload dataset opens the upload wizard", async () => {
     "/projects/1/datasets/upload",
   );
 });
+
+test("clicking a dataset opens its page", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/7/datasets"]}>
+          <Routes>
+            <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
+            <Route path="projects/:projectId/datasets/:datasetId" element={<p>Dataset page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+
+  await userEvent.click(await screen.findByRole("gridcell", { name: "twitter_mh" }));
+
+  expect(screen.getByText("Dataset page")).toBeTruthy();
+});

@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 
 import { fakeApi } from "../../api/fakeApi";
-import { listDatasets, uploadDataset, type ColumnMapping, type DatasetOut } from "./api";
+import {
+  getDatasetStats,
+  listDatasets,
+  uploadDataset,
+  type ColumnMapping,
+  type DatasetOut,
+} from "./api";
 
 const aDataset = (id: number): DatasetOut => ({
   id,
@@ -66,4 +72,14 @@ test("uploadDataset sends the name, both files and the mapping as one form", asy
   expect(body).toContain('name="authors_file"; filename=');
   expect(body).toContain('name="posts_file"; filename=');
   expect(body).toContain(`name="mapping"\r\n\r\n${JSON.stringify(mapping)}\r\n`);
+});
+
+test("getDatasetStats reads the stats of one dataset of the project", async () => {
+  const stats = { period: "month", posts_over_time: [], posts_per_author: [] };
+  const requests = fakeApi({
+    "GET /api/projects/3/datasets/9/stats": () => ({ status: 200, body: stats }),
+  });
+
+  expect(await getDatasetStats(3, 9)).toEqual(stats);
+  expect(requests).toHaveLength(1);
 });
