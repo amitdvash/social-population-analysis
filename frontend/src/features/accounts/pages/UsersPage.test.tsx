@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { expect, test } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type UserAccount } from "../api";
@@ -59,11 +60,13 @@ function renderPage(routes: FakeRoutes = {}) {
   render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <SessionProvider>
-          <WhenLoggedIn>
-            <UsersPage />
-          </WhenLoggedIn>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <WhenLoggedIn>
+              <UsersPage />
+            </WhenLoggedIn>
+          </SessionProvider>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );

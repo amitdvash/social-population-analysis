@@ -21,8 +21,11 @@ test("renders every component under its Figma name", () => {
     "Checkbox (CheckboxField)",
     "File upload (FileUpload)",
     "Card · Type=Stat (StatCard)",
+    "Dialog (FormDialog)",
+    "Toast (useToast)",
   ]) {
-    expect(screen.getByText(name)).toBeTruthy();
+    // Type=Error is both a State and a Toast.
+    expect(screen.getAllByText(name).length).toBeGreaterThan(0);
   }
   expect(screen.getByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
 });

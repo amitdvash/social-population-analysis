@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, unwrap } from "../api/client";
 import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
+import { ToastProvider } from "../design-system";
 import { theme } from "../design-system/theme";
 import { TestQueryProvider } from "../test/TestQueryProvider";
 import { SessionProvider } from "../features/accounts/SessionProvider";
@@ -51,11 +52,13 @@ function renderAt(path: string) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <SessionProvider>
-          <MemoryRouter initialEntries={[path]}>
-            <AppRoutes />
-          </MemoryRouter>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <MemoryRouter initialEntries={[path]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </SessionProvider>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );
@@ -348,11 +351,13 @@ test("Log out forgets everything loaded for the user, so the next one never sees
   render(
     <ThemeProvider theme={theme}>
       <QueryClientProvider client={queryClient}>
-        <SessionProvider>
-          <MemoryRouter initialEntries={["/"]}>
-            <AppRoutes />
-          </MemoryRouter>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <MemoryRouter initialEntries={["/"]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </SessionProvider>
+        </ToastProvider>
       </QueryClientProvider>
     </ThemeProvider>,
   );
