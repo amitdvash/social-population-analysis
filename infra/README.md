@@ -44,7 +44,7 @@ Then deploy with the script, which runs from any directory:
     ./infra/deploy.sh
 
 It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
-up -d --build`, then `docker image prune -f`, which removes the untagged images each build
+up -d --build --wait`, then `docker image prune -f`, which removes the untagged images each build
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
 week.
@@ -59,6 +59,29 @@ The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
 with `docker compose logs api`.
+
+Each worker imports the app before it starts taking jobs. If the import fails (a setting
+refused in production, broken shared job code), the container exits and keeps restarting, its
+healthcheck never passes, and `deploy.sh` stops with an error. The site stays up, and queued
+jobs wait in Redis. A job type's own code loads only when a job runs, so a broken import
+there passes the deploy and its jobs end as `failed`. The reason is in the worker's log:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy
+
+To check this by hand, on a development machine with the stack running, give one worker a
+setting that fails validation, in a file `bad-worker.yml`:
+
+    services:
+      worker-heavy:
+        environment:
+          JWT_SECRET: short
+
+Starting it must fail with a non-zero exit code, and `ps` must not show it as healthy. The
+last command puts the normal worker back; then delete the file:
+
+    docker compose -f docker-compose.yml -f docker-compose.override.yml -f bad-worker.yml up -d --wait worker-heavy
+    docker compose ps -a worker-heavy
+    docker compose up -d --wait worker-heavy
 
 nginx is (re)started only after the `api` healthcheck passes. A deploy that changes the
 frontend removes the old nginx container first, so if the `api` never becomes healthy (a
