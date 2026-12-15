@@ -1,15 +1,18 @@
 import logging
+from datetime import timedelta
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from src.config import settings
+from src.jobs import runner, service
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
 from tests.jobs import handlers
-from tests.jobs.helpers import PARAMS_JSON, enqueue
+from tests.jobs.helpers import PARAMS_JSON, db_now, enqueue
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server", "task_sessions")
 
@@ -110,3 +113,55 @@ def test_a_worker_for_another_attempt_does_nothing(
 
     assert handlers.received == []
     assert (job.status, job.started_at) == (JobStatus.QUEUED, None)
+
+
+def run_with_postgres_unreachable(monkeypatch: pytest.MonkeyPatch, job: Job, step: str) -> None:
+    """Run the job's first attempt, with this step of run_job failing to reach Postgres."""
+
+    def fail(*_: object) -> None:
+        raise OperationalError("UPDATE jobs", {}, ConnectionError("connection refused"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, step, fail)
+        # RQ must see the error: it is what logs it.
+        with pytest.raises(OperationalError):
+            run_job(job.id, 1)
+
+
+before_the_job_is_running = pytest.mark.parametrize(
+    "step", ["interrupt_stale_jobs", "mark_running"]
+)
+
+
+@before_the_job_is_running
+def test_a_job_whose_worker_fails_before_it_is_running_stays_queued_and_can_be_cancelled(
+    db_session: Session, access: ProjectAccess, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    job = enqueue(db_session, access)
+
+    run_with_postgres_unreachable(monkeypatch, job, step)
+
+    db_session.refresh(job)
+    assert (job.status, job.started_at, job.error_code, job.error_message) == (
+        JobStatus.QUEUED,
+        None,
+        None,
+        None,
+    )
+    cancelled, _ = service.cancel_job(db_session, access, job.id)
+    assert cancelled.status == JobStatus.CANCELLED
+
+
+@before_the_job_is_running
+def test_a_job_whose_worker_failed_before_it_was_running_runs_after_a_resume(
+    db_session: Session, access: ProjectAccess, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    job = enqueue(db_session, access)
+    run_with_postgres_unreachable(monkeypatch, job, step)
+    job.queued_at = db_now(db_session) - timedelta(hours=2)
+    db_session.commit()
+
+    runner.resume(db_session, access, job.id)
+
+    assert run(db_session, job, attempt=2).status == JobStatus.SUCCEEDED
+    assert len(handlers.received) == 1

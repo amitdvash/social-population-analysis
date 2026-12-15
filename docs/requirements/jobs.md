@@ -71,6 +71,13 @@ once one of my jobs finishes. Other members' jobs do not count toward my limit.
 **Then** I get `503`, and the job is recorded as `failed` with "The job queue is
 unavailable", so it does not sit in `queued` forever.
 
+**Given** a worker took my job, but failed before marking it `running` (Postgres was
+unreachable at that moment)
+**When** I look at the job
+**Then** it is still `queued`, and shows no error: the reason is only in the worker's log. It
+does not run by itself. I can cancel it at any time, or resume it once it has been `queued`
+for an hour. Until then it counts toward its user's active-job limit.
+
 ### Watching a job
 
 **Given** I am a member of the job's project, or an admin
@@ -146,6 +153,7 @@ stateDiagram-v2
     [*] --> queued: enqueue
     queued --> running: worker picks it up
     queued --> failed: Redis unreachable on enqueue
+    queued --> queued: worker fails before marking it running
     queued --> queued: resume, if queued over an hour ago
     running --> succeeded: handler returns
     running --> failed: handler raises, or job_timeout
@@ -390,6 +398,16 @@ erDiagram
   dies between the commit and the enqueue, the row stays `queued` with no queue entry.
   This is rare enough to leave to resume, which also accepts a job `queued` over an hour
   ago (by `queued_at`).
+- **A worker that cannot load the app:** it fails at start, not at its first job. The worker
+  containers import `src.jobs.tasks` before they start `rq worker`, so with settings that
+  fail validation or a broken import the container exits, its healthcheck never passes, and
+  `infra/deploy.sh` reports it. Jobs stay on the queue until a worker that works takes them.
+  In development the source is mounted, so an edit made after the worker started can still
+  break a job's import; that job ends as in the next entry.
+- **A worker that fails before `mark_running`:** opening the session, the stale check or
+  `mark_running` itself raises when Postgres is unreachable. The exception goes to RQ, which
+  logs it and puts its own job in its failed registry. The row stays `queued`, with no
+  error, and nothing runs it again until a member resumes it (decision 7).
 - **Worker restart during a deploy:** `docker compose` sends SIGTERM and kills the
   worker 10 seconds later. RQ's warm shutdown cannot finish an hours-long job in that
   time, so the job becomes `interrupted` and the user resumes it. Nothing is lost:
@@ -490,3 +508,9 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
    break joins on ids such as `@handle` or `-1`. The remaining risk is opening a CSV with
    untrusted text directly in a spreadsheet program. The Excel download is the safe way to
    do that: it never writes a formula.
+7. **A `queued` job whose RQ job failed stays `queued` (#167).** It is not matched against
+   RQ's failed registry and not retried. A bad deploy cannot cause it, since such a worker
+   never takes a job, so what is left is rare, and cancel and resume already recover it.
+   Marking it `failed` from the worker needs the database that was just unreachable, and
+   checking Redis on every status read would add a failure path to it. The cost: the user
+   sees a `queued` job with no reason.

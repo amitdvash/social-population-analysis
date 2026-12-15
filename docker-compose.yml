@@ -35,6 +35,24 @@ x-worker: &worker
     # survive a deploy in Redis, so without this a worker could run one on the old schema.
     api:
       condition: service_healthy
+  # Passes while a process named rq runs. worker-command starts it only after the import
+  # passed, so unlike a marker file it cannot be left over from before a restart. The image
+  # has no ps or pgrep. start_period is long for the same reason as api's.
+  healthcheck:
+    test: ["CMD-SHELL", "grep -qs '^rq' /proc/[0-9]*/comm"]
+    interval: 30s
+    timeout: 5s
+    retries: 3
+    start_period: 180s
+
+# Runs on the queue given as $1. rq imports the app only when it runs a job, so without the
+# import first, a worker that cannot load it (bad settings) looks fine and every job fails.
+# In a process of its own, because the process that forks for each job must not load the app
+# (Database connections across fork, docs/requirements/jobs.md). The Redis URL is built
+# from the same REDIS_HOST and REDIS_PORT the API enqueues with.
+x-worker-command: &worker-command >-
+  uv run --no-sync python -c "import src.jobs.tasks"
+  && exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 "$$1"
 
 services:
   db:
@@ -91,17 +109,16 @@ services:
       retries: 5
       start_period: 180s
 
-  # The Redis URL is built from the same REDIS_HOST and REDIS_PORT the API enqueues with.
   # The replica defaults keep an .env from before the job queues working.
   worker-light:
     <<: *worker
-    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 light"]
+    command: ["sh", "-c", *worker-command, "sh", "light"]
     deploy:
       replicas: ${LIGHT_WORKERS:-2}
 
   worker-heavy:
     <<: *worker
-    command: ["sh", "-c", "exec uv run --no-sync rq worker --url redis://$${REDIS_HOST}:$${REDIS_PORT}/0 heavy"]
+    command: ["sh", "-c", *worker-command, "sh", "heavy"]
     environment:
       <<: *backend-environment
       # Leaves cores for the API, the database and the light workers.
