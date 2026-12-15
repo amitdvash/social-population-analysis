@@ -211,6 +211,10 @@ What the cards do not cover:
     - #125 runs in the API, which has no model cache (#124), so #122 copied `thresholds.json` and
       `ekman_mapping.json` into `emotions/constants.py` (`EMOTION_THRESHOLDS`, `EKMAN_MAPPING`), with the revision
       they come from.
+    - Every read (a page of authors, the list of populations, a download) aggregates the whole run from its
+      part files. On a laptop, 1M posts in 3,907 part files took about 5–6 s per request, mostly to open the
+      files (the same rows in one file: 0.15 s), and the time grows with the number of posts. Caching the author
+      table, or merging the part files when a run succeeds, is a follow-up decided after #128's server measurements.
 
     *Research, provisional until Noa validates them.* #125 implements these rules as written:
     - **The value of a post:**
