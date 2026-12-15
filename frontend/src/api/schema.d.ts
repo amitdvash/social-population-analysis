@@ -382,6 +382,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/authors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Author Scores */
+    get: operations["read_author_scores_api_projects__project_id__emotions_runs__job_id__authors_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/populations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Population Scores */
+    get: operations["read_population_scores_api_projects__project_id__emotions_runs__job_id__populations_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/authors/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Author Scores */
+    get: operations["download_author_scores_api_projects__project_id__emotions_runs__job_id__authors_download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/populations/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Population Scores */
+    get: operations["download_population_scores_api_projects__project_id__emotions_runs__job_id__populations_download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -448,6 +516,41 @@ export interface components {
       population?: string | null;
       /** Metadata Columns */
       metadata_columns?: string[];
+    };
+    /**
+     * AuthorScores
+     * @description One author's mean scores over their posts.
+     */
+    AuthorScores: {
+      /** Author Id */
+      author_id: string;
+      /** Population */
+      population: string | null;
+      /** Post Count */
+      post_count: number;
+      /** Scores */
+      scores: {
+        [key: string]: number;
+      };
+    };
+    /**
+     * AuthorScoresPage
+     * @description One page of an emotions run's authors, by population (none last), then author_id.
+     */
+    AuthorScoresPage: {
+      /** Aggregation Version */
+      aggregation_version: string;
+      provenance: components["schemas"]["JsonValue"];
+      /** Note */
+      note: string;
+      /** Items */
+      items: components["schemas"]["AuthorScores"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
     };
     /** Body_upload_dataset_api_projects__project_id__datasets_post */
     Body_upload_dataset_api_projects__project_id__datasets_post: {
@@ -730,6 +833,33 @@ export interface components {
       population: string | null;
       /** Posts */
       posts: number;
+    };
+    /**
+     * PopulationScores
+     * @description One population's mean of its authors' scores, each author counted once.
+     */
+    PopulationScores: {
+      /** Population */
+      population: string | null;
+      /** Author Count */
+      author_count: number;
+      /** Scores */
+      scores: {
+        [key: string]: number;
+      };
+    };
+    /**
+     * PopulationScoresList
+     * @description Every population of an emotions run, by name, the authors without one last.
+     */
+    PopulationScoresList: {
+      /** Aggregation Version */
+      aggregation_version: string;
+      provenance: components["schemas"]["JsonValue"];
+      /** Note */
+      note: string;
+      /** Items */
+      items: components["schemas"]["PopulationScores"][];
     };
     /**
      * PostColumnMapping
@@ -1746,6 +1876,151 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  read_author_scores_api_projects__project_id__emotions_runs__job_id__authors_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthorScoresPage"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  read_population_scores_api_projects__project_id__emotions_runs__job_id__populations_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PopulationScoresList"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_author_scores_api_projects__project_id__emotions_runs__job_id__authors_download_get: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every author's mean scores, as GET authors gives them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_population_scores_api_projects__project_id__emotions_runs__job_id__populations_download_get: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every population's mean scores, as GET populations gives them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
         };
       };
       /** @description Error */

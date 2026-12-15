@@ -4,6 +4,7 @@ from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
@@ -32,7 +33,9 @@ class ParquetDAO:
     Only posts are returned, never a join with authors; grouping posts by author is
     the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
     author_seq, post_seq for a subset of authors). Callers never see DuckDB, SQL, file
-    paths or quoting — only dataset_dir and batch_size at construction.
+    paths or quoting — only dataset_dir and batch_size at construction. The one exception
+    is authors_path, for a DuckDB query of another module that joins its own files with
+    the dataset's authors.
 
     Every read takes an optional columns list of canonical post column names; post_seq
     and author_seq are always included (so columns=[] returns just those two), columns
@@ -45,6 +48,18 @@ class ParquetDAO:
             raise ValueError(f"batch_size must be positive, got {batch_size}")
         self._dataset_dir = dataset_dir
         self._batch_size = batch_size
+
+    @property
+    def authors_path(self) -> Path:
+        """The dataset's authors.parquet."""
+        return self._dataset_dir / "authors.parquet"
+
+    def has_population_column(self) -> bool:
+        """Whether authors.parquet has a population column.
+
+        A dataset uploaded before authors.parquet had one does not.
+        """
+        return "population" in pq.read_schema(self.authors_path).names
 
     def num_batches(self) -> int:
         """Return how many batches cover posts.parquet."""
@@ -127,11 +142,11 @@ class ParquetDAO:
 
         Empty for a dataset uploaded before authors.parquet had a population column.
         """
-        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        if not self.has_population_column():
+            return {}
+        authors_path = quote_literal(str(self.authors_path))
         with duckdb_client.connection() as conn:
             authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
-            if "population" not in authors.columns:
-                return {}
             known = authors.filter("population IS NOT NULL")
             return dict(known.project("author_id, population").fetchall())
 
@@ -142,10 +157,9 @@ class ParquetDAO:
         dataset uploaded before authors.parquet had a population column.
         """
         posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
-        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        authors_path = quote_literal(str(self.authors_path))
+        population = "a.population" if self.has_population_column() else "NULL"
         with duckdb_client.connection() as conn:
-            authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
-            population = "a.population" if "population" in authors.columns else "NULL"
             return conn.execute(
                 f"""
                 SELECT

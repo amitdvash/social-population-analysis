@@ -10,7 +10,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
-from src.shared.export import ExportFormat
+from src.shared.export import ExportFormat, download_responses
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/projects/{project_id}/jobs", tags=["jobs"])
@@ -45,15 +45,7 @@ def get_job(
 @router.get(
     "/{job_id}/results",
     response_class=StreamingResponse,
-    responses={
-        200: {
-            "description": "The run's stored rows, with each author's population",
-            "content": {
-                ExportFormat.CSV.media_type: {"schema": {"type": "string"}},
-                ExportFormat.XLSX.media_type: {"schema": {"type": "string", "format": "binary"}},
-            },
-        }
-    },
+    responses=download_responses("The run's stored rows, with each author's population"),
 )
 def download_results(
     job_id: int,

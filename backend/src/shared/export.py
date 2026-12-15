@@ -46,6 +46,19 @@ class ExportFormat(StrEnum):
         return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
+def download_responses(description: str) -> dict[int | str, dict[str, Any]]:
+    """Return the OpenAPI ``responses`` of an endpoint that sends a file in either format."""
+    return {
+        200: {
+            "description": description,
+            "content": {
+                ExportFormat.CSV.media_type: {"schema": {"type": "string"}},
+                ExportFormat.XLSX.media_type: {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    }
+
+
 def add_population(table: pa.Table, populations: Mapping[str, str]) -> pa.Table:
     """Append a ``population`` column by the table's ``author_id``; null for an author without one.
 

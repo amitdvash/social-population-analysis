@@ -80,9 +80,7 @@ class StoredResults:
     """
 
     def __init__(self, run_dir: Path) -> None:
-        # By batch number: names are padded to 5 digits, so by name part-100000 would come
-        # before part-99999.
-        self._paths = [path for _, path in sorted(_numbered_parts(run_dir))]
+        self._paths = list_part_files(run_dir)
         if not self._paths:
             raise FileNotFoundError(f"{run_dir} has no saved results")
 
@@ -100,6 +98,13 @@ class StoredResults:
         for path in self._paths:
             with pq.ParquetFile(path) as file:
                 yield file.read()
+
+
+def list_part_files(run_dir: Path) -> list[Path]:
+    """Return the run's batch result files in batch order; empty if no batch was saved."""
+    # By batch number: names are padded to 5 digits, so by name part-100000 would come
+    # before part-99999.
+    return [path for _, path in sorted(_numbered_parts(run_dir))]
 
 
 def _numbered_parts(run_dir: Path) -> Iterator[tuple[int, Path]]:
