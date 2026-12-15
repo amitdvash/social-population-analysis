@@ -206,6 +206,35 @@ only if that is the same partition. To confirm, compare the "Mounted on" column 
 Both are unauthenticated and never return sizes or paths; the disk check answers 503
 with the error code `disk_low`.
 
+## Emotion models
+
+The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
+`multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
+folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it read-only
+at `/app/models`; the API and `worker-light` do not. It is outside `data/`, so the
+nightly backup does not copy it: the files can always be downloaded again. The worker
+never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
+
+Run this once before the deploy that first needs the models, and again only when a pull
+request changes a pinned revision (its Deploy line says so), then recreate the worker:
+
+    ./infra/download-models.sh
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d worker-heavy
+
+The script downloads each missing or changed file from Hugging Face, checks it against
+the repository's `SHA256SUMS`, and keeps files that already match without any network
+call. If Hugging Face is blocked, copy the `models/` folder from another machine and run
+the script to verify it.
+
+To check:
+
+    du -sh models
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec worker-heavy ls /app/models
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api ls /app/models
+
+The last one must fail: the API has no models. `git clean -x` deletes `models/` (it is
+ignored by git); run the script again.
+
 ## Dataset upload and the session check
 
 An upload can be up to 10 GB, and FastAPI checks the session only after it has read the
@@ -318,8 +347,9 @@ To check that renewal works:
 ## Outbound access
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
-(emotion and topic model weights) and, in Extension 2, OpenRouter (#69), through each
+(topic model weights) and, in Extension 2, OpenRouter (#69), through each
 user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
+Emotion model weights are downloaded by `infra/download-models.sh` on the server (Emotion models, above), not by jobs.
 
 Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
 reachable over HTTPS.
