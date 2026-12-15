@@ -40,7 +40,8 @@ for model in "${MODELS[@]}"; do
         target="$dir/$file"
         expected=$(awk -v f="$file" '{p = $2; sub(/^\*/, "", p)} p == f {print $1}' "$dir/SHA256SUMS")
         if [ -z "$expected" ]; then
-            echo "$repository: $file is not in SHA256SUMS" >&2
+            rm -f "$dir/SHA256SUMS"
+            echo "$repository: $file is not in SHA256SUMS; deleted it, run the script again" >&2
             exit 1
         fi
         if [ -f "$target" ] && [ "$(sha256sum "$target" | cut -d' ' -f1)" = "$expected" ]; then

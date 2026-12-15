@@ -32,9 +32,11 @@ esac
 """
 
 
-def _sums(tmp_path: Path, wrong: str = "") -> Path:
+def _sums(tmp_path: Path, wrong: str = "", missing: str = "") -> Path:
     lines = []
     for name in ("config.json", "tokenizer.json", "onnx/model.onnx"):
+        if name == missing:
+            continue
         digest = hashlib.sha256(f"content of {name.rsplit('/', 1)[-1]}".encode()).hexdigest()
         lines.append(f"{'0' * 64 if name == wrong else digest}  {name}")
     sums = tmp_path / "sums"
@@ -79,3 +81,10 @@ def test_the_download_script_downloads_once_and_verifies(tmp_path: Path) -> None
     assert failed.returncode == 1
     assert "does not match" in failed.stderr
     assert not list((tmp_path / "models").rglob("*.part"))
+
+    shutil.rmtree(tmp_path / "models")
+    env["SUMS_FILE"] = str(_sums(tmp_path, missing="config.json"))
+    failed = run()
+    assert failed.returncode == 1
+    assert "not in SHA256SUMS" in failed.stderr
+    assert not list((tmp_path / "models").rglob("SHA256SUMS"))

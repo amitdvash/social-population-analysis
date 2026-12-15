@@ -216,16 +216,14 @@ nightly backup does not copy it: the files can always be downloaded again. The w
 never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
 
 Install them once, and again only when a pull request changes a pinned revision (its
-Deploy line says so). In this order: `git pull`, then the script, then recreate only the
-worker:
+Deploy line says so). In this order: `git pull`, then the script, then the deploy:
 
     git pull
     ./infra/download-models.sh
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --no-build worker-heavy
+    ./infra/deploy.sh
 
-Recreating the worker kills a job that is running, so check that none is. If the server
-does not run a version with the emotions module yet, run `./infra/deploy.sh` instead of
-the last command. If `models/` already exists owned by root (Docker creates a missing
+The deploy recreates the worker, which kills a job that is running, so check that none is.
+If `models/` already exists owned by root (Docker creates a missing
 bind-mount folder as root, for example when a deploy ran first), run
 `sudo chown -R "$(id -u):$(id -g)" models` and run the script again.
 
