@@ -1,7 +1,8 @@
 # 0006: Emotions module: models, runtime, preprocessing, result schema and aggregation (Issue #120)
 
-Date: 13/12/2026 · Revisit: when the server measurements (#124, #128) disagree with the local ones below,
-when a model revision changes, or when Noa changes a research decision in "Open research decisions".
+Date: 13/12/2026, provisional aggregation rules added 15/12/2026 · Revisit: when the server measurements (#124,
+#128) disagree with the local ones below, when a model revision changes, or when Noa confirms or changes a research
+decision in "Open research decisions".
 
 Builds on `docs/adr/analysis-module-contract.md` (ADR 0005), whose contract this module follows without
 changes to the engine, the store or the jobs. Measurements: `backend/scripts/benchmark_emotions.py`, except the
@@ -11,6 +12,10 @@ ones marked *one-off*, which "One-off measurements" lists with their conditions.
 lab post has been scored. The research validation #120 asks for, scoring 200 lab posts and reading 50 of them
 with Noa, has not been done, so nothing here says how good the scores are on real posts. #120 stays open until
 it is done, and its results are recorded here.
+
+**Two kinds of decision.** Decisions 1–9 and the first part of decision 10 are engineering decisions, based on
+the measurements below. The aggregation rules in decision 10 are **provisional research decisions**, adopted
+on 15/12/2026 so that #125 can be built, and pending validation with Noa ("Open research decisions").
 
 ## Context
 
@@ -198,25 +203,83 @@ What the cards do not cover:
    `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
    #124 puts them in the worker's model cache, not on every load (hashing 2.5 GB takes seconds).
 
-10. **What #125 derives when results are read.** #125 runs in the API, which has no model cache (#124), so
-    #122 copies `thresholds.json` and `ekman_mapping.json` into `emotions/constants.py`, with the revision they
-    come from. They are the model's own data. How they are used is a research decision, and **none of the rules
-    below is final**: they are proposals for Noa.
+10. **What #125 derives when results are read.**
 
-    Two of them have more than one reasonable reading, with different results. #125 does not implement them
-    until Noa decides (items 1 and 2 in "Open research decisions"):
-    - **Ekman groups:** which labels belong to which group is known (`ekman_mapping.json`, as in the GoEmotions
-      paper, with `neutral` in no group). The card takes the highest label score in the group, for one text. For
-      an author, the order of that maximum and the mean is open.
-    - **Presence of an emotion:** what makes an emotion "present" in a post, and what presence means for an
-      author and for a population.
+    *Engineering:*
+    - #125 computes every view below from the stored per-post probabilities, when results are read. Nothing
+      derived is stored (decision 7).
+    - #125 runs in the API, which has no model cache (#124), so #122 copied `thresholds.json` and
+      `ekman_mapping.json` into `emotions/constants.py` (`EMOTION_THRESHOLDS`, `EKMAN_MAPPING`), with the revision
+      they come from.
 
-    The others are unambiguous, and #125 can build them as written. Noa still has to confirm them (items 3 and
-    4), and a change needs no new run:
-    - Polarity: `sentiment_positive - sentiment_negative`, from -1 to 1.
-    - A score per author is the mean over the author's posts. A score per population is the mean over its
-      authors, so each author counts once.
-    - Authors without a population form their own group.
+    *Research, provisional until Noa validates them.* #125 implements these rules as written:
+    - **The value of a post:**
+      - Each of the 28 emotion labels and the 3 sentiment classes: its stored probability.
+      - Ekman group `g`: the highest score among its labels in `EKMAN_MAPPING`, taken in each post before any
+        mean: `ekman_g(post) = max(score of l in post, for l in g)`. This is the model card's rule for one text,
+        and the mean then says how strongly an author's posts express any emotion of the group.
+      - `neutral`: the emotion label as it is, shown as a seventh column next to the six groups. It belongs to
+        no group.
+      - Polarity: `sentiment_positive − sentiment_negative`, from −1 (negative) to 1 (positive).
+    - **An author:** the arithmetic mean of the values of the author's posts, for every view.
+    - **A population:** the arithmetic mean of its authors' values. Each author counts once, whatever the number
+      of their posts.
+    - **Authors without a population** form a group of their own, computed like a population.
+    - **No minimum number of posts:** every author with a post is included.
+    - **Counts:** each author's row has `post_count`, and each population's row has `author_count`. A
+      researcher can use them to leave out authors with few posts.
+    - **No presence:** no view says whether an emotion is "present", and #125 does not use `EMOTION_THRESHOLDS`.
+      This is deferred ("Open research decisions", item 4).
+    - **Aggregation version:** #125 gives these rules a short identifier, starting at `"1"`, and raises it
+      whenever a rule changes. Its API responses and the About sheet of its Excel downloads state it, next to
+      the run's provenance. The About sheet also describes the rules in one line and says they are provisional.
+      It is not part of the result schema or of `RunMetadata`: the rules are applied on read, so one run can be
+      read under several versions. CSV downloads stay strictly tabular.
+
+    Polarity is linear, so an author's polarity is also their mean positive score minus their mean negative
+    score. The Ekman maximum is not linear, so the order matters.
+
+    *Example.* Author A has two posts, and author B has one. Both are in one population.
+
+    | | anger | annoyance | disapproval | Ekman anger | negative | positive | Polarity |
+    |---|---|---|---|---|---|---|---|
+    | A, post 1 | 0.9 | 0.1 | 0.0 | 0.9 | 0.8 | 0.1 | −0.7 |
+    | A, post 2 | 0.1 | 0.9 | 0.0 | 0.9 | 0.5 | 0.2 | −0.3 |
+    | **Author A** (`post_count` 2) | 0.5 | 0.5 | 0.0 | **0.9** | 0.65 | 0.15 | **−0.5** |
+    | **Author B** (`post_count` 1) | 0.3 | 0.1 | 0.2 | **0.3** | 0.2 | 0.3 | **0.1** |
+    | **Population** (`author_count` 2) | 0.4 | 0.3 | 0.1 | **0.6** | 0.425 | 0.225 | **−0.2** |
+
+    - Taking each label's mean first and then the highest would give author A an Ekman anger of 0.5, not 0.9.
+    - Weighting the population by posts instead of authors would give an Ekman anger of 0.7 and a polarity of
+      −0.3, because author A would count twice.
+
+    *Limits of these rules:*
+    - **Comparing one Ekman group with another is not recommended without calibration.** The groups have
+      different numbers of labels: joy 12, sadness 5, surprise 4, anger 3, fear 2 and disgust 1. The highest of
+      many small scores is larger than one small score, so a group with more labels scores higher even in a text
+      that expresses none of them. Each label is also calibrated differently: its tuned thresholds run from 0.06
+      (`relief`) to 0.54 (`grief`). A group, like a label, is best compared between populations, authors or runs
+      of the same models.
+    - **A mean is not a share.** A mean score says how strongly, on average, the model reads an emotion in an
+      author's posts, not in how many posts it appears. Posts at 0.9, 0.05, 0.05 and 0.05 average 0.26, like
+      four posts at 0.26. How many posts express an emotion is presence, which is deferred.
+    - **Emotion scores do not sum to 1.** Each label has its own sigmoid, so one post can score high on several
+      emotions, or on none. Only the three sentiment scores sum to 1.
+    - **Polarity hides neutral.** A post at negative 0.45, neutral 0.1 and positive 0.45 and a post that is
+      entirely neutral both have a polarity of 0. The three sentiment scores are shown next to it for this reason.
+    - **An author with one post counts as much as an author with many,** and their mean is noisier.
+      `post_count` shows how many posts each mean rests on.
+    - **The scores themselves** are research estimates of what a text expresses, never a diagnosis of its
+      writer, and their quality on lab posts is unknown until the manual read ("Validation status"). Their known
+      weaknesses are in "What the cards do not cover" and decision 4.
+
+    *Changing a rule needs no new run.* Each post's probabilities are stored (decision 7), and the provenance
+    fixes everything that produced them (decision 9). The rules above are applied only by #125's read query. A
+    change to any of them, such as the Ekman order, polarity, weighting, a minimum number of posts or adding
+    presence, is a code change in #125 and a new aggregation version. It applies to every finished run the next
+    time it is read, with no inference and no new module `version`. The aggregation version tells which rules a
+    number was computed with. Only a change to what is stored, such as a model, a maximum length, the
+    preprocessing or the schema, needs a new run.
 
 ## Benchmark evidence
 
@@ -313,8 +376,8 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 - **Storing logits:** not needed for the current research questions. The probabilities are enough to derive
   every view above. They are not a lossless substitute: softmax drops a constant, and inverting the sigmoid loses
   precision near 0 and 1.
-- **Storing labels, Ekman groups or polarity:** derived values whose rules are still open with Noa. Storing them
-  would fix those rules in `version`.
+- **Storing labels, Ekman groups or polarity:** derived values whose rules are provisional (decision 10).
+  Storing them would fix those rules in `version`, and a change would need a new run.
 - **`float16`:** halves the size, but quantizes scores to steps of about 5e-4 near 1, coarser than the
   tolerance.
 - **A long table (one row per post and label):** 31 times the rows for the same numbers. The wide, fixed schema
@@ -349,7 +412,9 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
     - `config.json`, `tokenizer.json` and `onnx/model.onnx` of each model;
     - `SHA256SUMS`, to check the files against when the cache is filled.
   - The server smoke test measures the real `worker-heavy`, see "Server measurements", below.
-- **#125:** the derivations of decision 10. The Ekman and presence aggregations wait for Noa.
+- **#125:** the derivations of decision 10, with its provisional rules, `post_count`, `author_count` and the
+  aggregation version. #125 does not wait for Noa: a change she asks for later is a change to its read query.
+  Presence is not part of it.
 - **#128:** sets the batch size and timeout from the server's own numbers. Ollama shares the CPU, so the server
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):
@@ -359,8 +424,6 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   - The ADR 0005 example: it stores `ekman_<group>` columns, which decision 7 replaces with derivation on read.
   - `docs/requirements/jobs.md`, "The heavy worker cannot starve the API": it says `OMP_NUM_THREADS=6` caps the
     threads, which onnxruntime ignores (decision 2).
-  - `docs/team-guide.md` needs no change: its preprocessing rule matches decision 5. Its open question about
-    which emotions to measure is "Open research decisions" item 5.
 
 ### Where the models are: the contract between #122 and #124
 
@@ -400,34 +463,42 @@ production image, and the image does not contain `backend/scripts/`.
 
 ## Open research decisions (Noa)
 
-These do not block #122–#124, which store only probabilities. Items 1 and 2 must be closed before #125
-implements the aggregation that depends on them. The rest shape #125 and the screen (#127):
+None of these blocks #122–#125. #125 is built with the provisional rules of decision 10. Items 1–3 ask Noa to
+confirm or change those rules, and items 4–6 are still open. A change to any of them needs no new run (decision
+10, "Changing a rule needs no new run").
 
-1. **Presence of an emotion.**
+*To confirm (provisional in decision 10):*
+
+1. **Ekman score of a post, an author and a population.**
+   - *Provisional:* the highest label in each post, then the mean over the author's posts, then the mean over
+     authors.
+   - *Alternatives:* each label's mean over the posts and then the highest (0.5 instead of 0.9 for author A in
+     the example), or another rule for a post, such as `1 − Π(1 − score)` over the group's labels.
+   - Also: whether `neutral` is shown next to the six groups, as it is now.
+2. **Polarity.**
+   - *Provisional:* `positive − negative`, from −1 to 1, next to the three sentiment scores.
+   - *Alternative:* the three sentiment scores alone.
+3. **Author and population means.**
+   - *Provisional:* the arithmetic mean over an author's posts, then over a population's authors, each author
+     counting once, with no minimum number of posts.
+   - *Open:* whether authors with very few posts are left out, and from how many posts an author counts.
+
+*Still open, not part of #125:*
+
+4. **Presence of an emotion.** Deferred: #125 shows mean scores only. When it is decided, it is added on read
+   from the stored scores.
    - *In a post:* its score reaches the label's threshold in `thresholds.json` (tuned on English Reddit), or a
-     single 0.5, or no presence at all, only mean scores.
+     single 0.5.
    - *For an author:* the share of the author's posts where it is present, or a yes/no (in at least one post, or
      when the mean score reaches the threshold).
    - *For a population:* the mean of its authors' shares, or the share of its authors with a "yes".
    - *For an Ekman group,* which has no threshold of its own: present when any of its labels is, or not defined.
-   - Our proposal: the label's threshold, then shares at both levels, and a group is present when any of its
-     labels is.
-2. **Ekman score of an author and a population.**
-   - *The order:* the highest label in each post and then the mean over posts, or each label's mean over posts
-     and then the highest. For two posts with anger and annoyance (both in the anger group) at 0.9 / 0.1 and
-     0.1 / 0.9, the first gives 0.9 and the second 0.5. The first measures how strongly the posts express any
-     emotion of the group, the second how strong its leading emotion is.
-   - *The rule itself:* the highest score in the group (the card's rule), or another one. Also, whether
-     `neutral` is shown next to the six groups.
-   - Our proposal: the highest label in each post, then the mean over the author's posts, then the mean over
-     authors. The card defines its rule for one text.
-3. **Polarity:** whether `positive − negative` is a useful single number, or whether the three sentiment shares
-   are shown as they are.
-4. **Author weighting:** confirm that each author counts once in a population mean, rather than each post. Also,
-   whether authors with very few posts are left out, and from how many posts an author counts.
-5. **Default emotions on the screen:** the open question in `docs/team-guide.md`.
-6. **Quality:** whether the scores are good enough for population-level research, in Hebrew and in English.
-   This needs the manual read of lab posts, which has not been done yet ("Validation status").
+   - It depends most on item 6: the thresholds were tuned on English Reddit, and range from 0.06 to 0.54.
+5. **Default emotions on the screen:** the open question in `docs/team-guide.md` about which emotions to
+   measure.
+6. **Quality:** whether the scores are good enough for population-level research, in Hebrew and in English, and
+   how many real posts are cut at each model's maximum length (decision 4). This needs the manual read of lab
+   posts, which has not been done yet ("Validation status").
 
 ## Out of scope
 
