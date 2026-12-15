@@ -1,7 +1,10 @@
 # Set on every service that loads the backend settings, so the production checks run in
-# each. Here, not in .env, so a server .env copied from .env.example cannot turn them off.
+# each, and each one passes them: Secure cookies and reset links that point at the real
+# site. Here, not in .env, so a server .env copied from .env.example cannot turn them off.
 x-production-environment: &production-environment
   ENVIRONMENT: production
+  SESSION_COOKIE_SECURE: "true"
+  PUBLIC_BASE_URL: https://social-analysis.cis.bgu.ac.il
 
 # Docker keeps container logs forever by default, so without a cap they would fill the
 # disk; 5 files of 10 MB per container.
@@ -26,13 +29,7 @@ services:
     # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
     # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
     # client address (infra/nginx/default.conf).
-    # Set here, not in .env: these override .env, so a server .env copied from
-    # .env.example still runs with production checks, Secure cookies and reset links that
-    # point at the real site.
-    environment:
-      <<: *production-environment
-      SESSION_COOKIE_SECURE: "true"
-      PUBLIC_BASE_URL: https://social-analysis.cis.bgu.ac.il
+    environment: *production-environment
     command: >
       sh -c "uv run --no-sync alembic upgrade head
       && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
