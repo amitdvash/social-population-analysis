@@ -71,24 +71,30 @@ class EmotionScoresDAO:
     def count_authors(self) -> int:
         """Return how many authors have a scored post."""
         with self._connect() as conn:
-            row = conn.execute("SELECT count(DISTINCT author_id) FROM stored_results").fetchone()
-        assert row is not None
-        return int(row[0])
+            return self._count_authors(conn)
 
-    def read_author_scores(self, offset: int, limit: int) -> pa.Table:
-        """Return up to limit authors from offset, by population (None last), then author_id."""
+    def read_author_page(self, offset: int, limit: int) -> tuple[pa.Table, int]:
+        """Return up to limit authors from offset, and how many there are in all.
+
+        By population (None last), then author_id.
+        """
         with self._connect() as conn:
-            return (
-                conn.sql(
-                    f"SELECT * FROM author_scores ORDER BY {_AUTHOR_ORDER} LIMIT ? OFFSET ?",
-                    params=[limit, offset],
-                )
-                .to_arrow_table()
-                .cast(AUTHOR_SCHEMA)
-            )
+            # The total in the same query, so a page aggregates the run once.
+            page = conn.sql(
+                f"""
+                SELECT *, count(*) OVER () AS total
+                FROM author_scores
+                ORDER BY {_AUTHOR_ORDER}
+                LIMIT ? OFFSET ?
+                """,
+                params=[limit, offset],
+            ).to_arrow_table()
+            # A page past the end, or of a run without authors, has no row to read it from.
+            total = page["total"][0].as_py() if page.num_rows else self._count_authors(conn)
+        return page.drop_columns("total").cast(AUTHOR_SCHEMA), total
 
     def iter_author_scores(self) -> Generator[pa.Table]:
-        """Yield every author, in read_author_scores's order, in chunks.
+        """Yield every author, in read_author_page's order, in chunks.
 
         The connection opens at the first chunk and closes after the last, or when the
         iterator is closed or dropped.
@@ -115,6 +121,12 @@ class EmotionScoresDAO:
                 .to_arrow_table()
                 .cast(POPULATION_SCHEMA)
             )
+
+    @staticmethod
+    def _count_authors(conn: duckdb.DuckDBPyConnection) -> int:
+        row = conn.execute("SELECT count(DISTINCT author_id) FROM stored_results").fetchone()
+        assert row is not None
+        return int(row[0])
 
     @contextmanager
     def _connect(self) -> Iterator[duckdb.DuckDBPyConnection]:

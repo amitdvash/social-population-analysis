@@ -21,9 +21,8 @@ from src.emotions.schemas import (
     PopulationScoresList,
 )
 from src.jobs import runner
-from src.jobs.exceptions import JobNotFoundError
 from src.jobs.models import Job
-from src.jobs.service import RESEARCH_ESTIMATES_NOTE, describe_run, find_finished_run, get_job
+from src.jobs.service import RESEARCH_ESTIMATES_NOTE, describe_run, find_finished_run
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
@@ -56,7 +55,8 @@ def read_author_scores(
     # The aggregation can take seconds; the pooled connection is not held meanwhile.
     session.commit()
     dao = _scores_dao(run)
-    rows = dao.read_author_scores((page - 1) * page_size, page_size).to_pylist()
+    table, total = dao.read_author_page((page - 1) * page_size, page_size)
+    rows = table.to_pylist()
     return AuthorScoresPage(
         items=[
             AuthorScores(
@@ -67,7 +67,7 @@ def read_author_scores(
             )
             for row in rows
         ],
-        total=dao.count_authors(),
+        total=total,
         page=page,
         page_size=page_size,
         **_scores_source(run),
@@ -142,11 +142,7 @@ def export_population_scores(
 
 
 def _find_emotions_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
-    # The type first, so a job of another analysis is not found whatever its status.
-    job, _ = get_job(session, project_id, job_id)
-    if job.type != MODULE.name:
-        raise JobNotFoundError()
-    return find_finished_run(session, project_id, job_id)
+    return find_finished_run(session, project_id, job_id, job_type=MODULE.name)
 
 
 def _scores_dao(run: FinishedRun) -> EmotionScoresDAO:

@@ -148,15 +148,23 @@ def run_directory(job_id: int) -> Path:
     return settings.data_dir / "results" / f"job_{job_id}"
 
 
-def find_finished_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
+def find_finished_run(
+    session: Session, project_id: int, job_id: int, job_type: str | None = None
+) -> FinishedRun:
     """Return the project's succeeded analysis run, for reading its results.
 
+    Args:
+        job_type: The only job type to find; None finds any.
+
     Raises:
-        JobNotFoundError: no such job, or it belongs to another project.
+        JobNotFoundError: no such job, it belongs to another project, or it is of another
+            type than job_type, whatever its status.
         JobNotSucceededError: the job is in any other status.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     job, _ = get_job(session, project_id, job_id)
+    if job_type is not None and job.type != job_type:
+        raise JobNotFoundError()
     if job.status != JobStatus.SUCCEEDED:
         raise JobNotSucceededError()
     run_dir = run_directory(job.id)

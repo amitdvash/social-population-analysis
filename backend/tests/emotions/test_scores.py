@@ -16,7 +16,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from src.clients import duckdb as duckdb_client
-from src.emotions import service
+from src.emotions import dao, service
 from src.emotions.constants import (
     AGGREGATION_RULES,
     AGGREGATION_STATUS,
@@ -216,14 +216,17 @@ def test_every_score_has_its_column_name_in_order(db_session: Session, example_r
 
     assert list(author.scores) == list(SCORE_COLUMNS)
     assert list(population.scores) == list(SCORE_COLUMNS)
-    assert SCORE_COLUMNS[: len(EMOTION_COLUMNS)] == EMOTION_COLUMNS
-    assert SCORE_COLUMNS[len(EMOTION_COLUMNS) :] == (
+    # The 27 labels of the model's order without neutral, then neutral next to the groups.
+    assert SCORE_COLUMNS[:27] == EMOTION_COLUMNS[:-1]
+    assert EMOTION_COLUMNS[-1] == "emotion_neutral"
+    assert SCORE_COLUMNS[27:] == (
         "ekman_anger",
         "ekman_disgust",
         "ekman_fear",
         "ekman_joy",
         "ekman_sadness",
         "ekman_surprise",
+        "emotion_neutral",
         "sentiment_negative",
         "sentiment_neutral",
         "sentiment_positive",
@@ -308,8 +311,11 @@ def test_responses_state_the_aggregation_version_the_models_and_the_note(
 
 @pytest.mark.parametrize("table", ["authors", "populations"])
 def test_a_csv_download_has_the_api_s_rows_columns_and_values(
-    db_session: Session, camp_run: Job, table: str
+    db_session: Session, camp_run: Job, table: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The five authors stream in three chunks.
+    monkeypatch.setattr(dao, "_STREAM_ROWS", 2)
+
     header, *body = csv_rows(download(db_session, camp_run, table, ExportFormat.CSV))
 
     texts = 2 if table == "authors" else 1

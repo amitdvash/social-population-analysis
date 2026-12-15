@@ -10,7 +10,8 @@ from src.jobs.constants import JobStatus
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
-from src.shared.export import ExportFormat, download_responses, file_response
+from src.shared.export import ExportFormat
+from src.shared.responses import download_responses, file_response
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/projects/{project_id}/jobs", tags=["jobs"])

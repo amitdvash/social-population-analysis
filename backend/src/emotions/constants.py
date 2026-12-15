@@ -175,6 +175,14 @@ AGGREGATION_RULES = (
 AGGREGATION_STATUS = "Provisional: these rules are pending research validation."
 
 EKMAN_COLUMNS = tuple(f"ekman_{group}" for group in EKMAN_MAPPING)
+NEUTRAL_COLUMN = "emotion_neutral"
 POLARITY_COLUMN = "polarity"
 # The score columns of an author or a population, in the order the API and the files give them.
-SCORE_COLUMNS = (*EMOTION_COLUMNS, *EKMAN_COLUMNS, *SENTIMENT_COLUMNS, POLARITY_COLUMN)
+# neutral belongs to no Ekman group and is shown next to them, once (ADR 0006, decision 10).
+SCORE_COLUMNS = (
+    *(name for name in EMOTION_COLUMNS if name != NEUTRAL_COLUMN),
+    *EKMAN_COLUMNS,
+    NEUTRAL_COLUMN,
+    *SENTIMENT_COLUMNS,
+    POLARITY_COLUMN,
+)
