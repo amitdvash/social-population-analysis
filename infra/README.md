@@ -8,9 +8,9 @@ All commands below run on the server from the repository root.
 
 ## Start or update the stack
 
-`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api` and the workers,
-which refuse to start with any public value from `.env.example`. Before the first deploy, the
-server's `.env` needs:
+`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api` and the workers.
+The `api` refuses to start with any public value from `.env.example`. Before the first
+deploy, the server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
   git. Changing it later logs everyone out.
