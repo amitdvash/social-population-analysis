@@ -225,6 +225,7 @@ The script downloads each missing or changed file from Hugging Face, checks it a
 the repository's `SHA256SUMS`, and keeps files that already match without any network
 call. If Hugging Face is blocked, copy the `models/` folder from another machine and run
 the script to verify it.
+A revision that is no longer pinned stays on disk; delete its folder to free the space.
 
 To check:
 
