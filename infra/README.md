@@ -61,9 +61,10 @@ the migration is fixed; new code never runs against an old schema. Check the rea
 with `docker compose logs api`.
 
 Each worker imports the app before it starts taking jobs. If the import fails (a setting
-refused in production, broken code), the container exits and keeps restarting, its
+refused in production, broken shared job code), the container exits and keeps restarting, its
 healthcheck never passes, and `deploy.sh` stops with an error. The site stays up, and queued
-jobs wait in Redis. The reason is in the worker's log:
+jobs wait in Redis. A job type's own code loads only when a job runs, so a broken import
+there passes the deploy and its jobs end as `failed`. The reason is in the worker's log:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy
 

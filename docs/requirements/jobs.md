@@ -400,10 +400,12 @@ erDiagram
   ago (by `queued_at`).
 - **A worker that cannot load the app:** it fails at start, not at its first job. The worker
   containers import `src.jobs.tasks` before they start `rq worker`, so with settings that
-  fail validation or a broken import the container exits, its healthcheck never passes, and
-  `infra/deploy.sh` reports it. Jobs stay on the queue until a worker that works takes them.
+  fail validation or a broken import there the container exits, its healthcheck never passes,
+  and `infra/deploy.sh` reports it. Jobs stay on the queue until a worker that works takes
+  them. The check does not cover the job types' handlers, which load only when a job runs: a
+  broken import in one passes the deploy, and the job ends as `failed`.
   In development the source is mounted, so an edit made after the worker started can still
-  break a job's import; that job ends as in the next entry.
+  break the import of `src.jobs.tasks`; that job ends as in the next entry.
 - **A worker that fails before `mark_running`:** opening the session, the stale check or
   `mark_running` itself raises when Postgres is unreachable. The exception goes to RQ, which
   logs it and puts its own job in its failed registry. The row stays `queued`, with no
@@ -509,8 +511,9 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
    untrusted text directly in a spreadsheet program. The Excel download is the safe way to
    do that: it never writes a formula.
 7. **A `queued` job whose RQ job failed stays `queued` (#167).** It is not matched against
-   RQ's failed registry and not retried. A bad deploy cannot cause it, since such a worker
-   never takes a job, so what is left is rare, and cancel and resume already recover it.
+   RQ's failed registry and not retried. A bad deploy cannot cause it: a worker that
+   cannot load the app never takes a job, and a broken handler ends the job as `failed`. So
+   what is left is rare, and cancel and resume already recover it.
    Marking it `failed` from the worker needs the database that was just unreachable, and
    checking Redis on every status read would add a failure path to it. The cost: the user
    sees a `queued` job with no reason.
