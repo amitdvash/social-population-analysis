@@ -446,11 +446,16 @@ READS: list[Callable[[Session, int, int], object]] = [
 ]
 
 
+@pytest.mark.parametrize("status", [JobStatus.SUCCEEDED, JobStatus.RUNNING])
 @pytest.mark.parametrize("read", READS)
-def test_a_job_of_another_type_is_not_found(
-    db_session: Session, example_run: Job, read: Callable[[Session, int, int], object]
+def test_a_job_of_another_type_is_not_found_whatever_its_status(
+    db_session: Session,
+    example_run: Job,
+    read: Callable[[Session, int, int], object],
+    status: JobStatus,
 ) -> None:
     example_run.type = "questionnaire"
+    example_run.status = status
     db_session.flush()
 
     with pytest.raises(JobNotFoundError):

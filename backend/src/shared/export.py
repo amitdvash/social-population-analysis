@@ -12,6 +12,7 @@ from typing import IO, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from fastapi.responses import StreamingResponse
 from pyarrow import csv
 from xlsxwriter import Workbook
 from xlsxwriter.worksheet import Worksheet
@@ -57,6 +58,17 @@ def download_responses(description: str) -> dict[int | str, dict[str, Any]]:
             },
         }
     }
+
+
+def file_response(
+    filename: str, content: Iterator[bytes], export_format: ExportFormat
+) -> StreamingResponse:
+    """Return a response that sends the content as a file to save under filename."""
+    return StreamingResponse(
+        content,
+        media_type=export_format.media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def add_population(table: pa.Table, populations: Mapping[str, str]) -> pa.Table:

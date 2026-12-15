@@ -23,7 +23,7 @@ from src.emotions.schemas import (
 from src.jobs import runner
 from src.jobs.exceptions import JobNotFoundError
 from src.jobs.models import Job
-from src.jobs.service import RESEARCH_ESTIMATES_NOTE, describe_run, find_finished_run
+from src.jobs.service import RESEARCH_ESTIMATES_NOTE, describe_run, find_finished_run, get_job
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
@@ -53,6 +53,8 @@ def read_author_scores(
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     run = _find_emotions_run(session, project_id, job_id)
+    # The aggregation can take seconds; the pooled connection is not held meanwhile.
+    session.commit()
     dao = _scores_dao(run)
     rows = dao.read_author_scores((page - 1) * page_size, page_size).to_pylist()
     return AuthorScoresPage(
@@ -81,6 +83,7 @@ def read_population_scores(session: Session, project_id: int, job_id: int) -> Po
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     run = _find_emotions_run(session, project_id, job_id)
+    session.commit()
     rows = _scores_dao(run).read_population_scores().to_pylist()
     return PopulationScoresList(
         items=[
@@ -107,7 +110,6 @@ def export_author_scores(
         NotExportableToExcelError: the authors do not fit in an Excel workbook.
     """
     run = _find_emotions_run(session, project_id, job_id)
-    # As in export_results: the pooled connection is not held for the whole download.
     session.commit()
     dao = _scores_dao(run)
     filename = _filename(run, "authors", export_format)
@@ -140,10 +142,11 @@ def export_population_scores(
 
 
 def _find_emotions_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
-    run = find_finished_run(session, project_id, job_id)
-    if run.job.type != MODULE.name:
+    # The type first, so a job of another analysis is not found whatever its status.
+    job, _ = get_job(session, project_id, job_id)
+    if job.type != MODULE.name:
         raise JobNotFoundError()
-    return run
+    return find_finished_run(session, project_id, job_id)
 
 
 def _scores_dao(run: FinishedRun) -> EmotionScoresDAO:

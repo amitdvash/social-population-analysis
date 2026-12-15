@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -11,7 +10,7 @@ from src.emotions.schemas import AuthorScoresPage, EmotionsRunParams, Population
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
-from src.shared.export import ExportFormat, download_responses
+from src.shared.export import ExportFormat, download_responses, file_response
 from src.shared.schemas import PageParams
 
 router = APIRouter(prefix="/api/projects/{project_id}/emotions", tags=["emotions"])
@@ -58,7 +57,7 @@ def download_author_scores(
     db: Annotated[Session, Depends(get_db)],
 ) -> StreamingResponse:
     filename, content = service.export_author_scores(db, access.project_id, job_id, export_format)
-    return _file_response(filename, content, export_format)
+    return file_response(filename, content, export_format)
 
 
 @router.get(
@@ -75,14 +74,4 @@ def download_population_scores(
     filename, content = service.export_population_scores(
         db, access.project_id, job_id, export_format
     )
-    return _file_response(filename, content, export_format)
-
-
-def _file_response(
-    filename: str, content: Iterator[bytes], export_format: ExportFormat
-) -> StreamingResponse:
-    return StreamingResponse(
-        content,
-        media_type=export_format.media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    return file_response(filename, content, export_format)

@@ -4,15 +4,13 @@ import numpy as np
 import pyarrow as pa
 
 from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMapping
-from src.emotions.constants import EMOTIONS_MODEL, RESULT_SCHEMA, SENTIMENT_MODEL
+from src.emotions.constants import EMOTION_COLUMNS, RESULT_SCHEMA, SENTIMENT_COLUMNS
 from src.emotions.schemas import EmotionsRunParams
 from src.jobs.models import Job
 from src.shared.pipeline import Processor
 from src.shared.types import Batch, BatchResult
 
 TOLERANCE = 1e-4  # docs/adr/emotions-module.md, decision 8
-SENTIMENT_COLUMNS = [f"sentiment_{label}" for label in SENTIMENT_MODEL.labels]
-EMOTION_COLUMNS = [f"emotion_{label}" for label in EMOTIONS_MODEL.labels]
 
 
 def make_batch(texts: list[str], index: int = 0) -> Batch:

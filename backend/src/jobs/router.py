@@ -10,7 +10,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
-from src.shared.export import ExportFormat, download_responses
+from src.shared.export import ExportFormat, download_responses, file_response
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/projects/{project_id}/jobs", tags=["jobs"])
@@ -54,11 +54,7 @@ def download_results(
     db: Annotated[Session, Depends(get_db)],
 ) -> StreamingResponse:
     filename, content = service.export_results(db, access.project_id, job_id, export_format)
-    return StreamingResponse(
-        content,
-        media_type=export_format.media_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    return file_response(filename, content, export_format)
 
 
 @router.post("/{job_id}/resume")
