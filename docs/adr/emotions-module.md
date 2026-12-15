@@ -356,8 +356,6 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   - `docs/current-state-and-requirements.md`: the technology table, where sentiment is "to be decided" and
     emotions are "model under evaluation", the "Emotion classification" paragraph, where the model "will be
     chosen", and the "Sentiment" paragraph, about deriving it from emotions.
-  - `infra/README.md`, "Outbound access": jobs reach Hugging Face for the emotion model weights. Here only #124's
-    deploy step does.
   - The ADR 0005 example: it stores `ekman_<group>` columns, which decision 7 replaces with derivation on read.
   - `docs/requirements/jobs.md`, "The heavy worker cannot starve the API": it says `OMP_NUM_THREADS=6` caps the
     threads, which onnxruntime ignores (decision 2).

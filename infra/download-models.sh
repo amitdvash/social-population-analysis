@@ -56,4 +56,6 @@ for model in "${MODELS[@]}"; do
         echo "downloaded  $target"
     done
 done
+# Files copied in from another machine keep their own permissions; uid 1000 must read them.
+chmod -R a+rX models
 echo OK

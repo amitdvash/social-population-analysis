@@ -78,9 +78,9 @@ To bring the page back meanwhile, start nginx without waiting for the `api`:
 
 `docker compose up` also runs the backend as uid 1000, and mounts `./data` and the source
 read-write from your checkout. On macOS and Windows (Docker Desktop) file ownership is
-mapped and nothing needs doing. On Linux, run `mkdir -p data` before the first
-`docker compose up`: `data/` is gitignored, so it does not exist in a fresh clone, and
-Docker would create it owned by root. With uid 1000, normally your own user, that is
+mapped and nothing needs doing. On Linux, run `mkdir -p data models` before the first
+`docker compose up`: `data/` and `models/` are gitignored, so they do not exist in a fresh
+clone, and Docker would create them owned by root. With uid 1000, normally your own user, that is
 enough. If your uid is different, or `data/` was created by an older root container, run
 `sudo chown -R 1000:1000 data` once. Without it uploads fail with a permission error. The
 source mount is only read (reload and workers read it), and Python skips writing
@@ -215,16 +215,24 @@ at `/app/models`; the API and `worker-light` do not. It is outside `data/`, so t
 nightly backup does not copy it: the files can always be downloaded again. The worker
 never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
 
-Run this once before the deploy that first needs the models, and again only when a pull
-request changes a pinned revision (its Deploy line says so), then recreate the worker:
+Install them once, and again only when a pull request changes a pinned revision (its
+Deploy line says so). In this order: `git pull`, then the script, then recreate only the
+worker:
 
+    git pull
     ./infra/download-models.sh
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d worker-heavy
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --no-build worker-heavy
+
+Recreating the worker kills a job that is running, so check that none is. If the server
+does not run a version with the emotions module yet, run `./infra/deploy.sh` instead of
+the last command. If `models/` already exists owned by root (Docker creates a missing
+bind-mount folder as root, for example when a deploy ran first), run
+`sudo chown -R "$(id -u):$(id -g)" models` and run the script again.
 
 The script downloads each missing or changed file from Hugging Face, checks it against
 the repository's `SHA256SUMS`, and keeps files that already match without any network
-call. If Hugging Face is blocked, copy the `models/` folder from another machine and run
-the script to verify it.
+call. If Hugging Face is blocked, copy the files into `models/` (same layout) from another
+machine and run the script to verify them.
 A revision that is no longer pinned stays on disk; delete its folder to free the space.
 
 To check:
