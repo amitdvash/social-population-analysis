@@ -214,8 +214,9 @@ What the cards do not cover:
       they come from.
     - Every read (a page of authors, the list of populations, a download) aggregates the whole run from its
       part files. On a laptop, 1M posts in 3,907 part files took about 5–6 s per request, mostly to open the
-      files (the same rows in one file: 0.15 s), and the time grows with the number of posts. Caching the author
-      table, or merging the part files when a run succeeds, is a follow-up decided after #128's server measurements.
+      files (the same rows in one file: 0.15 s), and the time grows with the number of posts. #173 measures it on
+      the server with #128's run and makes it faster, by caching the author table or merging the part files when
+      a run succeeds.
 
     *Research, provisional until Noa validates them.* #125 implements these rules as written:
     - **The value of a post:**
