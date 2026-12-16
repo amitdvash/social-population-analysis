@@ -63,9 +63,6 @@ service -> clients (LLM), datasets.parquet_dao (dataset rows)
   the request. 3M posts took about 3 s to convert, so it stays well under nginx's 300 s
   on that path. Re-measure on a real dataset before relying on it for larger ones
   (`docs/adr/dataset-upload.md`).
-  Exception: the emotions score reads (`/api/projects/{project_id}/emotions/runs/{job_id}/...`)
-  aggregate the whole run inside the request (ADR 0006, decision 10). On a laptop, 1M posts
-  took about 5–6 s per request; #173 measures it on the server and makes it faster.
 - Analysis results are written only by `run_pipeline` (one Parquet part file per
   batch). Never write result files by hand.
 - LLM calls only through `clients.llm.get_provider()`. Never call a vendor SDK

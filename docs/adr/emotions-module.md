@@ -217,6 +217,9 @@ What the cards do not cover:
       files (the same rows in one file: 0.15 s), and the time grows with the number of posts. #173 measures it on
       the server with #128's run and makes it faster, by caching the author table or merging the part files when
       a run succeeds.
+    - **Temporary deviation, pending Amit's approval:** for a large run, these reads break `backend/AGENTS.md`'s
+      rule that work over a few seconds runs as a job, not inside a request. The rule is unchanged; the deviation
+      ends with #173.
 
     *Research, provisional until Noa validates them.* #125 implements these rules as written:
     - **The value of a post:**
