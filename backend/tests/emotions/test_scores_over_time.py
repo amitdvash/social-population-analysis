@@ -245,6 +245,12 @@ def test_a_range_without_posts_is_empty_in_every_file(
     ]
 
 
+def test_the_range_is_set_by_its_field_names_too() -> None:
+    params = PeriodParams(resolution=Resolution.WEEK, from_=date(2026, 12, 9), to=date(2026, 12, 9))
+
+    assert (params.from_, params.to) == (date(2026, 12, 9), date(2026, 12, 9))
+
+
 def test_to_before_from_is_refused() -> None:
     with pytest.raises(ValueError, match="to must not be before from"):
         period("day", "2026-12-02", "2026-12-01")

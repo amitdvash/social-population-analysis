@@ -1,7 +1,7 @@
 from datetime import date
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, JsonValue, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationInfo, field_validator
 
 from src.shared.analysis import AnalysisParams
 from src.shared.schemas import Page
@@ -62,6 +62,9 @@ class Resolution(StrEnum):
 
 class PeriodParams(BaseModel):
     """The periods of a read over time, and an optional range of the posts' UTC dates."""
+
+    # So that PeriodParams(from_=...) in Python sets the field instead of ignoring it.
+    model_config = ConfigDict(populate_by_name=True)
 
     resolution: Resolution
     # Inclusive; a period that the range cuts holds only the posts inside it.
