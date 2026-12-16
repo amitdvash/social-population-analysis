@@ -1,10 +1,9 @@
 import type { BarSeries } from "../../design-system";
-import { POPULATION_COLORS, tokens } from "../../design-system/theme";
+import { tokens } from "../../design-system/theme";
+import { NO_POPULATION, populationColor } from "../../shared/populations";
 import type { DatasetStats, IngestionReport } from "./api";
 
 type PostCountBucket = DatasetStats["posts_per_author"][number];
-
-export const NO_POPULATION = "No population";
 
 // Periods start on the 1st at 00:00 UTC; formatted in UTC so no timezone moves them back a month.
 const monthFormat = new Intl.DateTimeFormat("en-GB", {
@@ -29,10 +28,6 @@ export function populationsOf(report: IngestionReport): (string | null)[] {
   return report.authors_without_population ? [...named, null] : named;
 }
 
-function colorOf(population: string | null, index: number): string {
-  return population === null ? tokens.color.surfaceSecondary : POPULATION_COLORS[index];
-}
-
 /** One series per population, or one neutral series when no population column was mapped. */
 export function postsOverTimeSeries(stats: DatasetStats, report: IngestionReport): BarSeries[] {
   const periods = stats.posts_over_time;
@@ -50,7 +45,7 @@ export function postsOverTimeSeries(stats: DatasetStats, report: IngestionReport
   }
   return populations.map((population, index) => ({
     label: population ?? NO_POPULATION,
-    color: colorOf(population, index),
+    color: populationColor(population, index),
     values: periods.map(
       (item) =>
         item.posts_by_population.find((entry) => entry.population === population)?.posts ?? 0,
@@ -66,7 +61,7 @@ export function authorsPerPopulation(
   if (populations.length === 0) return null;
   return {
     categories: populations.map((population) => population ?? NO_POPULATION),
-    colors: populations.map(colorOf),
+    colors: populations.map(populationColor),
     values: populations.map((population) =>
       population === null
         ? (report.authors_without_population ?? 0)
