@@ -6,7 +6,9 @@ import {
   downloadUrl,
   getAuthorScores,
   getPopulationScores,
+  getPopulationScoresOverTime,
   listEmotionRuns,
+  overTimeDownloadUrl,
   runDatasetId,
   startEmotionRun,
 } from "./api";
@@ -109,4 +111,30 @@ test("a post download is the run's results, and the others are the emotions down
   expect(downloadUrl(1, 13, "populations", "csv")).toBe(
     `${origin}/api/projects/1/emotions/runs/13/populations/download?format=csv`,
   );
+});
+
+test("getPopulationScoresOverTime asks for the resolution and only the dates it has", async () => {
+  const body = { aggregation_version: "2", provenance: {}, note: "n", items: [] };
+  const requests = fakeApi({
+    "GET /api/projects/1/emotions/runs/13/populations/over-time": { status: 200, body },
+  });
+
+  await getPopulationScoresOverTime(1, 13, { resolution: "week", from: "2026-12-01" });
+
+  const query = new URL(requests[0].url).searchParams;
+  expect(query.get("resolution")).toBe("week");
+  expect(query.get("from")).toBe("2026-12-01");
+  expect(query.has("to")).toBe(false);
+});
+
+test("the over-time download carries its format, resolution and dates", () => {
+  const origin = window.location.origin;
+  const path = `${origin}/api/projects/1/emotions/runs/13/populations/over-time/download`;
+
+  expect(overTimeDownloadUrl(1, 13, { resolution: "month" }, "csv")).toBe(
+    `${path}?format=csv&resolution=month`,
+  );
+  expect(
+    overTimeDownloadUrl(1, 13, { resolution: "day", from: "2026-12-01", to: "2026-12-31" }, "xlsx"),
+  ).toBe(`${path}?format=xlsx&resolution=day&from=2026-12-01&to=2026-12-31`);
 });

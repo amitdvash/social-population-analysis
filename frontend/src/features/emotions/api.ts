@@ -5,6 +5,12 @@ import { listRuns, type Run } from "../../shared/runs";
 export type PopulationScores = components["schemas"]["PopulationScores"];
 export type PopulationScoresList = components["schemas"]["PopulationScoresList"];
 export type AuthorScoresPage = components["schemas"]["AuthorScoresPage"];
+export type PopulationScoresOverTime = components["schemas"]["PopulationScoresOverTime"];
+export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScores"];
+export type Resolution = components["schemas"]["Resolution"];
+
+/** Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC). */
+export type OverTimeQuery = { resolution: Resolution; from?: string; to?: string };
 
 /** What a download holds: each post, each author or each population. */
 export type DownloadLevel = "posts" | "authors" | "populations";
@@ -73,4 +79,34 @@ export function downloadUrl(
       ? `/api/projects/${projectId}/jobs/${runId}/results`
       : `/api/projects/${projectId}/emotions/runs/${runId}/${level}/download`;
   return `${API_BASE_URL}${path}?format=${format}`;
+}
+
+/**
+ * Every population's mean scores in each period with posts, by period then population. A 422
+ * for a bad resolution or dates, a 404 for a run of another project and a 409 for one that
+ * hasn't finished.
+ */
+export function getPopulationScoresOverTime(
+  projectId: number,
+  runId: number,
+  query: OverTimeQuery,
+): Promise<PopulationScoresOverTime> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time", {
+      params: { path: { project_id: projectId, job_id: runId }, query },
+    }),
+  );
+}
+
+/** The link to the scores over time as a file, with every score and population. */
+export function overTimeDownloadUrl(
+  projectId: number,
+  runId: number,
+  query: OverTimeQuery,
+  format: "csv" | "xlsx",
+): string {
+  const params = new URLSearchParams({ format, resolution: query.resolution });
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  return `${API_BASE_URL}/api/projects/${projectId}/emotions/runs/${runId}/populations/over-time/download?${params}`;
 }

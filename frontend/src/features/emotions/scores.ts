@@ -1,4 +1,4 @@
-import type { DownloadLevel, PopulationScores } from "./api";
+import type { DownloadLevel, PopulationScores, Resolution } from "./api";
 
 export const POLARITY_KEY = "polarity";
 const NEUTRAL_KEY = "emotion_neutral";
@@ -101,7 +101,58 @@ function columnsOf(level: DownloadLevel, keys: string[]): number {
   return IDENTIFYING_COLUMNS[level] + scores.length;
 }
 
+const fitsRowsAndCells = (rows: number, columns: number) =>
+  rows + 1 <= MAX_XLSX_ROWS && rows * columns <= MAX_XLSX_CELLS;
+
 /** Whether the backend can write `rows` rows of this download as an Excel file. */
 export function fitsInExcel(level: DownloadLevel, rows: number, keys: string[]): boolean {
-  return rows + 1 <= MAX_XLSX_ROWS && rows * columnsOf(level, keys) <= MAX_XLSX_CELLS;
+  return fitsRowsAndCells(rows, columnsOf(level, keys));
+}
+
+// The over-time file's columns before its scores: period_start, population, post_count and
+// author_count, as the backend's PopulationPeriodScores.
+const OVER_TIME_IDENTIFYING_COLUMNS = 4;
+
+/** Whether the backend can write `rows` rows of scores over time as an Excel file. */
+export function overTimeFitsInExcel(rows: number, keys: string[]): boolean {
+  return fitsRowsAndCells(rows, OVER_TIME_IDENTIFYING_COLUMNS + keys.length);
+}
+
+/** The first day of the period after the one that starts on `start`, both YYYY-MM-DD in UTC. */
+export function nextPeriodStart(start: string, resolution: Resolution): string {
+  const date = new Date(start);
+  if (resolution === "day") date.setUTCDate(date.getUTCDate() + 1);
+  if (resolution === "week") date.setUTCDate(date.getUTCDate() + 7);
+  if (resolution === "month") date.setUTCMonth(date.getUTCMonth() + 1);
+  if (resolution === "year") date.setUTCFullYear(date.getUTCFullYear() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Every period from the one starting on `first` to the one starting on `last`, so a chart
+ * leaves a gap for a period the API left out because nobody posted in it. The API's periods
+ * start on a Monday, a 1st or a 1 January, so each next one is a whole step on.
+ */
+export function periodsBetween(first: string, last: string, resolution: Resolution): string[] {
+  const periods: string[] = [];
+  for (let start = first; start <= last; start = nextPeriodStart(start, resolution)) {
+    periods.push(start);
+  }
+  return periods;
+}
+
+// The over-time charts share one axis from 0, rounded up in these steps.
+const FINE_SCALE_STEP = 0.02;
+const SCALE_STEP = 0.1;
+
+/**
+ * The top of the over-time charts' shared axis: the next step above the highest score, at
+ * most 1. Steps of 0.02 under 0.1, so low scores don't lie flat, and 0.1 above; either way
+ * the middle tick has two decimals.
+ */
+export function scaleTop(highest: number): number {
+  const step = highest < SCALE_STEP ? FINE_SCALE_STEP : SCALE_STEP;
+  // Rounded first, so 0.30000000000000004 is 0.3 and not a step more.
+  const steps = Math.max(1, Math.ceil(Number((highest / step).toFixed(6))));
+  return Math.min(1, Number((steps * step).toFixed(2)));
 }

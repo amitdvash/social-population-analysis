@@ -1,22 +1,10 @@
 import type { BarSeries } from "../../design-system";
 import { tokens } from "../../design-system/theme";
+import { formatPeriod } from "../../shared/format";
 import { NO_POPULATION, populationColor } from "../../shared/populations";
 import type { DatasetStats, IngestionReport } from "./api";
 
 type PostCountBucket = DatasetStats["posts_per_author"][number];
-
-// Periods start on the 1st at 00:00 UTC; formatted in UTC so no timezone moves them back a month.
-const monthFormat = new Intl.DateTimeFormat("en-GB", {
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-const yearFormat = new Intl.DateTimeFormat("en-GB", { year: "numeric", timeZone: "UTC" });
-
-/** "Jan 2020" for a month, "2020" for a year. */
-export function formatPeriod(start: string, period: DatasetStats["period"]): string {
-  return (period === "month" ? monthFormat : yearFormat).format(new Date(start));
-}
 
 /**
  * The dataset's populations in a fixed order, so each keeps its colour on every chart;

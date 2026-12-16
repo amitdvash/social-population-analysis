@@ -9,7 +9,7 @@ import {
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { formatCount, formatDate } from "../../../shared/format";
+import { formatCount, formatDate, formatPeriod } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -18,7 +18,6 @@ import {
   authorsPerPopulation,
   dateRange,
   formatBucket,
-  formatPeriod,
   postsOverTimeSeries,
 } from "../datasetStats";
 

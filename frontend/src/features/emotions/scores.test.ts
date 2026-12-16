@@ -6,6 +6,10 @@ import {
   defaultEmotions,
   emotionKeys,
   fitsInExcel,
+  nextPeriodStart,
+  overTimeFitsInExcel,
+  periodsBetween,
+  scaleTop,
   scoreKeys,
   scoreLabel,
   sortByHighestMean,
@@ -122,4 +126,58 @@ test("a file with no rows fits in Excel", () => {
 
 test("a score column added by the API makes the files wider", () => {
   expect(fitsInExcel("authors", 48_780, [...ALL_KEYS, "emotion_awe"])).toBe(false);
+});
+
+test("a file of scores over time fits in Excel up to 47,619 rows, at 42 columns", () => {
+  expect(overTimeFitsInExcel(47_619, ALL_KEYS)).toBe(true);
+  expect(overTimeFitsInExcel(47_620, ALL_KEYS)).toBe(false);
+});
+
+test("every day between two days, both included, across a month's end", () => {
+  expect(periodsBetween("2026-11-29", "2026-12-02", "day")).toEqual([
+    "2026-11-29",
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+  ]);
+});
+
+test("weeks step from Monday to Monday, across a year's end", () => {
+  expect(periodsBetween("2026-12-21", "2027-01-04", "week")).toEqual([
+    "2026-12-21",
+    "2026-12-28",
+    "2027-01-04",
+  ]);
+  expect(new Date("2027-01-04").getUTCDay()).toBe(1);
+});
+
+test("months step from 1st to 1st, whatever their length, and years from 1 January", () => {
+  expect(periodsBetween("2026-11-01", "2027-02-01", "month")).toEqual([
+    "2026-11-01",
+    "2026-12-01",
+    "2027-01-01",
+    "2027-02-01",
+  ]);
+  expect(periodsBetween("2024-01-01", "2026-01-01", "year")).toEqual([
+    "2024-01-01",
+    "2025-01-01",
+    "2026-01-01",
+  ]);
+});
+
+test("one period is a list of one", () => {
+  expect(periodsBetween("2026-12-07", "2026-12-07", "week")).toEqual(["2026-12-07"]);
+});
+
+test("the next period of February starts on 1 March, in UTC", () => {
+  expect(nextPeriodStart("2026-02-01", "month")).toBe("2026-03-01");
+  expect(nextPeriodStart("2024-02-28", "day")).toBe("2024-02-29");
+});
+
+test("the shared scale rounds up to the next 0.1, or 0.02 under 0.1, and stops at 1", () => {
+  expect(scaleTop(0.21)).toBe(0.3);
+  expect(scaleTop(0.1 + 0.2)).toBe(0.3);
+  expect(scaleTop(0.05)).toBe(0.06);
+  expect(scaleTop(0.97)).toBe(1);
+  expect(scaleTop(0)).toBe(0.02);
 });

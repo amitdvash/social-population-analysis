@@ -318,6 +318,9 @@ the screen that uses it:
 | Toast (bottom-left, 5 s, errors stay) | every action with feedback | Done: `useToast()` over MUI Snackbar; one toast at a time, a new one replaces it (#158) |
 | Dialog · Confirm / Destructive | delete dataset, stop run | Done: `FormDialog` with no fields; `destructive` makes the action red, Cancel is always left (#158) |
 | Nav item count badge | Runs in the left menu | `badgeCount` on `NavItem` (included above) |
+| Line chart (not in the kit) | Emotions › Over time | `LineChart`, on `/kit`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
+| Text input · Type=Date (not in the kit) | Emotions › Over time (From, To) | `type="date"` on `TextInputField`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
+| Emotions · Over time frame (not in the kit) | Emotions, tab Over time | Tabs Overall / Over time under the stat cards; one `LineChart` per score. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
 
 Button, Text input, Dropdown, Tabs, Progress bar and Card · Content are MUI
 components styled only by the theme (C1), as the kit's mapping table says.

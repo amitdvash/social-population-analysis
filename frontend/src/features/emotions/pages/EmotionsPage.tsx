@@ -1,6 +1,8 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import MuiLink from "@mui/material/Link";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -33,6 +35,7 @@ import {
 } from "../api";
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
+import { ScoresOverTime } from "../components/ScoresOverTime";
 import {
   SCORE_VIEWS,
   chartKeys,
@@ -46,6 +49,8 @@ import {
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
+const TABS = ["Overall", "Over time"] as const;
+type ResultsTab = (typeof TABS)[number];
 const runLabel = (run: Run) =>
   run.finished_at ? `Run #${run.id} · ${formatDate(run.finished_at)}` : `Run #${run.id}`;
 
@@ -90,8 +95,13 @@ type ResultsProps = {
 };
 
 function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
+  const [tab, setTab] = useState<ResultsTab>("Overall");
   const populations = scores.items;
   const named = populations.filter((population) => population.population !== null);
+  const populationOrder = useMemo(
+    () => populations.map((population) => population.population),
+    [populations],
+  );
   const chartScoreKeys = useMemo(
     () => chartKeys(view, chosenEmotions, populations),
     [view, chosenEmotions, populations],
@@ -127,35 +137,54 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
         />
         <StatCard label="Models" value={models.length} caption={models.join(" · ")} />
       </CardGrid>
-      <SectionCard
-        title="Scores by population"
-        description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
-          view === "ekman"
-            ? " Compare a group between populations, not one group with another."
-            : ""
-        }`}
-      >
-        <BarChart
-          label="Mean scores by population"
-          categories={chartScoreKeys.map(scoreLabel)}
-          series={populations.map((population) => ({
-            label: population.population ?? NO_POPULATION,
-            color: populationColor(population.population, named.indexOf(population)),
-            values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
-          }))}
-          min={0}
-          max={1}
+      <Tabs value={tab} onChange={(_event, value: ResultsTab) => setTab(value)}>
+        {TABS.map((label) => (
+          <Tab key={label} label={label} value={label} />
+        ))}
+      </Tabs>
+      {tab === "Over time" && (
+        <ScoresOverTime
+          key={run.id}
+          projectId={projectId}
+          runId={run.id}
+          view={view}
+          chosenEmotions={chosenEmotions}
+          populations={populationOrder}
         />
-      </SectionCard>
-      <AuthorsAndDownloads
-        key={run.id}
-        projectId={projectId}
-        runId={run.id}
-        keys={tableScoreKeys}
-        scoreKeys={scoreKeys(populations)}
-        postCount={dataset.report.posts_kept}
-        populationCount={populations.length}
-      />
+      )}
+      {tab === "Overall" && (
+        <>
+          <SectionCard
+            title="Scores by population"
+            description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
+              view === "ekman"
+                ? " Compare a group between populations, not one group with another."
+                : ""
+            }`}
+          >
+            <BarChart
+              label="Mean scores by population"
+              categories={chartScoreKeys.map(scoreLabel)}
+              series={populations.map((population) => ({
+                label: population.population ?? NO_POPULATION,
+                color: populationColor(population.population, named.indexOf(population)),
+                values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
+              }))}
+              min={0}
+              max={1}
+            />
+          </SectionCard>
+          <AuthorsAndDownloads
+            key={run.id}
+            projectId={projectId}
+            runId={run.id}
+            keys={tableScoreKeys}
+            scoreKeys={scoreKeys(populations)}
+            postCount={dataset.report.posts_kept}
+            populationCount={populations.length}
+          />
+        </>
+      )}
     </>
   );
 }

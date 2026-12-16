@@ -45,6 +45,8 @@ export { CardGrid } from "./components/CardGrid/CardGrid";
 export type { CardGridProps } from "./components/CardGrid/CardGrid";
 export { BarChart } from "./components/BarChart/BarChart";
 export type { BarChartProps, BarSeries } from "./components/BarChart/BarChart";
+export { LineChart } from "./components/LineChart/LineChart";
+export type { LineChartProps, LineSeries } from "./components/LineChart/LineChart";
 export { Toast, ToastProvider } from "./components/Toast/Toast";
 export type { ToastProps } from "./components/Toast/Toast";
 export { useToast } from "./components/Toast/useToast";

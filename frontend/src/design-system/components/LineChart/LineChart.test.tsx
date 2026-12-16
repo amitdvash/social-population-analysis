@@ -1,0 +1,145 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+
+import { mockElementWidths } from "../../../shared/mockElementWidths";
+import { theme } from "../../theme";
+import { LineChart, type LineChartProps } from "./LineChart";
+
+const PLOT_WIDTH = 600;
+const LABEL_WIDTH = 30;
+
+function renderChart(props: Partial<LineChartProps> = {}) {
+  render(
+    <ThemeProvider theme={theme}>
+      <LineChart
+        label="Fear"
+        categories={["9 Dec", "10 Dec", "11 Dec"]}
+        categoryTitles={["9 Dec 2026", "10 Dec 2026", "11 Dec 2026"]}
+        series={[
+          {
+            label: "Doctors",
+            color: "blue",
+            values: [0.1, 0.2, 0.3],
+            notes: ["2 authors", "1 author", "3 authors"],
+          },
+          {
+            label: "Nurses",
+            color: "green",
+            values: [0.25, null, 0.15],
+            notes: ["4 authors", "no posts", "5 authors"],
+          },
+        ]}
+        min={0}
+        max={0.3}
+        {...props}
+      />
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockElementWidths((element) =>
+    element.hasAttribute("data-axis-probe") ? LABEL_WIDTH : PLOT_WIDTH,
+  );
+});
+
+const pathOf = (series: string) =>
+  document.querySelector(`[data-series="${series}"] path`)?.getAttribute("d") ?? "";
+/** Each "M" starts a stretch of line; a gap starts a new one. */
+const stretches = (path: string) => path.split("M").filter(Boolean).length;
+const chart = () => screen.getByRole("img", { name: /^Fear/ });
+
+test("draws a line per series, broken where a value is missing", () => {
+  renderChart();
+
+  expect(document.querySelectorAll("[data-series]")).toHaveLength(2);
+  expect(stretches(pathOf("Doctors"))).toBe(1);
+  // 0.25, a gap, then 0.15: two points with nothing to join, so two dots and no line.
+  expect(pathOf("Nurses")).not.toContain("L");
+  expect(document.querySelectorAll('[data-series="Nurses"] [data-lone-point]')).toHaveLength(2);
+});
+
+test("a gap between two stretches of line breaks it in two", () => {
+  renderChart({
+    categories: ["a", "b", "c", "d", "e"],
+    categoryTitles: undefined,
+    series: [{ label: "Doctors", color: "blue", values: [0.1, 0.2, null, 0.2, 0.1] }],
+  });
+
+  expect(stretches(pathOf("Doctors"))).toBe(2);
+  expect(document.querySelectorAll("[data-lone-point]")).toHaveLength(0);
+});
+
+test("a single period is drawn as a dot", () => {
+  renderChart({
+    categories: ["Mar 2026"],
+    categoryTitles: undefined,
+    series: [{ label: "Doctors", color: "blue", values: [0.2] }],
+  });
+
+  expect(document.querySelectorAll("[data-lone-point]")).toHaveLength(1);
+  expect(screen.getByRole("img", { name: "Fear: Doctors, Mar 2026" })).toBeTruthy();
+});
+
+test("screen readers hear what it shows, for whom and over which periods", () => {
+  renderChart();
+
+  expect(chart().getAttribute("aria-label")).toBe(
+    "Fear: Doctors, Nurses, 9 Dec 2026 to 11 Dec 2026",
+  );
+});
+
+test("three ticks with two decimals: the top, the middle and the bottom", () => {
+  renderChart();
+
+  expect(screen.getByText("0.30")).toBeTruthy();
+  expect(screen.getByText("0.15")).toBeTruthy();
+  expect(screen.getByText("0.00")).toBeTruthy();
+});
+
+test("the arrow keys walk the periods and show each one's values; Escape hides them", async () => {
+  renderChart();
+
+  chart().focus();
+  fireEvent.keyDown(chart(), { key: "ArrowRight" });
+  fireEvent.keyDown(chart(), { key: "ArrowRight" });
+
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip.textContent).toContain("10 Dec 2026");
+  expect(tooltip.textContent).toContain("Doctors: 0.20 · 1 author");
+  expect(tooltip.textContent).toContain("Nurses: no posts");
+  expect(document.querySelector("[data-guide]")).toBeTruthy();
+  // Only Doctors has a value to highlight.
+  expect(document.querySelectorAll("[data-active-point]")).toHaveLength(1);
+
+  fireEvent.keyDown(chart(), { key: "Escape" });
+  expect(document.querySelector("[data-guide]")).toBeNull();
+});
+
+test("the pointer shows the nearest period", async () => {
+  Element.prototype.getBoundingClientRect = () => ({ width: PLOT_WIDTH, left: 0 }) as DOMRect;
+  renderChart();
+
+  fireEvent.pointerMove(chart(), { clientX: PLOT_WIDTH - 10 });
+
+  expect((await screen.findByRole("tooltip")).textContent).toContain("11 Dec 2026");
+  fireEvent.pointerLeave(chart());
+  expect(document.querySelector("[data-guide]")).toBeNull();
+});
+
+const shownLabels = () =>
+  Array.from(document.querySelectorAll("[data-axis-label]")).map((label) => label.textContent);
+
+test("labels too wide for their points go under every few, so they never overlap", () => {
+  // 6 points 20 px apart (112 px, less 6 px at each end), and a 30 px label needs 2 of them.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 30 : 112));
+  renderChart({
+    categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+    categoryTitles: undefined,
+    series: [{ label: "Doctors", color: "blue", values: [1, 2, 3, 4, 5, 6] }],
+    max: undefined,
+  });
+
+  expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
+});

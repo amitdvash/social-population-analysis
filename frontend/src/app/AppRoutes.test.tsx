@@ -11,6 +11,7 @@ import { ToastProvider } from "../design-system";
 import { theme } from "../design-system/theme";
 import { TestQueryProvider } from "../test/TestQueryProvider";
 import { SessionProvider } from "../features/accounts/SessionProvider";
+import { mockElementWidths } from "../shared/mockElementWidths";
 import { AppRoutes } from "./AppRoutes";
 
 const depression = {
@@ -166,6 +167,8 @@ test("/login shows the login page without the app shell", async () => {
 });
 
 test("/kit shows the component gallery while developing", async () => {
+  // Its LineChart measures itself, and jsdom has no ResizeObserver.
+  mockElementWidths(() => 0);
   renderAt("/kit");
 
   expect(await screen.findByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();

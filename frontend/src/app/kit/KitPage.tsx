@@ -11,16 +11,18 @@ import {
   FileUpload,
   FormDialog,
   FormWizard,
+  LineChart,
   LoadingState,
   PageHeader,
   SelectField,
   StatCard,
   StatusBadge,
   Toast,
+  type LineSeries,
   type Status,
   type ToastMessage,
 } from "../../design-system";
-import { tokens } from "../../design-system/theme";
+import { POPULATION_COLORS, tokens } from "../../design-system/theme";
 
 const BUTTON_VARIANTS = [
   { name: "Primary", props: { variant: "contained" } },
@@ -122,6 +124,24 @@ function WizardExample() {
 const FIELD_WIDTH = 320;
 const FILE_UPLOAD_WIDTH = 440;
 const STAT_CARD_WIDTH = 240;
+// LineChart isn't in the Figma kit yet (built first under ADR 0003, #175); about half a page.
+const LINE_CHART_WIDTH = 480;
+
+const LINE_CHART_MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026"];
+const LINE_CHART_SERIES: LineSeries[] = [
+  {
+    label: "Doctors",
+    color: POPULATION_COLORS[0],
+    values: [0.21, 0.24, null, 0.19, 0.22, 0.26],
+    notes: ["412 authors", "398 authors", "no posts", "377 authors", "405 authors", "420 authors"],
+  },
+  {
+    label: "Nurses",
+    color: POPULATION_COLORS[1],
+    values: [0.28, 0.25, 0.27, 0.3, null, 0.31],
+    notes: ["310 authors", "322 authors", "301 authors", "296 authors", "no posts", "318 authors"],
+  },
+];
 
 // The examples from the Figma kit's Toast frame.
 const TOASTS: ToastMessage[] = [
@@ -369,6 +389,20 @@ export function KitPage() {
         <Section title="Card · Type=Stat (StatCard)">
           <Box sx={{ width: STAT_CARD_WIDTH }}>
             <StatCard label="Posts kept" value={3104552} caption="of 3,250,018 read" />
+          </Box>
+        </Section>
+
+        <Section title="Line chart (LineChart) · not in the kit yet">
+          <Box sx={{ width: LINE_CHART_WIDTH, maxWidth: "100%" }}>
+            <Example name="Two series, each with a gap; hover or use the arrow keys">
+              <LineChart
+                label="Fear"
+                categories={LINE_CHART_MONTHS}
+                series={LINE_CHART_SERIES}
+                min={0}
+                max={0.4}
+              />
+            </Example>
           </Box>
         </Section>
 
