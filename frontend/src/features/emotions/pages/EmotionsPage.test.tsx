@@ -517,6 +517,7 @@ test("a file too large for Excel offers only CSV, and says why", async () => {
   ).toHaveLength(2);
 });
 
+const overTimePanel = () => screen.getByRole("tabpanel", { name: "Over time" });
 const overTimeCalls = () => vi.mocked(api.getPopulationScoresOverTime).mock.calls;
 const fearChart = () => screen.findByRole("img", { name: /^Fear:/ });
 /** The stroke of a population's line on a chart. */
@@ -555,7 +556,7 @@ test("scores over time load only when their tab opens, by month, a line per popu
   );
   expect(chart.querySelectorAll("[data-series]")).toHaveLength(3);
   expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, { resolution: "month" });
-  expect(screen.queryByText("Scores by population")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Scores by population" })).toBeNull();
   expect(screen.getByText(/Periods are in UTC, and weeks start on Monday/)).toBeTruthy();
 });
 
@@ -635,7 +636,7 @@ test("the scores, the chosen emotions and the populations shown ask for nothing 
   expect(screen.queryByRole("img", { name: /^Polarity:/ })).toBeNull();
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));
-  expect(screen.getByText(/not one group with another/)).toBeTruthy();
+  expect(within(overTimePanel()).getByText(/not one group with another/)).toBeTruthy();
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Emotions" }));
   await userEvent.click(screen.getByRole("button", { name: /Choose emotions/ }));
@@ -779,5 +780,113 @@ test("scores over time too large for Excel offer only CSV", async () => {
 
   expect(screen.getByRole("link", { name: "Download scores over time as CSV" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Download scores over time as Excel" })).toBeNull();
-  expect(screen.getByText(/Too large for an Excel file/)).toBeTruthy();
+  expect(within(overTimePanel()).getByText(/Too large for an Excel file/)).toBeTruthy();
+});
+
+test("switching tabs keeps each one as it was: the authors' page, the resolution", async () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  renderPage();
+  await screen.findByText("u_101");
+  await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+  expect(await screen.findByText("u_201")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
+  await fearChart();
+  await chooseResolution("Year");
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+
+  expect(screen.getByText("u_201")).toBeTruthy();
+  expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 13, 2, 25);
+  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
+  expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toBe("Year");
+  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "year" });
+});
+
+test("From and To set the axis, so months without posts at either end are gaps", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from ? overTime([period("2026-03-01", "Doctors", { emotion_fear: 0.2 })]) : monthly,
+  );
+  await openOverTime();
+  await fearChart();
+
+  setDate("From", "2026-01-01");
+  setDate("To", "2026-06-30");
+
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, Jan 2026 to Jun 2026",
+    ),
+  );
+});
+
+test("a period cut by From is marked partial", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from
+        ? overTime([
+            period("2026-12-01", "Doctors", { emotion_fear: 0.25 }),
+            period("2027-01-01", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : monthly,
+  );
+  await openOverTime();
+  await fearChart();
+
+  setDate("From", "2026-12-10");
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, Dec 2026 · partial to Jan 2027",
+    ),
+  );
+  const chart = await fearChart();
+  chart.focus();
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+
+  expect((await screen.findByRole("tooltip")).textContent).toContain("Dec 2026 · partial");
+});
+
+test("more than 366 periods suggest a longer resolution", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(
+    overTime([
+      period("2025-01-01", "Doctors", { emotion_fear: 0.2 }),
+      period("2026-02-04", "Doctors", { emotion_fear: 0.3 }),
+    ]),
+  );
+  await openOverTime();
+  await chooseResolution("Day");
+  await fearChart();
+
+  expect(
+    await within(overTimePanel()).findByText(
+      "400 days on each chart. Week or Month is easier to read.",
+    ),
+  ).toBeTruthy();
+});
+
+const axisLabels = (chart: HTMLElement) =>
+  Array.from(
+    chart.parentElement?.querySelectorAll("[data-axis-label]") ?? [],
+    (label) => label.textContent,
+  );
+
+test("days name their year only when the chart spans more than one", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.resolution === "day"
+        ? overTime([
+            period("2025-12-31", "Doctors", { emotion_fear: 0.2 }),
+            period("2026-01-01", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : weekly,
+  );
+  await openOverTime();
+  await chooseResolution("Week");
+  await waitFor(async () => expect(axisLabels(await fearChart())).toEqual(["30 Nov", "7 Dec"]));
+
+  await chooseResolution("Day");
+
+  await waitFor(async () =>
+    expect(axisLabels(await fearChart())).toEqual(["31 Dec 2025", "1 Jan 2026"]),
+  );
 });

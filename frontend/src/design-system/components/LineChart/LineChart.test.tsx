@@ -127,7 +127,19 @@ test("the pointer shows the nearest period", async () => {
   expect((await screen.findByRole("tooltip")).textContent).toContain("11 Dec 2026");
   // A screen reader isn't sent every period the mouse passes.
   expect(screen.queryByText(/^11 Dec 2026\./)).toBeNull();
-  fireEvent.pointerLeave(chart());
+  fireEvent.pointerLeave(chart(), { pointerType: "mouse" });
+  expect(document.querySelector("[data-guide]")).toBeNull();
+});
+
+test("a tap keeps its tooltip when the finger lifts, until the chart loses focus", async () => {
+  Element.prototype.getBoundingClientRect = () => ({ width: PLOT_WIDTH, left: 0 }) as DOMRect;
+  renderChart();
+
+  fireEvent.pointerDown(chart(), { clientX: 10, pointerType: "touch" });
+  fireEvent.pointerLeave(chart(), { pointerType: "touch" });
+
+  expect((await screen.findByRole("tooltip")).textContent).toContain("9 Dec 2026");
+  fireEvent.blur(chart());
   expect(document.querySelector("[data-guide]")).toBeNull();
 });
 

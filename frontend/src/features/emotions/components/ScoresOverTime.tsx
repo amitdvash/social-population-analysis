@@ -34,6 +34,7 @@ import {
   MAX_XLSX_CELLS,
   nextPeriodStart,
   overTimeFitsInExcel,
+  periodStartOf,
   periodsBetween,
   scaleTop,
   scoreKeys,
@@ -134,11 +135,19 @@ function OverTimeCharts({
   const { resolution } = query;
 
   const chart = useMemo(() => {
+    // From From to To when they are set, so empty periods at either end show as gaps too;
+    // otherwise from the first period with posts to the last.
     const periods = periodsBetween(
-      items[0].period_start,
-      items[items.length - 1].period_start,
+      query.from ? periodStartOf(query.from, resolution) : items[0].period_start,
+      query.to ? periodStartOf(query.to, resolution) : items[items.length - 1].period_start,
       resolution,
     );
+    // Days and weeks name their year only when the chart spans more than one.
+    const spansYears = periods[0].slice(0, 4) !== periods[periods.length - 1].slice(0, 4);
+    const axisLabel = (period: string) =>
+      spansYears && (resolution === "day" || resolution === "week")
+        ? formatPeriod(period, "day")
+        : formatPeriodShort(period, resolution);
     const rows = new Map<string | null, Map<string, PopulationPeriodScores>>();
     for (const item of items) {
       const byPeriod = rows.get(item.population) ?? new Map<string, PopulationPeriodScores>();
@@ -174,7 +183,7 @@ function OverTimeCharts({
       inData,
       titles,
       notes,
-      categories: periods.map((period) => formatPeriodShort(period, resolution)),
+      categories: periods.map(axisLabel),
     };
   }, [items, populations, query, resolution]);
 

@@ -118,6 +118,17 @@ export function overTimeFitsInExcel(rows: number, keys: string[]): boolean {
   return fitsRowsAndCells(rows, OVER_TIME_IDENTIFYING_COLUMNS + keys.length);
 }
 
+/** The first day of the period that holds `date`, both YYYY-MM-DD in UTC; weeks start on Monday. */
+export function periodStartOf(date: string, resolution: Resolution): string {
+  if (resolution === "month") return `${date.slice(0, 7)}-01`;
+  if (resolution === "year") return `${date.slice(0, 4)}-01-01`;
+  if (resolution === "day") return date;
+  const day = new Date(date);
+  // getUTCDay() counts from Sunday (0); a Monday-first week goes back (day + 6) % 7 days.
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day.toISOString().slice(0, 10);
+}
+
 /** The first day of the period after the one that starts on `start`, both YYYY-MM-DD in UTC. */
 export function nextPeriodStart(start: string, resolution: Resolution): string {
   const date = new Date(start);

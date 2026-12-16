@@ -8,6 +8,7 @@ import {
   fitsInExcel,
   nextPeriodStart,
   overTimeFitsInExcel,
+  periodStartOf,
   periodsBetween,
   scaleTop,
   scoreKeys,
@@ -180,4 +181,13 @@ test("the shared scale rounds up to the next 0.1, or 0.02 under 0.1, and stops a
   expect(scaleTop(0.05)).toBe(0.06);
   expect(scaleTop(0.97)).toBe(1);
   expect(scaleTop(0)).toBe(0.02);
+});
+
+test("the period that holds a date starts on that day, its Monday, its 1st or its 1 January", () => {
+  expect(periodStartOf("2026-12-09", "day")).toBe("2026-12-09");
+  expect(periodStartOf("2026-12-09", "week")).toBe("2026-12-07");
+  expect(periodStartOf("2026-12-07", "week")).toBe("2026-12-07");
+  expect(periodStartOf("2027-01-03", "week")).toBe("2026-12-28");
+  expect(periodStartOf("2026-12-09", "month")).toBe("2026-12-01");
+  expect(periodStartOf("2026-12-09", "year")).toBe("2026-01-01");
 });

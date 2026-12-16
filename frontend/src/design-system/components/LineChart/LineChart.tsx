@@ -213,7 +213,8 @@ export function LineChart({
           onPointerMove={showNearest}
           // A tap on a touch screen moves no pointer, so it shows the nearest period too.
           onPointerDown={showNearest}
-          onPointerLeave={() => setHovered(null)}
+          // A finger leaves as it lifts, so a tap keeps its tooltip; blur hides it.
+          onPointerLeave={(event) => event.pointerType === "mouse" && setHovered(null)}
           sx={{
             position: "relative",
             height: PLOT_HEIGHT,
