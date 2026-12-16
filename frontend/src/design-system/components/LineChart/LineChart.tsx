@@ -137,7 +137,6 @@ export function LineChart({
   // A label goes under every labelStep-th point, as often as labels fit side by side. Before
   // the chart is measured only the first shows, so thousands of days don't all render once.
   const labelStep = pitch > 0 ? Math.max(1, Math.ceil((labelWidth + LABEL_GAP) / pitch)) : count;
-  const labelIndexes = categories.map((_, index) => index).filter((i) => i % labelStep === 0);
   const longestLabel = categories.reduce(
     (longest, category) => (category.length > longest.length ? category : longest),
     "",
@@ -148,6 +147,17 @@ export function LineChart({
       Math.max(xOf(index), labelWidth / 2),
       Math.max(labelWidth / 2, width - labelWidth / 2),
     );
+  // An edge label kept inside the plot sits off its point, towards its neighbour, so a
+  // label shows only if it clears the last one shown, whatever the step says.
+  const labelIndexes: number[] = [];
+  let lastLabelEnd = -Infinity;
+  for (let index = 0; index < count; index += labelStep) {
+    const start = labelLeft(index) - labelWidth / 2;
+    if (start >= lastLabelEnd + LABEL_GAP) {
+      labelIndexes.push(index);
+      lastLabelEnd = start + labelWidth;
+    }
+  }
 
   const categoryRange =
     count === 0

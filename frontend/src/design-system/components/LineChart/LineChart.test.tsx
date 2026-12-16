@@ -147,8 +147,8 @@ const shownLabels = () =>
   Array.from(document.querySelectorAll("[data-axis-label]")).map((label) => label.textContent);
 
 test("labels too wide for their points go under every few, so they never overlap", () => {
-  // 6 points 20 px apart (112 px, less 6 px at each end), and a 30 px label needs 2 of them.
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 30 : 112));
+  // 6 points 20 px apart (112 px, less 6 px at each end), and a 20 px label needs 2 of them.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 20 : 112));
   renderChart({
     categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
     categoryTitles: undefined,
@@ -157,4 +157,19 @@ test("labels too wide for their points go under every few, so they never overlap
   });
 
   expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
+});
+
+test("a label moved inside the plot at an edge hides the neighbour it would overlap", () => {
+  // 5 points 25 px apart, 40 px labels: every other one fits when centred on its point. But
+  // "a" is moved right to 0-40 px and "e" left to 72-112 px, so "c" at 36-76 px would touch
+  // both.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 112));
+  renderChart({
+    categories: ["a", "b", "c", "d", "e"],
+    categoryTitles: undefined,
+    series: [{ label: "Doctors", color: "blue", values: [1, 2, 3, 4, 5] }],
+    max: undefined,
+  });
+
+  expect(shownLabels()).toEqual(["a", "e"]);
 });
