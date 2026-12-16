@@ -13,7 +13,7 @@ type ChooseEmotionsDialogProps = {
   onCancel: () => void;
 };
 
-/** Which of the 27 emotions the chart and the table show; at least one stays chosen. */
+/** Which of the run's emotions the chart and the table show; at least one stays chosen. */
 export function ChooseEmotionsDialog({
   emotions,
   chosen,

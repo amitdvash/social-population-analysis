@@ -90,7 +90,7 @@ test("getAuthorScores asks for the page by its number from 1, 25 to a page", asy
     },
   });
 
-  await getAuthorScores(1, 13, 2);
+  await getAuthorScores(1, 13, 2, 25);
 
   const query = new URL(requests[0].url).searchParams;
   expect(query.get("page")).toBe("2");

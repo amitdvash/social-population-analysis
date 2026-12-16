@@ -4,7 +4,12 @@ export { PageHeader } from "./components/PageHeader/PageHeader";
 export type { Breadcrumb, PageHeaderProps } from "./components/PageHeader/PageHeader";
 export { StatusBadge } from "./components/StatusBadge/StatusBadge";
 export type { Status, StatusBadgeProps } from "./components/StatusBadge/StatusBadge";
-export { CellBox, DataTable, StrongCell } from "./components/DataTable/DataTable";
+export {
+  CellBox,
+  DataTable,
+  PAGE_SIZE as DATA_TABLE_PAGE_SIZE,
+  StrongCell,
+} from "./components/DataTable/DataTable";
 export type { DataTableProps } from "./components/DataTable/DataTable";
 export { EmptyState } from "./components/EmptyState/EmptyState";
 export type { EmptyStateProps } from "./components/EmptyState/EmptyState";

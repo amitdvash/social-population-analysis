@@ -49,7 +49,7 @@ export function getAuthorScores(
   projectId: number,
   runId: number,
   page: number,
-  pageSize = 25,
+  pageSize: number,
 ): Promise<AuthorScoresPage> {
   return unwrap(
     api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/authors", {

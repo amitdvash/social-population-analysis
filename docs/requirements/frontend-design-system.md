@@ -193,7 +193,8 @@ shows the State components instead.
 - Border `border`, radius `md`.
 - Optional `serverPagination` (`rowCount`, `page`, `onPageChange`, `loading`) for a list
   the server pages: `rows` are the current page, `page` counts from 0, and `loading`
-  keeps the shown rows while the next page arrives. Column sorting is off, because
+  keeps the shown rows while the next page arrives. The table asks the server for pages of
+  its exported `PAGE_SIZE`. Column sorting is off, because
   sorting one page would mislead.
 
 ### EmptyState, LoadingState, ErrorState (C3) · Figma: State

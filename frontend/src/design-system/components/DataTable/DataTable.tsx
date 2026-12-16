@@ -8,7 +8,7 @@ import { useMemo } from "react";
 import { tokens } from "../../theme";
 
 const ROW_HEIGHT = 37;
-const PAGE_SIZE = 25;
+export const PAGE_SIZE = 25;
 // On a phone a flexible column shrinks no further than this; past it the table scrolls
 // sideways inside its card, instead of squeezing the column or widening the page. Desktop
 // keeps DataGrid's own minimum, so its layout stays as drawn.

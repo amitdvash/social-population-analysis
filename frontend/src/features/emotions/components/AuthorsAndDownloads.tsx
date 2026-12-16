@@ -1,7 +1,7 @@
 import type { GridColDef } from "@mui/x-data-grid";
 import { useMemo, useState } from "react";
 
-import { DataTable, SectionCard, StrongCell } from "../../../design-system";
+import { DATA_TABLE_PAGE_SIZE, DataTable, SectionCard, StrongCell } from "../../../design-system";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NO_POPULATION } from "../../../shared/populations";
@@ -11,8 +11,6 @@ import { POLARITY_KEY, scoreLabel } from "../scores";
 import { DownloadResults } from "./DownloadResults";
 
 type AuthorScores = AuthorScoresPage["items"][number];
-
-const PAGE_SIZE = 25;
 
 const twoDecimals = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
@@ -84,7 +82,7 @@ export function AuthorsAndDownloads({
 }: AuthorsAndDownloadsProps) {
   const [page, setPage] = useState(0);
   const { load, retry } = useLoad(["emotionAuthors", projectId, runId, page], () =>
-    getAuthorScores(projectId, runId, page + 1, PAGE_SIZE),
+    getAuthorScores(projectId, runId, page + 1, DATA_TABLE_PAGE_SIZE),
   );
   // The page on screen stays until the next one arrives, instead of a loading state.
   const [shown, setShown] = useState<AuthorScoresPage | null>(null);
