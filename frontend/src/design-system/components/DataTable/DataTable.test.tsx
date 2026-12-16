@@ -109,3 +109,81 @@ test("a button in a cell keeps to the row height, not the phone touch-target min
     .join("");
   expect(css).toMatch(/MuiDataGrid-cell \.MuiButton-root\{min-height:auto;?\}/);
 });
+
+const firstColumnTexts = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.querySelector("[role=gridcell]")?.textContent);
+
+describe("without serverPagination", () => {
+  const many = Array.from({ length: 30 }, (_, index) => ({
+    id: String(index),
+    name: `Study ${String(index).padStart(2, "0")}`,
+    posts: index,
+  }));
+
+  test("it pages the rows it was given and sorts them by a clicked header", async () => {
+    render(<DataTable rows={many} columns={columns} />, { wrapper });
+
+    expect(screen.getByText("1–25 of 30")).toBeTruthy();
+    // Its name gains ", sorted ascending" after the first click.
+    await userEvent.click(screen.getByRole("columnheader", { name: /^Name/ }));
+    await userEvent.click(screen.getByRole("columnheader", { name: /^Name/ }));
+
+    expect(firstColumnTexts()[0]).toBe("Study 29");
+    await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+    expect(screen.getByRole("gridcell", { name: "Study 00" })).toBeTruthy();
+  });
+});
+
+describe("with serverPagination", () => {
+  const page = [
+    { id: "b", name: "Study B", posts: 2 },
+    { id: "a", name: "Study A", posts: 1 },
+  ];
+
+  test("the row count drives the page footer, not the rows given", () => {
+    render(
+      <DataTable
+        rows={page}
+        columns={columns}
+        serverPagination={{ rowCount: 60, page: 0, onPageChange: vi.fn() }}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByText("1–25 of 60")).toBeTruthy();
+  });
+
+  test("the next page button asks for page 1, which counts from 0", async () => {
+    const onPageChange = vi.fn();
+    render(
+      <DataTable
+        rows={page}
+        columns={columns}
+        serverPagination={{ rowCount: 60, page: 0, onPageChange }}
+      />,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+
+    expect(onPageChange).toHaveBeenCalledWith(1);
+  });
+
+  test("clicking a header does not sort the page", async () => {
+    render(
+      <DataTable
+        rows={page}
+        columns={columns}
+        serverPagination={{ rowCount: 60, page: 0, onPageChange: vi.fn() }}
+      />,
+      { wrapper },
+    );
+
+    await userEvent.click(screen.getByRole("columnheader", { name: "Name" }));
+
+    expect(firstColumnTexts()).toEqual(["Study B", "Study A"]);
+  });
+});

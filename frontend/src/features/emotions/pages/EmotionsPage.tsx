@@ -1,122 +1,218 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import type { GridColDef } from "@mui/x-data-grid";
-import { useState } from "react";
-import { useNavigate } from "react-router";
+import MuiLink from "@mui/material/Link";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router";
 
+import { ApiError } from "../../../api/client";
 import {
+  BarChart,
   Callout,
   CardGrid,
-  DataTable,
   EmptyState,
   FormDialog,
   PageHeader,
   SectionCard,
   SelectField,
   StatCard,
-  StrongCell,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { formatCount } from "../../../shared/format";
+import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { useLoad } from "../../../shared/useLoad";
+import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import type { Run } from "../../../shared/runs";
+import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
-  EMOTION_MODELS,
-  getEmotions,
-  listEmotionDatasets,
+  getPopulationScores,
+  listEmotionRuns,
+  runDatasetId,
   startEmotionRun,
-  type EmotionDataset,
-  type EmotionResults,
+  type PopulationScoresList,
 } from "../api";
-import { EmotionsByPopulationChart } from "../components/EmotionsByPopulationChart";
+import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
+import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
+import {
+  SCORE_VIEWS,
+  chartKeys,
+  defaultEmotions,
+  scoreLabel,
+  tableKeys,
+  type ScoreView,
+} from "../scores";
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
+// How often the runs reload while one is active; the same as the Runs page.
+const REFRESH_MS = 5000;
 
-type AuthorScores = EmotionResults["authors_scores"][number];
+const isActive = (run: Run) => run.status === "queued" || run.status === "running";
 
-const authorColumns: GridColDef<AuthorScores>[] = [
-  {
-    field: "author_id",
-    headerName: "Author",
-    flex: 1,
-    renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
-  },
-  { field: "population", headerName: "Population", width: 110 },
-  {
-    field: "fear",
-    headerName: "Fear",
-    width: 80,
-    align: "right",
-    headerAlign: "right",
-    valueFormatter: (value: number) => value.toFixed(2),
-  },
-  {
-    field: "sadness",
-    headerName: "Sadness",
-    width: 90,
-    align: "right",
-    headerAlign: "right",
-    valueFormatter: (value: number) => value.toFixed(2),
-  },
-];
+const runLabel = (run: Run) =>
+  run.finished_at ? `Run #${run.id} · ${formatDate(run.finished_at)}` : `Run #${run.id}`;
 
-function Results({ results }: { results: EmotionResults }) {
+/** The models' short names, e.g. "multilingual-emotions-base", from the run's provenance. */
+function modelNames(provenance: unknown): string[] {
+  if (typeof provenance !== "object" || provenance === null || !("models" in provenance)) return [];
+  const { models } = provenance;
+  if (typeof models !== "object" || models === null) return [];
+  return Object.keys(models).map((repository) => repository.split("/").pop() ?? repository);
+}
+
+const RUN_ERRORS: Record<string, string> = {
+  active_job_limit_reached:
+    "Too many runs are active in this project. Wait for one to finish on Runs, then try again.",
+  queue_unavailable: "The server can't take a new run right now. Try again in a few minutes.",
+  dataset_not_found:
+    "This dataset is no longer in the project. Close this dialog and choose another.",
+};
+
+function runErrorMessage(error: unknown): string {
+  return (
+    (error instanceof ApiError && RUN_ERRORS[error.code]) ||
+    "The run wasn't started. Check your connection and try again."
+  );
+}
+
+function RunLink({ projectId, run }: { projectId: number; run: Run }) {
+  return (
+    <MuiLink component={Link} to={`/projects/${projectId}/runs/${run.id}`} color="inherit">
+      View run
+    </MuiLink>
+  );
+}
+
+type ResultsProps = {
+  projectId: number;
+  dataset: DatasetOut;
+  run: Run;
+  scores: PopulationScoresList;
+  view: ScoreView;
+  chosenEmotions: string[];
+};
+
+function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
+  const populations = scores.items;
+  const named = populations.filter((population) => population.population !== null);
+  const chartScoreKeys = useMemo(
+    () => chartKeys(view, chosenEmotions, populations),
+    [view, chosenEmotions, populations],
+  );
+  const tableScoreKeys = useMemo(
+    () => tableKeys(view, chosenEmotions, populations),
+    [view, chosenEmotions, populations],
+  );
+  const models = modelNames(scores.provenance);
+
   return (
     <>
+      <Callout>
+        Scores are research estimates of what a text expresses, never a diagnosis of its writer. The
+        rules that average them per author and per population are provisional (version{" "}
+        {scores.aggregation_version}).
+      </Callout>
       <CardGrid columns="repeat(3, 1fr)">
-        <StatCard label="Posts analysed" value={results.posts_analysed} />
-        <StatCard label="Authors" value={results.authors} caption={results.authors_note} />
-        <StatCard label="Model" value={results.model} caption={results.model_note} />
+        <StatCard
+          label="Posts in dataset"
+          value={dataset.report.posts_kept}
+          caption={dataset.name}
+        />
+        <StatCard
+          label="Authors"
+          value={populations.reduce((sum, population) => sum + population.author_count, 0)}
+          caption={populations
+            .map(
+              (population) =>
+                `${formatCount(population.author_count)} ${population.population ?? NO_POPULATION}`,
+            )
+            .join(" · ")}
+        />
+        <StatCard
+          label="Models"
+          value={models.join(", ")}
+          caption={run.finished_at ? `Finished ${formatDate(run.finished_at)}` : undefined}
+        />
       </CardGrid>
-      <CardGrid columns="3fr 2fr">
-        <SectionCard
-          title="Emotions by population"
-          description={`Average share of each emotion in an author's posts. Top ${results.emotions.length} emotions.`}
-        >
-          <EmotionsByPopulationChart
-            populations={results.populations}
-            emotions={results.emotions}
-          />
-        </SectionCard>
-        <SectionCard title="Authors" description="Emotion scores of each author. Sorted by fear.">
-          <DataTable
-            rows={[...results.authors_scores].sort((first, second) => second.fear - first.fear)}
-            columns={authorColumns}
-            getRowId={(row) => row.author_id}
-            hideFooter
-          />
-        </SectionCard>
-      </CardGrid>
+      <SectionCard
+        title="Scores by population"
+        description="Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once."
+      >
+        <BarChart
+          label="Mean scores by population"
+          categories={chartScoreKeys.map(scoreLabel)}
+          series={populations.map((population) => ({
+            label: population.population ?? NO_POPULATION,
+            color: populationColor(population.population, named.indexOf(population)),
+            values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
+          }))}
+          min={0}
+          max={1}
+        />
+      </SectionCard>
+      <AuthorsAndDownloads
+        key={run.id}
+        projectId={projectId}
+        runId={run.id}
+        keys={tableScoreKeys}
+        postCount={dataset.report.posts_kept}
+        populationCount={populations.length}
+      />
     </>
   );
 }
 
-/** Emotion scores per author and per population, for one dataset at a time. */
+/** Emotion and sentiment scores per author and per population, for one run of one dataset. */
 export function EmotionsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const datasets = useLoad(["emotionDatasets", projectId], () => listEmotionDatasets(projectId));
-  const [chosenId, setChosenId] = useState<number | null>(null);
+  const reloadAfterChange = useReloadAfterChange();
+  const [datasetChoice, setDatasetChoice] = useState<number | null>(null);
+  const [runChoice, setRunChoice] = useState<number | null>(null);
+  const [view, setView] = useState<ScoreView>("emotions");
+  const [emotionChoice, setEmotionChoice] = useState<string[] | null>(null);
+  const [isChoosingEmotions, setIsChoosingEmotions] = useState(false);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
-  const [runDatasetId, setRunDatasetId] = useState("");
-  const [modelId, setModelId] = useState(EMOTION_MODELS[0].id);
+  const [runDialogDatasetId, setRunDialogDatasetId] = useState("");
+  const [runError, setRunError] = useState("");
 
-  const datasetList: EmotionDataset[] = datasets.load.state === "done" ? datasets.load.data : [];
-  const dataset = datasetList.find((candidate) => candidate.id === chosenId) ?? datasetList[0];
-  const results = useLoad(["emotions", projectId, dataset?.id], () =>
-    dataset ? getEmotions(projectId, dataset.id) : Promise.resolve(null),
+  const datasets = useLoad(["datasets", projectId], () => listDatasets(projectId));
+  const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
+  const dataset = datasetList.find((candidate) => candidate.id === datasetChoice) ?? datasetList[0];
+
+  const datasetRunsOf = (runs: Run[]) =>
+    runs.filter((candidate) => dataset && runDatasetId(candidate) === dataset.id);
+  const runs = useLoad(["emotionRuns", projectId], () => listEmotionRuns(projectId), {
+    refreshAfter: (all) => (datasetRunsOf(all).some(isActive) ? REFRESH_MS : false),
+  });
+  const datasetRuns = runs.load.state === "done" ? datasetRunsOf(runs.load.data) : [];
+  const newestRun = datasetRuns[0];
+  const succeededRuns = datasetRuns.filter((candidate) => candidate.status === "succeeded");
+  const run = succeededRuns.find((candidate) => candidate.id === runChoice) ?? succeededRuns[0];
+
+  const populations = useLoad(["emotionPopulations", projectId, run?.id], () =>
+    run ? getPopulationScores(projectId, run.id) : Promise.resolve(null),
+  );
+  const scores = populations.load.state === "done" ? populations.load.data : null;
+  const chosenEmotions = useMemo(
+    () => emotionChoice ?? (scores ? defaultEmotions(scores.items) : []),
+    [emotionChoice, scores],
   );
 
   function openRunDialog() {
-    setRunDatasetId(dataset ? String(dataset.id) : "");
+    setRunDialogDatasetId(dataset ? String(dataset.id) : "");
+    setRunError("");
     setIsRunDialogOpen(true);
   }
 
   async function startRun() {
-    await startEmotionRun(projectId, Number(runDatasetId), modelId);
-    navigate(`/projects/${projectId}/runs`);
+    try {
+      const started = await startEmotionRun(projectId, Number(runDialogDatasetId));
+      await reloadAfterChange();
+      navigate(`/projects/${projectId}/runs/${started.id}`);
+    } catch (error) {
+      setRunError(runErrorMessage(error));
+    }
   }
 
   const runButton = (
@@ -129,7 +225,7 @@ export function EmotionsPage() {
     <>
       <PageHeader
         title="Emotions"
-        description="Emotion scores per author and per population, from a GoEmotions model."
+        description="Emotion and sentiment scores per author and per population."
         action={runButton}
       />
       <Loaded
@@ -144,80 +240,137 @@ export function EmotionsPage() {
               description="Upload a dataset to this project, then run emotion analysis on it."
             />
           ) : (
-            <>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.md }}>
-                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
-                  <SelectField
-                    label="Dataset"
-                    value={String(dataset.id)}
-                    onChange={(value) => setChosenId(Number(value))}
-                    options={datasetList.map((candidate) => ({
-                      value: String(candidate.id),
-                      label: candidate.name,
-                    }))}
-                  />
-                </Box>
-                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
-                  <SelectField
-                    label="Compare"
-                    value={dataset.comparisons[0] ?? "all"}
-                    onChange={() => undefined}
-                    options={
-                      dataset.comparisons.length > 0
-                        ? dataset.comparisons.map((comparison) => ({
-                            value: comparison,
-                            label: comparison,
-                          }))
-                        : [{ value: "all", label: "All authors" }]
-                    }
-                  />
-                </Box>
-              </Box>
-              <Loaded
-                load={results.load}
-                onRetry={results.retry}
-                errorMessage="The emotion scores didn't load."
-              >
-                {(data) =>
-                  data ? (
-                    <Results results={data} />
+            <Loaded load={runs.load} onRetry={runs.retry} errorMessage="The runs didn't load.">
+              {() => (
+                <>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "flex-end",
+                      gap: tokens.space.md,
+                    }}
+                  >
+                    <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
+                      <SelectField
+                        label="Dataset"
+                        value={String(dataset.id)}
+                        onChange={(value) => {
+                          setDatasetChoice(Number(value));
+                          setRunChoice(null);
+                        }}
+                        options={datasetList.map((candidate) => ({
+                          value: String(candidate.id),
+                          label: candidate.name,
+                        }))}
+                      />
+                    </Box>
+                    {run && (
+                      <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
+                        <SelectField
+                          label="Run"
+                          value={String(run.id)}
+                          onChange={(value) => setRunChoice(Number(value))}
+                          options={succeededRuns.map((candidate) => ({
+                            value: String(candidate.id),
+                            label: runLabel(candidate),
+                          }))}
+                        />
+                      </Box>
+                    )}
+                    <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
+                      <SelectField
+                        label="Scores"
+                        value={view}
+                        onChange={(value) => setView(value as ScoreView)}
+                        options={SCORE_VIEWS}
+                      />
+                    </Box>
+                    {view === "emotions" && scores && (
+                      <Button variant="outlined" onClick={() => setIsChoosingEmotions(true)}>
+                        Choose emotions · {chosenEmotions.length} shown
+                      </Button>
+                    )}
+                  </Box>
+                  {newestRun && isActive(newestRun) && (
+                    <Callout>
+                      Emotion analysis is running on this dataset.{" "}
+                      <RunLink projectId={projectId} run={newestRun} />
+                    </Callout>
+                  )}
+                  {newestRun &&
+                    (newestRun.status === "failed" || newestRun.status === "interrupted") && (
+                      <Callout tone="warning">
+                        The latest emotion analysis on this dataset didn't finish.{" "}
+                        {newestRun.error?.message ??
+                          "It was interrupted. Open the run to resume it."}{" "}
+                        <RunLink projectId={projectId} run={newestRun} />
+                      </Callout>
+                    )}
+                  {run ? (
+                    <Loaded
+                      load={populations.load}
+                      onRetry={populations.retry}
+                      errorMessage="The emotion scores didn't load."
+                    >
+                      {(data) =>
+                        data && (
+                          <Results
+                            projectId={projectId}
+                            dataset={dataset}
+                            run={run}
+                            scores={data}
+                            view={view}
+                            chosenEmotions={chosenEmotions}
+                          />
+                        )
+                      }
+                    </Loaded>
                   ) : (
                     <EmptyState
                       title="No emotion scores for this dataset yet"
                       description="Run emotion analysis to score its posts. It runs in the background on the server."
                       action={runButton}
                     />
-                  )
-                }
-              </Loaded>
-            </>
+                  )}
+                </>
+              )}
+            </Loaded>
           )
         }
       </Loaded>
+      {isChoosingEmotions && (
+        <ChooseEmotionsDialog
+          chosen={chosenEmotions}
+          onConfirm={(chosen) => {
+            setEmotionChoice(chosen);
+            setIsChoosingEmotions(false);
+          }}
+          onCancel={() => setIsChoosingEmotions(false)}
+        />
+      )}
       <FormDialog
         open={isRunDialogOpen}
         title="Run emotion analysis"
-        description="Scores every post with the emotion model, then averages the scores per author and per population."
+        description="Scores every post with a sentiment model and an emotion model, then averages the scores per author and per population. It runs in the background."
         confirmLabel="Start run"
-        confirmDisabled={runDatasetId === ""}
+        confirmDisabled={runDialogDatasetId === ""}
         onConfirm={startRun}
         onCancel={() => setIsRunDialogOpen(false)}
       >
         <SelectField
           label="Dataset"
           placeholder="Choose a dataset"
-          value={runDatasetId}
-          onChange={setRunDatasetId}
+          value={runDialogDatasetId}
+          onChange={(value) => {
+            setRunDialogDatasetId(value);
+            setRunError("");
+          }}
+          error={runError}
           options={datasetList.map((candidate) => ({
             value: String(candidate.id),
-            label: `${candidate.name} · ${formatCount(candidate.posts)} posts`,
+            label: `${candidate.name} · ${formatCount(candidate.report.posts_kept)} posts`,
           }))}
-        />
-        <SelectField
-          label="Model"
-          value={modelId}
-          onChange={setModelId}
-          options={EMOTION_MODELS.map((model) => ({ value: model.id, label: model.label }))}
         />
         <Callout tone="success">
           Runs on the university server. Posts do not leave the server, and there is no cost.

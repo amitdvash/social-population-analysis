@@ -1,5 +1,9 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components, paths } from "../../api/schema";
+import type { DatasetOut } from "../../shared/datasets";
+
+export { listDatasets } from "../../shared/datasets";
+export type { DatasetOut } from "../../shared/datasets";
 
 /** Why ingestion dropped a row. */
 export type RejectionReason = components["schemas"]["RejectionReason"];
@@ -7,30 +11,11 @@ export type RejectionReason = components["schemas"]["RejectionReason"];
 /** What ingestion did with the two files. */
 export type IngestionReport = components["schemas"]["IngestionReport"];
 
-export type DatasetOut = components["schemas"]["DatasetOut"];
-
 /** What the dataset page charts: posts over time and authors by number of posts. */
 export type DatasetStats = components["schemas"]["DatasetStatsOut"];
 
 /** Which column of each file holds each field. */
 export type ColumnMapping = components["schemas"]["ColumnMapping"];
-
-// The backend's largest page (shared/schemas.py MAX_PAGE_SIZE).
-const PAGE_SIZE = 100;
-
-/** The project's datasets, newest first. */
-export async function listDatasets(projectId: number): Promise<DatasetOut[]> {
-  const datasets: DatasetOut[] = [];
-  for (let page = 1; ; page++) {
-    const result = await unwrap(
-      api.GET("/api/projects/{project_id}/datasets", {
-        params: { path: { project_id: projectId }, query: { page, page_size: PAGE_SIZE } },
-      }),
-    );
-    datasets.push(...result.items);
-    if (datasets.length >= result.total || result.items.length === 0) return datasets;
-  }
-}
 
 /** A 404 when the dataset isn't in this project. */
 export function getDatasetStats(projectId: number, datasetId: number): Promise<DatasetStats> {
