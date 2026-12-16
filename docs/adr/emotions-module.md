@@ -470,7 +470,7 @@ English sentences of 116–280 characters (31–104 tokens, median 57), in 12 ba
 | Measure | Result |
 |---|---|
 | Loading both models with no network: a container of the worker's image, `--network none`, `--memory 6g` | 10.2 s, peak RSS 3.41 GiB |
-| Elapsed time from the resume request (attempt 3) to the first batch saved (batch 11 of 12), initialization included: the queue, `build_processor` and the batch | 34.0 s, within the 10 minutes of ADR 0005 (decision 3) for these posts |
+| Elapsed time from the resume request (attempt 2) to the first batch saved (`part-00000.parquet`, batch 1 of 12), initialization included: the queue, `build_processor` and the batch | 34.0 s, within the 10 minutes of ADR 0005 (decision 3) for these posts |
 | Median interval between completed batches, without the first batch and the stop | 26 s for 256 posts: 9.85 posts/s |
 | Peak memory of the `worker-heavy` cgroup (`memory.peak`), attempts 2 and 3 | 3.39 GiB in both (3,643,015,168 and 3,638,935,552 bytes), 2.6 GiB under the 6 GiB limit |
 | Peak resident memory of the worker process (`VmHWM`), attempt 2 | 3.44 GiB |
