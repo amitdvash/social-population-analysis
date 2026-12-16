@@ -165,12 +165,14 @@ EKMAN_MAPPING: dict[str, tuple[str, ...]] = {
 }
 
 # The rules that turn stored post scores into author and population scores, applied on read
-# (ADR 0006, decision 10). Raise the version whenever a rule changes.
-AGGREGATION_VERSION = "1"
+# (ADR 0006, decision 10 and its addendum on periods). Raise the version whenever a rule changes.
+AGGREGATION_VERSION = "2"
 AGGREGATION_RULES = (
     "In each post, an Ekman group scores the highest of its labels and polarity is positive "
     "minus negative; an author scores the mean of their posts; a population scores the mean of "
-    "its authors, each counted once; authors without a population form a group of their own."
+    "its authors, each counted once; authors without a population form a group of their own. "
+    "Over time, periods are UTC days, weeks from Monday, months or years, and in each period "
+    "only the authors with a post in it count, each with the mean of their posts in it."
 )
 AGGREGATION_STATUS = "Provisional: these rules are pending research validation."
 

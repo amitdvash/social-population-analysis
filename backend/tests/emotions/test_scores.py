@@ -302,7 +302,7 @@ def test_responses_state_the_aggregation_version_the_models_and_the_note(
     listed = service.read_population_scores(db_session, example_run.project_id, example_run.id)
 
     for response in (page, listed):
-        assert response.aggregation_version == "1"
+        assert response.aggregation_version == "2"
         assert response.provenance == EXPECTED_PROVENANCE
         assert response.note == (
             "The scores are research estimates of traits in text, not a diagnosis of any person."
@@ -351,7 +351,7 @@ def test_the_about_sheet_states_the_run_and_the_provisional_rules(
     assert about["Job id"] == str(example_run.id)
     assert json.loads(about["Provenance"]) == EXPECTED_PROVENANCE
     assert about["Note"].startswith("The scores are research estimates")
-    assert about["Aggregation version"] == "1"
+    assert about["Aggregation version"] == "2"
     assert about["Aggregation rules"] == AGGREGATION_RULES
     assert about["Aggregation status"] == AGGREGATION_STATUS
     assert "Provisional" in AGGREGATION_STATUS

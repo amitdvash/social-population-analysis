@@ -2,6 +2,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from typing import Any
 
+import pyarrow as pa
 from sqlalchemy.orm import Session
 
 from src.datasets.parquet_dao import ParquetDAO
@@ -12,13 +13,21 @@ from src.emotions.constants import (
     AGGREGATION_VERSION,
     MODULE,
 )
-from src.emotions.dao import AUTHOR_SCHEMA, POPULATION_SCHEMA, EmotionScoresDAO
+from src.emotions.dao import (
+    AUTHOR_SCHEMA,
+    POPULATION_PERIOD_SCHEMA,
+    POPULATION_SCHEMA,
+    EmotionScoresDAO,
+)
 from src.emotions.schemas import (
     AuthorScores,
     AuthorScoresPage,
     EmotionsRunParams,
+    PeriodParams,
+    PopulationPeriodScores,
     PopulationScores,
     PopulationScoresList,
+    PopulationScoresOverTime,
 )
 from src.jobs import runner
 from src.jobs.models import Job
@@ -96,6 +105,34 @@ def read_population_scores(session: Session, project_id: int, job_id: int) -> Po
     )
 
 
+def read_population_scores_over_time(
+    session: Session, project_id: int, job_id: int, period: PeriodParams
+) -> PopulationScoresOverTime:
+    """Return every population of a finished emotions run in every period it has a post in.
+
+    Raises:
+        JobNotFoundError: no such job in the project, or it is not an emotions run.
+        JobNotSucceededError: the job has not succeeded.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+    """
+    run = _find_emotions_run(session, project_id, job_id)
+    session.commit()
+    rows = _read_periods(run, period).to_pylist()
+    return PopulationScoresOverTime(
+        items=[
+            PopulationPeriodScores(
+                period_start=row.pop("period_start"),
+                population=row.pop("population"),
+                post_count=row.pop("post_count"),
+                author_count=row.pop("author_count"),
+                scores=row,
+            )
+            for row in rows
+        ],
+        **_scores_source(run),
+    )
+
+
 def export_author_scores(
     session: Session, project_id: int, job_id: int, export_format: ExportFormat
 ) -> tuple[str, Iterator[bytes]]:
@@ -135,10 +172,36 @@ def export_population_scores(
     session.commit()
     table = _scores_dao(run).read_population_scores()
     filename = _filename(run, "populations", export_format)
-    if export_format is ExportFormat.CSV:
-        return filename, iter_csv(POPULATION_SCHEMA, [table])
-    workbook = build_xlsx(POPULATION_SCHEMA, [table], table.num_rows, _about(run))
-    return filename, iter_file(workbook)
+    return filename, _export_table(POPULATION_SCHEMA, table, export_format, _about(run))
+
+
+def export_population_scores_over_time(
+    session: Session,
+    project_id: int,
+    job_id: int,
+    period: PeriodParams,
+    export_format: ExportFormat,
+) -> tuple[str, Iterator[bytes]]:
+    """Return the file name and the content of the populations over time, as the API's.
+
+    Raises:
+        JobNotFoundError: no such job in the project, or it is not an emotions run.
+        JobNotSucceededError: the job has not succeeded.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+        NotExportableToExcelError: the rows do not fit in an Excel workbook.
+    """
+    run = _find_emotions_run(session, project_id, job_id)
+    session.commit()
+    table = _read_periods(run, period)
+    filename = _filename(run, f"populations-by-{period.resolution}", export_format)
+    about = [
+        *_about(run),
+        ("Resolution", period.resolution),
+        ("From", period.from_.isoformat() if period.from_ else "The earliest post"),
+        ("To", period.to.isoformat() if period.to else "The latest post"),
+        ("Time zone", "UTC; a week starts on Monday, a year on 1 January"),
+    ]
+    return filename, _export_table(POPULATION_PERIOD_SCHEMA, table, export_format, about)
 
 
 def _find_emotions_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
@@ -147,6 +210,23 @@ def _find_emotions_run(session: Session, project_id: int, job_id: int) -> Finish
 
 def _scores_dao(run: FinishedRun) -> EmotionScoresDAO:
     return EmotionScoresDAO(list_part_files(run.run_dir), ParquetDAO(run.dataset_dir))
+
+
+def _read_periods(run: FinishedRun, period: PeriodParams) -> pa.Table:
+    return _scores_dao(run).read_population_scores_over_time(
+        period.resolution, period.from_, period.to
+    )
+
+
+def _export_table(
+    schema: pa.Schema,
+    table: pa.Table,
+    export_format: ExportFormat,
+    about: list[tuple[str, str]],
+) -> Iterator[bytes]:
+    if export_format is ExportFormat.CSV:
+        return iter_csv(schema, [table])
+    return iter_file(build_xlsx(schema, [table], table.num_rows, about))
 
 
 def _scores_source(run: FinishedRun) -> dict[str, Any]:

@@ -1,6 +1,7 @@
 # 0006: Emotions module: models, runtime, preprocessing, result schema and aggregation (Issue #120)
 
-Date: 13/12/2026, provisional aggregation rules and #124's server measurements added 15/12/2026 · Revisit:
+Date: 13/12/2026, provisional aggregation rules and #124's server measurements added 15/12/2026, provisional
+rules for scores over time added 16/12/2026 · Revisit:
 when the server measurements (#124, #128) disagree with the local ones below, when a model revision changes, or
 when Noa confirms or changes a research decision in "Open research decisions".
 
@@ -16,7 +17,8 @@ are recorded here.
 
 **Two kinds of decision.** Decisions 1–9 and the first part of decision 10 are engineering decisions, based on
 the measurements below. The aggregation rules in decision 10 are **provisional research decisions**, adopted
-on 15/12/2026 so that #125 can be built, and pending validation with Noa ("Open research decisions").
+on 15/12/2026 so that #125 can be built, and pending validation with Noa ("Open research decisions"). So are the
+rules for scores over time ("Addendum: scores over time"), adopted on 16/12/2026 so that #174 can be built.
 
 ## Context
 
@@ -220,6 +222,11 @@ What the cards do not cover:
     - **Temporary deviation, pending Amit's approval:** for a large run, these reads break `backend/AGENTS.md`'s
       rule that work over a few seconds runs as a job, not inside a request. The rule is unchanged; the deviation
       ends with #173.
+    - The read over time ("Addendum: scores over time"), as JSON and as a download, is part of the same deviation
+      and costs more: it also joins the dataset's whole `posts.parquet` for each post's date. Locally, 3M
+      synthetic posts in 4 part files took about 6 s at every resolution, against about 1.4 s for the list of
+      populations. #173 should cover it too. A cached author table does not help here, because periods need the
+      date of each post.
 
     *Research, provisional until Noa validates them.* #125 implements these rules as written:
     - **The value of a post:**
@@ -240,7 +247,7 @@ What the cards do not cover:
     - **No presence:** no view says whether an emotion is "present", and #125 does not use `EMOTION_THRESHOLDS`.
       This is deferred ("Open research decisions", item 4).
     - **Aggregation version:** #125 gives these rules a short identifier, starting at `"1"`, and raises it
-      whenever a rule changes. Its API responses and the About sheet of its Excel downloads state it, next to
+      whenever a rule changes. The addendum on scores over time raised it to `"2"`. Its API responses and the About sheet of its Excel downloads state it, next to
       the run's provenance. The About sheet also describes the rules in one line and says they are provisional.
       It is not part of the result schema or of `RunMetadata`: the rules are applied on read, so one run can be
       read under several versions. CSV downloads stay strictly tabular.
@@ -289,6 +296,72 @@ What the cards do not cover:
     time it is read, with no inference and no new module `version`. The aggregation version tells which rules a
     number was computed with. Only a change to what is stored, such as a model, a maximum length, the
     preprocessing or the schema, needs a new run.
+
+## Addendum: scores over time (#174)
+
+**Provisional research decisions**, adopted on 16/12/2026 so that #174 can be built, and pending Noa ("Open
+research decisions", item 7). Like decision 10, they are applied on read: a change needs a new aggregation
+version, not a new run.
+
+`GET /api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time` gives, for each period and
+population, every score column of `GET populations`, with `post_count` and `author_count`. `resolution` (`day`,
+`week`, `month` or `year`) is required, and `from` and `to` (inclusive dates) are optional. Its download gives the same
+rows as CSV or Excel, and the About sheet also states the resolution, the range and the time zone.
+
+- **A period:** a day, a week, a month or a calendar year, in UTC. `created_at` is stored in UTC, and the
+  dataset's posts-per-month chart counts UTC months (`ParquetDAO.count_posts_by_month_and_population`). A week
+  starts on Monday (ISO 8601), and a year on 1 January. Each row gives the period's first day, `period_start`.
+- **Who counts in a period:** the authors with at least one post in it, and no one else.
+- **An author in a period:** the mean of their posts in that period, with the post values of decision 10.
+- **A population in a period:** the mean over its authors who count in the period, each once, whatever their
+  number of posts there. Authors without a population form a group of their own. This is decision 10, applied to
+  each period's posts alone.
+- **No minimum number of posts,** per author or per period. `post_count` and `author_count` show how many posts
+  and authors each mean rests on.
+- **Empty periods are left out.** A period in which a population has no post has no row; it is not filled with
+  zeros, which would read as scores.
+- **`from` and `to`** select posts by their UTC date. A range with no post gives an empty list, and `from` after
+  `to` is refused.
+- **Aggregation version `"2"`:** one version for the whole rule set, these rules included. The whole-run scores
+  of decision 10 have not changed, but responses now state `"2"` for them too.
+
+*Example.* Population P has authors A and B. Weekly, joy only; Monday 7/12/2026 starts a week.
+
+| Post | Author | Time (UTC) | Week | joy |
+|---|---|---|---|---|
+| a1 | A | Mon 7/12 10:00 | 7/12 | 0.8 |
+| a2 | A | Sun 13/12 23:30 | 7/12 | 0.4 |
+| b1 | B | Wed 9/12 12:00 | 7/12 | 0.2 |
+| a3 | A | Mon 14/12 08:00 | 14/12 | 0.1 |
+
+| Week | Author A | Author B | **P** | `post_count` | `author_count` |
+|---|---|---|---|---|---|
+| 7/12 | 0.6 (2 posts) | 0.2 | **0.4** | 3 | 2 |
+| 14/12 | 0.1 | none | **0.1** | 1 | 1 |
+
+- Weighting by posts would give P 0.467 in the week of 7/12, because A would count twice.
+- B has no post in the week of 14/12, so P's score there is A's alone. B does not count as 0, and B's score of
+  the week before is not carried forward.
+- Nobody posted in the week of 21/12, so it has no row.
+- a2 was posted on Monday 14/12 at 01:30 in Israel. In UTC it is Sunday, in the week of 7/12.
+- With `from=2026-12-09`, the week of 7/12 holds only a2 and b1: A 0.4, B 0.2, P **0.3**, `post_count` 2.
+
+*Limits of these rules:*
+- **An author with one post in a period** counts as much as an author with many, and their mean is noisier. The
+  shorter the period, the more authors have one post in it, so a day's score moves with who happened to post.
+  `author_count` shows how many authors each point rests on.
+- **Who counts changes between periods.** A change from one period to the next may come from which authors
+  posted, not from how they write. Per-author series, which would show this, are out of scope.
+- **The time zone.** Periods are UTC ones. In Israel (UTC+2, UTC+3 in summer), a post written between midnight
+  and 02:00 (03:00 in summer) local time belongs to the previous UTC day, one written that early on a Monday to
+  the previous week, as a2 shows, and one written that early on 1 January to the previous year.
+- **Partial periods.** A range that cuts a period, usually the first and last, keeps only the posts inside it, so
+  that period rests on fewer posts and authors than a full one, as the last line of the example shows. A
+  dataset's first and last periods are usually partial too, because collection starts and stops mid-period.
+  This weighs most on years: `from=2026-12-01` makes 2026 a year of one month, which is not comparable with a
+  full one.
+- **A gap is not a zero.** A chart (#175) should show a missing period as a gap, not join the points across it
+  as if it had a score.
 
 ## Benchmark evidence
 
@@ -425,6 +498,8 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 - **#125:** the derivations of decision 10, with its provisional rules, `post_count`, `author_count` and the
   aggregation version. #125 does not wait for Noa: a change she asks for later is a change to its read query.
   Presence is not part of it.
+- **#174:** the addendum's read endpoint and downloads, and aggregation version `"2"`. It stays open until Noa
+  approves the addendum (item 7). #175 shows the scores over time on the screen.
 - **#128:** sets the batch size and timeout from the server's own numbers. Ollama shares the CPU, so the server
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):
@@ -497,8 +572,9 @@ English sentences of 116–280 characters (31–104 tokens, median 57), in 12 ba
 
 ## Open research decisions (Noa)
 
-None of these blocks #122–#125. #125 is built with the provisional rules of decision 10. Items 1–3 ask Noa to
-confirm or change those rules, and items 4–6 are still open. A change to any of them needs no new run (decision
+None of these blocks #122–#125 or #174. #125 is built with the provisional rules of decision 10, and #174 with
+those of the addendum on scores over time. Items 1–3 and 7 ask Noa to confirm or change those rules, and items
+4–6 are still open. A change to any of them needs no new run (decision
 10, "Changing a rule needs no new run").
 
 *To confirm (provisional in decision 10):*
@@ -534,10 +610,20 @@ confirm or change those rules, and items 4–6 are still open. A change to any o
    how many real posts are cut at each model's maximum length (decision 4). This needs the manual read of lab
    posts, which has not been done yet ("Validation status").
 
+*To confirm (provisional in "Addendum: scores over time"):*
+
+7. **Scores over time.**
+   - *Provisional:* periods of a UTC day, a week from Monday, a month or a calendar year. In each period, the authors with a post
+     in it, each counted once with the mean of their posts in it. No minimum number of posts. A period without a
+     post is left out, not filled with zeros.
+   - *Alternatives:* weighting by posts inside a period; a minimum number of posts per author, or of authors per
+     period; weeks from Sunday; days and weeks in Asia/Jerusalem time.
+
 ## Out of scope
 
 - The module itself (#122, #123), the model cache (#124), aggregation and downloads (#125), and the screen
   (#127).
-- Trends over time.
+- A screen for scores over time (#175), and per-author series over time. The API and downloads of population
+  scores over time are in "Addendum: scores over time" (#174).
 - Retrying a failed post.
 - A GPU.
