@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -536,6 +536,10 @@ async function chooseResolution(name: string) {
 
 const setDate = (label: "From" | "To", value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** Longer than the pause after which the dates typed apply. */
+const afterDatesApply = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+const lastOverTimeQuery = (query: api.OverTimeQuery) =>
+  waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
 
 test("scores over time load only when their tab opens, by month, a line per population", async () => {
   renderPage();
@@ -588,16 +592,9 @@ test("resolution, From and To load again with them, and never start a run", asyn
   await chooseResolution("Week");
   expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "week" });
   setDate("From", "2026-12-01");
-  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, {
-    resolution: "week",
-    from: "2026-12-01",
-  });
+  await lastOverTimeQuery({ resolution: "week", from: "2026-12-01" });
   setDate("To", "2026-12-31");
-  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, {
-    resolution: "week",
-    from: "2026-12-01",
-    to: "2026-12-31",
-  });
+  await lastOverTimeQuery({ resolution: "week", from: "2026-12-01", to: "2026-12-31" });
 
   expect(api.startEmotionRun).not.toHaveBeenCalled();
 });
@@ -606,14 +603,25 @@ test("To before From says so and asks for nothing", async () => {
   await openOverTime();
   await fearChart();
   setDate("From", "2026-12-10");
-  await fearChart();
+  await lastOverTimeQuery({ resolution: "month", from: "2026-12-10" });
   const calls = overTimeCalls().length;
 
   setDate("To", "2026-12-01");
 
   expect(screen.getByText("Choose a date on or after From.")).toBeTruthy();
   expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
+  await afterDatesApply();
   expect(overTimeCalls()).toHaveLength(calls);
+});
+
+test("a date applies once it stops changing, not at each year typed on the way", async () => {
+  await openOverTime();
+  await fearChart();
+
+  for (const year of ["0002", "0020", "0202", "2026"]) setDate("From", `${year}-12-09`);
+
+  await lastOverTimeQuery({ resolution: "month", from: "2026-12-09" });
+  expect(overTimeCalls().map(([, , query]) => query.from)).toEqual([undefined, "2026-12-09"]);
 });
 
 test("the scores, the chosen emotions and the populations shown ask for nothing new", async () => {

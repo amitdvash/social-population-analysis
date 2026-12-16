@@ -2,7 +2,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import LinearProgress from "@mui/material/LinearProgress";
 import Typography from "@mui/material/Typography";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { ApiError } from "../../../api/client";
 import {
@@ -32,7 +32,6 @@ import {
 } from "../api";
 import {
   MAX_XLSX_CELLS,
-  chartKeys,
   nextPeriodStart,
   overTimeFitsInExcel,
   periodsBetween,
@@ -42,17 +41,20 @@ import {
   type ScoreView,
 } from "../scores";
 
-const RESOLUTIONS: { value: Resolution; label: string; unit: string }[] = [
-  { value: "day", label: "Day", unit: "day" },
-  { value: "week", label: "Week", unit: "week" },
-  { value: "month", label: "Month", unit: "month" },
-  { value: "year", label: "Year", unit: "year" },
+const RESOLUTIONS: { value: Resolution; label: string }[] = [
+  { value: "day", label: "Day" },
+  { value: "week", label: "Week" },
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
 ];
 const DEFAULT_RESOLUTION: Resolution = "month";
 // Past a year of days a chart's lines are too dense to follow, so a longer period is offered.
 const MAX_READABLE_PERIODS = 366;
 // So Resolution, From, To and Clear dates fit one row of the content area.
 const CONTROL_WIDTH = 200;
+// A date field reports each year it passes through while the year is typed (0002, 0020,
+// 0202, 2026), and each read scans every post of the run, so dates apply after a pause.
+const DATE_DELAY_MS = 500;
 
 const ERRORS_BY_STATUS: Record<number, string> = {
   422: "The server didn't accept this resolution or these dates. Check From and To, then try again.",
@@ -86,6 +88,9 @@ function emptyTitle({ from, to }: OverTimeQuery): string {
   return "No posts in this run";
 }
 
+/** Whether both dates are set, YYYY-MM-DD, and `first` is the earlier. */
+const isBefore = (first: string, second: string) => first !== "" && second !== "" && first < second;
+
 function lastDayOf(start: string, resolution: Resolution): string {
   const next = new Date(nextPeriodStart(start, resolution));
   next.setUTCDate(next.getUTCDate() - 1);
@@ -107,7 +112,8 @@ type ChartsProps = {
   runId: number;
   shown: Shown;
   view: ScoreView;
-  chosenEmotions: string[];
+  /** The scores to chart, in the Overall bar chart's order; polarity is never charted. */
+  keys: string[];
   /** The run's populations, in the order that gives each its colour. */
   populations: (string | null)[];
   isLoading: boolean;
@@ -118,7 +124,7 @@ function OverTimeCharts({
   runId,
   shown,
   view,
-  chosenEmotions,
+  keys,
   populations,
   isLoading,
 }: ChartsProps) {
@@ -126,7 +132,6 @@ function OverTimeCharts({
   const { query, data } = shown;
   const items = data.items;
   const { resolution } = query;
-  const unit = RESOLUTIONS.find((option) => option.value === resolution)?.unit ?? resolution;
 
   const chart = useMemo(() => {
     const periods = periodsBetween(
@@ -141,10 +146,7 @@ function OverTimeCharts({
       rows.set(item.population, byPeriod);
     }
     // In the run's order, so the checkboxes and colours match the Overall chart.
-    const inData = [
-      ...populations.filter((population) => rows.has(population)),
-      ...[...rows.keys()].filter((population) => !populations.includes(population)),
-    ];
+    const inData = populations.filter((population) => rows.has(population));
     const firstIsPartial = query.from !== undefined && query.from > periods[0];
     const lastIsPartial =
       query.to !== undefined && query.to < lastDayOf(periods[periods.length - 1], resolution);
@@ -180,7 +182,6 @@ function OverTimeCharts({
   const colorOf = (population: string | null) =>
     populationColor(population, named.indexOf(population ?? ""));
   const visible = chart.inData.filter((population) => !hidden.includes(population));
-  const keys = useMemo(() => chartKeys(view, chosenEmotions, items), [view, chosenEmotions, items]);
   // A loop, not Math.max(...scores): years of days can hold more scores than a call takes.
   const highest = items
     .filter((item) => visible.includes(item.population))
@@ -249,8 +250,8 @@ function OverTimeCharts({
             />
             {chart.periods.length > MAX_READABLE_PERIODS && longer && (
               <Typography variant="small" sx={{ color: "text.secondary" }}>
-                {formatCount(chart.periods.length)} {unit}s on each chart. {longer} is easier to
-                read.
+                {formatCount(chart.periods.length)} {resolution}s on each chart. {longer} is easier
+                to read.
               </Typography>
             )}
             <CardGrid columns="repeat(2, minmax(0, 1fr))">
@@ -292,8 +293,8 @@ function OverTimeCharts({
               Download this view
             </Typography>
             <Typography variant="small" sx={{ color: "text.secondary" }}>
-              Holds every score and every population, by {unit}, {rangeText(query)}, not only what
-              the charts show.
+              Holds every score and every population, by {resolution}, {rangeText(query)}, not only
+              what the charts show.
             </Typography>
           </Box>
           <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
@@ -338,10 +339,19 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
   const [resolution, setResolution] = useState<Resolution>(DEFAULT_RESOLUTION);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const datesInvalid = from !== "" && to !== "" && to < from;
+  // The dates the charts load with: the fields', once they stop changing.
+  const [dates, setDates] = useState({ from: "", to: "" });
+  useEffect(() => {
+    const timer = setTimeout(() => setDates({ from, to }), DATE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [from, to]);
+  const datesInvalid = isBefore(to, from);
   const query = useMemo<OverTimeQuery | null>(
-    () => (datesInvalid ? null : { resolution, from: from || undefined, to: to || undefined }),
-    [datesInvalid, resolution, from, to],
+    () =>
+      isBefore(dates.to, dates.from)
+        ? null
+        : { resolution, from: dates.from || undefined, to: dates.to || undefined },
+    [resolution, dates.from, dates.to],
   );
 
   const { load, retry } = useLoad(["emotionPopulationsOverTime", projectId, runId, query], () =>
@@ -360,6 +370,7 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
   function clearDates() {
     setFrom("");
     setTo("");
+    setDates({ from: "", to: "" });
   }
   const clearDatesButton = (
     <Button variant="text" onClick={clearDates}>

@@ -148,7 +148,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           projectId={projectId}
           runId={run.id}
           view={view}
-          chosenEmotions={chosenEmotions}
+          keys={chartScoreKeys}
           populations={populationOrder}
         />
       )}

@@ -112,6 +112,7 @@ test("the arrow keys walk the periods and show each one's values; Escape hides t
   expect(document.querySelector("[data-guide]")).toBeTruthy();
   // Only Doctors has a value to highlight.
   expect(document.querySelectorAll("[data-active-point]")).toHaveLength(1);
+  expect(screen.getByText("10 Dec 2026. Doctors: 0.20 · 1 author. Nurses: no posts")).toBeTruthy();
 
   fireEvent.keyDown(chart(), { key: "Escape" });
   expect(document.querySelector("[data-guide]")).toBeNull();
@@ -124,6 +125,8 @@ test("the pointer shows the nearest period", async () => {
   fireEvent.pointerMove(chart(), { clientX: PLOT_WIDTH - 10 });
 
   expect((await screen.findByRole("tooltip")).textContent).toContain("11 Dec 2026");
+  // A screen reader isn't sent every period the mouse passes.
+  expect(screen.queryByText(/^11 Dec 2026\./)).toBeNull();
   fireEvent.pointerLeave(chart());
   expect(document.querySelector("[data-guide]")).toBeNull();
 });

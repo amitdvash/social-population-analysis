@@ -10,8 +10,7 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "
 
 const HOUR_MS = 3600_000;
 
-/** How long a period of a chart or a file is. */
-export type Period = components["schemas"]["Resolution"];
+type Resolution = components["schemas"]["Resolution"];
 
 // A period starts at 00:00 UTC on its first day, so it is formatted in UTC: in New York the
 // 1st of a month would otherwise show as the month before.
@@ -53,7 +52,7 @@ export function formatStarted(iso: string, now = new Date()): string {
 }
 
 /** A period by its first day: "9 Dec 2026", "Week of 7 Dec 2026", "Mar 2026" or "2026". */
-export function formatPeriod(start: string, period: Period): string {
+export function formatPeriod(start: string, period: Resolution): string {
   const date = new Date(start);
   if (period === "day") return utcDay.format(date);
   if (period === "week") return `Week of ${utcDay.format(date)}`;
@@ -61,7 +60,7 @@ export function formatPeriod(start: string, period: Period): string {
 }
 
 /** A period as an axis labels it, without the year of a day or week: "9 Dec", "Mar 2026". */
-export function formatPeriodShort(start: string, period: Period): string {
+export function formatPeriodShort(start: string, period: Resolution): string {
   return period === "day" || period === "week"
     ? utcDayOfYear.format(new Date(start))
     : formatPeriod(start, period);

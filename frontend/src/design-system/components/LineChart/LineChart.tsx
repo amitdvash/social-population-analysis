@@ -94,6 +94,9 @@ export function LineChart({
   const [width, setWidth] = useState(0);
   const [labelWidth, setLabelWidth] = useState(0);
   const [hovered, setHovered] = useState<number | null>(null);
+  // Only a point reached with the keys is read out, so moving a mouse across hundreds of
+  // days doesn't queue hundreds of announcements.
+  const [byKeyboard, setByKeyboard] = useState(false);
 
   useEffect(() => {
     const plot = plotRef.current;
@@ -153,14 +156,15 @@ export function LineChart({
         ? categoryTitles[0]
         : `${categoryTitles[0]} to ${categoryTitles[count - 1]}`;
   const summary = `${label}: ${series.map((item) => item.label).join(", ")}, ${categoryRange}`;
-  const activeText =
-    active === null
+  const announcement =
+    active === null || !byKeyboard
       ? ""
       : `${categoryTitles[active]}. ${series.map((item) => `${item.label}: ${pointText(item, active)}`).join(". ")}`;
 
   function showNearest(event: React.PointerEvent<HTMLElement>) {
     const plot = event.currentTarget.getBoundingClientRect();
     setHovered(nearestIndex(event.clientX - plot.left));
+    setByKeyboard(false);
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -173,6 +177,7 @@ export function LineChart({
     if (event.key in moves && count > 0) {
       event.preventDefault();
       setHovered(moves[event.key]);
+      setByKeyboard(true);
     } else if (event.key === "Escape") {
       setHovered(null);
     }
@@ -222,6 +227,7 @@ export function LineChart({
             aria-hidden
             style={{ display: "block", overflow: "visible" }}
           >
+            {/* Grid and guide colours that no population has, so no line can hide in them. */}
             {ticks.map((tick, index) => (
               <line
                 key={index}
@@ -229,11 +235,7 @@ export function LineChart({
                 x2={width}
                 y1={yOf(tick)}
                 y2={yOf(tick)}
-                stroke={
-                  index === ticks.length - 1
-                    ? tokens.color.surfaceSecondary
-                    : tokens.color.tableHeader
-                }
+                stroke={tokens.color.tableHeader}
               />
             ))}
             {active !== null && (
@@ -243,7 +245,7 @@ export function LineChart({
                 x2={xOf(active)}
                 y1={0}
                 y2={PLOT_HEIGHT}
-                stroke={tokens.color.border}
+                stroke={tokens.color.text}
                 strokeDasharray="4 4"
               />
             )}
@@ -382,7 +384,7 @@ export function LineChart({
           whiteSpace: "nowrap",
         }}
       >
-        {activeText}
+        {announcement}
       </Box>
     </Box>
   );
