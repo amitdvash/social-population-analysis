@@ -222,6 +222,11 @@ What the cards do not cover:
     - **Temporary deviation, pending Amit's approval:** for a large run, these reads break `backend/AGENTS.md`'s
       rule that work over a few seconds runs as a job, not inside a request. The rule is unchanged; the deviation
       ends with #173.
+    - The read over time ("Addendum: scores over time"), as JSON and as a download, is part of the same deviation
+      and costs more: it also joins the dataset's whole `posts.parquet` for each post's date. Locally, 3M
+      synthetic posts in 4 part files took about 6 s at every resolution, against about 1.4 s for the list of
+      populations. #173 should cover it too. A cached author table does not help here, because periods need the
+      date of each post.
 
     *Research, provisional until Noa validates them.* #125 implements these rules as written:
     - **The value of a post:**

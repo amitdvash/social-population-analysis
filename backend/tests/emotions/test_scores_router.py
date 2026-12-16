@@ -175,6 +175,20 @@ def test_a_range_without_posts_is_an_empty_list(
     assert response.json()["items"] == []
 
 
+def test_the_start_of_the_range_is_read_only_from_from(
+    client: TestClient, project: Project, dated_camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    path = "populations/over-time?resolution=day&from_=2026-12-02"
+
+    response = client.get(run_url(project.id, dated_camp_run.id, path))
+
+    assert response.status_code == 200
+    # Read as from, it would leave only the two rows of 2/12.
+    days = [row["period_start"] for row in response.json()["items"]]
+    assert (days[0], len(days)) == ("2026-11-29", 7)
+
+
 def test_a_csv_download_over_time_matches_the_api(
     client: TestClient, project: Project, dated_camp_run: Job
 ) -> None:
