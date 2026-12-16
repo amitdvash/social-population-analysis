@@ -199,7 +199,7 @@ def export_population_scores_over_time(
         ("Resolution", period.resolution),
         ("From", period.from_.isoformat() if period.from_ else "The earliest post"),
         ("To", period.to.isoformat() if period.to else "The latest post"),
-        ("Time zone", "UTC; a week starts on Monday"),
+        ("Time zone", "UTC; a week starts on Monday, a year on 1 January"),
     ]
     return filename, _export_table(POPULATION_PERIOD_SCHEMA, table, export_format, about)
 

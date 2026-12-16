@@ -281,7 +281,7 @@ def test_each_utc_year_with_posts_has_a_row_per_population(
 def test_a_range_inside_a_year_keeps_only_its_posts(
     db_session: Session, yearly_camp_run: Job
 ) -> None:
-    # Only a1's p3 (0.9) and n1's p7 (0.8) of 2024; a2's p5 of July is out.
+    # Only a1's p3 (0.9) and n1's p7 (0.8) of 2024; a2's p5 (July) and a1's p4 (November) are out.
     rows = joy_rows(db_session, yearly_camp_run, period("year", "2024-01-01", "2024-06-30"))
 
     assert rows == approx_rows([("2024-01-01", "beta", 1, 1, 0.9), ("2024-01-01", None, 1, 1, 0.8)])
@@ -378,7 +378,7 @@ def test_the_about_sheet_states_the_run_the_rules_and_the_periods(
     assert about["Aggregation rules"] == AGGREGATION_RULES
     assert about["Aggregation status"] == AGGREGATION_STATUS
     assert (about["Resolution"], about["From"], about["To"]) == ("week", stated_from, stated_to)
-    assert about["Time zone"] == "UTC; a week starts on Monday"
+    assert about["Time zone"] == "UTC; a week starts on Monday, a year on 1 January"
 
 
 @pytest.mark.parametrize("export_format", list(ExportFormat))
