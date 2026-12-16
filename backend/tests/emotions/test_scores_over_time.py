@@ -320,34 +320,43 @@ def test_the_response_states_the_aggregation_version_the_models_and_the_note(
     assert response.note.startswith("The scores are research estimates")
 
 
-@pytest.mark.parametrize("resolution", list(Resolution))
-def test_a_csv_download_has_the_api_s_rows_columns_and_values(
-    db_session: Session, dated_camp_run: Job, resolution: Resolution
-) -> None:
-    params = period(resolution, "2026-11-30")
+# The run fixture and the query of each file-against-API check: every resolution on the
+# dated run, and years on the run that spans several.
+DOWNLOAD_CASES = [
+    *(
+        pytest.param("dated_camp_run", period(resolution, "2026-11-30"), id=resolution)
+        for resolution in Resolution
+    ),
+    pytest.param("yearly_camp_run", period("year"), id="several years"),
+]
 
-    header, *body = csv_rows(download(db_session, dated_camp_run, params, ExportFormat.CSV))
+
+@pytest.mark.parametrize(("run", "params"), DOWNLOAD_CASES)
+def test_a_csv_download_has_the_api_s_rows_columns_and_values(
+    db_session: Session, request: pytest.FixtureRequest, run: str, params: PeriodParams
+) -> None:
+    job = request.getfixturevalue(run)
+
+    header, *body = csv_rows(download(db_session, job, params, ExportFormat.CSV))
 
     typed = [
         (row[0], row[1] or None, int(row[2]), int(row[3]), *(float(cell) for cell in row[4:]))
         for row in body
     ]
     assert header == HEADER
-    assert typed == api_rows(db_session, dated_camp_run, params)
+    assert typed == api_rows(db_session, job, params)
 
 
-@pytest.mark.parametrize("resolution", list(Resolution))
+@pytest.mark.parametrize(("run", "params"), DOWNLOAD_CASES)
 def test_an_excel_download_has_the_api_s_rows_columns_and_values(
-    db_session: Session, dated_camp_run: Job, resolution: Resolution
+    db_session: Session, request: pytest.FixtureRequest, run: str, params: PeriodParams
 ) -> None:
-    params = period(resolution, "2026-11-30")
+    job = request.getfixturevalue(run)
 
-    header, *body = xlsx_rows(download(db_session, dated_camp_run, params, ExportFormat.XLSX))
+    header, *body = xlsx_rows(download(db_session, job, params, ExportFormat.XLSX))
 
     assert list(header) == HEADER
-    assert body == [
-        pytest.approx(row, rel=1e-15) for row in api_rows(db_session, dated_camp_run, params)
-    ]
+    assert body == [pytest.approx(row, rel=1e-15) for row in api_rows(db_session, job, params)]
 
 
 @pytest.mark.parametrize(

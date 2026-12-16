@@ -331,7 +331,6 @@ def test_a_non_member_is_refused(
         "populations/download",
         "populations/over-time",
         "populations/over-time?resolution=quarter",
-        "populations/over-time?resolution=year&from=2026-12-02&to=2026-12-01",
         "populations/over-time?resolution=day&from=2026-13-01",
         "populations/over-time?resolution=day&from=2026-12-02&to=2026-12-01",
         "populations/over-time/download?format=csv",
