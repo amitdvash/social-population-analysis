@@ -305,12 +305,12 @@ version, not a new run.
 
 `GET /api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time` gives, for each period and
 population, every score column of `GET populations`, with `post_count` and `author_count`. `resolution` (`day`,
-`week` or `month`) is required, and `from` and `to` (inclusive dates) are optional. Its download gives the same
+`week`, `month` or `year`) is required, and `from` and `to` (inclusive dates) are optional. Its download gives the same
 rows as CSV or Excel, and the About sheet also states the resolution, the range and the time zone.
 
-- **A period:** a day, a week or a month, in UTC. `created_at` is stored in UTC, and the dataset's posts-per-month
-  chart counts UTC months (`ParquetDAO.count_posts_by_month_and_population`). A week starts on Monday (ISO 8601).
-  Each row gives the period's first day, `period_start`.
+- **A period:** a day, a week, a month or a calendar year, in UTC. `created_at` is stored in UTC, and the
+  dataset's posts-per-month chart counts UTC months (`ParquetDAO.count_posts_by_month_and_population`). A week
+  starts on Monday (ISO 8601), and a year on 1 January. Each row gives the period's first day, `period_start`.
 - **Who counts in a period:** the authors with at least one post in it, and no one else.
 - **An author in a period:** the mean of their posts in that period, with the post values of decision 10.
 - **A population in a period:** the mean over its authors who count in the period, each once, whatever their
@@ -352,12 +352,14 @@ rows as CSV or Excel, and the About sheet also states the resolution, the range 
   `author_count` shows how many authors each point rests on.
 - **Who counts changes between periods.** A change from one period to the next may come from which authors
   posted, not from how they write. Per-author series, which would show this, are out of scope.
-- **The time zone.** Days and weeks are UTC ones. In Israel (UTC+2, UTC+3 in summer), a post written between
-  midnight and 02:00 (03:00 in summer) local time belongs to the previous UTC day, and one written that early on
-  a Monday to the previous week, as a2 shows.
+- **The time zone.** Periods are UTC ones. In Israel (UTC+2, UTC+3 in summer), a post written between midnight
+  and 02:00 (03:00 in summer) local time belongs to the previous UTC day, one written that early on a Monday to
+  the previous week, as a2 shows, and one written that early on 1 January to the previous year.
 - **Partial periods.** A range that cuts a period, usually the first and last, keeps only the posts inside it, so
   that period rests on fewer posts and authors than a full one, as the last line of the example shows. A
   dataset's first and last periods are usually partial too, because collection starts and stops mid-period.
+  This weighs most on years: `from=2026-12-01` makes 2026 a year of one month, which is not comparable with a
+  full one.
 - **A gap is not a zero.** A chart (#175) should show a missing period as a gap, not join the points across it
   as if it had a score.
 
@@ -611,7 +613,7 @@ those of the addendum on scores over time. Items 1–3 and 7 ask Noa to confirm 
 *To confirm (provisional in "Addendum: scores over time"):*
 
 7. **Scores over time.**
-   - *Provisional:* periods of a UTC day, a week from Monday or a month. In each period, the authors with a post
+   - *Provisional:* periods of a UTC day, a week from Monday, a month or a calendar year. In each period, the authors with a post
      in it, each counted once with the mean of their posts in it. No minimum number of posts. A period without a
      post is left out, not filled with zeros.
    - *Alternatives:* weighting by posts inside a period; a minimum number of posts per author, or of authors per

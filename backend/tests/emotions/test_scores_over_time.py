@@ -18,7 +18,14 @@ from src.jobs.models import Job
 from src.projects import service as projects_service
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat
-from tests.emotions.helpers import MISSING_JOB_ID, RunScored, ScoredPosts
+from tests.emotions.helpers import (
+    CAMP_AUTHORS,
+    CAMP_POSTS,
+    MISSING_JOB_ID,
+    PostTimes,
+    RunScored,
+    ScoredPosts,
+)
 from tests.emotions.test_run import EXPECTED_PROVENANCE
 from tests.emotions.test_scores import FLOAT32, csv_rows, xlsx_rows
 
@@ -41,9 +48,28 @@ EXAMPLE_TIMES = {
 }
 
 
+# CAMP_POSTS over 2023, 2024 and 2026, with no post in 2025. p6 and p7 straddle the UTC new
+# year, and p2 is posted on 1/1/2024 in Israel but on 31/12/2023 in UTC.
+YEAR_TIMES: PostTimes = {
+    "p1": "2023-06-01T12:00:00Z",
+    "p2": "2024-01-01T01:30:00+02:00",
+    "p3": "2024-03-01T10:00:00Z",
+    "p4": "2024-11-01T10:00:00Z",
+    "p5": "2024-07-01T10:00:00Z",
+    "p6": "2023-12-31T23:59:59Z",
+    "p7": "2024-01-01T00:00:00Z",
+    "p8": "2026-05-01T10:00:00Z",
+}
+
+
 @pytest.fixture
 def example_run(run_scored: RunScored) -> Job:
     return run_scored(EXAMPLE_AUTHORS, EXAMPLE_POSTS, EXAMPLE_TIMES)
+
+
+@pytest.fixture
+def yearly_camp_run(run_scored: RunScored) -> Job:
+    return run_scored(CAMP_AUTHORS, CAMP_POSTS, YEAR_TIMES)
 
 
 def period(
@@ -231,6 +257,38 @@ def test_a_range_that_cuts_a_period_holds_only_its_posts_inside(
     rows = joy_rows(db_session, dated_camp_run, period("week", "2026-12-01"))
 
     assert rows == approx_rows([("2026-11-30", "beta", 2, 2, 0.5), ("2026-11-30", None, 1, 1, 0.0)])
+
+
+def test_each_utc_year_with_posts_has_a_row_per_population(
+    db_session: Session, yearly_camp_run: Job
+) -> None:
+    rows = joy_rows(db_session, yearly_camp_run, period("year"))
+
+    # In 2024, a1 has two posts at 0.9 and a2 one at 0.1: by posts, beta would score 0.633.
+    # 2025 has no post, so no row.
+    assert rows == approx_rows(
+        [
+            ("2023-01-01", "alpha", 1, 1, 0.2),
+            ("2023-01-01", "beta", 1, 1, 0.9),
+            ("2023-01-01", None, 1, 1, 0.4),
+            ("2024-01-01", "beta", 3, 2, 0.5),
+            ("2024-01-01", None, 1, 1, 0.8),
+            ("2026-01-01", None, 1, 1, 0.0),
+        ]
+    )
+
+
+def test_a_range_inside_a_year_keeps_only_its_posts(
+    db_session: Session, yearly_camp_run: Job
+) -> None:
+    # Only a1's p3 (0.9) and n1's p7 (0.8) of 2024; a2's p5 of July is out.
+    rows = joy_rows(db_session, yearly_camp_run, period("year", "2024-01-01", "2024-06-30"))
+
+    assert rows == approx_rows([("2024-01-01", "beta", 1, 1, 0.9), ("2024-01-01", None, 1, 1, 0.8)])
+
+
+def test_a_year_without_posts_is_an_empty_list(db_session: Session, yearly_camp_run: Job) -> None:
+    assert over_time(db_session, yearly_camp_run, period("year", "2025-01-01", "2025-12-31")) == []
 
 
 def test_a_range_without_posts_is_empty_in_every_file(

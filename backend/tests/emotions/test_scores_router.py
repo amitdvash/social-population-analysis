@@ -163,6 +163,21 @@ def test_a_member_reads_the_populations_over_time(
     assert body["note"].startswith("The scores are research estimates")
 
 
+def test_a_member_reads_the_populations_by_year(
+    client: TestClient, project: Project, dated_camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    path = "populations/over-time?resolution=year"
+
+    response = client.get(run_url(project.id, dated_camp_run.id, path))
+
+    assert response.status_code == 200
+    assert [
+        (row["period_start"], row["population"], row["post_count"], row["author_count"])
+        for row in response.json()["items"]
+    ] == [("2026-01-01", "alpha", 1, 1), ("2026-01-01", "beta", 4, 2), ("2026-01-01", None, 3, 2)]
+
+
 def test_a_range_without_posts_is_an_empty_list(
     client: TestClient, project: Project, dated_camp_run: Job
 ) -> None:
@@ -315,7 +330,8 @@ def test_a_non_member_is_refused(
         "authors/download?format=pdf",
         "populations/download",
         "populations/over-time",
-        "populations/over-time?resolution=year",
+        "populations/over-time?resolution=quarter",
+        "populations/over-time?resolution=year&from=2026-12-02&to=2026-12-01",
         "populations/over-time?resolution=day&from=2026-13-01",
         "populations/over-time?resolution=day&from=2026-12-02&to=2026-12-01",
         "populations/over-time/download?format=csv",

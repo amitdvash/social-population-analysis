@@ -1029,10 +1029,10 @@ export interface components {
     };
     /**
      * Resolution
-     * @description The length of a period over time; a week starts on Monday.
+     * @description The length of a period over time, in UTC; a week starts on Monday, a year on 1 January.
      * @enum {string}
      */
-    Resolution: "day" | "week" | "month";
+    Resolution: "day" | "week" | "month" | "year";
     /**
      * Role
      * @description Platform role: an admin sees and manages everything.

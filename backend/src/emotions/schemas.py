@@ -53,11 +53,12 @@ class PopulationScoresList(ScoresSource):
 
 
 class Resolution(StrEnum):
-    """The length of a period over time; a week starts on Monday."""
+    """The length of a period over time, in UTC; a week starts on Monday, a year on 1 January."""
 
     DAY = "day"
     WEEK = "week"
     MONTH = "month"
+    YEAR = "year"
 
 
 class PeriodParams(BaseModel):

@@ -171,8 +171,8 @@ AGGREGATION_RULES = (
     "In each post, an Ekman group scores the highest of its labels and polarity is positive "
     "minus negative; an author scores the mean of their posts; a population scores the mean of "
     "its authors, each counted once; authors without a population form a group of their own. "
-    "Over time, periods are UTC days, weeks from Monday or months, and in each period only the "
-    "authors with a post in it count, each with the mean of their posts in it."
+    "Over time, periods are UTC days, weeks from Monday, months or years, and in each period "
+    "only the authors with a post in it count, each with the mean of their posts in it."
 )
 AGGREGATION_STATUS = "Provisional: these rules are pending research validation."
 
