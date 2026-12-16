@@ -1,17 +1,18 @@
 # 0006: Emotions module: models, runtime, preprocessing, result schema and aggregation (Issue #120)
 
-Date: 13/12/2026, provisional aggregation rules added 15/12/2026 · Revisit: when the server measurements (#124,
-#128) disagree with the local ones below, when a model revision changes, or when Noa confirms or changes a research
-decision in "Open research decisions".
+Date: 13/12/2026, provisional aggregation rules and #124's server measurements added 15/12/2026 · Revisit:
+when the server measurements (#124, #128) disagree with the local ones below, when a model revision changes, or
+when Noa confirms or changes a research decision in "Open research decisions".
 
 Builds on `docs/adr/analysis-module-contract.md` (ADR 0005), whose contract this module follows without
 changes to the engine, the store or the jobs. Measurements: `backend/scripts/benchmark_emotions.py`, except the
 ones marked *one-off*, which "One-off measurements" lists with their conditions.
 
-**Validation status: open.** Every score and measurement here comes from synthetic posts on a local laptop. No
-lab post has been scored. The research validation #120 asks for, scoring 200 lab posts and reading 50 of them
-with Noa, has not been done, so nothing here says how good the scores are on real posts. #120 stays open until
-it is done, and its results are recorded here.
+**Validation status: open.** Every score and measurement here comes from synthetic posts: on a local laptop,
+and on the server for #124's operational check ("Server measurements"). No lab post has been scored. The
+research validation #120 asks for, scoring 200 lab posts and reading 50 of them with Noa, has not been done,
+so nothing here says how good the scores are on real posts. #120 stays open until it is done, and its results
+are recorded here.
 
 **Two kinds of decision.** Decisions 1–9 and the first part of decision 10 are engineering decisions, based on
 the measurements below. The aggregation rules in decision 10 are **provisional research decisions**, adopted
@@ -346,7 +347,8 @@ DuckDB runs in the same worker and is capped at 2 GB (`DUCKDB_MEMORY_LIMIT`).
   micro-batch 8.
 - **Budget:** 3.4 GiB plus DuckDB's whole cap is 5.4 GiB, under the 6 GiB `mem_limit: 6g`. That leaves about
   0.6 GiB for what the cap does not count.
-- **Platform:** a Windows working set is not a Linux cgroup's count, so #124 measures it again on the server.
+- **Platform:** a Windows working set is not a Linux cgroup's count, so #124 measured it again on the server
+  ("Server measurements").
 
 ### One-off measurements
 
@@ -415,7 +417,7 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   - The cache holds about 2.5 GB, not the 6.3 GB of all the files:
     - `config.json`, `tokenizer.json` and `onnx/model.onnx` of each model;
     - `SHA256SUMS`, to check the files against when the cache is filled.
-  - The server smoke test measures the real `worker-heavy`, see "Server measurements", below.
+  - The server smoke test measured the real `worker-heavy`, see "Server measurements", below.
 - **#125:** the derivations of decision 10, with its provisional rules, `post_count`, `author_count` and the
   aggregation version. #125 does not wait for Noa: a change she asks for later is a change to its read query.
   Presence is not part of it.
@@ -464,6 +466,30 @@ Recorded here: model loading time, the first batch, posts/s and the container's 
 
 The script does not run on the server. Its environment installs torch and transformers, which do not enter the
 production image, and the image does not contain `backend/scripts/`.
+
+**#124's smoke test, 15/12/2026.** Production at `6f920cd`: AMD EPYC 7702P with 8 logical CPUs available, 15 GiB
+of RAM, all 13 containers running. 3,072 synthetic posts by 128 authors in two populations of 64, Hebrew and
+English sentences of 116–280 characters (31–104 tokens, median 57), in 12 batches of 256.
+
+| Measure | Result |
+|---|---|
+| Loading both models with no network: a container of the worker's image, `--network none`, `--memory 6g` | 10.2 s, peak RSS 3.41 GiB |
+| Elapsed time from the resume request (attempt 2) to the first batch saved (`part-00000.parquet`, batch 1 of 12), initialization included: the queue, `build_processor` and the batch | 34.0 s, within the 10 minutes of ADR 0005 (decision 3) for these posts |
+| Median interval between completed batches, without the first batch and the stop | 26 s for 256 posts: 9.85 posts/s |
+| Peak memory of the `worker-heavy` cgroup (`memory.peak`), attempts 2 and 3 | 3.39 GiB in both (3,643,015,168 and 3,638,935,552 bytes), 2.6 GiB under the 6 GiB limit |
+| Peak resident memory of the worker process (`VmHWM`), attempt 2 | 3.44 GiB |
+| OOM events | none |
+
+- **Stop and resume:** `worker-heavy` was stopped during attempt 2, with 10 of the 12 batches saved. The job
+  turned `interrupted` by itself, was resumed through the API as attempt 3, and succeeded. The batch files and
+  `metadata.json` whose checksums were taken before the stop were unchanged.
+- **Output:** the CSV has 3,072 rows, 34 columns and no repeated post ID. All 95,232 scores are finite and in
+  [0, 1], each post's sentiment probabilities sum to 1 within 0.001, and each author has one population.
+- **What it shows:** the operation of the module on the server: offline loading, memory under the limit, a stop
+  and a resume, and a complete output. It says nothing about how good the scores are ("Validation status").
+- **What it does not show:** speed on other posts. These were short: on the laptop, posts cut at the maximum
+  length took six times as long per batch. Nor speed with a questionnaire sharing the CPU. The 9.85 posts/s is
+  not comparable with the laptop's 6.0–7.1, which ran longer posts on another CPU. #128 measures a full run.
 
 ## Open research decisions (Noa)
 
