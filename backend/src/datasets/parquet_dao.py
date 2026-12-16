@@ -33,9 +33,9 @@ class ParquetDAO:
     Only posts are returned, never a join with authors; grouping posts by author is
     the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
     author_seq, post_seq for a subset of authors). Callers never see DuckDB, SQL, file
-    paths or quoting — only dataset_dir and batch_size at construction. The one exception
-    is authors_path, for a DuckDB query of another module that joins its own files with
-    the dataset's authors.
+    paths or quoting — only dataset_dir and batch_size at construction. The exceptions
+    are authors_path and posts_path, for a DuckDB query of another module that joins its
+    own files with the dataset's authors or posts.
 
     Every read takes an optional columns list of canonical post column names; post_seq
     and author_seq are always included (so columns=[] returns just those two), columns
@@ -53,6 +53,11 @@ class ParquetDAO:
     def authors_path(self) -> Path:
         """The dataset's authors.parquet."""
         return self._dataset_dir / "authors.parquet"
+
+    @property
+    def posts_path(self) -> Path:
+        """The dataset's posts.parquet."""
+        return self._dataset_dir / "posts.parquet"
 
     def has_population_column(self) -> bool:
         """Whether authors.parquet has a population column.

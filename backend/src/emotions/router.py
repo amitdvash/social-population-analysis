@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from src.clients.postgres import get_db
 from src.emotions import service
-from src.emotions.schemas import AuthorScoresPage, EmotionsRunParams, PopulationScoresList
+from src.emotions.schemas import (
+    AuthorScoresPage,
+    EmotionsRunParams,
+    PeriodParams,
+    PopulationScoresList,
+    PopulationScoresOverTime,
+)
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
@@ -46,6 +52,16 @@ def read_population_scores(
     return service.read_population_scores(db, access.project_id, job_id)
 
 
+@router.get("/runs/{job_id}/populations/over-time")
+def read_population_scores_over_time(
+    job_id: int,
+    period: Annotated[PeriodParams, Query()],
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> PopulationScoresOverTime:
+    return service.read_population_scores_over_time(db, access.project_id, job_id, period)
+
+
 @router.get(
     "/runs/{job_id}/authors/download",
     response_class=StreamingResponse,
@@ -74,5 +90,25 @@ def download_population_scores(
 ) -> StreamingResponse:
     filename, content = service.export_population_scores(
         db, access.project_id, job_id, export_format
+    )
+    return file_response(filename, content, export_format)
+
+
+@router.get(
+    "/runs/{job_id}/populations/over-time/download",
+    response_class=StreamingResponse,
+    responses=download_responses(
+        "Every population's mean scores in each period, as GET populations/over-time gives them"
+    ),
+)
+def download_population_scores_over_time(
+    job_id: int,
+    period: Annotated[PeriodParams, Query()],
+    export_format: Annotated[ExportFormat, Query(alias="format")],
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> StreamingResponse:
+    filename, content = service.export_population_scores_over_time(
+        db, access.project_id, job_id, period, export_format
     )
     return file_response(filename, content, export_format)

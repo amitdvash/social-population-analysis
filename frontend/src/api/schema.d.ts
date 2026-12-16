@@ -416,6 +416,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Population Scores Over Time */
+    get: operations["read_population_scores_over_time_api_projects__project_id__emotions_runs__job_id__populations_over_time_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/emotions/runs/{job_id}/authors/download": {
     parameters: {
       query?: never;
@@ -442,6 +459,23 @@ export interface paths {
     };
     /** Download Population Scores */
     get: operations["download_population_scores_api_projects__project_id__emotions_runs__job_id__populations_download_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time/download": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Population Scores Over Time */
+    get: operations["download_population_scores_over_time_api_projects__project_id__emotions_runs__job_id__populations_over_time_download_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -827,6 +861,30 @@ export interface components {
       /** Posts By Population */
       posts_by_population: components["schemas"]["PopulationPosts"][];
     };
+    /**
+     * PopulationPeriodScores
+     * @description One population's mean of its authors' scores in one period.
+     *
+     *     Only the authors with a post in the period count, each once, with the mean of their
+     *     posts in it.
+     */
+    PopulationPeriodScores: {
+      /**
+       * Period Start
+       * Format: date
+       */
+      period_start: string;
+      /** Population */
+      population: string | null;
+      /** Post Count */
+      post_count: number;
+      /** Author Count */
+      author_count: number;
+      /** Scores */
+      scores: {
+        [key: string]: number;
+      };
+    };
     /** PopulationPosts */
     PopulationPosts: {
       /** Population */
@@ -860,6 +918,21 @@ export interface components {
       note: string;
       /** Items */
       items: components["schemas"]["PopulationScores"][];
+    };
+    /**
+     * PopulationScoresOverTime
+     * @description Every population in every period it has a post in, by period, then by population.
+     *
+     *     The authors without a population come last in each period.
+     */
+    PopulationScoresOverTime: {
+      /** Aggregation Version */
+      aggregation_version: string;
+      provenance: components["schemas"]["JsonValue"];
+      /** Note */
+      note: string;
+      /** Items */
+      items: components["schemas"]["PopulationPeriodScores"][];
     };
     /**
      * PostColumnMapping
@@ -954,6 +1027,12 @@ export interface components {
       /** New Password */
       new_password: string;
     };
+    /**
+     * Resolution
+     * @description The length of a period over time; a week starts on Monday.
+     * @enum {string}
+     */
+    Resolution: "day" | "week" | "month";
     /**
      * Role
      * @description Platform role: an admin sees and manages everything.
@@ -1960,6 +2039,44 @@ export interface operations {
       };
     };
   };
+  read_population_scores_over_time_api_projects__project_id__emotions_runs__job_id__populations_over_time_get: {
+    parameters: {
+      query: {
+        resolution: components["schemas"]["Resolution"];
+        from?: string | null;
+        to?: string | null;
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PopulationScoresOverTime"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   download_author_scores_api_projects__project_id__emotions_runs__job_id__authors_download_get: {
     parameters: {
       query: {
@@ -2014,6 +2131,46 @@ export interface operations {
     requestBody?: never;
     responses: {
       /** @description Every population's mean scores, as GET populations gives them */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_population_scores_over_time_api_projects__project_id__emotions_runs__job_id__populations_over_time_download_get: {
+    parameters: {
+      query: {
+        resolution: components["schemas"]["Resolution"];
+        from?: string | null;
+        to?: string | null;
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Every population's mean scores in each period, as GET populations/over-time gives them */
       200: {
         headers: {
           [name: string]: unknown;

@@ -23,7 +23,9 @@ from tests.emotions.fake_models import FakeModel, write_fake_models
 from tests.emotions.helpers import (
     CAMP_AUTHORS,
     CAMP_POSTS,
+    CAMP_TIMES,
     POPULATION_MAPPING,
+    PostTimes,
     RunScored,
     ScoredPosts,
     posts_csv,
@@ -71,18 +73,20 @@ def run_scored(
 ) -> RunScored:
     """Upload authors (author_id,camp) and posts, and run emotions storing the given scores.
 
+    A post not in created_at is given a time in 2001, in the order of posts.
+
     Two posts per batch, so a run has several part files.
     """
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(emotions_tasks, "MODULE", dataclasses.replace(MODULE, batch_size=2))
 
-    def run(authors_csv: bytes, posts: ScoredPosts) -> Job:
+    def run(authors_csv: bytes, posts: ScoredPosts, created_at: PostTimes | None = None) -> Job:
         uploaded, _ = datasets_service.upload_dataset(
             db_session,
             access,
             "Scored",
             BytesIO(authors_csv),
-            BytesIO(posts_csv(posts)),
+            BytesIO(posts_csv(posts, created_at)),
             POPULATION_MAPPING,
         )
         monkeypatch.setattr(emotions_tasks, "build_processor", storing(posts))
@@ -101,3 +105,9 @@ def run_scored(
 def camp_run(run_scored: RunScored) -> Job:
     """Two populations, and two authors without one."""
     return run_scored(CAMP_AUTHORS, CAMP_POSTS)
+
+
+@pytest.fixture
+def dated_camp_run(run_scored: RunScored) -> Job:
+    """camp_run's posts at CAMP_TIMES."""
+    return run_scored(CAMP_AUTHORS, CAMP_POSTS, CAMP_TIMES)

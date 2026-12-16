@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from typing import Protocol
 
 import numpy as np
 import pyarrow as pa
@@ -31,8 +32,18 @@ def scores_of(table: pa.Table) -> np.ndarray:
 
 # Posts by post_id: their author and the scores to store for them; a column not given is 0.
 ScoredPosts = Mapping[str, tuple[str, Mapping[str, float]]]
-# The run_scored fixture: upload authors and posts, and run emotions storing their scores.
-RunScored = Callable[[bytes, ScoredPosts], Job]
+# The times of posts, by post_id, as the posts file gives them.
+PostTimes = Mapping[str, str]
+
+
+class RunScored(Protocol):
+    """The run_scored fixture: upload authors and posts, and run emotions storing their scores."""
+
+    def __call__(
+        self, authors_csv: bytes, posts: ScoredPosts, created_at: PostTimes | None = None
+    ) -> Job: ...
+
+
 MISSING_JOB_ID = 999_999
 
 # Two populations, given out of the order of their authors' ids, and two authors without one.
@@ -49,15 +60,30 @@ CAMP_POSTS: ScoredPosts = {
     "p8": ("n2", {"emotion_amusement": 0.5}),
 }
 
+# Times for CAMP_POSTS around Monday 30/11/2026, with a Sunday-Monday and a month boundary.
+# p4 is posted on 1/12 in Israel but on 30/11 in UTC, and p6 and p7 straddle UTC midnight.
+CAMP_TIMES: PostTimes = {
+    "p1": "2026-11-29T10:00:00Z",
+    "p2": "2026-11-30T00:00:00Z",
+    "p3": "2026-12-01T09:00:00+02:00",
+    "p4": "2026-12-01T01:30:00+02:00",
+    "p5": "2026-12-02T12:00:00Z",
+    "p6": "2026-11-29T23:59:59Z",
+    "p7": "2026-11-30T00:00:01Z",
+    "p8": "2026-12-02T08:00:00Z",
+}
+
 POPULATION_MAPPING = ColumnMapping(
     authors=AuthorColumnMapping(author_id="author_id", population="camp"),
     posts=PostColumnMapping(post_id="id", author_id="author", text="body", created_at="created"),
 )
 
 
-def posts_csv(posts: ScoredPosts) -> bytes:
+def posts_csv(posts: ScoredPosts, created_at: PostTimes | None = None) -> bytes:
+    """The posts file; a post not in created_at is given a time in 2001, in the order of posts."""
+    times = created_at or {}
     lines = ["id,author,body,created"] + [
-        f"{post_id},{author_id},Text of {post_id},{1_000_000_000 + i}"
+        f"{post_id},{author_id},Text of {post_id},{times.get(post_id, 1_000_000_000 + i)}"
         for i, (post_id, (author_id, _)) in enumerate(posts.items())
     ]
     return "\n".join(lines).encode()
