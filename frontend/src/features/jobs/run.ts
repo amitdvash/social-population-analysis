@@ -1,10 +1,7 @@
 import type { Status } from "../../design-system";
 import type { Run } from "./api";
 
-/** How often an open run page or list asks the server again while a run is active. */
-export const REFRESH_MS = 5000;
-
-export const isActive = (run: Run) => run.status === "queued" || run.status === "running";
+export { isActive, REFRESH_MS } from "../../shared/runs";
 
 // The backend's RESUMABLE_QUEUED_AFTER (jobs/constants.py): a run queued this long was most
 // likely never put on the queue.

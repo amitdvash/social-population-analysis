@@ -1,43 +1,7 @@
 import type { DownloadLevel, PopulationScores } from "./api";
 
-const EMOTION_LABELS = [
-  "admiration",
-  "amusement",
-  "anger",
-  "annoyance",
-  "approval",
-  "caring",
-  "confusion",
-  "curiosity",
-  "desire",
-  "disappointment",
-  "disapproval",
-  "disgust",
-  "embarrassment",
-  "excitement",
-  "fear",
-  "gratitude",
-  "grief",
-  "joy",
-  "love",
-  "nervousness",
-  "optimism",
-  "pride",
-  "realization",
-  "relief",
-  "remorse",
-  "sadness",
-  "surprise",
-] as const;
-
-/** The 27 emotions the researcher can choose from; `emotion_neutral` is shown with Ekman. */
-export const EMOTION_KEYS: string[] = EMOTION_LABELS.map((label) => `emotion_${label}`);
-
-const EKMAN_KEYS = ["anger", "disgust", "fear", "joy", "sadness", "surprise"].map(
-  (group) => `ekman_${group}`,
-);
-const SENTIMENT_KEYS = ["negative", "neutral", "positive"].map((label) => `sentiment_${label}`);
 export const POLARITY_KEY = "polarity";
+const NEUTRAL_KEY = "emotion_neutral";
 
 export type ScoreView = "emotions" | "ekman" | "sentiment";
 
@@ -56,6 +20,21 @@ export function scoreLabel(key: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** Every score the API gives, so a new model or score column shows without a change here. */
+export function scoreKeys(populations: PopulationScores[]): string[] {
+  return [...new Set(populations.flatMap((population) => Object.keys(population.scores)))];
+}
+
+const keysStartingWith = (prefix: string, populations: PopulationScores[]) =>
+  scoreKeys(populations).filter((key) => key.startsWith(prefix));
+
+/** The emotions the researcher can choose from, A to Z; `emotion_neutral` is shown with Ekman. */
+export function emotionKeys(populations: PopulationScores[]): string[] {
+  return keysStartingWith("emotion_", populations)
+    .filter((key) => key !== NEUTRAL_KEY)
+    .sort();
+}
+
 function highestMean(key: string, populations: PopulationScores[]): number {
   return Math.max(...populations.map((population) => population.scores[key] ?? 0));
 }
@@ -69,7 +48,7 @@ export function sortByHighestMean(keys: string[], populations: PopulationScores[
 
 /** The emotions with the highest mean in any population, before the researcher chooses. */
 export function defaultEmotions(populations: PopulationScores[]): string[] {
-  return sortByHighestMean(EMOTION_KEYS, populations).slice(0, DEFAULT_EMOTION_COUNT);
+  return sortByHighestMean(emotionKeys(populations), populations).slice(0, DEFAULT_EMOTION_COUNT);
 }
 
 /** The scores the chart draws, as bars from 0 to 1. */
@@ -79,8 +58,12 @@ export function chartKeys(
   populations: PopulationScores[],
 ): string[] {
   if (view === "emotions") return sortByHighestMean(chosenEmotions, populations);
-  if (view === "ekman") return [...EKMAN_KEYS, "emotion_neutral"];
-  return SENTIMENT_KEYS;
+  if (view === "sentiment") return keysStartingWith("sentiment_", populations);
+  const keys = scoreKeys(populations);
+  return [
+    ...keys.filter((key) => key.startsWith("ekman_")),
+    ...keys.filter((key) => key === NEUTRAL_KEY),
+  ];
 }
 
 /** The scores the table shows: the chart's, and polarity (-1 to 1) next to sentiment. */
@@ -90,7 +73,9 @@ export function tableKeys(
   populations: PopulationScores[],
 ): string[] {
   const keys = chartKeys(view, chosenEmotions, populations);
-  return view === "sentiment" ? [...keys, POLARITY_KEY] : keys;
+  return view === "sentiment" && scoreKeys(populations).includes(POLARITY_KEY)
+    ? [...keys, POLARITY_KEY]
+    : keys;
 }
 
 // backend/src/shared/export.py: an Excel file holds up to MAX_XLSX_CELLS cells (rows x
@@ -98,12 +83,25 @@ export function tableKeys(
 export const MAX_XLSX_CELLS = 2_000_000;
 const MAX_XLSX_ROWS = 1_048_576;
 
-// Columns of each download: the 38 score columns (emotions/constants.py SCORE_COLUMNS) and
-// the identifying columns of PostScores, AuthorScores and PopulationScores. A post's file
-// has the 33 columns of the result schema plus its author's population.
-const XLSX_COLUMNS: Record<DownloadLevel, number> = { posts: 34, authors: 41, populations: 40 };
+// A file's columns are its identifying columns and its scores, as the backend's PostScores,
+// AuthorScores and PopulationScores give them: post_id, author_id and population; author_id,
+// population and post_count; population and author_count. A post's file has the emotion and
+// sentiment scores only, not the Ekman groups or polarity the API derives on read.
+const IDENTIFYING_COLUMNS: Record<DownloadLevel, number> = {
+  posts: 3,
+  authors: 3,
+  populations: 2,
+};
+
+function columnsOf(level: DownloadLevel, keys: string[]): number {
+  const scores =
+    level === "posts"
+      ? keys.filter((key) => key.startsWith("emotion_") || key.startsWith("sentiment_"))
+      : keys;
+  return IDENTIFYING_COLUMNS[level] + scores.length;
+}
 
 /** Whether the backend can write `rows` rows of this download as an Excel file. */
-export function fitsInExcel(level: DownloadLevel, rows: number): boolean {
-  return rows + 1 <= MAX_XLSX_ROWS && rows * XLSX_COLUMNS[level] <= MAX_XLSX_CELLS;
+export function fitsInExcel(level: DownloadLevel, rows: number, keys: string[]): boolean {
+  return rows + 1 <= MAX_XLSX_ROWS && rows * columnsOf(level, keys) <= MAX_XLSX_CELLS;
 }

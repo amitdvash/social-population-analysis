@@ -14,6 +14,11 @@ import * as api from "../api";
 import { EmotionsPage } from "./EmotionsPage";
 
 vi.mock("../../../shared/datasets", () => ({ listDatasets: vi.fn() }));
+// So the test of the automatic refresh doesn't wait 5 s.
+vi.mock("../../../shared/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../shared/runs")>()),
+  REFRESH_MS: 20,
+}));
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof api>();
   return {
@@ -64,6 +69,27 @@ const aRun = (id: number, datasetId: number, overrides: Partial<Run> = {}): Run 
 const newestRun = aRun(13, 2);
 const olderRun = aRun(9, 2, { finished_at: "2026-12-01T12:00:00Z" });
 
+// The 38 scores of the API, all 0 unless a test says otherwise.
+const EMOTIONS = [
+  ...["admiration", "amusement", "anger", "annoyance", "approval", "caring", "confusion"],
+  ...["curiosity", "desire", "disappointment", "disapproval", "disgust", "embarrassment"],
+  ...["excitement", "fear", "gratitude", "grief", "joy", "love", "nervousness", "optimism"],
+  ...["pride", "realization", "relief", "remorse", "sadness", "surprise"],
+];
+const SCORE_KEYS = [
+  ...EMOTIONS.map((label) => `emotion_${label}`),
+  ...["anger", "disgust", "fear", "joy", "sadness", "surprise"].map((group) => `ekman_${group}`),
+  "emotion_neutral",
+  "sentiment_negative",
+  "sentiment_neutral",
+  "sentiment_positive",
+  "polarity",
+];
+const scoresOf = (scores: Record<string, number>) => ({
+  ...Object.fromEntries(SCORE_KEYS.map((key) => [key, 0])),
+  ...scores,
+});
+
 const populationScores: api.PopulationScoresList = {
   aggregation_version: "1",
   provenance: {
@@ -77,32 +103,32 @@ const populationScores: api.PopulationScoresList = {
     {
       population: "Doctors",
       author_count: 2310,
-      scores: {
+      scores: scoresOf({
         emotion_fear: 0.2,
         emotion_sadness: 0.3,
         emotion_joy: 0.1,
         sentiment_negative: 0.5,
-      },
+      }),
     },
     {
       population: "Nurses",
       author_count: 1810,
-      scores: {
+      scores: scoresOf({
         emotion_fear: 0.4,
         emotion_sadness: 0.25,
         emotion_joy: 0.15,
         sentiment_negative: 0.6,
-      },
+      }),
     },
     {
       population: null,
       author_count: 5,
-      scores: {
+      scores: scoresOf({
         emotion_fear: 0.1,
         emotion_sadness: 0.1,
         emotion_joy: 0.2,
         sentiment_negative: 0.3,
-      },
+      }),
     },
   ],
 };
@@ -116,13 +142,13 @@ const authorsPage = (total: number, page = 1): api.AuthorScoresPage => ({
       author_id: `u_${page}01`,
       population: "Doctors",
       post_count: 12,
-      scores: { emotion_fear: 0.18, emotion_sadness: 0.09 },
+      scores: scoresOf({ emotion_fear: 0.18, emotion_sadness: 0.09 }),
     },
     {
       author_id: `u_${page}02`,
       population: null,
       post_count: 3,
-      scores: { emotion_fear: 0.21, emotion_sadness: 0.17 },
+      scores: scoresOf({ emotion_fear: 0.21, emotion_sadness: 0.17 }),
     },
   ],
   total,
@@ -181,8 +207,9 @@ test("the stat cards count the dataset's posts and the run's authors and models"
   expect(screen.getByText("812,430")).toBeTruthy();
   expect(screen.getByText("4,125")).toBeTruthy();
   expect(screen.getByText("2,310 Doctors · 1,810 Nurses · 5 No population")).toBeTruthy();
-  expect(screen.getByText("multilingual-sentiment-base, multilingual-emotions-base")).toBeTruthy();
-  expect(screen.getByText("Finished 14 Dec 2026")).toBeTruthy();
+  expect(screen.getByText("Models")).toBeTruthy();
+  expect(screen.getByText("2")).toBeTruthy();
+  expect(screen.getByText("multilingual-sentiment-base · multilingual-emotions-base")).toBeTruthy();
 });
 
 test("the authors table shows each author with its population and post count", async () => {
@@ -290,6 +317,42 @@ test("while a run is queued or running, it says so and links to the run", async 
     "/projects/1/runs/14",
   );
   expect(api.getPopulationScores).toHaveBeenCalledWith(1, 13);
+});
+
+test("with only a running run, it says scores will come and offers no second run", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    aRun(14, 2, { status: "queued", finished_at: null }),
+  ]);
+  renderPage();
+
+  expect(await screen.findByText("Scores will appear when the run finishes")).toBeTruthy();
+  expect(screen.queryByText("No emotion scores for this dataset yet")).toBeNull();
+  expect(api.getPopulationScores).not.toHaveBeenCalled();
+});
+
+test("while a run is active the page reloads, and shows its scores once it succeeds", async () => {
+  vi.mocked(api.listEmotionRuns)
+    .mockResolvedValueOnce([aRun(14, 2, { status: "running", finished_at: null })])
+    .mockResolvedValue([aRun(14, 2)]);
+  renderPage();
+  expect(await screen.findByText("Scores will appear when the run finishes")).toBeTruthy();
+
+  expect(await screen.findByText("u_101")).toBeTruthy();
+
+  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 14);
+});
+
+test("the Ekman view warns against comparing one group with another", async () => {
+  renderPage();
+  await screen.findByRole("combobox", { name: "Scores" });
+  expect(screen.queryByText(/not one group with another/)).toBeNull();
+
+  await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));
+
+  expect(
+    screen.getByText(/Compare a group between populations, not one group with another\./),
+  ).toBeTruthy();
 });
 
 test("a run that failed shows its error and links to the run", async () => {

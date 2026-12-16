@@ -12,6 +12,8 @@ type DownloadResultsProps = {
   runId: number;
   /** How many rows each file has, to tell which fit in an Excel file. */
   rows: Record<DownloadLevel, number>;
+  /** Every score the run has, which are columns of the files. */
+  scoreKeys: string[];
 };
 
 const FILES: { level: DownloadLevel; title: string; description: string }[] = [
@@ -25,7 +27,7 @@ const FILES: { level: DownloadLevel; title: string; description: string }[] = [
 ];
 
 /** Links to the run's scores as CSV and Excel files, per post, per author and per population. */
-export function DownloadResults({ projectId, runId, rows }: DownloadResultsProps) {
+export function DownloadResults({ projectId, runId, rows, scoreKeys }: DownloadResultsProps) {
   return (
     <SectionCard title="Download results">
       <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}>
@@ -57,7 +59,7 @@ export function DownloadResults({ projectId, runId, rows }: DownloadResultsProps
               >
                 CSV
               </Button>
-              {fitsInExcel(level, rows[level]) ? (
+              {fitsInExcel(level, rows[level], scoreKeys) ? (
                 <Button
                   variant="outlined"
                   component="a"

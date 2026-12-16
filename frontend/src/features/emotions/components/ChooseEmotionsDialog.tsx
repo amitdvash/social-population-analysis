@@ -3,16 +3,23 @@ import { useState } from "react";
 
 import { CheckboxField, FormDialog } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { EMOTION_KEYS, scoreLabel } from "../scores";
+import { scoreLabel } from "../scores";
 
 type ChooseEmotionsDialogProps = {
+  /** Every emotion the run scored. */
+  emotions: string[];
   chosen: string[];
   onConfirm: (chosen: string[]) => void;
   onCancel: () => void;
 };
 
 /** Which of the 27 emotions the chart and the table show; at least one stays chosen. */
-export function ChooseEmotionsDialog({ chosen, onConfirm, onCancel }: ChooseEmotionsDialogProps) {
+export function ChooseEmotionsDialog({
+  emotions,
+  chosen,
+  onConfirm,
+  onCancel,
+}: ChooseEmotionsDialogProps) {
   const [draft, setDraft] = useState(chosen);
 
   function toggle(key: string, checked: boolean) {
@@ -36,7 +43,7 @@ export function ChooseEmotionsDialog({ chosen, onConfirm, onCancel }: ChooseEmot
           columnGap: tokens.space.md,
         }}
       >
-        {EMOTION_KEYS.map((key) => (
+        {emotions.map((key) => (
           <CheckboxField
             key={key}
             label={scoreLabel(key)}

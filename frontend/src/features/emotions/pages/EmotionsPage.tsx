@@ -21,7 +21,7 @@ import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
-import type { Run } from "../../../shared/runs";
+import { isActive, REFRESH_MS, type Run } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -37,6 +37,8 @@ import {
   SCORE_VIEWS,
   chartKeys,
   defaultEmotions,
+  emotionKeys,
+  scoreKeys,
   scoreLabel,
   tableKeys,
   type ScoreView,
@@ -44,11 +46,6 @@ import {
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
-// How often the runs reload while one is active; the same as the Runs page.
-const REFRESH_MS = 5000;
-
-const isActive = (run: Run) => run.status === "queued" || run.status === "running";
-
 const runLabel = (run: Run) =>
   run.finished_at ? `Run #${run.id} · ${formatDate(run.finished_at)}` : `Run #${run.id}`;
 
@@ -128,15 +125,15 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             )
             .join(" · ")}
         />
-        <StatCard
-          label="Models"
-          value={models.join(", ")}
-          caption={run.finished_at ? `Finished ${formatDate(run.finished_at)}` : undefined}
-        />
+        <StatCard label="Models" value={models.length} caption={models.join(" · ")} />
       </CardGrid>
       <SectionCard
         title="Scores by population"
-        description="Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once."
+        description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
+          view === "ekman"
+            ? " Compare a group between populations, not one group with another."
+            : ""
+        }`}
       >
         <BarChart
           label="Mean scores by population"
@@ -155,6 +152,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
         projectId={projectId}
         runId={run.id}
         keys={tableScoreKeys}
+        scoreKeys={scoreKeys(populations)}
         postCount={dataset.report.posts_kept}
         populationCount={populations.length}
       />
@@ -208,8 +206,9 @@ export function EmotionsPage() {
   async function startRun() {
     try {
       const started = await startEmotionRun(projectId, Number(runDialogDatasetId));
-      await reloadAfterChange();
       navigate(`/projects/${projectId}/runs/${started.id}`);
+      // The run page and the menu's count need fresh data; this page is already left.
+      void reloadAfterChange();
     } catch (error) {
       setRunError(runErrorMessage(error));
     }
@@ -326,6 +325,11 @@ export function EmotionsPage() {
                         )
                       }
                     </Loaded>
+                  ) : newestRun && isActive(newestRun) ? (
+                    <EmptyState
+                      title="Scores will appear when the run finishes"
+                      description="Emotion analysis is running on this dataset. This page updates on its own."
+                    />
                   ) : (
                     <EmptyState
                       title="No emotion scores for this dataset yet"
@@ -341,6 +345,7 @@ export function EmotionsPage() {
       </Loaded>
       {isChoosingEmotions && (
         <ChooseEmotionsDialog
+          emotions={scores ? emotionKeys(scores.items) : []}
           chosen={chosenEmotions}
           onConfirm={(chosen) => {
             setEmotionChoice(chosen);

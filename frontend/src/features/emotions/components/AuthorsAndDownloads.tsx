@@ -31,6 +31,8 @@ function columnsFor(keys: string[]): GridColDef<AuthorScores>[] {
       field: "author_id",
       headerName: "Author",
       flex: 1,
+      // Eight or more score columns would otherwise squeeze this one to nothing.
+      minWidth: 140,
       renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
     },
     {
@@ -65,6 +67,8 @@ type AuthorsAndDownloadsProps = {
   runId: number;
   /** The score columns to show, in order. */
   keys: string[];
+  /** Every score the run has, which are columns of its downloads. */
+  scoreKeys: string[];
   postCount: number;
   populationCount: number;
 };
@@ -74,6 +78,7 @@ export function AuthorsAndDownloads({
   projectId,
   runId,
   keys,
+  scoreKeys,
   postCount,
   populationCount,
 }: AuthorsAndDownloadsProps) {
@@ -115,6 +120,7 @@ export function AuthorsAndDownloads({
           projectId={projectId}
           runId={runId}
           rows={{ posts: postCount, authors: shown.total, populations: populationCount }}
+          scoreKeys={scoreKeys}
         />
       )}
     </>
