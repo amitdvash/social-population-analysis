@@ -69,6 +69,7 @@ class AuthorsSummary(BaseModel):
     authors_total: int
     authors_by_outcome: dict[AuthorOutcome, int]
     traits: list[TraitSummary]
+    items: list[ItemSummary]
 
 
 class PopulationSummary(AuthorsSummary):
@@ -84,7 +85,6 @@ class RunSummaryOut(AuthorsSummary):
     provenance: dict[str, JsonValue]
     # By name; empty when the dataset has no populations.
     populations: list[PopulationSummary]
-    items: list[ItemSummary]
 
 
 class AuthorScoresOut(BaseModel):

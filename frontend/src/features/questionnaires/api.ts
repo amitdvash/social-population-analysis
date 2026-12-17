@@ -57,6 +57,36 @@ export function startQuestionnaireRun(projectId: number, params: RunParams): Pro
   );
 }
 
+export type RunSummary = components["schemas"]["RunSummaryOut"];
+
+export type QuestionnaireResults = {
+  run: QuestionnaireRun;
+  /** null while the run has no results: it is active, or it stopped. */
+  summary: RunSummary | null;
+  choices: RunChoices;
+};
+
+/** A questionnaire run with its scores. */
+export async function getQuestionnaireResults(
+  projectId: number,
+  runId: number,
+): Promise<QuestionnaireResults> {
+  const path = { project_id: projectId, job_id: runId };
+  const [run, choices] = await Promise.all([
+    unwrap(api.GET("/api/projects/{project_id}/jobs/{job_id}", { params: { path } })),
+    loadRunChoices(projectId),
+  ]);
+  const summary =
+    run.status === "succeeded"
+      ? await unwrap(
+          api.GET("/api/projects/{project_id}/questionnaire-runs/{job_id}/summary", {
+            params: { path },
+          }),
+        )
+      : null;
+  return { run: { ...run, params: run.params as RunParams }, summary, choices };
+}
+
 export type OutsideModel = {
   model: string;
   label: string;
@@ -91,8 +121,7 @@ export const OPENROUTER_MODELS: OutsideModel[] = [
   },
 ];
 
-// Mocks from here on, for the library and the results screens. The shapes follow the Figma
-// screens.
+// Mocks from here on, for the library screens. The shapes follow the Figma screens.
 
 /** A validated questionnaire in the lab's library. */
 export type Questionnaire = {
@@ -111,29 +140,6 @@ export type Questionnaire = {
 export type NewQuestionnaire = Omit<Questionnaire, "id" | "added_by" | "is_mine"> & {
   scale_labels: string;
   scoring_rule: "sum" | "mean";
-};
-
-export type PopulationResult = { name: string; authors: number; mean_score: number; band: string };
-
-export type QuestionnaireResults = {
-  run_id: number;
-  questionnaire: string;
-  dataset_name: string;
-  llm: "free" | "paid";
-  prompt_version: string;
-  /** ISO 8601 date and time, with a timezone. */
-  finished_at: string;
-  authors_scored: number;
-  authors_total: number;
-  not_enough_data: number;
-  populations: PopulationResult[];
-  /** Severity bands with the share of each population's authors in them, in percent. */
-  distribution: { band: string; shares: number[] }[];
-  answer_labels: string[];
-  /** Per item, per population: the share of each answer, in percent. */
-  items: { text: string; shares: number[][] }[];
-  authors: { author_id: string; population: string; score: number; band: string }[];
-  parameters: { label: string; value: string }[];
 };
 
 let mockQuestionnaires: Questionnaire[] = [
@@ -230,71 +236,4 @@ export async function createQuestionnaire(questionnaire: NewQuestionnaire): Prom
   };
   mockQuestionnaires = [...mockQuestionnaires, created];
   return created;
-}
-
-export async function getQuestionnaireResults(
-  projectId: number,
-  runId: number,
-): Promise<QuestionnaireResults> {
-  void projectId;
-  return {
-    run_id: runId,
-    questionnaire: "PHQ-9",
-    dataset_name: "covid_healthcare_workers",
-    llm: "free",
-    prompt_version: "v3",
-    finished_at: "2026-12-02T16:00:00Z",
-    authors_scored: 4102,
-    authors_total: 4120,
-    not_enough_data: 18,
-    populations: [
-      { name: "Doctors", authors: 2310, mean_score: 7.4, band: "mild" },
-      { name: "Nurses", authors: 1792, mean_score: 9.1, band: "mild" },
-    ],
-    distribution: [
-      { band: "Minimal (0–4)", shares: [38, 27] },
-      { band: "Mild (5–9)", shares: [31, 33] },
-      { band: "Moderate (10–14)", shares: [18, 22] },
-      { band: "Mod. severe (15–19)", shares: [9, 12] },
-      { band: "Severe (20–27)", shares: [4, 6] },
-    ],
-    answer_labels: ["Not at all", "Several days", "More than half the days", "Nearly every day"],
-    items: [
-      {
-        text: "Little interest or pleasure in doing things",
-        shares: [
-          [46, 32, 14, 8],
-          [38, 34, 18, 10],
-        ],
-      },
-      {
-        text: "Feeling down, depressed, or hopeless",
-        shares: [
-          [41, 35, 16, 8],
-          [33, 36, 20, 11],
-        ],
-      },
-      {
-        text: "Trouble falling or staying asleep, or sleeping too much",
-        shares: [
-          [35, 33, 19, 13],
-          [26, 32, 24, 18],
-        ],
-      },
-    ],
-    authors: [
-      { author_id: "u_30418", population: "Nurses", score: 14, band: "Moderate" },
-      { author_id: "u_77320", population: "Nurses", score: 11, band: "Moderate" },
-      { author_id: "u_10577", population: "Doctors", score: 6, band: "Mild" },
-      { author_id: "u_52066", population: "Nurses", score: 9, band: "Mild" },
-      { author_id: "u_48213", population: "Doctors", score: 3, band: "Minimal" },
-    ],
-    parameters: [
-      { label: "Questionnaire", value: "PHQ-9 · version 1" },
-      { label: "Dataset", value: "covid_healthcare_workers" },
-      { label: "Posts per author", value: "20 · random sample · seed 42" },
-      { label: "LLM", value: "OpenRouter · free model · temperature 0" },
-      { label: "Prompt version", value: "v3" },
-    ],
-  };
 }

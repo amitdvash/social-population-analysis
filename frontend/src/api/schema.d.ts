@@ -1099,6 +1099,8 @@ export interface components {
       };
       /** Traits */
       traits: components["schemas"]["TraitSummary"][];
+      /** Items */
+      items: components["schemas"]["ItemSummary"][];
       /** Name */
       name: string | null;
     };
@@ -1268,6 +1270,8 @@ export interface components {
       };
       /** Traits */
       traits: components["schemas"]["TraitSummary"][];
+      /** Items */
+      items: components["schemas"]["ItemSummary"][];
       /** Job Id */
       job_id: number;
       /** Params */
@@ -1280,8 +1284,6 @@ export interface components {
       };
       /** Populations */
       populations: components["schemas"]["PopulationSummary"][];
-      /** Items */
-      items: components["schemas"]["ItemSummary"][];
     };
     /** TraitSummary */
     TraitSummary: {

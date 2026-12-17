@@ -80,7 +80,7 @@ const columns: GridColDef<Row>[] = [
   },
 ];
 
-/** The project's questionnaire runs; opening one shows its progress and parameters. */
+/** The project's questionnaire runs; opening one shows its results, or its progress until then. */
 export function QuestionnaireRunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
@@ -93,7 +93,7 @@ export function QuestionnaireRunsPage() {
     <>
       <PageHeader
         title="Questionnaires"
-        description="Questionnaire runs in this project. Open one to see its progress."
+        description="Questionnaire runs in this project. Open one to see its progress or its results."
         action={
           <Button variant="contained" component={Link} to="new">
             Run questionnaire
@@ -121,7 +121,13 @@ export function QuestionnaireRunsPage() {
                 <DataTable
                   rows={loadedRuns.map((run) => toRow(run, loadedChoices))}
                   columns={columns}
-                  onRowClick={({ row }) => navigate(`/projects/${projectId}/runs/${row.id}`)}
+                  onRowClick={({ row }) =>
+                    navigate(
+                      row.status === "succeeded"
+                        ? `/projects/${projectId}/questionnaires/${row.id}`
+                        : `/projects/${projectId}/runs/${row.id}`,
+                    )
+                  }
                 />
               )}
             </Loaded>

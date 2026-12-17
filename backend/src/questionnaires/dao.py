@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -115,16 +116,19 @@ class QuestionnaireResultDAO:
             traits.setdefault(population, {})[trait] = TraitStatistics(*statistics)
         return traits
 
-    def count_answers(self) -> dict[tuple[str, str], int]:
+    def count_answers_by_population(self) -> dict[str | None, Counter[tuple[str, str]]]:
         """Return the number of authors per item and answer: a score, or a status without one."""
         rows = self._conn.execute(
             """
-            SELECT item_id, coalesce(score::VARCHAR, status) AS answer, count(*)
+            SELECT population, item_id, coalesce(score::VARCHAR, status) AS answer, count(*)
             FROM answers
-            GROUP BY item_id, answer
+            GROUP BY population, item_id, answer
             """
         ).fetchall()
-        return {(item_id, answer): count for item_id, answer, count in rows}
+        answers: dict[str | None, Counter[tuple[str, str]]] = {}
+        for population, item_id, answer, count in rows:
+            answers.setdefault(population, Counter())[item_id, answer] = count
+        return answers
 
     def list_authors(self, limit: int | None = None, offset: int = 0) -> list[AuthorScores]:
         """Return the authors by id, each with its score per trait; all of them by default."""

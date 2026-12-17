@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
@@ -102,16 +103,15 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
     questionnaire, provenance = _load_scoring_key(run)
     populations = ParquetDAO(run.dataset_dir).read_populations()
     with open_results(run.run_dir, questionnaire, populations) as results:
+        population_answers = results.count_answers_by_population()
         everyone = _summarize_authors(
-            questionnaire, results.count_authors_by_outcome(), results.summarize_traits()
+            questionnaire,
+            results.count_authors_by_outcome(),
+            results.summarize_traits(),
+            sum(population_answers.values(), Counter()),
         )
         population_outcomes = results.count_outcomes_by_population()
         population_traits = results.summarize_traits_by_population()
-        answers = results.count_answers()
-    answer_keys = [
-        *(str(score) for score in sorted(questionnaire.scale)),
-        *(status.value for status in AnswerStatus if status is not AnswerStatus.ANSWERED),
-    ]
     return RunSummaryOut(
         job_id=run.job.id,
         params=run.job.params,
@@ -120,20 +120,19 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         populations=[
             PopulationSummary(
                 name=name,
-                **dict(_summarize_authors(questionnaire, by_outcome, population_traits[name])),
+                **dict(
+                    _summarize_authors(
+                        questionnaire,
+                        by_outcome,
+                        population_traits[name],
+                        population_answers[name],
+                    )
+                ),
             )
             for name, by_outcome in population_outcomes.items()
         ]
         if populations
         else [],
-        items=[
-            ItemSummary(
-                item_id=item.item_id,
-                text=item.text,
-                counts={key: answers.get((item.item_id, key), 0) for key in answer_keys},
-            )
-            for item in questionnaire.items
-        ],
     )
 
 
@@ -209,7 +208,12 @@ def _summarize_authors(
     questionnaire: Questionnaire,
     by_outcome: Mapping[str, int],
     traits: Mapping[str, TraitStatistics],
+    answers: Counter[tuple[str, str]],
 ) -> AuthorsSummary:
+    answer_keys = [
+        *(str(score) for score in sorted(questionnaire.scale)),
+        *(status.value for status in AnswerStatus if status is not AnswerStatus.ANSWERED),
+    ]
     return AuthorsSummary(
         authors_total=sum(by_outcome.values()),
         authors_by_outcome={
@@ -219,6 +223,14 @@ def _summarize_authors(
             "posts_too_long": by_outcome.get("posts_too_long", 0),
         },
         traits=[TraitSummary(name=name, **traits[name]._asdict()) for name in questionnaire.traits],
+        items=[
+            ItemSummary(
+                item_id=item.item_id,
+                text=item.text,
+                counts={key: answers[item.item_id, key] for key in answer_keys},
+            )
+            for item in questionnaire.items
+        ],
     )
 
 

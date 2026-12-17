@@ -1,5 +1,5 @@
 import type { FakeRoutes } from "../../api/fakeApi";
-import type { RunChoices } from "./api";
+import type { QuestionnaireRun, RunChoices } from "./api";
 
 export const bigFive: RunChoices["questionnaires"][number] = {
   questionnaire_id: "big_five_demo",
@@ -35,6 +35,28 @@ export const dataset: RunChoices["datasets"][number] = {
     population_counts: { Doctors: 2310, Nurses: 1810 },
     authors_without_population: 0,
   },
+};
+
+export const succeeded: QuestionnaireRun = {
+  id: 12,
+  project_id: 1,
+  type: "questionnaire",
+  params: {
+    questionnaire_id: "big_five_demo",
+    dataset_id: 2,
+    provider: "ollama",
+    model: "llama3.1:8b",
+    posts_per_author: 20,
+  },
+  status: "succeeded",
+  progress: { done: 4120, total: null },
+  error: null,
+  requested_by: { user_id: 1, full_name: "Noa Tal" },
+  attempt: 1,
+  created_at: "2026-11-29T10:00:00Z",
+  queued_at: "2026-11-29T10:00:00Z",
+  started_at: "2026-11-29T15:00:00Z",
+  finished_at: "2026-11-29T18:00:00Z",
 };
 
 const pageOf = (items: unknown[]) => ({

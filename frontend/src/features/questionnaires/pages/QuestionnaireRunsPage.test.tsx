@@ -8,33 +8,11 @@ import { fakeApi } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { QuestionnaireRun } from "../api";
-import { choicesRoutes, runsRoute } from "../testData";
+import { choicesRoutes, runsRoute, succeeded } from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 
-const succeeded: QuestionnaireRun = {
-  id: 12,
-  project_id: 1,
-  type: "questionnaire",
-  params: {
-    questionnaire_id: "big_five_demo",
-    dataset_id: 2,
-    provider: "ollama",
-    model: "llama3.1:8b",
-    posts_per_author: 20,
-  },
-  status: "succeeded",
-  progress: { done: 4120, total: null },
-  error: null,
-  requested_by: { user_id: 1, full_name: "Noa Tal" },
-  attempt: 1,
-  created_at: "2026-11-29T10:00:00Z",
-  queued_at: "2026-11-29T10:00:00Z",
-  started_at: "2026-11-29T15:00:00Z",
-  finished_at: "2026-11-29T18:00:00Z",
-};
-
-function OpenedRun() {
-  return <h1>Run {useParams().runId}</h1>;
+function Opened({ page }: { page: string }) {
+  return <h1>{`${page} ${useParams().runId}`}</h1>;
 }
 
 function renderPage(runs: QuestionnaireRun[]) {
@@ -45,7 +23,11 @@ function renderPage(runs: QuestionnaireRun[]) {
         <MemoryRouter initialEntries={["/projects/1/questionnaires"]}>
           <Routes>
             <Route path="projects/:projectId/questionnaires" element={<QuestionnaireRunsPage />} />
-            <Route path="projects/:projectId/runs/:runId" element={<OpenedRun />} />
+            <Route path="projects/:projectId/runs/:runId" element={<Opened page="Run" />} />
+            <Route
+              path="projects/:projectId/questionnaires/:runId"
+              element={<Opened page="Results of run" />}
+            />
           </Routes>
         </MemoryRouter>
       </TestQueryProvider>
@@ -78,12 +60,16 @@ test("a run whose dataset and model are gone still shows what it ran on", async 
   expect(within(row).getByText("old:1b")).toBeTruthy();
 });
 
-test("clicking a run opens its page", async () => {
-  renderPage([succeeded]);
+test.each([
+  ["succeeded", "Results of run 12"],
+  ["running", "Run 12"],
+  ["failed", "Run 12"],
+] as const)("clicking a %s run opens %s", async (status, heading) => {
+  renderPage([{ ...succeeded, status }]);
 
   await userEvent.click(await screen.findByRole("gridcell", { name: "Big Five" }));
 
-  expect(await screen.findByRole("heading", { name: "Run 12" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
 });
 
 test("a project with no questionnaire runs says so", async () => {

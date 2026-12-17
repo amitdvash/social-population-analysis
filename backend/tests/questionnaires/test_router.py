@@ -288,6 +288,11 @@ def test_the_summary_compares_populations(
     }
     assert right["traits"][extraversion]["mean"] == 4.5
     assert without["traits"][extraversion]["authors"] == 0
+    [left_counts] = [item["counts"] for item in left["items"] if item["item_id"] == "E02"]
+    assert {answer: count for answer, count in left_counts.items() if count} == {
+        "4": 1,
+        "not_enough_data": 1,
+    }
 
 
 def test_a_dataset_without_populations_has_none_to_compare(
