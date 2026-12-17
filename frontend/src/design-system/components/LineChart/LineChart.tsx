@@ -134,9 +134,14 @@ export function LineChart({
     PLOT_HEIGHT - ((Math.min(Math.max(value, min), top) - min) / range) * PLOT_HEIGHT;
   const ticks = [top, (top + min) / 2, min];
 
-  // A label goes under every labelStep-th point, as often as labels fit side by side. Before
-  // the chart is measured only the first shows, so thousands of days don't all render once.
-  const labelStep = pitch > 0 ? Math.max(1, Math.ceil((labelWidth + LABEL_GAP) / pitch)) : count;
+  // Kept inside the plot, the first label sits up to this far right of its point, and the
+  // last one this far left, towards their neighbours.
+  const edgeShift = Math.max(0, labelWidth / 2 - PLOT_INSET);
+  // A label goes under every labelStep-th point, as often as labels fit side by side with
+  // room for an edge label's shift, so they stay evenly spaced. Before the chart is measured
+  // only the first shows, so thousands of days don't all render once.
+  const labelStep =
+    pitch > 0 ? Math.max(1, Math.ceil((labelWidth + LABEL_GAP + edgeShift) / pitch)) : count;
   const longestLabel = categories.reduce(
     (longest, category) => (category.length > longest.length ? category : longest),
     "",
@@ -147,8 +152,8 @@ export function LineChart({
       Math.max(xOf(index), labelWidth / 2),
       Math.max(labelWidth / 2, width - labelWidth / 2),
     );
-  // An edge label kept inside the plot sits off its point, towards its neighbour, so a
-  // label shows only if it clears the last one shown, whatever the step says.
+  // The step leaves room for one edge's shift, not both: when only two labels fit and both
+  // are moved in, the second is left out rather than drawn over the first.
   const labelIndexes: number[] = [];
   let lastLabelEnd = -Infinity;
   for (let index = 0; index < count; index += labelStep) {

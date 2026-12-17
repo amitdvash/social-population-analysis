@@ -159,17 +159,31 @@ test("labels too wide for their points go under every few, so they never overlap
   expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
 });
 
-test("a label moved inside the plot at an edge hides the neighbour it would overlap", () => {
-  // 5 points 25 px apart, 40 px labels: every other one fits when centred on its point. But
-  // "a" is moved right to 0-40 px and "e" left to 72-112 px, so "c" at 36-76 px would touch
-  // both.
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 112));
+test("labels stay evenly spaced when the first and last are moved inside the plot", () => {
+  // 13 points 25 px apart, 40 px labels. Every other point would fit if each label sat on its
+  // point, but "a" is moved 14 px right, to 0-40 px, and "m" 14 px left, to 272-312 px, so
+  // every third point leaves room for them.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 312));
+  const categories = "abcdefghijklm".split("");
   renderChart({
-    categories: ["a", "b", "c", "d", "e"],
+    categories,
     categoryTitles: undefined,
-    series: [{ label: "Doctors", color: "blue", values: [1, 2, 3, 4, 5] }],
+    series: [{ label: "Doctors", color: "blue", values: categories.map((_, index) => index) }],
     max: undefined,
   });
 
-  expect(shownLabels()).toEqual(["a", "e"]);
+  expect(shownLabels()).toEqual(["a", "d", "g", "j", "m"]);
+});
+
+test("when both of two labels are moved inside the plot and would overlap, the first stays", () => {
+  // 2 points 68 px apart, 40 px labels: "a" is moved right to 0-40 px and "b" left to 40-80 px.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 80));
+  renderChart({
+    categories: ["a", "b"],
+    categoryTitles: undefined,
+    series: [{ label: "Doctors", color: "blue", values: [1, 2] }],
+    max: undefined,
+  });
+
+  expect(shownLabels()).toEqual(["a"]);
 });
