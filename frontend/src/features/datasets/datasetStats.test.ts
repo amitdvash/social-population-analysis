@@ -6,7 +6,6 @@ import {
   authorsPerPopulation,
   dateRange,
   formatBucket,
-  formatPeriod,
   populationsOf,
   postsOverTimeSeries,
 } from "./datasetStats";
@@ -40,11 +39,6 @@ const stats: DatasetStats = {
   ],
   posts_per_author: [],
 };
-
-test("formats a period in UTC, so the tests' New York time doesn't move it a month back", () => {
-  expect(formatPeriod("2020-01-01", "month")).toBe("Jan 2020");
-  expect(formatPeriod("2020-01-01", "year")).toBe("2020");
-});
 
 test("populations come in alphabetical order, with the authors without one last", () => {
   expect(populationsOf(report({ Nurses: 3, Doctors: 6 }, 1))).toEqual(["Doctors", "Nurses", null]);

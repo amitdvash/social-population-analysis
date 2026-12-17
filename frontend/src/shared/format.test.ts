@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 
-import { formatCount, formatDate, formatSince, formatStarted } from "./format";
+import {
+  formatCount,
+  formatDate,
+  formatPeriod,
+  formatPeriodShort,
+  formatSince,
+  formatStarted,
+} from "./format";
 
 // The tests run in America/New_York (vite.config.ts).
 const now = new Date("2026-12-05T15:00:00-05:00");
@@ -24,4 +31,18 @@ test("formatStarted gives the time for today", () => {
   expect(formatStarted("2026-12-05T09:12:00-05:00", now)).toBe("Today 09:12");
   expect(formatStarted("2026-12-04T09:12:00-05:00", now)).toBe("Yesterday");
   expect(formatStarted("2026-12-01T09:12:00-05:00", now)).toBe("1 Dec 2026");
+});
+
+test("formats a period in UTC, so the tests' New York time doesn't move it a day back", () => {
+  expect(formatPeriod("2020-01-01", "month")).toBe("Jan 2020");
+  expect(formatPeriod("2020-01-01", "year")).toBe("2020");
+  expect(formatPeriod("2026-12-09", "day")).toBe("9 Dec 2026");
+  expect(formatPeriod("2026-12-07", "week")).toBe("Week of 7 Dec 2026");
+});
+
+test("an axis label leaves out the year of a day or a week", () => {
+  expect(formatPeriodShort("2026-12-09", "day")).toBe("9 Dec");
+  expect(formatPeriodShort("2026-12-07", "week")).toBe("7 Dec");
+  expect(formatPeriodShort("2026-03-01", "month")).toBe("Mar 2026");
+  expect(formatPeriodShort("2026-01-01", "year")).toBe("2026");
 });

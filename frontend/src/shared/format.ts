@@ -1,3 +1,5 @@
+import type { components } from "../api/schema";
+
 // Every date from the API has a time and a timezone, so the day shown is the user's own day.
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -7,6 +9,17 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 const HOUR_MS = 3600_000;
+
+type Resolution = components["schemas"]["Resolution"];
+
+// A period starts at 00:00 UTC on its first day, so it is formatted in UTC: in New York the
+// 1st of a month would otherwise show as the month before.
+const utcFormat = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
+const utcDay = utcFormat({ day: "numeric", month: "short", year: "numeric" });
+const utcMonth = utcFormat({ month: "short", year: "numeric" });
+const utcYear = utcFormat({ year: "numeric" });
+const utcDayOfYear = utcFormat({ day: "numeric", month: "short" });
 
 /** 3104552 -> "3,104,552". */
 export const formatCount = (count: number) => count.toLocaleString("en-US");
@@ -36,4 +49,19 @@ export function formatStarted(iso: string, now = new Date()): string {
   const days = daysBefore(new Date(iso), now);
   if (days === 0) return `Today ${timeFormat.format(new Date(iso))}`;
   return days === 1 ? "Yesterday" : formatDate(iso);
+}
+
+/** A period by its first day: "9 Dec 2026", "Week of 7 Dec 2026", "Mar 2026" or "2026". */
+export function formatPeriod(start: string, period: Resolution): string {
+  const date = new Date(start);
+  if (period === "day") return utcDay.format(date);
+  if (period === "week") return `Week of ${utcDay.format(date)}`;
+  return (period === "month" ? utcMonth : utcYear).format(date);
+}
+
+/** A period as an axis labels it, without the year of a day or week: "9 Dec", "Mar 2026". */
+export function formatPeriodShort(start: string, period: Resolution): string {
+  return period === "day" || period === "week"
+    ? utcDayOfYear.format(new Date(start))
+    : formatPeriod(start, period);
 }

@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -26,6 +26,7 @@ vi.mock("../api", async (importOriginal) => {
     listEmotionRuns: vi.fn(),
     getPopulationScores: vi.fn(),
     getAuthorScores: vi.fn(),
+    getPopulationScoresOverTime: vi.fn(),
     startEmotionRun: vi.fn(),
   };
 });
@@ -156,6 +157,38 @@ const authorsPage = (total: number, page = 1): api.AuthorScoresPage => ({
   page_size: 25,
 });
 
+const period = (
+  periodStart: string,
+  population: string | null,
+  scores: Record<string, number>,
+  authors = 2,
+  posts = 3,
+): api.PopulationPeriodScores => ({
+  period_start: periodStart,
+  population,
+  author_count: authors,
+  post_count: posts,
+  scores: scoresOf(scores),
+});
+const overTime = (items: api.PopulationPeriodScores[]): api.PopulationScoresOverTime => ({
+  aggregation_version: "2",
+  provenance: {},
+  note: "Provisional.",
+  items,
+});
+// November has no posts, so it is a gap.
+const monthly = overTime([
+  period("2026-10-01", "Doctors", { emotion_fear: 0.2, sentiment_negative: 0.4 }, 412, 1930),
+  period("2026-10-01", "Nurses", { emotion_fear: 0.4, sentiment_negative: 0.5 }),
+  period("2026-12-01", "Doctors", { emotion_fear: 0.25, sentiment_negative: 0.3 }),
+  period("2026-12-01", "Nurses", { emotion_fear: 0.3, sentiment_negative: 0.6 }),
+  period("2026-12-01", null, { emotion_fear: 0.1 }),
+]);
+const weekly = overTime([
+  period("2026-11-30", "Doctors", { emotion_fear: 0.2 }),
+  period("2026-12-07", "Doctors", { emotion_fear: 0.3 }),
+]);
+
 function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
@@ -181,6 +214,7 @@ beforeEach(() => {
   vi.mocked(api.getAuthorScores)
     .mockReset()
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
+  vi.mocked(api.getPopulationScoresOverTime).mockReset().mockResolvedValue(monthly);
   vi.mocked(api.startEmotionRun).mockReset();
 });
 
@@ -481,4 +515,402 @@ test("a file too large for Excel offers only CSV, and says why", async () => {
   expect(
     screen.getAllByText("Too large for an Excel file (over 2,000,000 cells). Download it as CSV."),
   ).toHaveLength(2);
+});
+
+const overTimePanel = () => screen.getByRole("tabpanel", { name: "Over time" });
+const overTimeCalls = () => vi.mocked(api.getPopulationScoresOverTime).mock.calls;
+const fearChart = () => screen.findByRole("img", { name: /^Fear:/ });
+/** The stroke of a population's line on a chart. */
+const lineColor = (chart: HTMLElement, population: string) =>
+  chart.querySelector(`[data-series="${population}"] path`)?.getAttribute("stroke");
+
+async function openOverTime() {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  renderPage();
+  await userEvent.click(await screen.findByRole("tab", { name: "Over time" }));
+}
+
+async function chooseResolution(name: string) {
+  await userEvent.click(screen.getByRole("combobox", { name: "Resolution" }));
+  await userEvent.click(screen.getByRole("option", { name }));
+}
+
+const setDate = (label: "From" | "To", value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** Longer than the pause after which the dates typed apply. */
+const afterDatesApply = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+const lastOverTimeQuery = (query: api.OverTimeQuery) =>
+  waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
+
+test("scores over time load only when their tab opens, by month, a line per population", async () => {
+  renderPage();
+  await screen.findByText("u_101");
+  expect(api.getPopulationScoresOverTime).not.toHaveBeenCalled();
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+
+  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
+
+  const chart = await fearChart();
+  expect(chart.getAttribute("aria-label")).toBe(
+    "Fear: Doctors, Nurses, No population, Oct 2026 to Dec 2026",
+  );
+  expect(chart.querySelectorAll("[data-series]")).toHaveLength(3);
+  expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, { resolution: "month" });
+  expect(screen.queryByRole("heading", { name: "Scores by population" })).toBeNull();
+  expect(screen.getByText(/Periods are in UTC, and weeks start on Monday/)).toBeTruthy();
+});
+
+test("a period with no posts is a gap, and the tooltip says so", async () => {
+  await openOverTime();
+  const chart = await fearChart();
+
+  chart.focus();
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+  expect((await screen.findByRole("tooltip")).textContent).toContain(
+    "Doctors: 0.20 · 412 authors · 1,930 posts",
+  );
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+
+  const tooltip = screen.getByRole("tooltip");
+  expect(tooltip.textContent).toContain("Nov 2026");
+  expect(tooltip.textContent).toContain("Doctors: no posts");
+});
+
+test("the Overall tab is unchanged, and comes back as it was", async () => {
+  await openOverTime();
+  await fearChart();
+
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+
+  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
+});
+
+test("resolution, From and To load again with them, and never start a run", async () => {
+  await openOverTime();
+  await fearChart();
+
+  await chooseResolution("Week");
+  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "week" });
+  setDate("From", "2026-12-01");
+  await lastOverTimeQuery({ resolution: "week", from: "2026-12-01" });
+  setDate("To", "2026-12-31");
+  await lastOverTimeQuery({ resolution: "week", from: "2026-12-01", to: "2026-12-31" });
+
+  expect(api.startEmotionRun).not.toHaveBeenCalled();
+});
+
+test("To before From says so and asks for nothing", async () => {
+  await openOverTime();
+  await fearChart();
+  setDate("From", "2026-12-10");
+  await lastOverTimeQuery({ resolution: "month", from: "2026-12-10" });
+  const calls = overTimeCalls().length;
+
+  setDate("To", "2026-12-01");
+
+  expect(screen.getByText("Choose a date on or after From.")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
+  await afterDatesApply();
+  expect(overTimeCalls()).toHaveLength(calls);
+});
+
+test("a date applies once it stops changing, not at each year typed on the way", async () => {
+  await openOverTime();
+  await fearChart();
+
+  for (const year of ["0002", "0020", "0202", "2026"]) setDate("From", `${year}-12-09`);
+
+  await lastOverTimeQuery({ resolution: "month", from: "2026-12-09" });
+  expect(overTimeCalls().map(([, , query]) => query.from)).toEqual([undefined, "2026-12-09"]);
+});
+
+test("the scores, the chosen emotions and the populations shown ask for nothing new", async () => {
+  await openOverTime();
+  await fearChart();
+  const calls = overTimeCalls().length;
+
+  await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name: "Sentiment" }));
+  expect(await screen.findByRole("img", { name: /^Negative:/ })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Polarity:/ })).toBeNull();
+  await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));
+  expect(within(overTimePanel()).getByText(/not one group with another/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name: "Emotions" }));
+  await userEvent.click(screen.getByRole("button", { name: /Choose emotions/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Show" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses" }));
+
+  expect((await fearChart()).getAttribute("aria-label")).toBe(
+    "Fear: Doctors, No population, Oct 2026 to Dec 2026",
+  );
+  expect(overTimeCalls()).toHaveLength(calls);
+});
+
+test("hiding a population keeps the others' colours", async () => {
+  await openOverTime();
+  const before = lineColor(await fearChart(), "Nurses");
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "Doctors" }));
+
+  const chart = await fearChart();
+  expect(lineColor(chart, "Doctors")).toBeUndefined();
+  expect(lineColor(chart, "Nurses")).toBe(before);
+});
+
+test("with every population hidden, it asks to choose one", async () => {
+  await openOverTime();
+  await fearChart();
+
+  for (const name of ["Doctors", "Nurses", "No population"]) {
+    await userEvent.click(screen.getByRole("checkbox", { name }));
+  }
+
+  expect(screen.getByText("Choose at least one population to show.")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
+});
+
+test("a slow answer for an earlier resolution never replaces the current one", async () => {
+  let answerMonthly: (data: api.PopulationScoresOverTime) => void = () => undefined;
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation((_projectId, _runId, query) =>
+    query.resolution === "month"
+      ? new Promise((resolve) => (answerMonthly = resolve))
+      : Promise.resolve(weekly),
+  );
+  await openOverTime();
+
+  await chooseResolution("Week");
+  const chart = await fearChart();
+  expect(chart.getAttribute("aria-label")).toBe(
+    "Fear: Doctors, Week of 30 Nov 2026 to Week of 7 Dec 2026",
+  );
+  await act(async () => answerMonthly(monthly));
+
+  expect((await fearChart()).getAttribute("aria-label")).toBe(
+    "Fear: Doctors, Week of 30 Nov 2026 to Week of 7 Dec 2026",
+  );
+});
+
+test("loads first with a loading state, then keeps the charts while the next loads", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockReturnValueOnce(new Promise(() => undefined));
+  await openOverTime();
+  expect(await screen.findByText("Loading…")).toBeTruthy();
+
+  vi.mocked(api.getPopulationScoresOverTime).mockReturnValue(new Promise(() => undefined));
+  await chooseResolution("Year");
+  await chooseResolution("Month");
+  expect(await screen.findByText("Loading…")).toBeTruthy();
+});
+
+test("while new periods load, the previous charts stay with a loading line", async () => {
+  await openOverTime();
+  await fearChart();
+  vi.mocked(api.getPopulationScoresOverTime).mockReturnValue(new Promise(() => undefined));
+
+  await chooseResolution("Day");
+
+  expect(screen.getByRole("progressbar", { name: "Loading the new periods" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /^Fear:.*Oct 2026 to Dec 2026$/ })).toBeTruthy();
+});
+
+test("dates with no posts say so, and Clear dates shows every period again", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) => (query.from ? overTime([]) : monthly),
+  );
+  await openOverTime();
+  await fearChart();
+
+  setDate("From", "2026-12-01");
+  setDate("To", "2026-12-31");
+
+  expect(await screen.findByText("No posts between 1 Dec 2026 and 31 Dec 2026")).toBeTruthy();
+  await userEvent.click(
+    within(screen.getByRole("status")).getByRole("button", { name: "Clear dates" }),
+  );
+  expect(await fearChart()).toBeTruthy();
+  expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("");
+});
+
+test("a run with no posts at all says so", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(overTime([]));
+  await openOverTime();
+
+  expect(await screen.findByText("No posts in this run")).toBeTruthy();
+});
+
+test("an error says what went wrong and offers to retry", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockRejectedValue(
+    new ApiError(409, { code: "job_not_finished", message: "Not finished." }),
+  );
+  await openOverTime();
+
+  expect(await screen.findByText(/This run hasn't finished yet/)).toBeTruthy();
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(monthly);
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await fearChart()).toBeTruthy();
+});
+
+test("the downloads hold the resolution and dates on screen, and say they hold everything", async () => {
+  await openOverTime();
+  await fearChart();
+  await chooseResolution("Week");
+  setDate("From", "2026-12-01");
+  await screen.findByText(/by week, from 1 Dec 2026/);
+
+  const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+  const path = `${window.location.origin}/api/projects/1/emotions/runs/13/populations/over-time/download`;
+  expect(href("Download scores over time as CSV")).toBe(
+    `${path}?format=csv&resolution=week&from=2026-12-01`,
+  );
+  expect(href("Download scores over time as Excel")).toBe(
+    `${path}?format=xlsx&resolution=week&from=2026-12-01`,
+  );
+  expect(screen.getByText(/Holds every score and every population/)).toBeTruthy();
+});
+
+test("scores over time too large for Excel offer only CSV", async () => {
+  const row = period("2026-12-01", "Doctors", { emotion_fear: 0.2 });
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(
+    overTime(Array.from({ length: 47_620 }, () => row)),
+  );
+  await openOverTime();
+  await fearChart();
+
+  expect(screen.getByRole("link", { name: "Download scores over time as CSV" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Download scores over time as Excel" })).toBeNull();
+  expect(within(overTimePanel()).getByText(/Too large for an Excel file/)).toBeTruthy();
+});
+
+test("switching tabs keeps each one as it was: the authors' page, the resolution", async () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  renderPage();
+  await screen.findByText("u_101");
+  await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
+  expect(await screen.findByText("u_201")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
+  await fearChart();
+  await chooseResolution("Year");
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+
+  expect(screen.getByText("u_201")).toBeTruthy();
+  expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 13, 2, 25);
+  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
+  expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toBe("Year");
+  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "year" });
+});
+
+test("From and To set the axis, so months without posts at either end are gaps", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from ? overTime([period("2026-03-01", "Doctors", { emotion_fear: 0.2 })]) : monthly,
+  );
+  await openOverTime();
+  await fearChart();
+
+  setDate("From", "2026-01-01");
+  setDate("To", "2026-06-30");
+
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, Jan 2026 to Jun 2026",
+    ),
+  );
+});
+
+test("a far-off From, as a year read while it is typed, leaves the axis on the posts", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from
+        ? overTime([
+            period("2026-12-01", "Doctors", { emotion_fear: 0.2 }),
+            period("2026-12-03", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : weekly,
+  );
+  await openOverTime();
+  await chooseResolution("Day");
+  await fearChart();
+
+  setDate("From", "0002-01-01");
+  await lastOverTimeQuery({ resolution: "day", from: "0002-01-01" });
+
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, 1 Dec 2026 to 3 Dec 2026",
+    ),
+  );
+});
+
+test("a period cut by From is marked partial", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from
+        ? overTime([
+            period("2026-12-01", "Doctors", { emotion_fear: 0.25 }),
+            period("2027-01-01", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : monthly,
+  );
+  await openOverTime();
+  await fearChart();
+
+  setDate("From", "2026-12-10");
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, Dec 2026 · partial to Jan 2027",
+    ),
+  );
+  const chart = await fearChart();
+  chart.focus();
+  fireEvent.keyDown(chart, { key: "ArrowRight" });
+
+  expect((await screen.findByRole("tooltip")).textContent).toContain("Dec 2026 · partial");
+});
+
+test("more than 366 periods suggest a longer resolution", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(
+    overTime([
+      period("2025-01-01", "Doctors", { emotion_fear: 0.2 }),
+      period("2026-02-04", "Doctors", { emotion_fear: 0.3 }),
+    ]),
+  );
+  await openOverTime();
+  await chooseResolution("Day");
+  await fearChart();
+
+  expect(
+    await within(overTimePanel()).findByText(
+      "400 days on each chart. Week or Month is easier to read.",
+    ),
+  ).toBeTruthy();
+});
+
+const axisLabels = (chart: HTMLElement) =>
+  Array.from(
+    chart.parentElement?.querySelectorAll("[data-axis-label]") ?? [],
+    (label) => label.textContent,
+  );
+
+test("days name their year only when the chart spans more than one", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.resolution === "day"
+        ? overTime([
+            period("2025-12-31", "Doctors", { emotion_fear: 0.2 }),
+            period("2026-01-01", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : weekly,
+  );
+  await openOverTime();
+  await chooseResolution("Week");
+  await waitFor(async () => expect(axisLabels(await fearChart())).toEqual(["30 Nov", "7 Dec"]));
+
+  await chooseResolution("Day");
+
+  await waitFor(async () =>
+    expect(axisLabels(await fearChart())).toEqual(["31 Dec 2025", "1 Jan 2026"]),
+  );
 });

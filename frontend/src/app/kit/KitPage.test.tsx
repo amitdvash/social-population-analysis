@@ -1,10 +1,16 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import { theme } from "../../design-system/theme";
+import { mockElementWidths } from "../../shared/mockElementWidths";
 import { expectAccessible } from "../../test/expectAccessible";
 import { KitPage } from "./KitPage";
+
+// LineChart measures itself, and jsdom has no ResizeObserver.
+beforeEach(() => {
+  mockElementWidths(() => 0);
+});
 
 test("renders every component under its Figma name", () => {
   render(
@@ -22,6 +28,7 @@ test("renders every component under its Figma name", () => {
     "Checkbox (CheckboxField)",
     "File upload (FileUpload)",
     "Card · Type=Stat (StatCard)",
+    "Line chart (LineChart) · not in the kit yet",
     "Dialog (FormDialog)",
     "Toast (useToast)",
   ]) {

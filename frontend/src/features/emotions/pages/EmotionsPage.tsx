@@ -1,7 +1,9 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import MuiLink from "@mui/material/Link";
-import { useMemo, useState } from "react";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
+import { useId, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../../../api/client";
@@ -33,6 +35,7 @@ import {
 } from "../api";
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
+import { ScoresOverTime } from "../components/ScoresOverTime";
 import {
   SCORE_VIEWS,
   chartKeys,
@@ -46,6 +49,8 @@ import {
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
+const TABS = ["Overall", "Over time"] as const;
+type ResultsTab = (typeof TABS)[number];
 const runLabel = (run: Run) =>
   run.finished_at ? `Run #${run.id} · ${formatDate(run.finished_at)}` : `Run #${run.id}`;
 
@@ -80,6 +85,28 @@ function RunLink({ projectId, run }: { projectId: number; run: Run }) {
   );
 }
 
+type TabPanelProps = { id: string; tabId: string; hidden: boolean; children: React.ReactNode };
+
+/** A tab's content. A hidden one stays mounted, so it keeps its page, resolution and dates. */
+function TabPanel({ id, tabId, hidden, children }: TabPanelProps) {
+  return (
+    <Box
+      role="tabpanel"
+      id={id}
+      aria-labelledby={tabId}
+      hidden={hidden}
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        gap: tokens.space.lg,
+        "&[hidden]": { display: "none" },
+      }}
+    >
+      {children}
+    </Box>
+  );
+}
+
 type ResultsProps = {
   projectId: number;
   dataset: DatasetOut;
@@ -90,8 +117,18 @@ type ResultsProps = {
 };
 
 function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
+  const [tab, setTab] = useState<ResultsTab>("Overall");
+  // Over time loads its data the first time it opens, not with the page.
+  const [overTimeOpened, setOverTimeOpened] = useState(false);
+  const tabsId = useId();
+  const tabId = (label: ResultsTab) => `${tabsId}-tab-${TABS.indexOf(label)}`;
+  const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
   const populations = scores.items;
   const named = populations.filter((population) => population.population !== null);
+  const populationOrder = useMemo(
+    () => populations.map((population) => population.population),
+    [populations],
+  );
   const chartScoreKeys = useMemo(
     () => chartKeys(view, chosenEmotions, populations),
     [view, chosenEmotions, populations],
@@ -127,35 +164,67 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
         />
         <StatCard label="Models" value={models.length} caption={models.join(" · ")} />
       </CardGrid>
-      <SectionCard
-        title="Scores by population"
-        description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
-          view === "ekman"
-            ? " Compare a group between populations, not one group with another."
-            : ""
-        }`}
+      <Tabs
+        value={tab}
+        onChange={(_event, value: ResultsTab) => {
+          setTab(value);
+          if (value === "Over time") setOverTimeOpened(true);
+        }}
       >
-        <BarChart
-          label="Mean scores by population"
-          categories={chartScoreKeys.map(scoreLabel)}
-          series={populations.map((population) => ({
-            label: population.population ?? NO_POPULATION,
-            color: populationColor(population.population, named.indexOf(population)),
-            values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
-          }))}
-          min={0}
-          max={1}
+        {TABS.map((label) => (
+          <Tab
+            key={label}
+            label={label}
+            value={label}
+            id={tabId(label)}
+            // Over time's panel exists only once it has opened.
+            aria-controls={label === "Over time" && !overTimeOpened ? undefined : panelId(label)}
+          />
+        ))}
+      </Tabs>
+      <TabPanel id={panelId("Overall")} tabId={tabId("Overall")} hidden={tab !== "Overall"}>
+        <SectionCard
+          title="Scores by population"
+          description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
+            view === "ekman"
+              ? " Compare a group between populations, not one group with another."
+              : ""
+          }`}
+        >
+          <BarChart
+            label="Mean scores by population"
+            categories={chartScoreKeys.map(scoreLabel)}
+            series={populations.map((population) => ({
+              label: population.population ?? NO_POPULATION,
+              color: populationColor(population.population, named.indexOf(population)),
+              values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
+            }))}
+            min={0}
+            max={1}
+          />
+        </SectionCard>
+        <AuthorsAndDownloads
+          key={run.id}
+          projectId={projectId}
+          runId={run.id}
+          keys={tableScoreKeys}
+          scoreKeys={scoreKeys(populations)}
+          postCount={dataset.report.posts_kept}
+          populationCount={populations.length}
         />
-      </SectionCard>
-      <AuthorsAndDownloads
-        key={run.id}
-        projectId={projectId}
-        runId={run.id}
-        keys={tableScoreKeys}
-        scoreKeys={scoreKeys(populations)}
-        postCount={dataset.report.posts_kept}
-        populationCount={populations.length}
-      />
+      </TabPanel>
+      {overTimeOpened && (
+        <TabPanel id={panelId("Over time")} tabId={tabId("Over time")} hidden={tab !== "Over time"}>
+          <ScoresOverTime
+            key={run.id}
+            projectId={projectId}
+            runId={run.id}
+            view={view}
+            keys={chartScoreKeys}
+            populations={populationOrder}
+          />
+        </TabPanel>
+      )}
     </>
   );
 }

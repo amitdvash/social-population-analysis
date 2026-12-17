@@ -12,7 +12,8 @@ export type TextInputFieldProps = {
   helperText?: string;
   /** Replaces the helper text and turns the field red; says how to fix it. */
   error?: string;
-  type?: "text" | "email" | "password" | "number";
+  /** `date` takes and gives YYYY-MM-DD, and "" while the date is incomplete. */
+  type?: "text" | "email" | "password" | "number" | "date";
   required?: boolean;
   disabled?: boolean;
   autoComplete?: string;
