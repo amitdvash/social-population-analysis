@@ -12,7 +12,7 @@ import {
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
 import { countActiveRuns } from "../features/jobs/api";
-import { REFRESH_MS } from "../features/jobs/run";
+import { REFRESH_MS } from "../shared/runStatus";
 import { ApiError } from "../api/client";
 import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";

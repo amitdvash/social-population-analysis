@@ -2,93 +2,129 @@ import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { Link, useNavigate } from "react-router";
 
-import {
-  CellBox,
-  DataTable,
-  EmptyState,
-  PageHeader,
-  StatusBadge,
-  StrongCell,
-} from "../../../design-system";
+import { CellBox, DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runStatus";
+import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { listQuestionnaireRuns, type QuestionnaireRun } from "../api";
+import {
+  listQuestionnaireRuns,
+  loadRunChoices,
+  type QuestionnaireRun,
+  type RunChoices,
+} from "../api";
 
-const columns: GridColDef<QuestionnaireRun>[] = [
+type Row = {
+  id: number;
+  questionnaire: string;
+  dataset: string;
+  authors: number | null;
+  model: string;
+  status: RunStatus;
+  started_at: string | null;
+};
+
+/** A run keeps only ids, and what they point to may be gone by now, e.g. a model off the list. */
+function toRow({ id, params, status, started_at }: QuestionnaireRun, choices: RunChoices): Row {
+  const questionnaire = choices.questionnaires.find(
+    (candidate) => candidate.questionnaire_id === params.questionnaire_id,
+  );
+  const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
+  const model = choices.models.find(
+    (candidate) => candidate.provider === params.provider && candidate.model === params.model,
+  );
+  return {
+    id,
+    questionnaire: questionnaire?.title ?? params.questionnaire_id,
+    dataset: dataset?.name ?? `Dataset #${params.dataset_id}`,
+    authors: dataset?.report.authors_kept ?? null,
+    model: model?.label ?? params.model,
+    status,
+    started_at,
+  };
+}
+
+const columns: GridColDef<Row>[] = [
   {
     field: "questionnaire",
     headerName: "Questionnaire",
     flex: 1,
-    renderCell: ({ row }) => <StrongCell>{`${row.questionnaire} · ${row.measures}`}</StrongCell>,
+    minWidth: 200,
+    renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
   },
-  { field: "dataset_name", headerName: "Dataset", width: 210 },
+  { field: "dataset", headerName: "Dataset", width: 210 },
   {
-    field: "authors_scored",
-    headerName: "Authors scored",
-    width: 150,
-    valueGetter: (_value, row) =>
-      `${formatCount(row.authors_scored)} / ${formatCount(row.authors_total)}`,
-  },
-  {
-    field: "llm",
-    headerName: "LLM",
+    field: "authors",
+    headerName: "Authors",
     width: 110,
-    valueFormatter: (value: QuestionnaireRun["llm"]) => (value === "free" ? "Free" : "Paid"),
+    valueFormatter: (value: Row["authors"]) => (value === null ? "—" : formatCount(value)),
   },
+  { field: "model", headerName: "LLM", width: 190 },
   {
     field: "status",
     headerName: "Status",
-    width: 160,
+    width: 140,
     renderCell: ({ row }) => (
       <CellBox>
-        <StatusBadge status={row.status} />
+        <RunStatusBadge status={row.status} />
       </CellBox>
     ),
   },
   {
     field: "started_at",
     headerName: "Started",
-    width: 120,
-    valueFormatter: (value: string) => formatStarted(value),
+    width: 130,
+    valueFormatter: (value: Row["started_at"]) => (value === null ? "—" : formatStarted(value)),
   },
 ];
 
-/** The project's questionnaire runs; opening one shows its scores. */
+/** The project's questionnaire runs; opening one shows its progress and parameters. */
 export function QuestionnaireRunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
-  const { load, retry } = useLoad(["questionnaireRuns", projectId], () =>
-    listQuestionnaireRuns(projectId),
-  );
-
-  const runQuestionnaire = (
-    <Button variant="contained" component={Link} to="new">
-      Run questionnaire
-    </Button>
-  );
+  const runs = useLoad(["questionnaireRuns", projectId], () => listQuestionnaireRuns(projectId), {
+    refreshAfter: (loaded) => (loaded.some(isActive) ? REFRESH_MS : false),
+  });
+  const choices = useLoad(["questionnaireRunChoices", projectId], () => loadRunChoices(projectId));
 
   return (
     <>
       <PageHeader
         title="Questionnaires"
-        description="Questionnaire runs in this project. Open one to see the scores."
-        action={runQuestionnaire}
+        description="Questionnaire runs in this project. Open one to see its progress."
+        action={
+          <Button variant="contained" component={Link} to="new">
+            Run questionnaire
+          </Button>
+        }
       />
-      <Loaded load={load} onRetry={retry} errorMessage="The questionnaire runs didn't load.">
-        {(runs) =>
-          runs.length === 0 ? (
+      <Loaded
+        load={runs.load}
+        onRetry={runs.retry}
+        errorMessage="The questionnaire runs didn't load."
+      >
+        {(loadedRuns) =>
+          loadedRuns.length === 0 ? (
             <EmptyState
               title="No questionnaire runs yet"
-              description="Run a questionnaire from the library on one of this project's datasets."
+              description="Run a questionnaire on one of this project's datasets."
             />
           ) : (
-            <DataTable
-              rows={runs}
-              columns={columns}
-              onRowClick={({ row }) => navigate(String(row.id))}
-            />
+            <Loaded
+              load={choices.load}
+              onRetry={choices.retry}
+              errorMessage="The questionnaire runs didn't load."
+            >
+              {(loadedChoices) => (
+                <DataTable
+                  rows={loadedRuns.map((run) => toRow(run, loadedChoices))}
+                  columns={columns}
+                  onRowClick={({ row }) => navigate(`/projects/${projectId}/runs/${row.id}`)}
+                />
+              )}
+            </Loaded>
           )
         }
       </Loaded>

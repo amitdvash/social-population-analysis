@@ -1,0 +1,54 @@
+import type { FakeRoutes } from "../../api/fakeApi";
+import type { RunChoices } from "./api";
+
+export const bigFive: RunChoices["questionnaires"][number] = {
+  questionnaire_id: "big_five_demo",
+  version: 1,
+  title: "Big Five",
+  language: "en",
+  scale: { "1": "Very inaccurate", "3": "Neither", "5": "Very accurate" },
+  items: [
+    { item_id: "e1", text: "I am talkative." },
+    { item_id: "o1", text: "I like new ideas." },
+  ],
+  traits: ["extraversion", "openness"],
+};
+export const localModel: RunChoices["models"][number] = {
+  provider: "ollama",
+  model: "llama3.1:8b",
+  label: "Llama 3.1 8B (local)",
+  sends_posts_out: false,
+};
+export const dataset: RunChoices["datasets"][number] = {
+  id: 2,
+  project_id: 1,
+  name: "covid_healthcare_workers",
+  uploaded_by: { user_id: 1, full_name: "Noa Tal" },
+  created_at: "2026-12-01T09:00:00Z",
+  report: {
+    authors_read: 4200,
+    authors_kept: 4120,
+    posts_read: 90000,
+    posts_kept: 88000,
+    rejected_authors: {},
+    rejected_posts: {},
+    population_counts: { Doctors: 2310, Nurses: 1810 },
+    authors_without_population: 0,
+  },
+};
+
+const pageOf = (items: unknown[]) => ({
+  status: 200,
+  body: { items, total: items.length, page: 1, page_size: 100 },
+});
+
+/** The answers both run screens load, for project 1. */
+export const choicesRoutes: FakeRoutes = {
+  "GET /api/questionnaires": { status: 200, body: [bigFive] },
+  "GET /api/questionnaires/models": { status: 200, body: [localModel] },
+  "GET /api/projects/1/datasets": pageOf([dataset]),
+};
+
+export const runsRoute = (runs: unknown[]): FakeRoutes => ({
+  "GET /api/projects/1/questionnaire-runs": pageOf(runs),
+});

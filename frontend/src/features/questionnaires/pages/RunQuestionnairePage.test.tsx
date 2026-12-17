@@ -1,45 +1,20 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
+import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import * as api from "../api";
+import { choicesRoutes } from "../testData";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
-vi.mock("../api", async (importOriginal) => {
-  const actual = await importOriginal<typeof api>();
-  return {
-    ...actual,
-    listQuestionnaires: vi.fn(),
-    listRunDatasets: vi.fn(),
-    estimateCost: vi.fn(),
-    startQuestionnaireRun: vi.fn(),
-  };
-});
+const START = "POST /api/projects/1/questionnaire-runs";
 
-const phq9: api.Questionnaire = {
-  id: 1,
-  name: "PHQ-9",
-  measures: "Depression",
-  items: Array.from({ length: 9 }, (_, index) => `Item ${index + 1}`),
-  scale_min: 0,
-  scale_max: 3,
-  is_public: true,
-  added_by: "Noa Tal",
-  is_mine: false,
-};
-const dataset: api.RunDataset = {
-  id: 2,
-  name: "covid_healthcare_workers",
-  authors: 4120,
-  populations: [{ name: "Doctors", authors: 2310 }],
-};
-
-function renderPage() {
-  return render(
+function renderPage(routes: FakeRoutes = {}) {
+  const requests = fakeApi({ ...choicesRoutes, ...routes });
+  render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
         <MemoryRouter initialEntries={["/projects/1/questionnaires/new"]}>
@@ -57,15 +32,16 @@ function renderPage() {
       </TestQueryProvider>
     </ThemeProvider>,
   );
+  return requests;
 }
 
 async function choose(field: string, option: string) {
-  await userEvent.click(screen.getByRole("combobox", { name: field }));
+  await userEvent.click(await screen.findByRole("combobox", { name: field }));
   await userEvent.click(screen.getByRole("option", { name: option }));
 }
 
 async function fillForm() {
-  await choose("Questionnaire", "PHQ-9 · Depression (9 items, 0–3)");
+  await choose("Questionnaire", "Big Five (2 items, 1–5)");
   await choose("Dataset", "covid_healthcare_workers · 4,120 authors");
 }
 
@@ -74,78 +50,85 @@ const summaryValue = (label: string) =>
 
 const startButton = () => screen.getByRole("button", { name: "Start run" }) as HTMLButtonElement;
 
-beforeEach(() => {
-  vi.mocked(api.listQuestionnaires).mockReset().mockResolvedValue([phq9]);
-  vi.mocked(api.listRunDatasets).mockReset().mockResolvedValue([dataset]);
-  vi.mocked(api.estimateCost).mockReset();
-  vi.mocked(api.startQuestionnaireRun).mockReset().mockResolvedValue(15);
-});
-
-test("the summary follows the chosen authors and posts per author", async () => {
+test("the summary follows the chosen dataset and posts per author", async () => {
   renderPage();
-  await screen.findByRole("combobox", { name: "Questionnaire" });
+  const posts = await screen.findByLabelText("Posts per author");
   expect(startButton().disabled).toBe(true);
 
   await fillForm();
-  expect(summaryValue("Posts sent")).toBe("82,400 (20 per author)");
-  expect(summaryValue("Estimated time")).toBe("About 6 hours");
+  expect(summaryValue("Authors")).toBe("4,120");
+  expect(summaryValue("Posts")).toBe("Up to 82,400");
 
-  await choose("Authors to score", "Doctors only (2,310)");
-  expect(summaryValue("Authors")).toBe("2,310");
+  await userEvent.clear(posts);
+  await userEvent.type(posts, "10");
+  expect(summaryValue("Posts")).toBe("Up to 41,200");
+  expect(summaryValue("Words")).toBe("About 1,030,000");
 });
 
-test("a free run starts right away and goes back to the questionnaire runs", async () => {
-  renderPage();
-  await screen.findByRole("combobox", { name: "Questionnaire" });
+test("Start run sends the chosen settings and goes back to the questionnaire runs", async () => {
+  const bodies: unknown[] = [];
+  const requests = renderPage({ [START]: { status: 201, body: {} } });
   await fillForm();
 
   await userEvent.click(startButton());
 
-  expect(api.startQuestionnaireRun).toHaveBeenCalledWith(1, {
-    questionnaireId: 1,
-    datasetId: 2,
-    authors: "all",
-    postsPerAuthor: 20,
-    llm: "free",
-  });
   expect(await screen.findByRole("heading", { name: "Questionnaire runs" })).toBeTruthy();
+  for (const request of requests) if (request.method === "POST") bodies.push(await request.json());
+  expect(bodies).toEqual([
+    {
+      questionnaire_id: "big_five_demo",
+      dataset_id: 2,
+      provider: "ollama",
+      model: "llama3.1:8b",
+      posts_per_author: 20,
+    },
+  ]);
 });
 
-test("a paid run shows the estimated cost first; Change settings goes back to the form", async () => {
-  vi.mocked(api.estimateCost).mockResolvedValue({
-    posts_sent: 82400,
-    input_tokens: 9_064_000,
-    cost_usd: 14.2,
+test("a run that can't start says why and stays on the form", async () => {
+  renderPage({
+    [START]: {
+      status: 409,
+      body: { code: "active_job_limit_reached", message: "You already have 2 active runs." },
+    },
   });
-  renderPage();
-  await screen.findByRole("combobox", { name: "Questionnaire" });
   await fillForm();
-  await choose("LLM", "Paid · my OpenRouter account");
 
   await userEvent.click(startButton());
-  const dialog = await screen.findByRole("dialog", { name: "Estimated cost" });
-  expect(within(dialog).getByText("About 9.1 million")).toBeTruthy();
-  expect(within(dialog).getByText("About $14.20")).toBeTruthy();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Change settings" }));
 
-  expect(api.startQuestionnaireRun).not.toHaveBeenCalled();
+  expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
+  expect(startButton().disabled).toBe(false);
 });
 
-test("Start paid run starts the run after the estimate", async () => {
-  vi.mocked(api.estimateCost).mockResolvedValue({
-    posts_sent: 82400,
-    input_tokens: 9_064_000,
-    cost_usd: 14.2,
-  });
+test("shows what the run would cost in each model", async () => {
   renderPage();
-  await screen.findByRole("combobox", { name: "Questionnaire" });
+  await screen.findByLabelText("Posts per author");
+  expect(summaryValue("Claude Haiku 5.5")).toBe("—");
+
   await fillForm();
-  await choose("LLM", "Paid · my OpenRouter account");
-  await userEvent.click(startButton());
 
-  await userEvent.click(await screen.findByRole("button", { name: "Start paid run" }));
+  expect(summaryValue("Llama 3.1 8B (local)")).toBe("Free");
+  expect(summaryValue("Claude Haiku 5.5")).toMatch(/^\$\d+\.\d\d$/);
+});
 
-  expect(vi.mocked(api.startQuestionnaireRun).mock.calls[0][1].llm).toBe("paid");
+test("OpenRouter opens its own models, but can't start a run yet", async () => {
+  renderPage();
+  await fillForm();
+  expect(
+    screen.getByText("Author posts are not sent to any outside service for this run."),
+  ).toBeTruthy();
+  expect(startButton().disabled).toBe(false);
+
+  await choose("LLM", "Paid · OpenRouter (outside service)");
+  await choose("Model", "GPT-4o mini");
+
+  expect(screen.getByText(/OpenRouter isn't connected yet/)).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
+
+  await choose("LLM", "Free · Ollama (local model)");
+
+  expect(screen.getByRole("combobox", { name: "Model" }).textContent).toBe("Llama 3.1 8B (local)");
+  expect(startButton().disabled).toBe(false);
 });
 
 test("posts per author must be a whole number from 1 to 200", async () => {
@@ -158,4 +141,15 @@ test("posts per author must be a whole number from 1 to 200", async () => {
 
   expect(screen.getByText("Enter a whole number from 1 to 200.")).toBeTruthy();
   expect(startButton().disabled).toBe(true);
+});
+
+test("a project with no datasets says to upload one first", async () => {
+  renderPage({
+    "GET /api/projects/1/datasets": {
+      status: 200,
+      body: { items: [], total: 0, page: 1, page_size: 100 },
+    },
+  });
+
+  expect(await screen.findByText(/This project has no datasets yet/)).toBeTruthy();
 });

@@ -1,7 +1,98 @@
-// Mocks for the questionnaires module (backend questionnaires/, not built yet). The shapes
-// follow the Figma screens; the API contract is agreed when the module is designed.
+import { api, unwrap } from "../../api/client";
+import type { components } from "../../api/schema";
+import { fetchAllPages } from "../../shared/fetchAllPages";
 
-export type RunStatus = "queued" | "running" | "done" | "doneWithSkipped" | "failed";
+type Run = components["schemas"]["JobOut"];
+
+export type RunParams = components["schemas"]["QuestionnaireRunParams"];
+
+/** One background run of a questionnaire, as the API's job with its own parameters. */
+export type QuestionnaireRun = Omit<Run, "params"> & { params: RunParams };
+
+/** What a run can be started with; the runs list also takes its names from here. */
+export type RunChoices = {
+  questionnaires: components["schemas"]["QuestionnaireOut"][];
+  models: components["schemas"]["ModelOut"][];
+  datasets: components["schemas"]["DatasetOut"][];
+};
+
+export async function loadRunChoices(projectId: number): Promise<RunChoices> {
+  const [questionnaires, models, datasets] = await Promise.all([
+    unwrap(api.GET("/api/questionnaires")),
+    unwrap(api.GET("/api/questionnaires/models")),
+    fetchAllPages((page, pageSize) =>
+      unwrap(
+        api.GET("/api/projects/{project_id}/datasets", {
+          params: { path: { project_id: projectId }, query: { page, page_size: pageSize } },
+        }),
+      ),
+    ),
+  ]);
+  return { questionnaires, models, datasets };
+}
+
+/** The project's questionnaire runs, newest first. */
+export async function listQuestionnaireRuns(projectId: number): Promise<QuestionnaireRun[]> {
+  const runs = await fetchAllPages((page, pageSize) =>
+    unwrap(
+      api.GET("/api/projects/{project_id}/questionnaire-runs", {
+        params: { path: { project_id: projectId }, query: { page, page_size: pageSize } },
+      }),
+    ),
+  );
+  // The API types a job's params loosely, since every job type shares them.
+  return runs.map((run) => ({ ...run, params: run.params as RunParams }));
+}
+
+/**
+ * Starts the run in the background. A 409 `active_job_limit_reached` or a 503
+ * `queue_unavailable`.
+ */
+export function startQuestionnaireRun(projectId: number, params: RunParams): Promise<Run> {
+  return unwrap(
+    api.POST("/api/projects/{project_id}/questionnaire-runs", {
+      params: { path: { project_id: projectId } },
+      body: params,
+    }),
+  );
+}
+
+export type OutsideModel = {
+  model: string;
+  label: string;
+  /** US dollars per million tokens. */
+  input_price: number;
+  output_price: number;
+};
+
+/**
+ * Mock until OpenRouter is connected (#69): a few of its models, with the prices its public
+ * model list showed on 17 Dec 2026.
+ */
+export const OPENROUTER_MODELS: OutsideModel[] = [
+  {
+    model: "meta-llama/llama-3.1-8b-instruct",
+    label: "Llama 3.1 8B",
+    input_price: 0.05,
+    output_price: 0.08,
+  },
+  {
+    model: "anthropic/claude-haiku-5.5",
+    label: "Claude Haiku 5.5",
+    input_price: 0.1,
+    output_price: 0.5,
+  },
+  { model: "openai/gpt-4o-mini", label: "GPT-4o mini", input_price: 0.15, output_price: 0.6 },
+  {
+    model: "meta-llama/llama-3.3-70b-instruct",
+    label: "Llama 3.3 70B",
+    input_price: 0.59,
+    output_price: 0.79,
+  },
+];
+
+// Mocks from here on, for the library and the results screens. The shapes follow the Figma
+// screens.
 
 /** A validated questionnaire in the lab's library. */
 export type Questionnaire = {
@@ -21,40 +112,6 @@ export type NewQuestionnaire = Omit<Questionnaire, "id" | "added_by" | "is_mine"
   scale_labels: string;
   scoring_rule: "sum" | "mean";
 };
-
-/** One questionnaire run in a project. */
-export type QuestionnaireRun = {
-  id: number;
-  questionnaire: string;
-  measures: string;
-  dataset_name: string;
-  authors_scored: number;
-  authors_total: number;
-  llm: "free" | "paid";
-  status: RunStatus;
-  /** ISO 8601 date and time, with a timezone. */
-  started_at: string;
-};
-
-export type RunSettings = {
-  questionnaireId: number;
-  datasetId: number;
-  /** "all", a population name, or "sample". */
-  authors: string;
-  postsPerAuthor: number;
-  llm: "free" | "paid";
-};
-
-/** A dataset the run form offers, with the populations its authors are split into. */
-export type RunDataset = {
-  id: number;
-  name: string;
-  authors: number;
-  populations: { name: string; authors: number }[];
-};
-
-/** What a paid run would cost, shown before it starts. */
-export type CostEstimate = { posts_sent: number; input_tokens: number; cost_usd: number };
 
 export type PopulationResult = { name: string; authors: number; mean_score: number; band: string };
 
@@ -78,12 +135,6 @@ export type QuestionnaireResults = {
   authors: { author_id: string; population: string; score: number; band: string }[];
   parameters: { label: string; value: string }[];
 };
-
-/** Sample authors per population, the size of the "Random sample" choice. */
-export const SAMPLE_SIZE = 500;
-// Rough averages for the estimates: tokens in one post and the prompt around each author.
-const TOKENS_PER_POST = 110;
-const PAID_USD_PER_MILLION_TOKENS = 1.567;
 
 let mockQuestionnaires: Questionnaire[] = [
   {
@@ -161,68 +212,6 @@ let mockQuestionnaires: Questionnaire[] = [
   },
 ];
 
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
-
-let mockRuns: QuestionnaireRun[] = [
-  {
-    id: 14,
-    questionnaire: "PHQ-9",
-    measures: "Depression",
-    dataset_name: "covid_healthcare_workers",
-    authors_scored: 1240,
-    authors_total: 4120,
-    llm: "free",
-    status: "running",
-    started_at: hoursAgo(1),
-  },
-  {
-    id: 13,
-    questionnaire: "GAD-7",
-    measures: "Anxiety",
-    dataset_name: "pandora_v1",
-    authors_scored: 3350,
-    authors_total: 10288,
-    llm: "free",
-    status: "failed",
-    started_at: hoursAgo(26),
-  },
-  {
-    id: 12,
-    questionnaire: "PHQ-9",
-    measures: "Depression",
-    dataset_name: "pandora_v1",
-    authors_scored: 10251,
-    authors_total: 10288,
-    llm: "paid",
-    status: "done",
-    started_at: "2026-11-29T10:00:00Z",
-  },
-  {
-    id: 8,
-    questionnaire: "PSS-10",
-    measures: "Perceived stress",
-    dataset_name: "covid_healthcare_workers",
-    authors_scored: 4102,
-    authors_total: 4120,
-    llm: "free",
-    status: "doneWithSkipped",
-    started_at: "2026-11-25T10:00:00Z",
-  },
-];
-
-const MOCK_DATASETS: RunDataset[] = [
-  {
-    id: 2,
-    name: "covid_healthcare_workers",
-    authors: 4120,
-    populations: [
-      { name: "Doctors", authors: 2310 },
-      { name: "Nurses", authors: 1810 },
-    ],
-  },
-  { id: 1, name: "pandora_v1", authors: 10288, populations: [] },
-];
-
 export async function listQuestionnaires(): Promise<Questionnaire[]> {
   return mockQuestionnaires;
 }
@@ -243,77 +232,16 @@ export async function createQuestionnaire(questionnaire: NewQuestionnaire): Prom
   return created;
 }
 
-export async function listQuestionnaireRuns(projectId: number): Promise<QuestionnaireRun[]> {
-  void projectId;
-  return mockRuns;
-}
-
-export async function listRunDatasets(projectId: number): Promise<RunDataset[]> {
-  void projectId;
-  return MOCK_DATASETS;
-}
-
-/** How many authors a run scores for the "Authors to score" choice. */
-export function authorsToScore(dataset: RunDataset, authors: string): number {
-  if (authors === "sample") return Math.min(SAMPLE_SIZE, dataset.authors);
-  return (
-    dataset.populations.find((population) => population.name === authors)?.authors ??
-    dataset.authors
-  );
-}
-
-export async function estimateCost(
-  projectId: number,
-  settings: RunSettings,
-): Promise<CostEstimate> {
-  void projectId;
-  const dataset = MOCK_DATASETS.find((candidate) => candidate.id === settings.datasetId);
-  if (!dataset) throw new Error("404");
-  const posts = authorsToScore(dataset, settings.authors) * settings.postsPerAuthor;
-  const tokens = posts * TOKENS_PER_POST;
-  return {
-    posts_sent: posts,
-    input_tokens: tokens,
-    cost_usd: (tokens / 1_000_000) * PAID_USD_PER_MILLION_TOKENS,
-  };
-}
-
-/** Starts the run in the background; returns the new run's id, shown on Runs. */
-export async function startQuestionnaireRun(
-  projectId: number,
-  settings: RunSettings,
-): Promise<number> {
-  void projectId;
-  const questionnaire = mockQuestionnaires.find((item) => item.id === settings.questionnaireId);
-  const dataset = MOCK_DATASETS.find((candidate) => candidate.id === settings.datasetId);
-  if (!questionnaire || !dataset) throw new Error("404");
-  const run: QuestionnaireRun = {
-    id: Math.max(...mockRuns.map((candidate) => candidate.id)) + 1,
-    questionnaire: questionnaire.name,
-    measures: questionnaire.measures,
-    dataset_name: dataset.name,
-    authors_scored: 0,
-    authors_total: authorsToScore(dataset, settings.authors),
-    llm: settings.llm,
-    status: "queued",
-    started_at: new Date().toISOString(),
-  };
-  mockRuns = [run, ...mockRuns];
-  return run.id;
-}
-
 export async function getQuestionnaireResults(
   projectId: number,
   runId: number,
 ): Promise<QuestionnaireResults> {
   void projectId;
-  const run = mockRuns.find((candidate) => candidate.id === runId);
-  if (!run) throw new Error("404");
   return {
-    run_id: run.id,
-    questionnaire: run.questionnaire,
-    dataset_name: run.dataset_name,
-    llm: run.llm,
+    run_id: runId,
+    questionnaire: "PHQ-9",
+    dataset_name: "covid_healthcare_workers",
+    llm: "free",
     prompt_version: "v3",
     finished_at: "2026-12-02T16:00:00Z",
     authors_scored: 4102,
@@ -362,10 +290,10 @@ export async function getQuestionnaireResults(
       { author_id: "u_48213", population: "Doctors", score: 3, band: "Minimal" },
     ],
     parameters: [
-      { label: "Questionnaire", value: `${run.questionnaire} · version 1` },
-      { label: "Dataset", value: run.dataset_name },
+      { label: "Questionnaire", value: "PHQ-9 · version 1" },
+      { label: "Dataset", value: "covid_healthcare_workers" },
       { label: "Posts per author", value: "20 · random sample · seed 42" },
-      { label: "LLM", value: `OpenRouter · ${run.llm} model · temperature 0` },
+      { label: "LLM", value: "OpenRouter · free model · temperature 0" },
       { label: "Prompt version", value: "v3" },
     ],
   };
