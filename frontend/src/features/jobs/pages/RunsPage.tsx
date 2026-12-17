@@ -13,7 +13,7 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS } from "../../../shared/runStatus";
+import { isActive, REFRESH_MS } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";

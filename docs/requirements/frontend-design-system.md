@@ -70,6 +70,7 @@ name as `tokens.space["2xl"]`.
 | color/error, -tint | `error`, `errorTint` | `#d32f2f`, `#fdecea` | `palette.error.main / light` |
 | color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
 | color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
+| chart/accent-light | `chartAccentLight` | `#fbc483` | third of `POPULATION_COLORS`: `accent`, `heading`, `chartAccentLight`, `border` |
 
 `primary.contrastText` is `color/text`, never white: text on orange is always dark.
 
@@ -190,6 +191,11 @@ shows the State components instead.
 - Sorting and paging on by default, 25 rows per page. No column menu, no checkbox
   selection, no density toggle.
 - Border `border`, radius `md`.
+- Optional `serverPagination` (`rowCount`, `page`, `onPageChange`, `loading`) for a list
+  the server pages: `rows` are the current page, `page` counts from 0, and `loading`
+  keeps the shown rows while the next page arrives. The table asks the server for pages of
+  its exported `PAGE_SIZE`. Column sorting is off, because
+  sorting one page would mislead.
 
 ### EmptyState, LoadingState, ErrorState (C3) · Figma: State
 
@@ -296,7 +302,7 @@ by eye.
 ## Out of scope
 
 - Dark mode, right-to-left, landscape phone layouts.
-- Charts and `ChartCard` (they come with the first graph, per the team guide).
+- `ChartCard`. Charts are one shared `BarChart` (#161) inside a `SectionCard`.
 - Real data behind the top bar (current user, project list), auth and routing guards.
 - A Storybook. `/kit` serves the same purpose at a fraction of the setup.
 
@@ -309,9 +315,12 @@ the screen that uses it:
 |---|---|---|
 | File upload (5 states) | Datasets › Upload (wizard step 1) | `FileUpload` component; MUI has none. Add to C4 or a new C4b |
 | Card · Type=Stat | Template · Detail | `StatCard` (label + number), with C3 |
-| Toast (bottom-left, 5 s, errors stay) | every action with feedback | `useToast()` over MUI Snackbar, with C3 |
-| Dialog · Confirm / Destructive | delete dataset, stop run | `ConfirmDialog` with `destructive` flag; Cancel always left |
+| Toast (bottom-left, 5 s, errors stay) | every action with feedback | Done: `useToast()` over MUI Snackbar; one toast at a time, a new one replaces it (#158) |
+| Dialog · Confirm / Destructive | delete dataset, stop run | Done: `FormDialog` with no fields; `destructive` makes the action red, Cancel is always left (#158) |
 | Nav item count badge | Runs in the left menu | `badgeCount` on `NavItem` (included above) |
+| Line chart (not in the kit) | Emotions › Over time | `LineChart`, on `/kit`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
+| Text input · Type=Date (not in the kit) | Emotions › Over time (From, To) | `type="date"` on `TextInputField`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
+| Emotions · Over time frame (not in the kit) | Emotions, tab Over time | Tabs Overall / Over time under the stat cards; one `LineChart` per score. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
 
 Button, Text input, Dropdown, Tabs, Progress bar and Card · Content are MUI
 components styled only by the theme (C1), as the kit's mapping table says.

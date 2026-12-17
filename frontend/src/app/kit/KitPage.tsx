@@ -9,15 +9,20 @@ import {
   EmptyState,
   ErrorState,
   FileUpload,
+  FormDialog,
   FormWizard,
+  LineChart,
   LoadingState,
   PageHeader,
   SelectField,
   StatCard,
   StatusBadge,
+  Toast,
+  type LineSeries,
   type Status,
+  type ToastMessage,
 } from "../../design-system";
-import { tokens } from "../../design-system/theme";
+import { POPULATION_COLORS, tokens } from "../../design-system/theme";
 
 const BUTTON_VARIANTS = [
   { name: "Primary", props: { variant: "contained" } },
@@ -119,6 +124,34 @@ function WizardExample() {
 const FIELD_WIDTH = 320;
 const FILE_UPLOAD_WIDTH = 440;
 const STAT_CARD_WIDTH = 240;
+// LineChart isn't in the Figma kit yet (built first under ADR 0003, #175); about half a page.
+const LINE_CHART_WIDTH = 480;
+
+const LINE_CHART_MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026"];
+const LINE_CHART_SERIES: LineSeries[] = [
+  {
+    label: "Doctors",
+    color: POPULATION_COLORS[0],
+    values: [0.21, 0.24, null, 0.19, 0.22, 0.26],
+    notes: ["412 authors", "398 authors", "no posts", "377 authors", "405 authors", "420 authors"],
+  },
+  {
+    label: "Nurses",
+    color: POPULATION_COLORS[1],
+    values: [0.28, 0.25, 0.27, 0.3, null, 0.31],
+    notes: ["310 authors", "322 authors", "301 authors", "296 authors", "no posts", "318 authors"],
+  },
+];
+
+// The examples from the Figma kit's Toast frame.
+const TOASTS: ToastMessage[] = [
+  { tone: "success", message: "Dataset uploaded. 3,104,552 posts kept." },
+  { tone: "info", message: "Run queued. It starts when a worker is free." },
+  { tone: "warning", message: "Run finished with 37 skipped rows." },
+  { tone: "error", message: "Upload failed: the connection was lost. Try again." },
+];
+
+const TONE_NAMES = { success: "Success", info: "Info", warning: "Warning", error: "Error" };
 
 const QUESTIONNAIRES = [
   { value: "phq9", label: "PHQ-9 · v2" },
@@ -160,6 +193,30 @@ function CheckboxExample() {
   );
 }
 
+function DialogExample({ destructive }: { destructive?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="outlined" onClick={() => setOpen(true)}>
+        Open
+      </Button>
+      <FormDialog
+        open={open}
+        title={destructive ? "Delete pandora_v1?" : "Run the questionnaire?"}
+        description={
+          destructive
+            ? "Its 3,104,552 posts and every result computed from them will be deleted. This can't be undone."
+            : "It runs on 10,288 authors and takes about 2 hours."
+        }
+        confirmLabel={destructive ? "Delete dataset" : "Run questionnaire"}
+        destructive={destructive}
+        onConfirm={() => setOpen(false)}
+        onCancel={() => setOpen(false)}
+      />
+    </>
+  );
+}
+
 function FileUploadExample() {
   const [file, setFile] = useState<File | null>(null);
   return <FileUpload label="Authors CSV" file={file} onFileChange={setFile} />;
@@ -169,6 +226,7 @@ function FileUploadExample() {
 export function KitPage() {
   return (
     <Box sx={{ maxWidth: 1000, mx: "auto", p: tokens.space["2xl"] }}>
+      {/* CI looks for this description in the production build; change it there too. */}
       <PageHeader
         title="UI kit"
         description="Every component, in every state, named as in the Figma kit. Development only."
@@ -332,6 +390,37 @@ export function KitPage() {
           <Box sx={{ width: STAT_CARD_WIDTH }}>
             <StatCard label="Posts kept" value={3104552} caption="of 3,250,018 read" />
           </Box>
+        </Section>
+
+        <Section title="Line chart (LineChart) · not in the kit yet">
+          <Box sx={{ width: LINE_CHART_WIDTH, maxWidth: "100%" }}>
+            <Example name="Two series, each with a gap; hover or use the arrow keys">
+              <LineChart
+                label="Fear"
+                categories={LINE_CHART_MONTHS}
+                series={LINE_CHART_SERIES}
+                min={0}
+                max={0.4}
+              />
+            </Example>
+          </Box>
+        </Section>
+
+        <Section title="Dialog (FormDialog)">
+          <Example name="Type=Confirm">
+            <DialogExample />
+          </Example>
+          <Example name="Type=Destructive">
+            <DialogExample destructive />
+          </Example>
+        </Section>
+
+        <Section title="Toast (useToast)">
+          {TOASTS.map((toast) => (
+            <Example key={toast.tone} name={"Type=" + TONE_NAMES[toast.tone]}>
+              <Toast {...toast} onClose={() => undefined} />
+            </Example>
+          ))}
         </Section>
       </Box>
     </Box>

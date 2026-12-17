@@ -1,8 +1,8 @@
 import logging
-from typing import Any, override
+from typing import Any, ClassVar, override
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from src.clients.llm.base import LLMProvider
 from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
@@ -47,6 +47,11 @@ class OllamaProvider(LLMProvider):
     """Models that run on this machine through Ollama, so posts are not sent out."""
 
     sends_posts_out = False
+    options: ClassVar[dict[str, JsonValue]] = {
+        "temperature": 0,
+        "num_ctx": CONTEXT_TOKENS,
+        "num_predict": MAX_REPLY_TOKENS,
+    }
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(
@@ -65,18 +70,16 @@ class OllamaProvider(LLMProvider):
             "format": "json",
             # Fail instead of silently dropping the start of a long prompt.
             "truncate": False,
-            "options": {
-                "temperature": 0,
-                "num_ctx": CONTEXT_TOKENS,
-                "num_predict": MAX_REPLY_TOKENS,
-            },
+            "options": self.options,
         }
         return self._request("POST", "/api/chat", ChatResponse, body).message.content
 
     @override
     def model_revision(self, model: str) -> str:
+        # Ollama lists every model with its tag, and reads a name without one as ":latest".
+        name = model if ":" in model else f"{model}:latest"
         for installed in self._request("GET", "/api/tags", TagsResponse).models:
-            if installed.name == model:
+            if installed.name == name:
                 return installed.digest
         raise LLMRequestError(MODEL_NOT_INSTALLED)
 

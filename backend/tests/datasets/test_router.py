@@ -174,3 +174,46 @@ def test_the_list_shows_the_project_s_datasets_newest_first(
     assert body["total"] == 2
     assert body["items"][0]["report"] == SAMPLE_REPORT
     assert body["items"][0]["uploaded_by"]["user_id"] == owner.id
+
+
+def test_a_member_gets_the_dataset_s_stats(client: TestClient, project: Project) -> None:
+    log_in(client, OWNER_EMAIL)
+    dataset_id = upload(client, project.id).json()["id"]
+
+    response = client.get(f"{datasets_url(project.id)}/{dataset_id}/stats")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["period"] == "month"
+    assert body["posts_over_time"] == [
+        {"start": "2001-09-01", "posts_by_population": [{"population": None, "posts": 3}]}
+    ]
+    # a3 kept no post; a1 and a2 kept one or two.
+    assert body["posts_per_author"][:2] == [
+        {"min_posts": 0, "max_posts": 0, "authors": 1},
+        {"min_posts": 1, "max_posts": 10, "authors": 2},
+    ]
+
+
+def test_the_stats_of_another_project_s_dataset_are_404(
+    client: TestClient, db_session: Session, owner: User, project: Project
+) -> None:
+    other = projects_service.create_project(db_session, owner, "Other")
+    log_in(client, OWNER_EMAIL)
+    dataset_id = upload(client, other.id).json()["id"]
+
+    response = client.get(f"{datasets_url(project.id)}/{dataset_id}/stats")
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "dataset_not_found"
+
+
+def test_a_non_member_cannot_read_the_stats(
+    client: TestClient, db_session: Session, project: Project
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    dataset_id = upload(client, project.id).json()["id"]
+    make_user(db_session, email="outsider@lab.example")
+    log_in(client, "outsider@lab.example")
+
+    assert client.get(f"{datasets_url(project.id)}/{dataset_id}/stats").status_code == 403

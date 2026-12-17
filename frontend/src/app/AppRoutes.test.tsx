@@ -7,9 +7,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, unwrap } from "../api/client";
 import { aProfile, fakeApi, notLoggedIn, type FakeRoutes } from "../api/fakeApi";
+import { ToastProvider } from "../design-system";
 import { theme } from "../design-system/theme";
 import { TestQueryProvider } from "../test/TestQueryProvider";
 import { SessionProvider } from "../features/accounts/SessionProvider";
+import { mockElementWidths } from "../shared/mockElementWidths";
 import { AppRoutes } from "./AppRoutes";
 
 const depression = {
@@ -51,11 +53,13 @@ function renderAt(path: string) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <SessionProvider>
-          <MemoryRouter initialEntries={[path]}>
-            <AppRoutes />
-          </MemoryRouter>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <MemoryRouter initialEntries={[path]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </SessionProvider>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );
@@ -163,6 +167,8 @@ test("/login shows the login page without the app shell", async () => {
 });
 
 test("/kit shows the component gallery while developing", async () => {
+  // Its LineChart measures itself, and jsdom has no ResizeObserver.
+  mockElementWidths(() => 0);
   renderAt("/kit");
 
   expect(await screen.findByRole("heading", { level: 1, name: "UI kit" })).toBeTruthy();
@@ -348,11 +354,13 @@ test("Log out forgets everything loaded for the user, so the next one never sees
   render(
     <ThemeProvider theme={theme}>
       <QueryClientProvider client={queryClient}>
-        <SessionProvider>
-          <MemoryRouter initialEntries={["/"]}>
-            <AppRoutes />
-          </MemoryRouter>
-        </SessionProvider>
+        <ToastProvider>
+          <SessionProvider>
+            <MemoryRouter initialEntries={["/"]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </SessionProvider>
+        </ToastProvider>
       </QueryClientProvider>
     </ThemeProvider>,
   );

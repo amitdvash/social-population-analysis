@@ -1,5 +1,5 @@
 import re
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -7,6 +7,13 @@ from src.questionnaires.constants import NO_ANSWER
 
 # Scores are stored as int8.
 ScaleValue = Annotated[int, Field(ge=-128, le=127)]
+
+
+class Post(NamedTuple):
+    """A post an author's scores may be based on."""
+
+    post_id: str
+    text: str
 
 
 class QuestionnaireItem(BaseModel):

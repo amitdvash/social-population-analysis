@@ -57,6 +57,7 @@ def saved_rows(author_id: str, **answers: int | str) -> list[dict[str, object]]:
                 "item_id": item_id,
                 "status": "answered" if scored else answer,
                 "score": answer if scored else None,
+                "post_ids": [],
             }
         )
     return rows
@@ -233,6 +234,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "scored": 2,
         "not_enough_data": 1,
         "invalid_response": 1,
+        "posts_too_long": 0,
     }
     traits = {trait["name"]: trait for trait in body["traits"]}
     assert list(traits) == TRAITS
@@ -255,6 +257,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "insufficient_evidence": 0,
         "not_enough_data": 1,
         "invalid_response": 1,
+        "posts_too_long": 0,
     }
 
 
@@ -272,6 +275,7 @@ def test_the_summary_compares_populations(
         "scored": 1,
         "not_enough_data": 1,
         "invalid_response": 0,
+        "posts_too_long": 0,
     }
     assert [trait["name"] for trait in left["traits"]] == TRAITS
     # a2 is the only scored author of left, and a1 of right.

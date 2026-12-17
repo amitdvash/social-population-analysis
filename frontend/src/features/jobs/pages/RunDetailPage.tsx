@@ -16,7 +16,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS } from "../../../shared/runStatus";
+import { isActive, REFRESH_MS } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useNow } from "../../../shared/useNow";

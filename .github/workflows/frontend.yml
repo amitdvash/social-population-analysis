@@ -49,3 +49,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The /kit gallery is a development tool; AppRoutes imports it only when DEV is true.
+      # Its description is the marker: if it is in dist, the gallery shipped.
+      - name: Check that the /kit gallery is not in the production build
+        # test -d first: a missing dist would make grep fail, which ! would turn into a pass.
+        run: "test -d dist && ! grep -rq 'Every component, in every state' dist"

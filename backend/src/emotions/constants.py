@@ -8,6 +8,12 @@ from typing import Literal
 
 import pyarrow as pa
 
+from src.emotions.schemas import EmotionsRunParams
+from src.shared.analysis import AnalysisModule
+
+# The weights file inside each model repository.
+ONNX_FILE = "onnx/model.onnx"
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -63,13 +69,25 @@ EMOTIONS_MODEL = ModelSpec(
     activation="sigmoid",
 )
 
+SENTIMENT_COLUMNS = tuple(f"sentiment_{label}" for label in SENTIMENT_MODEL.labels)
+EMOTION_COLUMNS = tuple(f"emotion_{label}" for label in EMOTIONS_MODEL.labels)
+
 RESULT_SCHEMA = pa.schema(
     [
         pa.field("post_id", pa.string(), nullable=False),
         pa.field("author_id", pa.string(), nullable=False),
-        *(pa.field(f"sentiment_{label}", pa.float32()) for label in SENTIMENT_MODEL.labels),
-        *(pa.field(f"emotion_{label}", pa.float32()) for label in EMOTIONS_MODEL.labels),
+        *(pa.field(name, pa.float32()) for name in SENTIMENT_COLUMNS),
+        *(pa.field(name, pa.float32()) for name in EMOTION_COLUMNS),
     ]
+)
+
+MODULE = AnalysisModule(
+    name="emotions",
+    version="1",
+    params_model=EmotionsRunParams,
+    batch_unit="POST",
+    batch_size=256,
+    result_schema=RESULT_SCHEMA,
 )
 
 # thresholds.json and ekman_mapping.json of EMOTIONS_MODEL at its revision, copied as they
@@ -145,3 +163,28 @@ EKMAN_MAPPING: dict[str, tuple[str, ...]] = {
         "curiosity",
     ),
 }
+
+# The rules that turn stored post scores into author and population scores, applied on read
+# (ADR 0006, decision 10 and its addendum on periods). Raise the version whenever a rule changes.
+AGGREGATION_VERSION = "2"
+AGGREGATION_RULES = (
+    "In each post, an Ekman group scores the highest of its labels and polarity is positive "
+    "minus negative; an author scores the mean of their posts; a population scores the mean of "
+    "its authors, each counted once; authors without a population form a group of their own. "
+    "Over time, periods are UTC days, weeks from Monday, months or years, and in each period "
+    "only the authors with a post in it count, each with the mean of their posts in it."
+)
+AGGREGATION_STATUS = "Provisional: these rules are pending research validation."
+
+EKMAN_COLUMNS = tuple(f"ekman_{group}" for group in EKMAN_MAPPING)
+NEUTRAL_COLUMN = "emotion_neutral"
+POLARITY_COLUMN = "polarity"
+# The score columns of an author or a population, in the order the API and the files give them.
+# neutral belongs to no Ekman group and is shown next to them, once (ADR 0006, decision 10).
+SCORE_COLUMNS = (
+    *(name for name in EMOTION_COLUMNS if name != NEUTRAL_COLUMN),
+    *EKMAN_COLUMNS,
+    NEUTRAL_COLUMN,
+    *SENTIMENT_COLUMNS,
+    POLARITY_COLUMN,
+)

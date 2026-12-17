@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { CellBox, DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runStatus";
+import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";

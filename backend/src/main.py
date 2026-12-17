@@ -6,6 +6,7 @@ from src.accounts.router import admin_router as admin_users_router
 from src.accounts.router import router as auth_router
 from src.config import settings
 from src.datasets.router import router as datasets_router
+from src.emotions.router import router as emotions_router
 from src.error_handlers import register_error_handlers
 from src.exceptions import AppError
 from src.jobs.router import router as jobs_router
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     app.include_router(datasets_router)
     app.include_router(questionnaires_router)
     app.include_router(questionnaire_runs_router)
+    app.include_router(emotions_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

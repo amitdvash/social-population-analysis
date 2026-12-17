@@ -216,6 +216,7 @@ def _summarize_authors(
             "scored": by_outcome.get("scored", 0),
             "not_enough_data": by_outcome.get("not_enough_data", 0),
             "invalid_response": by_outcome.get("invalid_response", 0),
+            "posts_too_long": by_outcome.get("posts_too_long", 0),
         },
         traits=[TraitSummary(name=name, **traits[name]._asdict()) for name in questionnaire.traits],
     )

@@ -1,5 +1,5 @@
 import { StatusBadge, type Status } from "../design-system";
-import type { RunStatus } from "./runStatus";
+import type { RunStatus } from "./runs";
 
 /**
  * The badge for a run: an interrupted run has the failed style with its own label, and a

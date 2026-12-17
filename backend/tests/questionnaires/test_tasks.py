@@ -8,15 +8,18 @@ import pyarrow.parquet as pq
 import pytest
 from sqlalchemy.orm import Session
 
+from src.clients.llm.exceptions import LLMUnavailableError
 from src.datasets.models import Dataset
-from src.jobs.constants import JOB_TYPES
-from src.jobs.tasks import load_handler
+from src.jobs import service as jobs_service
+from src.jobs import tasks as jobs_tasks
+from src.jobs.constants import JOB_TYPES, JobStatus
+from src.jobs.tasks import load_handler, run_job
 from src.jobs.types import JobContext
 from src.projects.types import ProjectAccess
-from src.questionnaires import tasks
-from src.questionnaires.constants import MODULE, PROMPT_VERSION
+from src.questionnaires import processor, tasks
+from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PROMPT_VERSION
 from src.shared.exceptions import RunConfigChangedError
-from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, sent_posts
+from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
 
 
 @pytest.fixture
@@ -77,14 +80,55 @@ def test_a_run_records_what_its_answers_depend_on(
     tasks.run(context)
 
     config = json.loads((context.run_dir / "metadata.json").read_text())["config"]
-    assert config == {
-        "params": context.params,
-        "provenance": {
-            "prompt_version": PROMPT_VERSION,
-            "questionnaire_version": 1,
-            "model_revision": "sha-1",
-        },
+    provenance = config["provenance"]
+    assert config["params"] == context.params
+    assert len({provenance.pop("prompt_sha256"), provenance.pop("questionnaire_sha256")}) == 2
+    assert provenance == {
+        "prompt_version": PROMPT_VERSION,
+        "questionnaire_version": 1,
+        "min_words": MIN_WORDS,
+        "max_posts_bytes": MAX_POSTS_BYTES,
+        "llm_options": {"temperature": 0},
+        "model_revision": "sha-1",
     }
+
+
+def test_a_resume_after_an_outage_sends_only_the_authors_without_results(
+    context: JobContext, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processor, "MAX_ATTEMPTS", 1)
+
+    def respond_to_the_first_author_only() -> str:
+        if len(provider.calls) > 1:
+            raise LLMUnavailableError("down")
+        return reply()
+
+    provider.respond = respond_to_the_first_author_only
+    with pytest.raises(LLMUnavailableError):
+        tasks.run(context)
+    provider.calls.clear()
+    provider.respond = reply
+
+    tasks.run(context)
+
+    assert [sent_posts(call) for call in provider.calls] == [["Valid text"]]
+
+
+def test_a_failure_of_the_handler_is_saved_on_the_job(
+    context: JobContext,
+    db_session: Session,
+    access: ProjectAccess,
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(jobs_tasks, "SessionLocal", tasks.SessionLocal)
+    params = {**context.params, "questionnaire_id": "missing"}
+    job = jobs_service.create_job(db_session, access, MODULE.name, params)
+
+    run_job(job.id, job.attempt)
+
+    db_session.refresh(job)
+    assert (job.status, job.error_code) == (JobStatus.FAILED, "questionnaire_not_found")
 
 
 def test_a_run_does_not_resume_on_other_model_weights(

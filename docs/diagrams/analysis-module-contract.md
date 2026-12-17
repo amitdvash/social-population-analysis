@@ -8,7 +8,7 @@ module plugs into them.
 ## Components
 
 Solid: exists. Dashed: comes with each analysis module (questionnaire #16, emotions #123);
-no module or endpoint exists yet. Bold: added by #13.
+emotions is the first to exist. Bold: added by #13.
 
 ```mermaid
 flowchart TB

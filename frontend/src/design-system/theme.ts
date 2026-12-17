@@ -29,6 +29,7 @@ export const tokens = {
     textDisabled: "#a7a9ac",
     overlay: "#2b2c2e",
     errorDark: "#b3261e",
+    chartAccentLight: "#fbc483",
   },
   space: {
     xs: "4px",
@@ -48,6 +49,16 @@ export const tokens = {
     raised: "0 4px 16px #2b2b2e29",
   },
 } as const;
+
+// The site's own colours, as in the Figma charts, and a population keeps its colour on every
+// chart. Neighbours differ in lightness, so they stay apart under colour blindness. Authors
+// without a population use `surfaceSecondary`; a chart not split by population uses `accent`.
+export const POPULATION_COLORS = [
+  tokens.color.accent,
+  tokens.color.heading,
+  tokens.color.chartAccentLight,
+  tokens.color.border,
+] as const;
 
 // Phone sizes, applied below the `md` breakpoint. The kit has no mobile frames, so these
 // come from the platforms: Apple and Google ask for touch targets of at least 44 px, and

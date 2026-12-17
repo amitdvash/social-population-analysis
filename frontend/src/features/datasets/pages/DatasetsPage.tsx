@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
 import { formatCount, formatDate } from "../../../shared/format";
@@ -41,6 +41,7 @@ const columns: GridColDef<DatasetOut>[] = [
 /** The project's datasets: a table, with the kit's loading, empty and error states. */
 export function DatasetsPage() {
   const projectId = useProjectId();
+  const navigate = useNavigate();
   const { load, retry } = useLoad(["datasets", projectId], () => listDatasets(projectId));
 
   return (
@@ -62,7 +63,11 @@ export function DatasetsPage() {
               description="Datasets added to this project will appear here."
             />
           ) : (
-            <DataTable rows={datasets} columns={columns} />
+            <DataTable
+              rows={datasets}
+              columns={columns}
+              onRowClick={({ row }) => navigate(String(row.id))}
+            />
           )
         }
       </Loaded>

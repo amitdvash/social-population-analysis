@@ -19,8 +19,19 @@ export class ApiError extends Error {
   }
 }
 
+/** No answer from the server at all: the browser is offline, or the server is down. */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super("The server didn't answer.", { cause });
+    this.name = "NetworkError";
+  }
+}
+
+/** Where the API answers: the page's own origin, unless VITE_API_URL says otherwise. */
+export const API_BASE_URL = import.meta.env.VITE_API_URL || window.location.origin;
+
 export const api = createClient<paths>({
-  baseUrl: import.meta.env.VITE_API_URL || window.location.origin,
+  baseUrl: API_BASE_URL,
   // Sends the session cookie. Only the page's own origin works: the backend enables no
   // CORS and the cookie is SameSite=Lax.
   credentials: "include",
@@ -53,12 +64,16 @@ export const onPasswordChangeRequired = passwordChangeRequired.subscribe;
 
 /**
  * Returns the data of an `api` call, or throws an `ApiError` if the API answered with an
- * error status. Usage: `const project = await unwrap(api.GET("/api/projects/{project_id}", ...))`.
+ * error status, or a `NetworkError` if no answer arrived. Usage: `const project = await unwrap(api.GET("/api/projects/{project_id}", ...))`.
  */
 export async function unwrap<Data>(
   call: Promise<{ data?: Data; error?: unknown; response: Response }>,
 ): Promise<Data> {
-  const { data, error, response } = await call;
+  // fetch rejects with a TypeError only when no answer arrives. Anything else, such as a
+  // SyntaxError from an answer that isn't JSON, means the server did answer.
+  const { data, error, response } = await call.catch((cause: unknown) => {
+    throw cause instanceof TypeError ? new NetworkError(cause) : cause;
+  });
   if (!response.ok) {
     const apiError = new ApiError(
       response.status,

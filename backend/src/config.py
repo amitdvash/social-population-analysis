@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     redis_host: str
     redis_port: int
 
-    # docker-compose.prod.yml sets production on the api service itself, which overrides
+    # docker-compose.prod.yml sets production on every backend service, which overrides
     # .env, so copying .env.example to the server cannot switch the checks below off.
     environment: Environment = Environment.DEVELOPMENT
 

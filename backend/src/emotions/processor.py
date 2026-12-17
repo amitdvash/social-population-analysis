@@ -10,7 +10,13 @@ import pyarrow as pa
 from tokenizers import Tokenizer
 
 from src.config import settings
-from src.emotions.constants import EMOTIONS_MODEL, RESULT_SCHEMA, SENTIMENT_MODEL, ModelSpec
+from src.emotions.constants import (
+    EMOTIONS_MODEL,
+    ONNX_FILE,
+    RESULT_SCHEMA,
+    SENTIMENT_MODEL,
+    ModelSpec,
+)
 from src.emotions.exceptions import ModelUnavailableError
 from src.shared.analysis import AnalysisParams
 from src.shared.pipeline import Processor
@@ -22,15 +28,13 @@ logger = logging.getLogger(__name__)
 # Posts of similar length run together, which reduces padding; measured in ADR 0006.
 MICRO_BATCH_SIZE = 8
 
-_ONNX_FILE = "onnx/model.onnx"
-
 
 class _ModelScorer:
     def __init__(self, spec: ModelSpec, models_dir: Path, threads: int | None) -> None:
         self.spec = spec
         folder = models_dir / spec.repository / spec.revision
         config_path, tokenizer_path, onnx_path = (
-            self._file(folder, name) for name in ("config.json", "tokenizer.json", _ONNX_FILE)
+            self._file(folder, name) for name in ("config.json", "tokenizer.json", ONNX_FILE)
         )
         config = json.loads(config_path.read_text(encoding="utf-8"))
         labels = tuple(config["id2label"][str(i)] for i in range(len(config["id2label"])))
