@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, api, onLoggedOut, onPasswordChangeRequired, unwrap } from "./client";
+import {
+  ApiError,
+  NetworkError,
+  api,
+  onLoggedOut,
+  onPasswordChangeRequired,
+  unwrap,
+} from "./client";
 
 // openapi-fetch reads globalThis.fetch when the client is created, on import.
 const fetchMock = vi.hoisted(() => {
@@ -72,6 +79,20 @@ describe("api client", () => {
       code: "http_error",
       message: "Request failed with status 502.",
     });
+  });
+
+  it("turns a request that gets no answer into a NetworkError", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(getProject()).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it("doesn't blame the network for an answer that isn't JSON", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("<html>Index</html>", { status: 200 }));
+
+    const error = await getProject().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SyntaxError);
   });
 
   it("turns nginx's bare 429 into a message that says to wait", async () => {

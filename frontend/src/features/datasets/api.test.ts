@@ -1,7 +1,15 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+
+import { ApiError, NetworkError } from "../../api/client";
 
 import { fakeApi } from "../../api/fakeApi";
-import { listDatasets, uploadDataset, type ColumnMapping, type DatasetOut } from "./api";
+import {
+  getDatasetStats,
+  listDatasets,
+  uploadDataset,
+  type ColumnMapping,
+  type DatasetOut,
+} from "./api";
 
 const aDataset = (id: number): DatasetOut => ({
   id,
@@ -39,31 +47,126 @@ test("listDatasets reads every page of the project's datasets", async () => {
   ]);
 });
 
-test("uploadDataset sends the name, both files and the mapping as one form", async () => {
-  const mapping: ColumnMapping = {
-    authors: { author_id: "id", username: null, population: "country", metadata_columns: [] },
-    posts: {
-      post_id: "post_id",
-      author_id: "id",
-      text: "text",
-      created_at: "created_utc",
-      lang: null,
-      metadata_columns: ["score"],
-    },
-  };
-  const authorsFile = new File(["id,country\n"], "authors.csv", { type: "text/csv" });
-  const postsFile = new File(["post_id,id,text,created_utc,score\n"], "posts.csv");
-  const requests = fakeApi({ "POST /api/projects/3/datasets": { status: 201, body: aDataset(4) } });
+const mapping: ColumnMapping = {
+  authors: { author_id: "id", username: null, population: "country", metadata_columns: [] },
+  posts: {
+    post_id: "post_id",
+    author_id: "id",
+    text: "text",
+    created_at: "created_utc",
+    lang: null,
+    metadata_columns: ["score"],
+  },
+};
+const authorsFile = new File(["id,country\n"], "authors.csv", { type: "text/csv" });
+const postsFile = new File(["post_id,id,text,created_utc,score\n"], "posts.csv");
+const upload = { name: "pandora_v1", authorsFile, postsFile, mapping };
 
-  const dataset = await uploadDataset(3, { name: "pandora_v1", authorsFile, postsFile, mapping });
+/** Stands in for the browser's XMLHttpRequest; the test answers it by hand. */
+class FakeRequest {
+  static last: FakeRequest;
+  method = "";
+  url = "";
+  withCredentials = false;
+  body: FormData | null = null;
+  status = 0;
+  responseText = "";
+  upload: {
+    onprogress:
+      ((event: { lengthComputable: boolean; loaded: number; total: number }) => void) | null;
+    onload: (() => void) | null;
+  } = { onprogress: null, onload: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
 
-  expect(dataset.id).toBe(4);
-  // Read as text: jsdom's File isn't the File that Node's Request.formData() expects, and
-  // its name and contents don't survive into Node's Request, so only the fields are checked.
-  const body = await requests[0].text();
-  expect(requests[0].headers.get("content-type")).toMatch(/^multipart\/form-data; boundary=/);
-  expect(body).toContain('name="name"\r\n\r\npandora_v1\r\n');
-  expect(body).toContain('name="authors_file"; filename=');
-  expect(body).toContain('name="posts_file"; filename=');
-  expect(body).toContain(`name="mapping"\r\n\r\n${JSON.stringify(mapping)}\r\n`);
+  constructor() {
+    FakeRequest.last = this;
+  }
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+  send(body: FormData) {
+    this.body = body;
+  }
+  answer(status: number, body: string) {
+    this.status = status;
+    this.responseText = body;
+    this.onload?.();
+  }
+}
+
+// Each test file has its own globals, so this reaches only the upload tests below.
+vi.stubGlobal("XMLHttpRequest", FakeRequest);
+
+test("uploadDataset sends the name, both files and the mapping as one form, with the cookie", async () => {
+  const uploading = uploadDataset(3, upload);
+  const request = FakeRequest.last;
+  request.answer(201, JSON.stringify(aDataset(4)));
+
+  expect((await uploading).id).toBe(4);
+  expect(request.method).toBe("POST");
+  expect(new URL(request.url).pathname).toBe("/api/projects/3/datasets");
+  expect(request.withCredentials).toBe(true);
+  expect(request.body?.get("name")).toBe("pandora_v1");
+  expect((request.body?.get("authors_file") as File).name).toBe("authors.csv");
+  expect((request.body?.get("posts_file") as File).name).toBe("posts.csv");
+  expect(request.body?.get("mapping")).toBe(JSON.stringify(mapping));
+});
+
+test("uploadDataset reports the share sent so far, and 1 once everything is sent", () => {
+  const onProgress = vi.fn();
+  void uploadDataset(3, upload, onProgress);
+
+  FakeRequest.last.upload.onprogress?.({ lengthComputable: true, loaded: 450, total: 1000 });
+  // Without a known size there is no percent to show.
+  FakeRequest.last.upload.onprogress?.({ lengthComputable: false, loaded: 600, total: 0 });
+  // Sent in full: known even when the size never was.
+  FakeRequest.last.upload.onload?.();
+
+  expect(onProgress.mock.calls).toEqual([[0.45], [1]]);
+});
+
+test("an error answer becomes an ApiError with the API's code and message", async () => {
+  const uploading = uploadDataset(3, upload);
+  FakeRequest.last.answer(
+    409,
+    JSON.stringify({ code: "dataset_name_taken", message: "This project already has it." }),
+  );
+
+  await expect(uploading).rejects.toMatchObject({ status: 409, code: "dataset_name_taken" });
+  await expect(uploading).rejects.toBeInstanceOf(ApiError);
+});
+
+test("an upload that gets no answer is a NetworkError", async () => {
+  const uploading = uploadDataset(3, upload);
+  FakeRequest.last.onerror?.();
+
+  await expect(uploading).rejects.toBeInstanceOf(NetworkError);
+});
+
+test("an aborted upload is a NetworkError too, so it never hangs", async () => {
+  const uploading = uploadDataset(3, upload);
+  FakeRequest.last.onabort?.();
+
+  await expect(uploading).rejects.toBeInstanceOf(NetworkError);
+});
+
+test("a success that isn't JSON fails instead of returning nothing", async () => {
+  const uploading = uploadDataset(3, upload);
+  FakeRequest.last.answer(200, "<html>Welcome</html>");
+
+  await expect(uploading).rejects.toBeInstanceOf(SyntaxError);
+});
+
+test("getDatasetStats reads the stats of one dataset of the project", async () => {
+  const stats = { period: "month", posts_over_time: [], posts_per_author: [] };
+  const requests = fakeApi({
+    "GET /api/projects/3/datasets/9/stats": () => ({ status: 200, body: stats }),
+  });
+
+  expect(await getDatasetStats(3, 9)).toEqual(stats);
+  expect(requests).toHaveLength(1);
 });

@@ -1,0 +1,137 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test } from "vitest";
+
+import { mockElementWidths } from "../../../shared/mockElementWidths";
+import { theme } from "../../theme";
+import { BarChart, type BarChartProps } from "./BarChart";
+
+function renderChart(props: Omit<BarChartProps, "label">) {
+  render(
+    <ThemeProvider theme={theme}>
+      <BarChart label="Chart" {...props} />
+    </ThemeProvider>,
+  );
+}
+
+beforeEach(() => {
+  mockElementWidths(() => 0);
+});
+
+const bars = () =>
+  within(screen.getByRole("list", { name: "Chart" }))
+    .getAllByRole("listitem")
+    .map((bar) => bar.getAttribute("aria-label"));
+
+/** The height the first bar (or stack) of the first category gets, e.g. "50%". */
+const firstBarHeight = () => {
+  const plot = within(screen.getByRole("list", { name: "Chart" })).getAllByRole("listitem")[0]
+    .firstElementChild;
+  return getComputedStyle(plot?.firstElementChild as HTMLElement).height;
+};
+
+test("reads out each category's value per series, with a legend for the series", () => {
+  renderChart({
+    categories: ["Openness", "Neuroticism"],
+    series: [
+      { label: "Doctors", color: "blue", values: [3.42, 2.64] },
+      { label: "Nurses", color: "green", values: [3.21, 3.05] },
+    ],
+    min: 1,
+    max: 5,
+  });
+
+  expect(bars()).toEqual([
+    "Openness: Doctors 3.42, Nurses 3.21",
+    "Neuroticism: Doctors 2.64, Nurses 3.05",
+  ]);
+  expect(screen.getByText("Doctors")).toBeTruthy();
+});
+
+test("a single series has no legend and reads out just the value", () => {
+  renderChart({
+    categories: ["1–10", "11–50"],
+    series: [{ label: "Authors", color: "grey", values: [620, 1310] }],
+  });
+
+  expect(bars()).toEqual(["1–10: 620", "11–50: 1,310"]);
+  expect(screen.queryByText("Authors")).toBeNull();
+});
+
+test("the axis rounds up from the tallest bar to a round number", () => {
+  renderChart({
+    categories: ["1–10", "11–50"],
+    series: [{ label: "Authors", color: "grey", values: [620, 1310] }],
+  });
+
+  expect(screen.getByText("1.4K")).toBeTruthy();
+  expect(screen.getByText("700")).toBeTruthy();
+});
+
+test("bars start at min, so a 1–5 scale draws 3 at half height", () => {
+  renderChart({
+    categories: ["Openness"],
+    series: [{ label: "All authors", color: "grey", values: [3] }],
+    min: 1,
+    max: 5,
+  });
+
+  expect(firstBarHeight()).toBe("50%");
+});
+
+test("an axis from min with no max still has room above it", () => {
+  renderChart({
+    categories: ["Openness"],
+    series: [{ label: "All authors", color: "grey", values: [1] }],
+    min: 1,
+  });
+
+  expect(firstBarHeight()).toBe("0%");
+});
+
+test("a stacked bar is as tall as its series together and reads out each one", () => {
+  renderChart({
+    categories: ["Jan 2020"],
+    series: [
+      { label: "Doctors", color: "blue", values: [30] },
+      { label: "Nurses", color: "green", values: [20] },
+    ],
+    layout: "stacked",
+    max: 100,
+  });
+
+  expect(bars()).toEqual(["Jan 2020: Doctors 30, Nurses 20"]);
+  expect(firstBarHeight()).toBe("50%");
+});
+
+const months = {
+  categories: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+  series: [{ label: "Posts", color: "grey", values: [1, 2, 3, 4, 5, 6] }],
+};
+
+/** The labels under the axis that can be seen; the others are hidden so they don't collide. */
+const shownLabels = () =>
+  Array.from(document.querySelectorAll("[data-axis-label]"))
+    .filter((axisLabel) => getComputedStyle(axisLabel).visibility !== "hidden")
+    .map((axisLabel) => axisLabel.textContent);
+
+test("labels too wide for their columns go under every few columns, so they don't collide", () => {
+  // 6 columns in 120 px are 20 px apart, and a 50 px label needs 3 of them.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 50 : 120));
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(["Jan", "Apr"]);
+});
+
+test("labels that fit their columns all show", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 15 : 120));
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(months.categories);
+});
+
+test("a chart that isn't laid out shows every label until it is", () => {
+  renderChart(months);
+
+  expect(shownLabels()).toEqual(months.categories);
+});

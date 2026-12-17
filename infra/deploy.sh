@@ -22,7 +22,11 @@ if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
     echo "data/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
     exit 1
 fi
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait; then
+    echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
+    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2
+    exit 1
+fi
 # Every build leaves the previous images untagged, and they would fill the disk. Dangling
 # only (no -a): tagged images such as postgres and redis stay.
 docker image prune -f

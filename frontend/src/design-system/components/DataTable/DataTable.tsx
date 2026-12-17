@@ -8,7 +8,7 @@ import { useMemo } from "react";
 import { tokens } from "../../theme";
 
 const ROW_HEIGHT = 37;
-const PAGE_SIZE = 25;
+export const PAGE_SIZE = 25;
 // On a phone a flexible column shrinks no further than this; past it the table scrolls
 // sideways inside its card, instead of squeezing the column or widening the page. Desktop
 // keeps DataGrid's own minimum, so its layout stays as drawn.
@@ -19,6 +19,17 @@ export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId"
   hideFooter?: boolean;
   /** Taller rows for cells with a progress bar or a button; 37 px by default. */
   rowHeight?: number;
+  /**
+   * For rows the server pages: `rows` are the shown page, `page` counts from 0. Sorting is
+   * off, since sorting one page would mislead.
+   */
+  serverPagination?: {
+    rowCount: number;
+    page: number;
+    onPageChange: (page: number) => void;
+    /** Keeps the shown rows and marks them as loading, while the next page arrives. */
+    loading?: boolean;
+  };
 };
 
 /**
@@ -32,6 +43,7 @@ export function DataTable({
   onRowClick,
   hideFooter,
   rowHeight = ROW_HEIGHT,
+  serverPagination,
 }: DataTableProps) {
   const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
   // Memoised: DataGrid rebuilds its column state whenever it gets a new array.
@@ -57,7 +69,17 @@ export function DataTable({
       autoHeight
       rowHeight={rowHeight}
       columnHeaderHeight={ROW_HEIGHT}
-      initialState={{ pagination: { paginationModel: { pageSize: PAGE_SIZE } } }}
+      {...(serverPagination
+        ? {
+            paginationMode: "server" as const,
+            rowCount: serverPagination.rowCount,
+            paginationModel: { page: serverPagination.page, pageSize: PAGE_SIZE },
+            onPaginationModelChange: ({ page }: { page: number }) =>
+              serverPagination.onPageChange(page),
+            loading: serverPagination.loading,
+            disableColumnSorting: true,
+          }
+        : { initialState: { pagination: { paginationModel: { pageSize: PAGE_SIZE } } } })}
       pageSizeOptions={[PAGE_SIZE]}
       disableColumnMenu
       disableRowSelectionOnClick

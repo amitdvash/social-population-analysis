@@ -1,85 +1,112 @@
-// Mocks for the emotions module (backend emotions/, not built yet). The shapes follow the
-// Figma screens; the API contract is agreed when the module is designed.
+import { API_BASE_URL, api, unwrap } from "../../api/client";
+import type { components } from "../../api/schema";
+import { listRuns, type Run } from "../../shared/runs";
 
-/** A dataset the page can show, with the population comparisons its authors allow. */
-export type EmotionDataset = {
-  id: number;
-  name: string;
-  posts: number;
-  comparisons: string[];
-};
+export type PopulationScores = components["schemas"]["PopulationScores"];
+export type PopulationScoresList = components["schemas"]["PopulationScoresList"];
+export type AuthorScoresPage = components["schemas"]["AuthorScoresPage"];
+export type PopulationScoresOverTime = components["schemas"]["PopulationScoresOverTime"];
+export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScores"];
+export type Resolution = components["schemas"]["Resolution"];
 
-export type EmotionResults = {
-  posts_analysed: number;
-  authors: number;
-  /** e.g. "2,310 doctors · 1,810 nurses". */
-  authors_note: string;
-  model: string;
-  model_note: string;
-  populations: string[];
-  /** Top emotions, with each population's average share of it, in percent. */
-  emotions: { emotion: string; shares: number[] }[];
-  authors_scores: { author_id: string; population: string; fear: number; sadness: number }[];
-};
+/** Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC). */
+export type OverTimeQuery = { resolution: Resolution; from?: string; to?: string };
 
-export const EMOTION_MODELS = [
-  { id: "goemotions", label: "GoEmotions classifier (27 emotions + neutral)" },
-];
+/** What a download holds: each post, each author or each population. */
+export type DownloadLevel = "posts" | "authors" | "populations";
 
-const MOCK_DATASETS: EmotionDataset[] = [
-  { id: 2, name: "covid_healthcare_workers", posts: 812430, comparisons: ["Doctors vs Nurses"] },
-  { id: 1, name: "pandora_v1", posts: 3104552, comparisons: [] },
-];
-
-const MOCK_RESULTS: EmotionResults = {
-  posts_analysed: 812430,
-  authors: 4120,
-  authors_note: "2,310 doctors · 1,810 nurses",
-  model: "GoEmotions",
-  model_note: "27 emotions + neutral · last run 1 Dec 2026",
-  populations: ["Doctors", "Nurses"],
-  emotions: [
-    { emotion: "Fear", shares: [6.1, 7.4] },
-    { emotion: "Sadness", shares: [5.2, 6.8] },
-    { emotion: "Nervousness", shares: [4.0, 5.1] },
-    { emotion: "Gratitude", shares: [4.8, 4.1] },
-    { emotion: "Optimism", shares: [3.5, 2.9] },
-    { emotion: "Anger", shares: [3.1, 3.6] },
-    { emotion: "Disappointment", shares: [2.9, 3.4] },
-    { emotion: "Joy", shares: [2.2, 1.9] },
-  ],
-  authors_scores: [
-    { author_id: "u_30418", population: "Nurses", fear: 0.21, sadness: 0.17 },
-    { author_id: "u_77320", population: "Nurses", fear: 0.19, sadness: 0.22 },
-    { author_id: "u_10577", population: "Doctors", fear: 0.18, sadness: 0.09 },
-    { author_id: "u_52066", population: "Nurses", fear: 0.17, sadness: 0.14 },
-    { author_id: "u_48213", population: "Doctors", fear: 0.16, sadness: 0.12 },
-    { author_id: "u_02941", population: "Doctors", fear: 0.15, sadness: 0.11 },
-    { author_id: "u_66105", population: "Nurses", fear: 0.15, sadness: 0.19 },
-  ],
-};
-
-export async function listEmotionDatasets(projectId: number): Promise<EmotionDataset[]> {
-  void projectId;
-  return MOCK_DATASETS;
+/** The emotions runs of the project, newest first. */
+export async function listEmotionRuns(projectId: number): Promise<Run[]> {
+  return (await listRuns(projectId)).filter((run) => run.type === "emotions");
 }
 
-/** null when emotion analysis hasn't run on the dataset yet. */
-export async function getEmotions(
-  projectId: number,
-  datasetId: number,
-): Promise<EmotionResults | null> {
-  void projectId;
-  return datasetId === MOCK_DATASETS[0].id ? MOCK_RESULTS : null;
+/** The dataset an emotions run scored, or null when its params don't say. */
+export function runDatasetId(run: Run): number | null {
+  return typeof run.params.dataset_id === "number" ? run.params.dataset_id : null;
 }
 
-/** Starts the analysis in the background; it then shows on Runs. */
-export async function startEmotionRun(
+/**
+ * Starts the run in the background. A 404 `dataset_not_found`, a 409
+ * `active_job_limit_reached` or a 503 `queue_unavailable`.
+ */
+export function startEmotionRun(projectId: number, datasetId: number): Promise<Run> {
+  return unwrap(
+    api.POST("/api/projects/{project_id}/emotions/runs", {
+      params: { path: { project_id: projectId } },
+      body: { dataset_id: datasetId },
+    }),
+  );
+}
+
+/** Every population's mean scores for a succeeded run, the authors without one last. */
+export function getPopulationScores(
   projectId: number,
-  datasetId: number,
-  modelId: string,
-): Promise<void> {
-  void projectId;
-  if (!MOCK_DATASETS.some((dataset) => dataset.id === datasetId)) throw new Error("404");
-  if (!EMOTION_MODELS.some((model) => model.id === modelId)) throw new Error("422");
+  runId: number,
+): Promise<PopulationScoresList> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/populations", {
+      params: { path: { project_id: projectId, job_id: runId } },
+    }),
+  );
+}
+
+/** One page of the run's authors; `page` counts from 1. */
+export function getAuthorScores(
+  projectId: number,
+  runId: number,
+  page: number,
+  pageSize: number,
+): Promise<AuthorScoresPage> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/authors", {
+      params: {
+        path: { project_id: projectId, job_id: runId },
+        query: { page, page_size: pageSize },
+      },
+    }),
+  );
+}
+
+/** A link the browser opens as a download; it sends the session cookie, as the page's origin. */
+export function downloadUrl(
+  projectId: number,
+  runId: number,
+  level: DownloadLevel,
+  format: "csv" | "xlsx",
+): string {
+  const path =
+    level === "posts"
+      ? `/api/projects/${projectId}/jobs/${runId}/results`
+      : `/api/projects/${projectId}/emotions/runs/${runId}/${level}/download`;
+  return `${API_BASE_URL}${path}?format=${format}`;
+}
+
+/**
+ * Every population's mean scores in each period with posts, by period then population. A 422
+ * for a bad resolution or dates, a 404 for a run of another project and a 409 for one that
+ * hasn't finished.
+ */
+export function getPopulationScoresOverTime(
+  projectId: number,
+  runId: number,
+  query: OverTimeQuery,
+): Promise<PopulationScoresOverTime> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time", {
+      params: { path: { project_id: projectId, job_id: runId }, query },
+    }),
+  );
+}
+
+/** The link to the scores over time as a file, with every score and population. */
+export function overTimeDownloadUrl(
+  projectId: number,
+  runId: number,
+  query: OverTimeQuery,
+  format: "csv" | "xlsx",
+): string {
+  const params = new URLSearchParams({ format, resolution: query.resolution });
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  return `${API_BASE_URL}/api/projects/${projectId}/emotions/runs/${runId}/populations/over-time/download?${params}`;
 }

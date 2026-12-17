@@ -1,6 +1,8 @@
 from pathlib import Path
 
 import pytest
+import yaml
+from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from src.config import (
@@ -149,3 +151,31 @@ def test_omp_num_threads_is_unset_by_default(monkeypatch: pytest.MonkeyPatch) ->
 def test_settings_reject_zero_threads(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError):
         load_settings(monkeypatch, OMP_NUM_THREADS="0")
+
+
+@pytest.mark.parametrize("service", ["api", "worker-light", "worker-heavy"])
+def test_production_compose_environment_passes_the_production_checks(
+    monkeypatch: pytest.MonkeyPatch, service: str
+) -> None:
+    # A server .env copied from .env.example sits under the compose environment, so the
+    # compose file alone must make each service pass the production checks.
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.prod.yml").read_text())
+    service_environment = {
+        name: str(value) for name, value in compose["services"][service]["environment"].items()
+    }
+    environment = {
+        **dotenv_values(REPO_ROOT / ".env.example"),
+        "JWT_SECRET": "y" * 32,
+        "POSTGRES_APP_PASSWORD": "a-real-password",
+        **service_environment,
+    }
+    for field in Settings.model_fields:
+        monkeypatch.delenv(field.upper(), raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, str(value))
+
+    settings = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    assert settings.environment is Environment.PRODUCTION
+    assert settings.session_cookie_secure
+    assert settings.public_base_url == "https://social-analysis.cis.bgu.ac.il"

@@ -197,6 +197,27 @@ def test_a_run_that_has_not_succeeded_is_refused(
         service.find_finished_run(db_session, post_run.project_id, post_run.id)
 
 
+@pytest.mark.parametrize("status", [JobStatus.SUCCEEDED, JobStatus.RUNNING])
+def test_a_run_of_another_type_than_the_one_expected_is_not_found_whatever_its_status(
+    db_session: Session, post_run: Job, status: JobStatus
+) -> None:
+    post_run.status = status
+    db_session.flush()
+
+    with pytest.raises(JobNotFoundError):
+        service.find_finished_run(
+            db_session, post_run.project_id, post_run.id, job_type="author_example"
+        )
+
+
+def test_a_run_of_the_expected_type_is_found(db_session: Session, post_run: Job) -> None:
+    run = service.find_finished_run(
+        db_session, post_run.project_id, post_run.id, job_type="example"
+    )
+
+    assert run.job.id == post_run.id
+
+
 def test_a_run_of_another_project_is_not_found(
     db_session: Session, access: ProjectAccess, post_run: Job
 ) -> None:

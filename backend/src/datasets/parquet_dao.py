@@ -1,8 +1,10 @@
 import math
 from collections.abc import Iterable, Iterator, Sequence
+from datetime import date
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
@@ -31,7 +33,9 @@ class ParquetDAO:
     Only posts are returned, never a join with authors; grouping posts by author is
     the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
     author_seq, post_seq for a subset of authors). Callers never see DuckDB, SQL, file
-    paths or quoting — only dataset_dir and batch_size at construction.
+    paths or quoting — only dataset_dir and batch_size at construction. The exceptions
+    are authors_path and posts_path, for a DuckDB query of another module that joins its
+    own files with the dataset's authors or posts.
 
     Every read takes an optional columns list of canonical post column names; post_seq
     and author_seq are always included (so columns=[] returns just those two), columns
@@ -44,6 +48,23 @@ class ParquetDAO:
             raise ValueError(f"batch_size must be positive, got {batch_size}")
         self._dataset_dir = dataset_dir
         self._batch_size = batch_size
+
+    @property
+    def authors_path(self) -> Path:
+        """The dataset's authors.parquet."""
+        return self._dataset_dir / "authors.parquet"
+
+    @property
+    def posts_path(self) -> Path:
+        """The dataset's posts.parquet."""
+        return self._dataset_dir / "posts.parquet"
+
+    def has_population_column(self) -> bool:
+        """Whether authors.parquet has a population column.
+
+        A dataset uploaded before authors.parquet had one does not.
+        """
+        return "population" in pq.read_schema(self.authors_path).names
 
     def num_batches(self) -> int:
         """Return how many batches cover posts.parquet."""
@@ -126,13 +147,49 @@ class ParquetDAO:
 
         Empty for a dataset uploaded before authors.parquet had a population column.
         """
-        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        if not self.has_population_column():
+            return {}
+        authors_path = quote_literal(str(self.authors_path))
         with duckdb_client.connection() as conn:
             authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
-            if "population" not in authors.columns:
-                return {}
             known = authors.filter("population IS NOT NULL")
             return dict(known.project("author_id, population").fetchall())
+
+    def count_posts_by_month_and_population(self) -> list[tuple[date, str | None, int]]:
+        """Return (first day of the month, population, posts) for every month with posts.
+
+        The population is None for authors without one, and for every author of a
+        dataset uploaded before authors.parquet had a population column.
+        """
+        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        authors_path = quote_literal(str(self.authors_path))
+        population = "a.population" if self.has_population_column() else "NULL"
+        with duckdb_client.connection() as conn:
+            return conn.execute(
+                f"""
+                SELECT
+                    date_trunc('month', p.created_at)::DATE AS month,
+                    {population}::VARCHAR AS population,
+                    count(*)
+                FROM read_parquet({posts_path}) p
+                JOIN read_parquet({authors_path}) a USING (author_seq)
+                GROUP BY ALL
+                ORDER BY month, population NULLS LAST
+                """
+            ).fetchall()
+
+    def count_authors_by_num_posts(self) -> list[tuple[int, int]]:
+        """Return (posts written, authors who wrote that many) for every count that occurs."""
+        authors_path = quote_literal(str(self._dataset_dir / "authors.parquet"))
+        with duckdb_client.connection() as conn:
+            return conn.execute(
+                f"""
+                SELECT num_posts, count(*)
+                FROM read_parquet({authors_path})
+                GROUP BY num_posts
+                ORDER BY num_posts
+                """
+            ).fetchall()
 
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
         # DuckDB treats the reader's batch size as a hint and emits a short batch at

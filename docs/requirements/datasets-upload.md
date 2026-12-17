@@ -191,6 +191,21 @@ Two uploads with the same name at once: the service checks the name before inges
 so a taken name fails fast, and the `(project_id, name)` unique constraint decides a
 race. The loser gets `409` and its files are deleted.
 
+### In the browser (#158)
+
+- The upload belongs to the app, not to the upload page: opening another page doesn't
+  cancel it. The top bar shows "Uploading <name> · N%" while the files are sent, then
+  "Converting <name>…" while the server runs steps 2 to 4.
+- If the user stays on the page, the wizard shows the ingestion report as before. If
+  they left, a toast says when it finished ("Dataset <name> uploaded. N posts kept.") or
+  why it failed; a failure toast stays until closed.
+- Closing or reloading the tab while the files are being sent asks first. Sending can't
+  survive the page: leaving anyway cancels it, nothing is saved, and the user uploads it
+  again. Resumable uploads are out of scope; most datasets upload in minutes.
+- Once every byte is sent ("Converting"), the tab can close without asking: the server
+  receives the whole request before the endpoint runs, then finishes steps 2 to 4 even if
+  the browser has gone, and the dataset appears in the list.
+
 ## Non-functional requirements
 
 - **Memory:** uploads are streamed to disk, and ingestion runs in DuckDB with
@@ -240,7 +255,7 @@ CSVs, which are not kept in this version (open question 3).
 
 - Deleting a dataset and its files (owner only, separate issue).
 - A SQL database as a source; only CSV for now.
-- Dataset statistics and charts (`GET /datasets/{id}/stats`).
+- Dataset statistics and charts (`GET /datasets/{id}/stats`), added later in #161.
 - Comparing analysis results per population, and limiting a run to one population (FR-7).
 - Frontend screens: the upload wizard and the Datasets list come in sprint 3.
 

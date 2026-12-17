@@ -1,11 +1,10 @@
-import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Route } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { theme } from "../../../design-system/theme";
-import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import { expectAccessible } from "../../../test/expectAccessible";
+import { renderWithProviders } from "../../../test/renderWithProviders";
 import { listDatasets, type DatasetOut } from "../api";
 import { DatasetsPage } from "./DatasetsPage";
 
@@ -41,18 +40,11 @@ const datasets: DatasetOut[] = [
   },
 ];
 
-function renderPage() {
-  return render(
-    <ThemeProvider theme={theme}>
-      <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/7/datasets"]}>
-          <Routes>
-            <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
-          </Routes>
-        </MemoryRouter>
-      </TestQueryProvider>
-    </ThemeProvider>,
-  );
+function renderPage(projectId = 7) {
+  return renderWithProviders(<DatasetsPage />, {
+    url: `/projects/${projectId}/datasets`,
+    path: "projects/:projectId/datasets",
+  });
 }
 
 beforeEach(() => {
@@ -113,19 +105,32 @@ test("shows the error state, and Try again loads the datasets", async () => {
 
 test("Upload dataset opens the upload wizard", async () => {
   vi.mocked(listDatasets).mockResolvedValue(datasets);
-  render(
-    <ThemeProvider theme={theme}>
-      <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/1/datasets"]}>
-          <Routes>
-            <Route path="projects/:projectId/datasets" element={<DatasetsPage />} />
-          </Routes>
-        </MemoryRouter>
-      </TestQueryProvider>
-    </ThemeProvider>,
-  );
+  renderPage(1);
 
   expect(screen.getByRole("link", { name: "Upload dataset" }).getAttribute("href")).toBe(
     "/projects/1/datasets/upload",
   );
+});
+
+test("the datasets table passes the accessibility check", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  const { container } = renderPage();
+  await screen.findByRole("gridcell", { name: "pandora_v1" });
+
+  await expectAccessible(container);
+});
+
+test("clicking a dataset opens its page", async () => {
+  vi.mocked(listDatasets).mockResolvedValue(datasets);
+  renderWithProviders(<DatasetsPage />, {
+    url: "/projects/7/datasets",
+    path: "projects/:projectId/datasets",
+    routes: (
+      <Route path="projects/:projectId/datasets/:datasetId" element={<h1>Dataset page</h1>} />
+    ),
+  });
+
+  await userEvent.click(await screen.findByRole("gridcell", { name: "twitter_mh" }));
+
+  expect(screen.getByRole("heading", { name: "Dataset page" })).toBeTruthy();
 });

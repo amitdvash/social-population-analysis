@@ -8,9 +8,9 @@ All commands below run on the server from the repository root.
 
 ## Start or update the stack
 
-`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api`, which refuses to
-start with any public value from `.env.example`. Before the first deploy, the
-server's `.env` needs:
+`docker-compose.prod.yml` sets `ENVIRONMENT=production` on the `api` and the workers.
+The `api` refuses to start with any public value from `.env.example`. Before the first
+deploy, the server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
   git. Changing it later logs everyone out.
@@ -44,7 +44,7 @@ Then deploy with the script, which runs from any directory:
     ./infra/deploy.sh
 
 It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
-up -d --build`, then `docker image prune -f`, which removes the untagged images each build
+up -d --build --wait`, then `docker image prune -f`, which removes the untagged images each build
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
 week.
@@ -59,6 +59,29 @@ The `api` container runs `alembic upgrade head` before it starts uvicorn. If a
 migration fails, the container exits and keeps restarting, so nginx returns 502 until
 the migration is fixed; new code never runs against an old schema. Check the reason
 with `docker compose logs api`.
+
+Each worker imports the app before it starts taking jobs. If the import fails (a setting
+refused in production, broken shared job code), the container exits and keeps restarting, its
+healthcheck never passes, and `deploy.sh` stops with an error. The site stays up, and queued
+jobs wait in Redis. A job type's own code loads only when a job runs, so a broken import
+there passes the deploy and its jobs end as `failed`. The reason is in the worker's log:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy
+
+To check this by hand, on a development machine with the stack running, give one worker a
+setting that fails validation, in a file `bad-worker.yml`:
+
+    services:
+      worker-heavy:
+        environment:
+          JWT_SECRET: short
+
+Starting it must fail with a non-zero exit code, and `ps` must not show it as healthy. The
+last command puts the normal worker back; then delete the file:
+
+    docker compose -f docker-compose.yml -f docker-compose.override.yml -f bad-worker.yml up -d --wait worker-heavy
+    docker compose ps -a worker-heavy
+    docker compose up -d --wait worker-heavy
 
 nginx is (re)started only after the `api` healthcheck passes. A deploy that changes the
 frontend removes the old nginx container first, so if the `api` never becomes healthy (a
@@ -78,9 +101,9 @@ To bring the page back meanwhile, start nginx without waiting for the `api`:
 
 `docker compose up` also runs the backend as uid 1000, and mounts `./data` and the source
 read-write from your checkout. On macOS and Windows (Docker Desktop) file ownership is
-mapped and nothing needs doing. On Linux, run `mkdir -p data` before the first
-`docker compose up`: `data/` is gitignored, so it does not exist in a fresh clone, and
-Docker would create it owned by root. With uid 1000, normally your own user, that is
+mapped and nothing needs doing. On Linux, run `mkdir -p data models` before the first
+`docker compose up`: `data/` and `models/` are gitignored, so they do not exist in a fresh
+clone, and Docker would create them owned by root. With uid 1000, normally your own user, that is
 enough. If your uid is different, or `data/` was created by an older root container, run
 `sudo chown -R 1000:1000 data` once. Without it uploads fail with a permission error. The
 source mount is only read (reload and workers read it), and Python skips writing
@@ -206,6 +229,42 @@ only if that is the same partition. To confirm, compare the "Mounted on" column 
 Both are unauthenticated and never return sizes or paths; the disk check answers 503
 with the error code `disk_low`.
 
+## Emotion models
+
+The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
+`multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
+folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it read-only
+at `/app/models`; the API and `worker-light` do not. It is outside `data/`, so the
+nightly backup does not copy it: the files can always be downloaded again. The worker
+never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
+
+Install them once, and again only when a pull request changes a pinned revision (its
+Deploy line says so). In this order: `git pull`, then the script, then the deploy:
+
+    git pull
+    ./infra/download-models.sh
+    ./infra/deploy.sh
+
+The deploy recreates the worker, which kills a job that is running, so check that none is.
+If `models/` already exists owned by root (Docker creates a missing
+bind-mount folder as root, for example when a deploy ran first), run
+`sudo chown -R "$(id -u):$(id -g)" models` and run the script again.
+
+The script downloads each missing or changed file from Hugging Face, checks it against
+the repository's `SHA256SUMS`, and keeps files that already match without any network
+call. If Hugging Face is blocked, copy the files into `models/` (same layout) from another
+machine and run the script to verify them.
+A revision that is no longer pinned stays on disk; delete its folder to free the space.
+
+To check:
+
+    du -sh models
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec worker-heavy ls /app/models
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api ls /app/models
+
+The last one must fail: the API has no models. `git clean -x` deletes `models/` (it is
+ignored by git); run the script again.
+
 ## Dataset upload and the session check
 
 An upload can be up to 10 GB, and FastAPI checks the session only after it has read the
@@ -318,8 +377,9 @@ To check that renewal works:
 ## Outbound access
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
-(emotion and topic model weights) and, in Extension 2, OpenRouter (#69), through each
+(topic model weights) and, in Extension 2, OpenRouter (#69), through each
 user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
+Emotion model weights are downloaded by `infra/download-models.sh` on the server (Emotion models, above), not by jobs.
 
 Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
 reachable over HTTPS.

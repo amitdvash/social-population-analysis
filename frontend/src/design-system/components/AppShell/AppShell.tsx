@@ -60,6 +60,8 @@ export type AppShellProps = {
   user?: AppShellUser;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
+  /** Shown in the top bar before the links, e.g. an upload in progress; render nothing when idle. */
+  status?: React.ReactNode;
   children: React.ReactNode;
 };
 
@@ -135,7 +137,14 @@ function MenuLinks({
  * The frame of every screen: the top bar, the project's left menu and the page. Below the
  * `md` breakpoint the left menu and the global links move into a drawer behind a menu button.
  */
-export function AppShell({ projectName, projectLinks, user, navItems, children }: AppShellProps) {
+export function AppShell({
+  projectName,
+  projectLinks,
+  user,
+  navItems,
+  status,
+  children,
+}: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
   const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -270,12 +279,11 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
           </>
         )}
 
+        {/* Pushes the links and the user menu to the right, with or without a status. */}
+        <Box sx={{ ml: "auto", display: "flex", minWidth: 0 }}>{status}</Box>
+
         {!isPhone && (
-          <Box
-            component="nav"
-            aria-label="Main"
-            sx={{ ml: "auto", display: "flex", gap: tokens.space.lg }}
-          >
+          <Box component="nav" aria-label="Main" sx={{ display: "flex", gap: tokens.space.lg }}>
             {globalLinks.map((link) => (
               <Typography
                 key={link.to}
@@ -302,7 +310,6 @@ export function AppShell({ projectName, projectLinks, user, navItems, children }
               aria-expanded={userMenuAnchor !== null}
               onClick={(event) => setUserMenuAnchor(event.currentTarget)}
               sx={{
-                ml: isPhone ? "auto" : undefined,
                 flexShrink: 0,
                 minWidth: { xs: TOUCH_TARGET_SIZE, md: "auto" },
                 minHeight: { xs: TOUCH_TARGET_SIZE, md: "auto" },

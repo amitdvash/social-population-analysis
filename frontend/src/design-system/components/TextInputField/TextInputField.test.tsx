@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
@@ -41,4 +41,18 @@ test("an error replaces the helper text and marks the field invalid", () => {
   expect(screen.getByText("Enter an email address.")).toBeTruthy();
   expect(screen.queryByText("The user logs in with this email.")).toBeNull();
   expect(screen.getByLabelText("Email").getAttribute("aria-invalid")).toBe("true");
+});
+
+test("a date field reports the chosen day as YYYY-MM-DD", () => {
+  const onChange = vi.fn();
+  render(
+    <ThemeProvider theme={theme}>
+      <TextInputField label="From" type="date" value="" onChange={onChange} />
+    </ThemeProvider>,
+  );
+
+  const input = screen.getByLabelText("From") as HTMLInputElement;
+  expect(input.type).toBe("date");
+  fireEvent.change(input, { target: { value: "2026-12-09" } });
+  expect(onChange).toHaveBeenCalledWith("2026-12-09");
 });
