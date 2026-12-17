@@ -83,6 +83,12 @@ def test_the_revision_is_the_digest_of_the_installed_model() -> None:
     assert revision("llama3.1:8b", httpx.Response(200, json={"models": models})) == "d2"
 
 
+def test_a_model_without_a_tag_is_the_latest_one() -> None:
+    models = [{"name": "llama3.1:8b", "digest": "d1"}, {"name": "llama3.1:latest", "digest": "d2"}]
+
+    assert revision("llama3.1", httpx.Response(200, json={"models": models})) == "d2"
+
+
 def test_the_revision_of_a_missing_model_is_an_error() -> None:
     with pytest.raises(LLMRequestError, match="not installed"):
         revision("llama3.1:8b", httpx.Response(200, json={"models": []}))

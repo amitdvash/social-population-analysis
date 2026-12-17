@@ -41,6 +41,8 @@ def sent_posts(call: dict[str, str]) -> list[str]:
 class FakeProvider(LLMProvider):
     """Records each call and answers it with ``respond``."""
 
+    options = {"temperature": 0}
+
     def __init__(self, respond: Callable[[], str] = reply) -> None:
         self.respond = respond
         self.revision = "sha-1"

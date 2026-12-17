@@ -20,9 +20,14 @@ from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:
     rows = [
-        {"author_seq": seq, "author_id": author_id, "text": text}
+        {
+            "author_seq": seq,
+            "author_id": author_id,
+            "post_id": f"{author_id}-{number}",
+            "text": text,
+        }
         for seq, (author_id, texts) in enumerate(texts_by_author.items())
-        for text in texts
+        for number, text in enumerate(texts, start=1)
     ]
     return Batch(index=7, table=pa.Table.from_pylist(rows))
 
@@ -38,7 +43,13 @@ def test_every_author_gets_one_call_and_one_row_per_item(provider: FakeProvider)
     assert [(row["author_id"], row["item_id"]) for row in rows] == [
         (author_id, item_id) for author_id in ("a1", "a2") for item_id in ITEM_IDS
     ]
-    assert rows[0] == {"author_id": "a1", "item_id": "O01", "status": "answered", "score": 3}
+    assert rows[0] == {
+        "author_id": "a1",
+        "item_id": "O01",
+        "status": "answered",
+        "score": 3,
+        "post_ids": ["a1-1"],
+    }
     assert (rows[9]["status"], rows[9]["score"]) == ("insufficient_evidence", None)
     assert [sent_posts(call) for call in provider.calls] == [
         ["hello"],
@@ -68,9 +79,10 @@ def test_only_the_latest_posts_that_do_not_leak_the_answer_are_sent(provider: Fa
     params = PARAMS.model_copy(update={"posts_per_author": 2})
     texts = ["oldest", "I swam in the ocean", "newest", "My MBTI is INTJ", "openness: 90"]
 
-    build_processor(params)(author_batch(a1=texts))
+    rows = build_processor(params)(author_batch(a1=texts)).table.to_pylist()
 
     assert sent_posts(provider.calls[0]) == ["newest", "I swam in the ocean"]
+    assert [row["post_ids"] for row in rows] == [["a1-3", "a1-2"]] * len(ITEM_IDS)
 
 
 def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: FakeProvider) -> None:
@@ -79,6 +91,7 @@ def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: Fak
     assert provider.calls == []
     assert len(rows) == len(ITEM_IDS)
     assert {(row["status"], row["score"]) for row in rows} == {("not_enough_data", None)}
+    assert [row["post_ids"] for row in rows] == [[]] * len(ITEM_IDS)
 
 
 def test_an_author_with_too_little_text_is_recorded_without_a_call(
@@ -192,7 +205,7 @@ def test_an_author_whose_posts_do_not_fit_does_not_stop_the_batch(provider: Fake
 
     rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
-    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"invalid_response"}
+    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"posts_too_long"}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 
@@ -227,7 +240,7 @@ def test_a_scale_that_starts_at_zero_is_supported() -> None:
     )
     answers = json.dumps({str(number): "Not at all" for number in range(1, 11)})
 
-    rows = parse_reply(answers, "a1", questionnaire)
+    rows = parse_reply(answers, "a1", questionnaire, ["p1"])
 
     assert {(row["status"], row["score"]) for row in rows} == {("answered", 0)}
 

@@ -1,8 +1,14 @@
 from abc import ABC, abstractmethod
+from typing import ClassVar
+
+from pydantic import JsonValue
 
 
 class LLMProvider(ABC):
     """A service that runs language models; subclasses are registered in ``PROVIDERS``."""
+
+    # Sent with every request and able to change the reply, so runs store them.
+    options: ClassVar[dict[str, JsonValue]]
 
     @abstractmethod
     def complete(self, *, model: str, system: str, user: str) -> str:

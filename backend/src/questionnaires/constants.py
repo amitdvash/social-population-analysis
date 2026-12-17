@@ -24,6 +24,7 @@ class AnswerStatus(StrEnum):
     INSUFFICIENT_EVIDENCE = "insufficient_evidence"
     NOT_ENOUGH_DATA = "not_enough_data"
     INVALID_RESPONSE = "invalid_response"
+    POSTS_TOO_LONG = "posts_too_long"
 
 
 # One row per author and item, so questionnaires of every length share one schema.
@@ -34,6 +35,8 @@ RESULT_SCHEMA = pa.schema(
         pa.field("status", pa.string(), nullable=False),
         # As answered, before reverse scoring; null unless status is "answered".
         pa.field("score", pa.int8()),
+        # The posts sent to the LLM, newest first; empty when the author was not sent.
+        pa.field("post_ids", pa.list_(pa.string()), nullable=False),
     ]
 )
 
