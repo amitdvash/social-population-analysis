@@ -47,7 +47,9 @@ services:
   # Set here, not from .env, so a server .env copied from .env.example keeps them.
   worker-light:
     <<: *logging
-    environment: *production-environment
+    environment:
+      <<: *production-environment
+      OLLAMA_URL: http://ollama:11434
     deploy:
       replicas: 8
     restart: unless-stopped
@@ -59,6 +61,33 @@ services:
       replicas: 1
     # The ML models must not take memory the API and the database need.
     mem_limit: 6g
+    restart: unless-stopped
+
+  # Runs the questionnaires' local model, so posts never leave the server. It publishes no
+  # port: only the other containers reach it. Production only, because the model is a 5 GB
+  # download; in development OLLAMA_URL points at an Ollama installed on the machine.
+  ollama:
+    <<: *logging
+    image: ollama/ollama:0.40.22
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      # The same name as in LLM_MODELS (backend/src/config.py).
+      MODEL: llama3.1:8b
+      # Every parallel request needs its own context memory.
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./infra/ollama/start.sh:/start.sh:ro
+    # Passes once the model is there. Failures during start_period do not count, which
+    # leaves time for the first deploy's download.
+    healthcheck:
+      test: ["CMD-SHELL", "ollama show \"$$MODEL\" > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+    # The model must not take memory the database and the API need.
+    mem_limit: 7g
     restart: unless-stopped
 
   nginx:
@@ -80,3 +109,6 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  ollama_data:

@@ -223,6 +223,45 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
         https://social-analysis.cis.bgu.ac.il/api/projects/1/datasets
     rm /tmp/big.bin
 
+## Local LLM (Ollama)
+
+Questionnaires run on a local model, so posts never leave the server. The `ollama`
+container (`docker-compose.prod.yml`) answers the workers at `http://ollama:11434`. It
+publishes no port, so nothing outside the compose network reaches it, and it needs no API
+key.
+
+There is no separate install step. On every start `infra/ollama/start.sh` checks whether
+the model is already in the `ollama_data` volume, and downloads it only if it is not. So
+the first deploy downloads about 5 GB (and the 3.5 GB Ollama image) and `deploy.sh` waits;
+later deploys find the model and start at once. If the download fails, the container
+restarts and continues it, and the rest of the site works meanwhile.
+
+To see whether the model was downloaded or kept, and which models the volume holds:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=20 ollama
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama ollama list
+
+To check that a worker gets an answer, and how long one takes:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light \
+        uv run --no-sync python - <<'PY'
+    import time
+    from src.clients.llm.registry import get_provider
+
+    start = time.monotonic()
+    print(get_provider("ollama").complete(
+        model="llama3.1:8b", system='Reply only with JSON: {"1": "yes"}', user="Are you there?"))
+    print(f"{time.monotonic() - start:.1f}s")
+    PY
+
+To change the model, set the same name in `MODEL` (`docker-compose.prod.yml`) and in
+`LLM_MODELS` (`.env`), then deploy. The old model stays in the volume until
+`ollama rm <model>` is run in the container.
+
+The container is limited to 7 GB of memory and answers one request at a time, so
+questionnaire runs that overlap wait for each other. Both are starting values, to tune on
+the server with `docker stats`.
+
 ## First admin
 
 On a fresh database, create the first admin. The command prompts for the password
