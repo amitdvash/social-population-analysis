@@ -30,8 +30,10 @@ import {
   type RunSummary,
 } from "../api";
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
+import { AuthorsTable } from "../components/AuthorsTable";
+import { capitalize, formatScore } from "../scores";
 
-const TABS = ["Scores", "Per item", "Run details"] as const;
+const TABS = ["Scores", "Per item", "Authors", "Run details"] as const;
 type ResultsTab = (typeof TABS)[number];
 // The Scores tab previews the first items; Per item shows them all.
 const PREVIEW_ITEMS = 3;
@@ -66,10 +68,6 @@ function describeUnscored({ authors_total, authors_by_outcome }: AuthorsSummary)
   );
   return [`of ${formatCount(authors_total)}`, ...reasons].join(" · ");
 }
-
-const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1);
-
-const formatScore = (score: number | null) => (score === null ? "—" : score.toFixed(2));
 
 type TraitRow = {
   id: string;
@@ -223,6 +221,14 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         >
           <AnswersPerItemChart scale={scale} groups={groups} />
         </SectionCard>
+      )}
+      {tab === "Authors" && (
+        <AuthorsTable
+          projectId={projectId}
+          runId={run.id}
+          traits={summary.traits.map(({ name }) => name)}
+          authorCount={summary.authors_total}
+        />
       )}
       {tab === "Run details" && (
         <SectionCard

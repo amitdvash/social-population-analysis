@@ -310,6 +310,27 @@ def test_a_dataset_without_populations_has_none_to_compare(
     assert (body["authors_total"], body["populations"]) == (1, [])
 
 
+def test_an_author_of_a_dataset_without_populations_has_none_in_the_table_and_files(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    dataset: Dataset,
+) -> None:
+    run = add_run(db_session, access, dataset, saved_rows("a1"))
+    log_in(client, OWNER_EMAIL)
+    url = f"{runs_url(project)}/{run.id}"
+
+    (author,) = client.get(f"{url}/authors").json()["items"]
+    (row,) = csv.DictReader(io.StringIO(client.get(f"{url}/scores?format=csv").text))
+    excel_file = client.get(f"{url}/scores?format=xlsx")
+    sheet = load_workbook(io.BytesIO(excel_file.content))["Results"]
+
+    assert author["population"] is None
+    assert row["population"] == ""
+    assert (sheet["B1"].value, sheet["B2"].value) == ("population", None)
+
+
 def test_the_scores_download_as_csv_with_one_row_per_author(
     client: TestClient, project: Project, finished_run: Job
 ) -> None:
@@ -345,6 +366,31 @@ def test_the_scores_download_as_excel_with_what_they_mean(
     assert about["Job id"] == str(finished_run.id)
     assert "not a diagnosis" in about["Note"]
     assert "from 1 to 5" in about["Scores"]
+
+
+def test_the_api_csv_and_excel_hold_the_same_authors(
+    client: TestClient, project: Project, finished_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    url = f"{runs_url(project)}/{finished_run.id}"
+
+    authors = client.get(f"{url}/authors").json()["items"]
+    csv_file = client.get(f"{url}/scores?format=csv")
+    excel_file = client.get(f"{url}/scores?format=xlsx")
+
+    expected = [
+        (a["author_id"], a["population"], a["outcome"], *(a["scores"][t] for t in TRAITS))
+        for a in authors
+    ]
+    csv_rows = [
+        (author_id, population or None, outcome, *(float(s) if s else None for s in scores))
+        for author_id, population, outcome, *scores in csv.reader(io.StringIO(csv_file.text))
+        if author_id != "author_id"
+    ]
+    sheet = load_workbook(io.BytesIO(excel_file.content))["Results"]
+    assert len(expected) == 4
+    assert csv_rows == expected
+    assert list(sheet.iter_rows(min_row=2, values_only=True)) == expected
 
 
 def test_authors_are_paged_by_id_with_their_scores(

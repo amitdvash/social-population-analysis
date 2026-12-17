@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test } from "vitest";
@@ -8,7 +8,7 @@ import { fakeApi } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import type { QuestionnaireRun, RunSummary } from "../api";
+import type { AuthorScoresPage, QuestionnaireRun, RunSummary } from "../api";
 import { choicesRoutes, succeeded } from "../testData";
 import { QuestionnaireResultsPage } from "./QuestionnaireResultsPage";
 
@@ -65,6 +65,34 @@ const summary: RunSummary = {
   items: itemsWith({ "1": 1, "5": 2, insufficient_evidence: 1, not_enough_data: 2 }),
 };
 
+type Author = AuthorScoresPage["items"][number];
+
+const scoredDoctor: Author = {
+  author_id: "a1",
+  population: "Doctors",
+  outcome: "scored",
+  scores: { extraversion: 2.5, openness: null },
+};
+const unscoredNurse: Author = {
+  author_id: "a2",
+  population: "Nurses",
+  outcome: "not_enough_data",
+  scores: { extraversion: null, openness: null },
+};
+const withNoPopulation: Author = {
+  author_id: "a30",
+  population: null,
+  outcome: "scored",
+  scores: { extraversion: 4, openness: 3 },
+};
+
+/** 30 authors: the second page holds the one without a population. */
+const authorsPage = (request: Request) => {
+  const page = Number(new URL(request.url).searchParams.get("page"));
+  const items = page === 1 ? [scoredDoctor, unscoredNurse] : [withNoPopulation];
+  return { status: 200, body: { items, total: 30, page, page_size: 25 } };
+};
+
 beforeEach(() => {
   mockElementWidths(() => 0);
 });
@@ -74,6 +102,7 @@ function renderPage(results: RunSummary = summary, run: QuestionnaireRun = succe
     ...choicesRoutes,
     "GET /api/projects/1/jobs/12": { status: 200, body: run },
     "GET /api/projects/1/questionnaire-runs/12/summary": { status: 200, body: results },
+    "GET /api/projects/1/questionnaire-runs/12/authors": authorsPage,
   });
   render(
     <ThemeProvider theme={theme}>
@@ -124,6 +153,62 @@ test("a dataset without populations shows one group", async () => {
   expect(await screen.findByRole("listitem", { name: "Extraversion: 2.5" })).toBeTruthy();
   expect(screen.queryByText("No population")).toBeNull();
   expect(screen.getAllByText(/^of /)).toHaveLength(1);
+});
+
+const cellsOf = (row: HTMLElement) =>
+  within(row)
+    .getAllByRole("gridcell")
+    .map((cell) => cell.textContent);
+
+test("Authors shows each author's population and scores, a page at a time", async () => {
+  mockElementWidths(() => 1200);
+  renderPage();
+  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+
+  expect(cellsOf(await screen.findByRole("row", { name: /^a1/ }))).toEqual([
+    "a1",
+    "Doctors",
+    "Scored",
+    "2.50",
+    "—",
+  ]);
+  expect(cellsOf(screen.getByRole("row", { name: /^a2/ }))).toEqual([
+    "a2",
+    "Nurses",
+    "Too little text",
+    "—",
+    "—",
+  ]);
+
+  await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+
+  expect(cellsOf(await screen.findByRole("row", { name: /^a30/ }))).toEqual([
+    "a30",
+    "No population",
+    "Scored",
+    "4.00",
+    "3.00",
+  ]);
+});
+
+test("the authors download as CSV and Excel", async () => {
+  renderPage();
+  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+
+  const url = `${window.location.origin}/api/projects/1/questionnaire-runs/12/scores`;
+  const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+  expect(href("Download authors as CSV")).toBe(`${url}?format=csv`);
+  expect(href("Download authors as Excel")).toBe(`${url}?format=xlsx`);
+});
+
+test("authors too many for an Excel file download as CSV only", async () => {
+  // Five columns: 400,000 authors are exactly the 2,000,000 cells a file can hold.
+  renderPage({ ...summary, authors_total: 400_001 });
+  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+
+  expect(screen.getByRole("link", { name: "Download authors as CSV" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Download authors as Excel" })).toBeNull();
+  expect(screen.getByText(/Too large for an Excel file/)).toBeTruthy();
 });
 
 test("Run details shows what the scores depend on", async () => {

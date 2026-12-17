@@ -1,4 +1,4 @@
-import { api, unwrap } from "../../api/client";
+import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
 import { fetchAllPages } from "../../shared/fetchAllPages";
 
@@ -85,6 +85,34 @@ export async function getQuestionnaireResults(
         )
       : null;
   return { run: { ...run, params: run.params as RunParams }, summary, choices };
+}
+
+export type AuthorScoresPage = components["schemas"]["Page_AuthorScoresOut_"];
+
+/** One page of a finished run's authors, by author id, with their trait scores. */
+export function getAuthorScores(
+  projectId: number,
+  runId: number,
+  page: number,
+  pageSize: number,
+): Promise<AuthorScoresPage> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/questionnaire-runs/{job_id}/authors", {
+      params: {
+        path: { project_id: projectId, job_id: runId },
+        query: { page, page_size: pageSize },
+      },
+    }),
+  );
+}
+
+/** A link the browser opens as a download; it sends the session cookie, as the page's origin. */
+export function scoresDownloadUrl(
+  projectId: number,
+  runId: number,
+  format: "csv" | "xlsx",
+): string {
+  return `${API_BASE_URL}/api/projects/${projectId}/questionnaire-runs/${runId}/scores?format=${format}`;
 }
 
 export type OutsideModel = {
