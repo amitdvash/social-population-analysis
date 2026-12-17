@@ -34,6 +34,7 @@ import {
   MAX_XLSX_CELLS,
   nextPeriodStart,
   overTimeFitsInExcel,
+  periodCount,
   periodStartOf,
   periodsBetween,
   scaleTop,
@@ -51,6 +52,9 @@ const RESOLUTIONS: { value: Resolution; label: string }[] = [
 const DEFAULT_RESOLUTION: Resolution = "month";
 // Past a year of days a chart's lines are too dense to follow, so a longer period is offered.
 const MAX_READABLE_PERIODS = 366;
+// Over ten years of days. From and To add empty periods to the axis only up to here: a year
+// read while it is typed (0002) would add hundreds of thousands and freeze the page.
+const MAX_AXIS_PERIODS = 4_000;
 // So Resolution, From, To and Clear dates fit one row of the content area.
 const CONTROL_WIDTH = 200;
 // A date field reports each year it passes through while the year is typed (0002, 0020,
@@ -136,12 +140,15 @@ function OverTimeCharts({
 
   const chart = useMemo(() => {
     // From From to To when they are set, so empty periods at either end show as gaps too;
-    // otherwise from the first period with posts to the last.
-    const periods = periodsBetween(
-      query.from ? periodStartOf(query.from, resolution) : items[0].period_start,
-      query.to ? periodStartOf(query.to, resolution) : items[items.length - 1].period_start,
-      resolution,
-    );
+    // otherwise, or when that is too many periods, from the first period with posts to the last.
+    const firstWithPosts = items[0].period_start;
+    const lastWithPosts = items[items.length - 1].period_start;
+    const first = query.from ? periodStartOf(query.from, resolution) : firstWithPosts;
+    const last = query.to ? periodStartOf(query.to, resolution) : lastWithPosts;
+    const periods =
+      periodCount(first, last, resolution) <= MAX_AXIS_PERIODS
+        ? periodsBetween(first, last, resolution)
+        : periodsBetween(firstWithPosts, lastWithPosts, resolution);
     // Days and weeks name their year only when the chart spans more than one.
     const spansYears = periods[0].slice(0, 4) !== periods[periods.length - 1].slice(0, 4);
     const axisLabel = (period: string) =>

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { PopulationScores } from "./api";
+import type { PopulationScores, Resolution } from "./api";
 import {
   chartKeys,
   defaultEmotions,
@@ -8,6 +8,7 @@ import {
   fitsInExcel,
   nextPeriodStart,
   overTimeFitsInExcel,
+  periodCount,
   periodStartOf,
   periodsBetween,
   scaleTop,
@@ -168,6 +169,27 @@ test("months step from 1st to 1st, whatever their length, and years from 1 Janua
 
 test("one period is a list of one", () => {
   expect(periodsBetween("2026-12-07", "2026-12-07", "week")).toEqual(["2026-12-07"]);
+});
+
+test("periods are counted as periodsBetween lists them, at every resolution", () => {
+  const ranges: [string, string, Resolution][] = [
+    ["2026-11-29", "2026-12-02", "day"],
+    ["2026-12-21", "2027-01-04", "week"],
+    ["2026-11-01", "2027-02-01", "month"],
+    ["2024-01-01", "2026-01-01", "year"],
+    ["2026-12-07", "2026-12-07", "week"],
+  ];
+  for (const [first, last, resolution] of ranges) {
+    expect(periodCount(first, last, resolution)).toBe(
+      periodsBetween(first, last, resolution).length,
+    );
+  }
+});
+
+test("periods from a year read while it is typed are counted, not listed", () => {
+  expect(periodCount("0002-01-01", "2026-12-17", "day")).toBe(739_602);
+  expect(periodCount("0001-12-31", "2026-12-14", "week")).toBe(105_658);
+  expect(periodCount("0002-01-01", "2026-12-01", "month")).toBe(24_300);
 });
 
 test("the next period of February starts on 1 March, in UTC", () => {

@@ -152,6 +152,19 @@ export function periodsBetween(first: string, last: string, resolution: Resoluti
   return periods;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How many periods `periodsBetween` gives, counted without listing them. */
+export function periodCount(first: string, last: string, resolution: Resolution): number {
+  const years = Number(last.slice(0, 4)) - Number(first.slice(0, 4));
+  if (resolution === "year") return years + 1;
+  if (resolution === "month") {
+    return years * 12 + Number(last.slice(5, 7)) - Number(first.slice(5, 7)) + 1;
+  }
+  const days = Math.round((Date.parse(last) - Date.parse(first)) / DAY_MS);
+  return Math.floor(days / (resolution === "week" ? 7 : 1)) + 1;
+}
+
 // The over-time charts share one axis from 0, rounded up in these steps.
 const FINE_SCALE_STEP = 0.02;
 const SCALE_STEP = 0.1;

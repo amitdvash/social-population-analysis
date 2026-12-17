@@ -820,6 +820,30 @@ test("From and To set the axis, so months without posts at either end are gaps",
   );
 });
 
+test("a far-off From, as a year read while it is typed, leaves the axis on the posts", async () => {
+  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
+    async (_projectId, _runId, query) =>
+      query.from
+        ? overTime([
+            period("2026-12-01", "Doctors", { emotion_fear: 0.2 }),
+            period("2026-12-03", "Doctors", { emotion_fear: 0.3 }),
+          ])
+        : weekly,
+  );
+  await openOverTime();
+  await chooseResolution("Day");
+  await fearChart();
+
+  setDate("From", "0002-01-01");
+  await lastOverTimeQuery({ resolution: "day", from: "0002-01-01" });
+
+  await waitFor(async () =>
+    expect((await fearChart()).getAttribute("aria-label")).toBe(
+      "Fear: Doctors, 1 Dec 2026 to 3 Dec 2026",
+    ),
+  );
+});
+
 test("a period cut by From is marked partial", async () => {
   vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
     async (_projectId, _runId, query) =>
