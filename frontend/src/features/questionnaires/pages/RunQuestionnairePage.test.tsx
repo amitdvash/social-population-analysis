@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test } from "vitest";
@@ -7,7 +7,8 @@ import { expect, test } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { choicesRoutes, localModel } from "../testData";
+import { choicesRoutes, localModel, succeeded } from "../testData";
+import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
 const START = "POST /api/projects/1/questionnaire-runs";
@@ -23,10 +24,7 @@ function renderPage(routes: FakeRoutes = {}) {
               path="projects/:projectId/questionnaires/new"
               element={<RunQuestionnairePage />}
             />
-            <Route
-              path="projects/:projectId/questionnaires"
-              element={<h1>Questionnaire runs</h1>}
-            />
+            <Route path="projects/:projectId/questionnaires" element={<QuestionnaireRunsPage />} />
           </Routes>
         </MemoryRouter>
       </TestQueryProvider>
@@ -65,14 +63,26 @@ test("the summary follows the chosen dataset and posts per author", async () => 
   expect(summaryValue("Words")).toBe("About 1,030,000");
 });
 
-test("Start run sends the chosen settings and goes back to the questionnaire runs", async () => {
+test("Start run sends the chosen settings, and the new run is in the list as queued", async () => {
   const bodies: unknown[] = [];
-  const requests = renderPage({ [START]: { status: 201, body: {} } });
+  const queued = { ...succeeded, status: "queued", finished_at: null };
+  let started = false;
+  const requests = renderPage({
+    [START]: () => {
+      started = true;
+      return { status: 201, body: queued };
+    },
+    "GET /api/projects/1/questionnaire-runs": () => {
+      const items = started ? [queued] : [];
+      return { status: 200, body: { items, total: items.length, page: 1, page_size: 100 } };
+    },
+  });
   await fillForm();
 
   await userEvent.click(startButton());
 
-  expect(await screen.findByRole("heading", { name: "Questionnaire runs" })).toBeTruthy();
+  const cell = await screen.findByRole("gridcell", { name: "Big Five" });
+  expect(within(cell.closest("[role=row]") as HTMLElement).getByText("Queued")).toBeTruthy();
   for (const request of requests) if (request.method === "POST") bodies.push(await request.json());
   expect(bodies).toEqual([
     {
