@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { choicesRoutes } from "../testData";
+import { choicesRoutes, localModel } from "../testData";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
 const START = "POST /api/projects/1/questionnaire-runs";
@@ -129,6 +129,27 @@ test("OpenRouter opens its own models, but can't start a run yet", async () => {
 
   expect(screen.getByRole("combobox", { name: "Model" }).textContent).toBe("Llama 3.1 8B (local)");
   expect(startButton().disabled).toBe(false);
+});
+
+test("the free models are those the API says keep posts in, from any provider", async () => {
+  const otherLocal = { ...localModel, provider: "vllm", model: "qwen", label: "Qwen (local)" };
+  const outside = {
+    ...localModel,
+    provider: "openai",
+    model: "gpt",
+    label: "GPT (outside)",
+    sends_posts_out: true,
+  };
+  renderPage({
+    "GET /api/questionnaires/models": { status: 200, body: [localModel, otherLocal, outside] },
+  });
+
+  await userEvent.click(await screen.findByRole("combobox", { name: "Model" }));
+
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    "Llama 3.1 8B (local)",
+    "Qwen (local)",
+  ]);
 });
 
 test("posts per author must be a whole number from 1 to 200", async () => {

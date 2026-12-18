@@ -230,3 +230,32 @@ test.each(["running", "failed"] as const)("a %s run leads to its progress page",
   expect(await screen.findByRole("heading", { name: "Run progress" })).toBeTruthy();
   expect(requests.some(({ url }) => url.endsWith("/summary"))).toBe(false);
 });
+
+test("a run whose questionnaire changed since explains why it has no results", async () => {
+  const message = "The questionnaire changed since this run. Start a new run.";
+  fakeApi({
+    ...choicesRoutes,
+    "GET /api/projects/1/jobs/12": { status: 200, body: succeeded },
+    "GET /api/projects/1/questionnaire-runs/12/summary": {
+      status: 409,
+      body: { code: "questionnaire_version_changed", message, details: null },
+    },
+  });
+  render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/questionnaires/12"]}>
+          <Routes>
+            <Route
+              path="projects/:projectId/questionnaires/:runId"
+              element={<QuestionnaireResultsPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /try again|retry/i })).toBeNull();
+});

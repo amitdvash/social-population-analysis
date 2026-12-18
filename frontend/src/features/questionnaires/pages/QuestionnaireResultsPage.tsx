@@ -11,6 +11,7 @@ import {
   Callout,
   CardGrid,
   DataTable,
+  ErrorState,
   KeyValueList,
   PageHeader,
   SectionCard,
@@ -18,6 +19,7 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { ApiError } from "../../../api/client";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
@@ -32,6 +34,8 @@ import {
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { capitalize, formatScore } from "../scores";
+
+const PERMANENT_ERRORS = [404, 409];
 
 const TABS = ["Scores", "Per item", "Authors", "Run details"] as const;
 type ResultsTab = (typeof TABS)[number];
@@ -271,6 +275,15 @@ export function QuestionnaireResultsPage() {
     getQuestionnaireResults(projectId, runId),
   );
 
+  // A run whose questionnaire changed since, or whose dataset was deleted, can never show
+  // results, so the API's reason replaces the advice to retry.
+  if (
+    load.state === "error" &&
+    load.error instanceof ApiError &&
+    PERMANENT_ERRORS.includes(load.error.status)
+  ) {
+    return <ErrorState description={load.error.message} />;
+  }
   return (
     <Loaded load={load} onRetry={retry} errorMessage="The results didn't load.">
       {({ run, summary, choices }) =>

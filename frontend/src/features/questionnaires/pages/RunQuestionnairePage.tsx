@@ -4,7 +4,6 @@ import Typography from "@mui/material/Typography";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { ApiError } from "../../../api/client";
 import {
   Callout,
   KeyValueList,
@@ -14,6 +13,7 @@ import {
   TextInputField,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { messageOf } from "../../../shared/apiErrors";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
@@ -46,11 +46,6 @@ function describeQuestionnaire({ title, items, scale }: RunChoices["questionnair
   return `${title} (${items.length} items, ${Math.min(...scores)}–${Math.max(...scores)})`;
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError && error.code !== "http_error") return error.message;
-  return "The run didn't start. Check your connection and try again.";
-}
-
 function RunForm({ projectId, choices }: { projectId: number; choices: RunChoices }) {
   const { questionnaires, datasets } = choices;
   const navigate = useNavigate();
@@ -68,7 +63,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const questionnaire = chosen(questionnaires, questionnaireIndex);
   const dataset = chosen(datasets, datasetIndex);
   const isOutside = source === "openrouter";
-  const localModels = choices.models.filter(({ provider }) => provider === "ollama");
+  const localModels = choices.models.filter(({ sends_posts_out }) => !sends_posts_out);
   const shownModels = isOutside ? OPENROUTER_MODELS : localModels;
   // OpenRouter is a mock (#69), so only a local model can start a run.
   const model = isOutside ? undefined : chosen(localModels, modelIndex);
@@ -92,7 +87,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     try {
       await startQuestionnaireRun(projectId, chosenParams);
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(messageOf(caught, "The run didn't start. Check your connection and try again."));
       setIsStarting(false);
       return;
     }

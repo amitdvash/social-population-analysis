@@ -13,7 +13,6 @@ from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
-from src.jobs.exceptions import JobNotFoundError
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
@@ -235,10 +234,7 @@ def _summarize_authors(
 
 
 def _find_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
-    job, _ = jobs_service.get_job(session, project_id, job_id)
-    if job.type != MODULE.name:
-        raise JobNotFoundError()
-    return jobs_service.find_finished_run(session, project_id, job_id)
+    return jobs_service.find_finished_run(session, project_id, job_id, MODULE.name)
 
 
 def _load_scoring_key(run: FinishedRun) -> tuple[Questionnaire, dict[str, JsonValue]]:
