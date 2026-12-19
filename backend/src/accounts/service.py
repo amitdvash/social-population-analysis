@@ -106,23 +106,15 @@ def change_password(
     return user
 
 
-def is_password_reset_enabled() -> bool:
-    """Whether "forgot password" emails can go out, i.e. ``SMTP_HOST`` is set."""
-    return settings.smtp_host != ""
-
-
 def request_password_reset(
     session: Session, email: str, client_ip: str | None
 ) -> PasswordResetEmail | None:
     """Create a reset link for the active account with this email, and return it to send.
 
-    Returns None, and the caller answers the same, when the email is unknown, the account
-    is deactivated or sending email is turned off (empty ``SMTP_HOST``). A new link makes
-    the user's older unused ones expire.
+    Returns None, and the caller answers the same, when the email is unknown or the
+    account is deactivated. A new link makes the user's older unused ones expire. The
+    router lets the request in only while the password_reset_email feature is usable.
     """
-    if not is_password_reset_enabled():
-        logger.warning("Password reset requested from %s, but SMTP_HOST is empty", client_ip)
-        return None
     users = UserDAO(session)
     user = users.get_by_email(normalize_email(email))
     if user is None or not user.is_active:

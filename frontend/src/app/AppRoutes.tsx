@@ -4,8 +4,8 @@ import { Link, Outlet, Route, Routes } from "react-router";
 
 import { LoadingState, PageHeader } from "../design-system";
 import { DatasetUploadsProvider } from "../features/datasets/DatasetUploadsProvider";
-import { RequireAdmin, RequirePasswordChanged, RequireSession } from "./guards";
-import { GlobalLayout, ProjectLayout } from "./layouts";
+import { RequireAdmin, RequireFeature, RequirePasswordChanged, RequireSession } from "./guards";
+import { AdminLayout, GlobalLayout, ProjectLayout } from "./layouts";
 
 // The DataGrid only loads on pages that use it, so every page is a lazy route.
 function lazyPage<Name extends string>(
@@ -89,6 +89,10 @@ const SettingsPage = lazyPage(
   "SettingsPage",
 );
 const UsersPage = lazyPage(() => import("../features/accounts/pages/UsersPage"), "UsersPage");
+const FeaturesPage = lazyPage(
+  () => import("../features/features/pages/FeaturesPage"),
+  "FeaturesPage",
+);
 
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
@@ -141,9 +145,13 @@ export function AppRoutes() {
               <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
               <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
               <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
-              <Route path="emotions" element={<EmotionsPage />} />
-              <Route path="topics" element={<TopicsPage />} />
-              <Route path="topics/new" element={<RunTopicModelingPage />} />
+              <Route element={<RequireFeature feature="emotions" />}>
+                <Route path="emotions" element={<EmotionsPage />} />
+              </Route>
+              <Route element={<RequireFeature feature="topics" />}>
+                <Route path="topics" element={<TopicsPage />} />
+                <Route path="topics/new" element={<RunTopicModelingPage />} />
+              </Route>
               <Route path="runs" element={<RunsPage />} />
               <Route path="runs/:runId" element={<RunDetailPage />} />
               <Route path="members" element={<MembersPage />} />
@@ -155,7 +163,10 @@ export function AppRoutes() {
               <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route element={<RequireAdmin />}>
-                <Route path="admin" element={<UsersPage />} />
+                <Route path="admin" element={<AdminLayout />}>
+                  <Route index element={<UsersPage />} />
+                  <Route path="features" element={<FeaturesPage />} />
+                </Route>
               </Route>
               <Route path="*" element={<NotFound />} />
             </Route>

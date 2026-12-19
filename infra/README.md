@@ -229,6 +229,25 @@ only if that is the same partition. To confirm, compare the "Mounted on" column 
 Both are unauthenticated and never return sizes or paths; the disk check answers 503
 with the error code `disk_low`.
 
+## Features
+
+Emotions, topic modeling and password reset by email are optional features (#196). An
+admin turns each on or off in Admin › Features, and the state is kept in the database,
+not in `.env`. A feature that is off is hidden from the site, its endpoints answer 404 and
+its runs cannot start; its data stays, and turning it back on brings everything back.
+Services keep running either way. A new installation starts with every feature off; the
+migration that added them kept every feature on for installations that already had users.
+
+The same from the server, for example from an installer:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.features.cli list
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.features.cli enable emotions
+
+A feature can be on but not ready. Admin › Features (and `list`) says why, for example
+password reset without `SMTP_HOST` (Password reset email, below).
+
 ## Emotion models
 
 The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
@@ -296,9 +315,9 @@ It fails, and changes nothing, if a user with that email already exists.
 ## Password reset email (Gmail)
 
 "Forgot password" sends its links from the project's own Gmail account, with an app
-password. Until `SMTP_HOST` is set, the form still answers as usual, no email goes out,
-the `api` logs a warning, and the admin reset on the Admin page is the way to give
-someone a new password.
+password. It is the `password_reset_email` feature (Features, above): until `SMTP_HOST` is
+set, or while the feature is off, the login page offers no "Forgot password?" link, and
+the admin reset on the Admin page is the way to give someone a new password.
 
 Create the app password (once, and again to rotate it):
 

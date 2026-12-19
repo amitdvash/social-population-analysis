@@ -18,6 +18,10 @@ Docker and server changes). Read the one for the side you are changing before wr
 - Extensibility is a requirement: a new analysis, a replacement model or a new LLM
   provider is added by implementing an interface and registering it. Never
   special-case one module in shared code or shared screens.
+- Every optional feature (an analysis module, or anything an installation may not want)
+  registers in `FEATURES` (`backend/src/features/constants.py`) and supports being off:
+  its routes take `require_feature`, its job types are listed in its entry, and its
+  frontend menu items and routes name the feature. Off hides it; it never deletes data.
 - Scores are research estimates of traits in text, never a diagnosis. UI text and
   docs must say so.
 

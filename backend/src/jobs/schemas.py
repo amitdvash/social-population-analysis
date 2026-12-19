@@ -44,6 +44,8 @@ class JobOut(BaseModel):
 
     @classmethod
     def from_job(cls, job: Job, requester: User) -> Self:
+        if job.project_id is None:
+            raise ValueError(f"Job {job.id} is a system job, which no project endpoint returns")
         error = None
         if job.error_code is not None and job.error_message is not None:
             error = JobError(code=job.error_code, message=job.error_message)
