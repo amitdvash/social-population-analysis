@@ -85,7 +85,7 @@ def test_a_run_records_what_its_answers_depend_on(
     assert len({provenance.pop("prompt_sha256"), provenance.pop("questionnaire_sha256")}) == 2
     assert provenance == {
         "prompt_version": PROMPT_VERSION,
-        "questionnaire_version": 1,
+        "questionnaire_version": 2,
         "min_words": MIN_WORDS,
         "max_posts_bytes": MAX_POSTS_BYTES,
         "llm_options": {"temperature": 0},

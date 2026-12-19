@@ -1,19 +1,31 @@
 import logging
+import time
 from typing import Any, ClassVar, override
 
 import httpx
 from pydantic import BaseModel, JsonValue, ValidationError
 
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
+from src.clients.llm.exceptions import (
+    LLMRequestError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+    PromptTooLongError,
+)
+from src.clients.redis import get_lock
 from src.config import settings
 
 logger = logging.getLogger(__name__)
 
 # The first request also loads the model, which can take a minute. Three attempts at one
 # author, with the waits between them, must end within the 10 minutes a batch may take
-# (ADR 0005).
+# (ADR 0005), not counting the wait for other runs' requests.
 TIMEOUT = httpx.Timeout(170, connect=10)
+# Longer than any request, so the lock never expires while Ollama still works on one.
+LOCK_EXPIRES_AFTER = 240
+# Seconds. A waiting run tries the lock every 0.1 s, so without a pause longer than that the
+# run that just had it takes it again, and the others wait until that run ends.
+PAUSE_FOR_OTHER_RUNS = 0.2
 # Ollama's default can be as low as 4096 tokens; a larger window needs more GPU memory.
 CONTEXT_TOKENS = 8192
 # Without a limit, a model that never ends its JSON runs until the timeout. A questionnaire
@@ -72,7 +84,12 @@ class OllamaProvider(LLMProvider):
             "truncate": False,
             "options": self.options,
         }
-        return self._request("POST", "/api/chat", ChatResponse, body).message.content
+        # Ollama answers one request at a time. Waiting here and not in its queue keeps the
+        # wait out of the timeout, so runs that overlap do not fail each other.
+        with get_lock("ollama", LOCK_EXPIRES_AFTER):
+            reply = self._request("POST", "/api/chat", ChatResponse, body).message.content
+        time.sleep(PAUSE_FOR_OTHER_RUNS)
+        return reply
 
     @override
     def model_revision(self, model: str) -> str:
@@ -88,6 +105,8 @@ class OllamaProvider(LLMProvider):
     ) -> R:
         try:
             response = self._client.request(method, path, json=body)
+        except httpx.ReadTimeout as exc:
+            raise LLMTimeoutError("Ollama took too long to answer.") from exc
         except httpx.TransportError as exc:
             raise LLMUnavailableError("Ollama is not running or did not answer.") from exc
         if response.status_code == 404:
