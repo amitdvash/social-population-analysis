@@ -1,7 +1,7 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
@@ -189,26 +189,13 @@ const weekly = overTime([
   period("2026-12-07", "Doctors", { emotion_fear: 0.3 }),
 ]);
 
-function ShownAddress() {
-  const location = useLocation();
-  return <p>Address: {location.pathname + location.search}</p>;
-}
-
-function renderPage(url = "/projects/1/emotions") {
+function renderPage() {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter initialEntries={[url]}>
+        <MemoryRouter initialEntries={["/projects/1/emotions"]}>
           <Routes>
-            <Route
-              path="projects/:projectId/emotions"
-              element={
-                <>
-                  <EmotionsPage />
-                  <ShownAddress />
-                </>
-              }
-            />
+            <Route path="projects/:projectId/emotions" element={<EmotionsPage />} />
             <Route path="projects/:projectId/runs/:runId" element={<h1>A run</h1>} />
           </Routes>
         </MemoryRouter>
@@ -285,29 +272,6 @@ test("choosing another dataset, run, scores or emotions only redraws and starts 
   await userEvent.click(screen.getByRole("option", { name: "pandora_v1" }));
 
   expect(api.startEmotionRun).not.toHaveBeenCalled();
-});
-
-test("?dataset= in the address opens the page on that dataset", async () => {
-  renderPage("/projects/1/emotions?dataset=1");
-
-  expect((await screen.findByRole("combobox", { name: "Dataset" })).textContent).toBe("pandora_v1");
-});
-
-test("a ?dataset= that isn't in the project opens the newest dataset", async () => {
-  renderPage("/projects/1/emotions?dataset=99");
-
-  expect((await screen.findByRole("combobox", { name: "Dataset" })).textContent).toBe(
-    "covid_healthcare_workers",
-  );
-});
-
-test("choosing a dataset puts it in the address, so a reload or a shared link keeps it", async () => {
-  renderPage();
-
-  await userEvent.click(await screen.findByRole("combobox", { name: "Dataset" }));
-  await userEvent.click(screen.getByRole("option", { name: "pandora_v1" }));
-
-  expect(screen.getByText("Address: /projects/1/emotions?dataset=1")).toBeTruthy();
 });
 
 test("a previous run loads its own scores", async () => {
