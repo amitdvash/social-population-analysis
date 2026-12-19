@@ -51,7 +51,7 @@ jobs:
       # A new server before its first certificate: nginx must start with port 80 only.
       - name: Let's Encrypt with no certificate yet, nginx -T without HTTPS
         run: |
-          TLS_CERT_MODE=letsencrypt LETSENCRYPT_EMAIL=admin@example.org \
+          TLS_CERT_MODE=letsencrypt LETSENCRYPT_EMAIL=admin@example.org TLS_CERT_DIR= \
             docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
             nginx nginx -T > "$RUNNER_TEMP/letsencrypt.conf"
           grep -q 'listen 80;' "$RUNNER_TEMP/letsencrypt.conf"

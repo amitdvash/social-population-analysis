@@ -108,8 +108,8 @@ a message naming what is missing). `.env.example` describes each variable.
 | --- | --- | --- |
 | `SITE_DOMAIN` | The site's domain: nginx's server name and redirect, and `PUBLIC_BASE_URL` (`https://` + it) | `social-analysis.cis.bgu.ac.il` |
 | `TLS_CERT_MODE` | `letsencrypt` or `own` (HTTPS certificate, below) | `own` |
-| `LETSENCRYPT_EMAIL` | `letsencrypt` only: Let's Encrypt's expiry warnings | (not set) |
-| `TLS_CERT_DIR` | `own` only: the host directory with the certificate, mounted whole | `/etc/letsencrypt` |
+| `LETSENCRYPT_EMAIL` | `letsencrypt` only: the contact address of the Let's Encrypt account | (not set) |
+| `TLS_CERT_DIR` | `own` only (`deploy.sh` refuses it with `letsencrypt`): the host directory with the certificate, mounted whole | `/etc/letsencrypt` |
 | `TLS_CERT_FILE` | `own` only: the full chain, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/fullchain.pem` |
 | `TLS_KEY_FILE` | `own` only: the private key, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/privkey.pem` |
 | `LIGHT_WORKERS` | Light-queue workers | `8` |
@@ -375,7 +375,9 @@ records, they must list `letsencrypt.org`.
 
 Nothing is installed on the host. The `certbot` container keeps its certificates in
 `/etc/letsencrypt` on the host and answers the challenge through `/var/www/certbot`,
-which nginx serves on port 80 (the paths the certbot docs use):
+which nginx serves on port 80 (the paths the certbot docs use). It runs only in this mode:
+it is in the compose profile `letsencrypt`, which `deploy.sh` turns on, so commands that
+name it need `--profile letsencrypt`.
 
 1. On the first deploy nginx finds no certificate and serves port 80 only.
 2. `certbot` waits until nginx serves the challenge directory, then asks for the
@@ -386,8 +388,17 @@ which nginx serves on port 80 (the paths the certbot docs use):
 
 To follow it, or to check renewal:
 
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f certbot
-    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec certbot certbot renew --dry-run
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt logs -f certbot
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
+
+Let's Encrypt no longer emails before a certificate expires, and a renewal that keeps
+failing shows only in that log. So check now and then, for example with the uptime
+monitor (Monitoring, above) if it can alert on certificate expiry, or by hand: the log
+should show no `Renewal failed`, and the expiry date should be more than 30 days away
+(certbot renews at 30):
+
+    echo | openssl s_client -connect <SITE_DOMAIN>:443 -servername <SITE_DOMAIN> 2>/dev/null \
+        | openssl x509 -noout -enddate
 
 ### Own certificate (`TLS_CERT_MODE=own`)
 
@@ -397,7 +408,7 @@ and intermediates) and the key in one directory on the host, and set `TLS_CERT_D
 `TLS_CERT_FILE` and `TLS_KEY_FILE`. The directory is mounted whole and read-only, so
 symlinks inside it work. nginx does not start if a file is missing, and its log says so.
 To replace the certificate, replace the files; nginx reloads within a minute. Renewing
-it is the owner's job; the `certbot` container does nothing in this mode.
+it is the owner's job; this mode runs no `certbot` container.
 
 ### Our server
 
@@ -428,12 +439,16 @@ over and nothing is issued again:
 
 2. In `.env`, set `TLS_CERT_MODE=letsencrypt` and `LETSENCRYPT_EMAIL=<maintainer
    email>`, and delete `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE`.
-3. `./infra/deploy.sh`. The certificate exists, so nginx serves HTTPS at once.
+3. `./infra/deploy.sh`. It sees the mode and starts the `certbot` container too. The
+   certificate exists, so nginx serves HTTPS at once.
 4. Check: the `certbot` log ends with a `certbot renew` that found nothing due, and
 
-       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec certbot certbot renew --dry-run
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
 
-   passes. To go back, reverse steps 2 and 1 and deploy.
+   passes. To go back, reverse steps 2 and 1, deploy, and remove the container that
+   `deploy.sh` no longer manages:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt rm -sf certbot
 
 ## Outbound access
 

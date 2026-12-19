@@ -41,8 +41,9 @@ services:
     <<: *logging
     restart: unless-stopped
 
-  # Sized for the machine, in .env (infra/README.md). Required here, so a missing value stops
-  # the deploy instead of falling back to the development defaults of docker-compose.yml.
+  # Sized for the machine, in .env (infra/README.md). Required here, and .env.example leaves
+  # them unset, so a server .env without them stops the deploy instead of running the
+  # development defaults of docker-compose.yml.
   worker-light:
     <<: *logging
     environment: *production-environment
@@ -78,13 +79,13 @@ services:
       - ./infra/nginx/templates:/etc/nginx/templates:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/nginx/tls.sh:/docker-entrypoint.d/40-tls.sh:ro
+      # The ACME challenge, served on port 80 for the certbot service, or in own mode for a
+      # certbot on the host (our server until it moves, infra/README.md).
       - /var/www/certbot:/var/www/certbot:ro
-      # Whole directories, because Let's Encrypt's live/ holds symlinks into archive/.
-      # /etc/letsencrypt is where the certbot service keeps its certificates;
-      # TLS_CERT_DIR holds the owner's own (TLS_CERT_MODE=own). Its default only gives the
-      # unused mount a source in letsencrypt mode.
-      - /etc/letsencrypt:/etc/letsencrypt:ro
-      - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/nginx/own-cert:ro
+      # The certificate directory: the owner's TLS_CERT_DIR in own mode, the certbot
+      # service's /etc/letsencrypt in letsencrypt mode. Whole, because Let's Encrypt's live/
+      # holds symlinks into archive/.
+      - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/nginx/certs:ro
     # Waits for the api healthcheck (docker-compose.yml), which passes only after the
     # migrations, so nginx does not answer 502 while the api starts.
     depends_on:
@@ -92,16 +93,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Issues and renews the Let's Encrypt certificate (TLS_CERT_MODE=letsencrypt); idle in
-  # own mode. The host paths are those of the certbot docs, so certificates from a certbot
-  # installed on the host carry over (infra/README.md).
+  # Issues and renews the Let's Encrypt certificate. Only in letsencrypt mode, where
+  # infra/deploy.sh adds --profile letsencrypt: in own mode no container holds a writable
+  # mount of the certificate directory. The host paths are those of the certbot docs, so
+  # certificates from a certbot installed on the host carry over (infra/README.md).
   certbot:
     <<: *logging
+    profiles: [letsencrypt]
     image: certbot/certbot:v5.12.1
     entrypoint: ["/bin/sh", "/usr/local/bin/certbot.sh"]
     environment:
       SITE_DOMAIN: ${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
-      TLS_CERT_MODE: ${TLS_CERT_MODE:?add TLS_CERT_MODE to .env, see .env.example}
       LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
     volumes:
       - ./infra/certbot/certbot.sh:/usr/local/bin/certbot.sh:ro

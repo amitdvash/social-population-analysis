@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -160,8 +161,11 @@ def test_production_compose_environment_passes_the_production_checks(
     # A server .env copied from .env.example sits under the compose environment, so the
     # compose file alone must make each service pass the production checks.
     compose = yaml.safe_load((REPO_ROOT / "docker-compose.prod.yml").read_text())
+    # Interpolates ${NAME...} from the server's .env, as docker compose does.
+    server_env = {"SITE_DOMAIN": "analysis.example.org"}
     service_environment = {
-        name: str(value) for name, value in compose["services"][service]["environment"].items()
+        name: re.sub(r"\$\{(\w+)[^}]*\}", lambda match: server_env[match[1]], str(value))
+        for name, value in compose["services"][service]["environment"].items()
     }
     environment = {
         **dotenv_values(REPO_ROOT / ".env.example"),
@@ -178,5 +182,4 @@ def test_production_compose_environment_passes_the_production_checks(
 
     assert settings.environment is Environment.PRODUCTION
     assert settings.session_cookie_secure
-    # The domain comes from the server's .env, which the compose file only interpolates.
-    assert settings.public_base_url.startswith("https://${SITE_DOMAIN")
+    assert settings.public_base_url == "https://analysis.example.org"

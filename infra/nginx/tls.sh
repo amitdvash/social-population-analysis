@@ -10,12 +10,12 @@ me=$(basename "$0")
 
 case "${TLS_CERT_MODE:-}" in
     letsencrypt)
-        cert="/etc/letsencrypt/live/$SITE_DOMAIN/fullchain.pem"
-        key="/etc/letsencrypt/live/$SITE_DOMAIN/privkey.pem"
+        cert="/etc/nginx/certs/live/$SITE_DOMAIN/fullchain.pem"
+        key="/etc/nginx/certs/live/$SITE_DOMAIN/privkey.pem"
         ;;
     own)
-        cert="/etc/nginx/own-cert/${TLS_CERT_FILE:?TLS_CERT_MODE=own needs TLS_CERT_FILE in .env}"
-        key="/etc/nginx/own-cert/${TLS_KEY_FILE:?TLS_CERT_MODE=own needs TLS_KEY_FILE in .env}"
+        cert="/etc/nginx/certs/${TLS_CERT_FILE:?TLS_CERT_MODE=own needs TLS_CERT_FILE in .env}"
+        key="/etc/nginx/certs/${TLS_KEY_FILE:?TLS_CERT_MODE=own needs TLS_KEY_FILE in .env}"
         if [ ! -r "$cert" ] || [ ! -r "$key" ]; then
             echo "$me: TLS_CERT_FILE or TLS_KEY_FILE is not a file under TLS_CERT_DIR" >&2
             exit 1

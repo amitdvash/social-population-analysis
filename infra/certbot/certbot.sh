@@ -1,7 +1,7 @@
 #!/bin/sh
-# Entrypoint of the certbot container (docker-compose.prod.yml). With TLS_CERT_MODE=letsencrypt
-# it issues the first certificate for SITE_DOMAIN and then renews it; nginx notices the new
-# files and reloads itself (infra/nginx/tls.sh). With TLS_CERT_MODE=own it does nothing.
+# Entrypoint of the certbot container (docker-compose.prod.yml), which runs only with
+# TLS_CERT_MODE=letsencrypt. It issues the first certificate for SITE_DOMAIN and then renews
+# it; nginx notices the new files and reloads itself (infra/nginx/tls.sh).
 set -eu
 
 webroot=/var/www/certbot
@@ -14,10 +14,6 @@ pause() {
     wait $!
 }
 
-if [ "${TLS_CERT_MODE:-}" != letsencrypt ]; then
-    echo "TLS_CERT_MODE is not letsencrypt: the certificate is not managed here"
-    while :; do pause 86400; done
-fi
 : "${LETSENCRYPT_EMAIL:?TLS_CERT_MODE=letsencrypt needs LETSENCRYPT_EMAIL in .env}"
 
 # Let's Encrypt allows only a few failed validations per hour, so before asking, check that

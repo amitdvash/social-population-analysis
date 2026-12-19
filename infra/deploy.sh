@@ -24,8 +24,18 @@ require_setting() {
     done
 }
 require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT
+# The certbot service runs only in letsencrypt mode (its compose profile).
+profile=()
 case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
-    letsencrypt) require_setting LETSENCRYPT_EMAIL ;;
+    letsencrypt)
+        require_setting LETSENCRYPT_EMAIL
+        # nginx would read the certificate from there instead of certbot's /etc/letsencrypt.
+        if grep -Eq '^TLS_CERT_DIR=.' .env; then
+            echo "TLS_CERT_DIR is for TLS_CERT_MODE=own; remove it from .env" >&2
+            exit 1
+        fi
+        profile=(--profile letsencrypt)
+        ;;
     own) require_setting TLS_CERT_DIR TLS_CERT_FILE TLS_KEY_FILE ;;
     *)
         echo "TLS_CERT_MODE in .env must be letsencrypt or own; see Server settings in infra/README.md" >&2
@@ -41,7 +51,7 @@ if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
     echo "data/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
     exit 1
 fi
-if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait; then
+if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml "${profile[@]}" up -d --build --wait; then
     echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
     echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2
     exit 1
