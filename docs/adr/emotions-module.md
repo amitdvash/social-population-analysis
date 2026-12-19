@@ -64,7 +64,8 @@ What the cards do not cover:
    `build_processor` loads both models once per attempt, and checks each `config.json` `id2label` against the
    labels in `constants.py`, so a model with other labels fails before any batch. The researcher gets sentiment
    and emotions from one run over the dataset.
-   Both models run inside `worker-heavy`, from the cache #124 fills at deploy time. A run makes no network call
+   Both models run inside `worker-heavy`, from the cache the emotions feature's setup job fills (#196; #124
+   filled it at deploy time). A run makes no network call
    and uses no external AI service, so the posts never leave the server.
 
 2. **Runtime: ONNX Runtime on CPU, fp32, with each repository's `onnx/model.onnx`.** Tokenization uses the
@@ -204,7 +205,8 @@ What the cards do not cover:
 
    A code change that alters the output without changing these values needs a new `version`, or a new
    `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
-   #124 puts them in the worker's model cache, not on every load (hashing 2.5 GB takes seconds).
+   the feature's setup job (#196) puts them in the worker's model cache, not on every load (hashing 2.5 GB
+   takes seconds).
 
 10. **What #125 derives when results are read.**
 

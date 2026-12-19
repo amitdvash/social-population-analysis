@@ -8,6 +8,8 @@ optional feature adds one entry to ``FEATURES`` and supports being off: its rout
 from dataclasses import dataclass
 from enum import StrEnum
 
+from src.emotions.constants import MODELS_VERSION
+
 FEATURE_KEY_MAX_LENGTH = 50
 
 
@@ -52,6 +54,11 @@ FEATURES: dict[str, Feature] = {
             name="Emotions and sentiment",
             description="Scores every post for 28 emotions and for sentiment, with local models.",
             job_types=("emotions",),
+            setup=FeatureSetup(
+                job_type="emotions_setup",
+                version=MODELS_VERSION,
+                description="The emotion models (about 2.5 GB) are not downloaded yet.",
+            ),
         ),
         # Its backend module is not on main yet; the entry lets an admin hide its pages.
         Feature(

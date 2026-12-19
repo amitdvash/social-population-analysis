@@ -15,13 +15,16 @@ if ! grep -Eq '^POSTGRES_APP_PASSWORD=.' .env; then
 fi
 
 git pull
-# The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data.
-# Docker creates a missing bind-mount directory as root, so create it first.
-mkdir -p data
-if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
-    echo "data/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 data" >&2
-    exit 1
-fi
+# The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data, and the
+# emotions setup job to ./models. Docker creates a missing bind-mount directory as root, so
+# create them first.
+for dir in data models; do
+    mkdir -p "$dir"
+    if [ -n "$(find "$dir" ! -uid 1000 -print -quit)" ]; then
+        echo "$dir/ and everything in it must be owned by uid 1000. Run: sudo chown -R 1000:1000 $dir" >&2
+        exit 1
+    fi
+done
 if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait; then
     echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
     echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2

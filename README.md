@@ -45,7 +45,7 @@ uv run python -m src.accounts.cli create-admin --email <you@example.com> --full-
 ```
 
 A new database starts with every optional feature off. Turn on the ones you work on, here
-or in Admin › Features:
+or in Admin › Features (emotions then downloads its models through `worker-heavy`):
 
 ```bash
 uv run python -m src.features.cli enable topics emotions

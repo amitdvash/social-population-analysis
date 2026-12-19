@@ -54,8 +54,8 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
 
-    # Layout: <models_dir>/<org>/<name>/<revision>/<file>. Filled at deploy time (#124);
-    # the emotions processor only opens files from here and never downloads.
+    # Layout: <models_dir>/<org>/<name>/<revision>/<file>. Filled by the emotions feature's
+    # setup job (#196); the emotions processor only opens files from here and never downloads.
     models_dir: Path = REPO_ROOT / "models"
     # onnxruntime ignores the OMP_NUM_THREADS variable itself, so the processor reads the
     # value here. None lets onnxruntime choose.

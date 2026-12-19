@@ -1,5 +1,6 @@
-"""The emotions feature: hidden while off, and back with its data when on again (#196)."""
+"""The emotions feature: hidden while off, refused while not set up, back with its data (#196)."""
 
+from fakeredis import FakeServer
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -8,6 +9,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.projects.models import Project
 from tests.auth_helpers import OWNER_EMAIL, log_in
+from tests.emotions.test_router import assert_nothing_queued, runs_url
 from tests.emotions.test_scores_router import run_url
 
 
@@ -25,6 +27,19 @@ def test_while_off_its_endpoints_answer_404_and_its_runs_come_back_when_on(
     toggle.enabled = True
     db_session.flush()
     assert client.get(run_url(project.id, camp_run.id, "authors")).status_code == 200
+
+
+def test_before_its_models_are_set_up_a_run_is_refused_and_nothing_is_queued(
+    client: TestClient, db_session: Session, redis_server: FakeServer, project: Project
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    db_session.get_one(FeatureToggle, "emotions").setup_version = None
+    db_session.flush()
+
+    response = client.post(runs_url(project.id), json={"dataset_id": 1})
+
+    assert (response.status_code, response.json()["code"]) == (409, "feature_not_ready")
+    assert_nothing_queued(db_session, redis_server)
 
 
 def test_a_failed_run_of_a_feature_turned_off_cannot_be_resumed(
