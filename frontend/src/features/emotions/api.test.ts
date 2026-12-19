@@ -9,7 +9,6 @@ import {
   getPopulationScoresOverTime,
   listEmotionRuns,
   overTimeDownloadUrl,
-  runDatasetId,
   startEmotionRun,
 } from "./api";
 
@@ -45,11 +44,6 @@ test("listEmotionRuns keeps the emotions runs in the order the API gives them, n
   const runs = await listEmotionRuns(1);
 
   expect(runs.map((run) => run.id)).toEqual([13, 9]);
-});
-
-test("runDatasetId reads the dataset from the run's params", () => {
-  expect(runDatasetId(aRun(1, "emotions", 7))).toBe(7);
-  expect(runDatasetId({ ...aRun(1, "emotions"), params: {} })).toBeNull();
 });
 
 test("startEmotionRun posts the dataset to the project's emotions runs", async () => {
