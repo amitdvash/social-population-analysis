@@ -34,6 +34,8 @@ const loggedIn: FakeRoutes = {
     body: { items: [depression, wildfire], total: 2, page: 1, page_size: 100 },
   },
   "GET /api/projects/1": { status: 200, body: depression },
+  // Topics is off on this server.
+  "GET /api/features": { status: 200, body: { keys: ["emotions"] } },
   "GET /api/projects/3": { status: 200, body: wildfire },
   "GET /api/projects/1/jobs": {
     status: 200,
@@ -222,12 +224,31 @@ test("the Runs count refreshes while runs are active and stops at zero", async (
 test.each([
   ["/settings", "Settings"],
   ["/admin", "Users"],
+  ["/admin/features", "Features"],
   ["/questionnaires", "Questionnaire library"],
 ])("%s opens %s outside any project", async (path, heading) => {
   renderAt(path);
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(heading);
   expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+});
+
+test("a feature that is off has no menu item, and its pages say it isn't available", async () => {
+  renderAt("/projects/1/topics");
+
+  expect(await screen.findByRole("heading", { name: "Not available" })).toBeTruthy();
+  const menu = within(screen.getByRole("navigation", { name: "Project" }));
+  expect(await menu.findByRole("link", { name: "Emotions" })).toBeTruthy();
+  expect(menu.queryByRole("link", { name: "Topics" })).toBeNull();
+});
+
+test("the admin pages have a tab each, and the current one is selected", async () => {
+  renderAt("/admin/features");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Features");
+  expect(screen.getByRole("tab", { name: "Features" }).getAttribute("aria-selected")).toBe("true");
+  await userEvent.click(screen.getByRole("tab", { name: "Users" }));
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Users");
 });
 
 test("the upload wizard opens inside the project, with Datasets still current", async () => {

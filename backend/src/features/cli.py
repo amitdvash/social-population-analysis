@@ -1,0 +1,72 @@
+"""Operator commands, run on the server: ``uv run python -m src.features.cli --help``.
+
+The installer (./setup.sh) runs ``enable`` with the features the operator picked.
+"""
+
+import argparse
+import sys
+
+from src.clients.postgres import SessionLocal
+from src.exceptions import AppError
+from src.features import service
+from src.features.constants import FEATURES
+from src.features.types import FeatureState
+from src.logging_setup import configure_logging
+
+
+def describe(state: FeatureState) -> str:
+    """One line per feature: key, status and, when not ready, why."""
+    line = f"{state.feature.key:<24}{state.status.value:<14}"
+    job = state.setup_job
+    if job is not None:
+        line += f"{job.progress_done}/{job.progress_total or '?'} "
+    return (line + (state.reason or "")).rstrip()
+
+
+def list_features() -> int:
+    with SessionLocal() as session:
+        for state in service.list_states(session):
+            print(describe(state))
+    return 0
+
+
+def set_enabled(keys: list[str], enabled: bool) -> int:
+    """Turn each feature on or off, and print its state.
+
+    Returns:
+        The process exit code: 0 on success, 1 if any key failed.
+    """
+    exit_code = 0
+    with SessionLocal() as session:
+        for key in keys:
+            try:
+                state = service.set_enabled(session, key, enabled, actor="the command line")
+            except AppError as error:
+                print(f"{key}: {error.message}", file=sys.stderr)
+                exit_code = 1
+                continue
+            print(describe(state))
+    return exit_code
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse the command line and run the chosen command."""
+    parser = argparse.ArgumentParser(prog="python -m src.features.cli")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list", help="list the features, whether each is on, and why not ready")
+    for command, help_text in [
+        ("enable", "turn features on; one that needs setup starts its setup job"),
+        ("disable", "turn features off; their data stays"),
+    ]:
+        parser_ = commands.add_parser(command, help=help_text)
+        parser_.add_argument("keys", nargs="+", metavar="feature", choices=sorted(FEATURES))
+
+    args = parser.parse_args(argv)
+    configure_logging()
+    if args.command == "list":
+        return list_features()
+    return set_enabled(args.keys, enabled=args.command == "enable")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

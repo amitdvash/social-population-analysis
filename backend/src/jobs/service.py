@@ -12,6 +12,7 @@ from src.accounts.models import User
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
+from src.features import status as feature_status
 from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
@@ -40,9 +41,12 @@ def create_job(
     """Record a new job as queued, at attempt 1, and commit.
 
     Raises:
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user already has ``max_active_jobs_per_user`` jobs queued
             or running, in any project.
     """
+    feature_status.require_job_type_usable(session, job_type)
     # The count and the insert run with the user's row locked. Without the lock, two
     # requests at once could both count one job below the limit and both insert.
     UserDAO(session).get_for_update(access.user.id)
@@ -61,6 +65,13 @@ def create_job(
     session.commit()
     for stale in interrupted:
         log_transition(stale, "interrupted")
+    return job
+
+
+def create_system_job(session: Session, job_type: str) -> Job:
+    """Record a new job that belongs to no project, as queued, and commit."""
+    job = JobDAO(session).create(Job(type=job_type, params={}, status=JobStatus.QUEUED))
+    session.commit()
     return job
 
 
@@ -99,18 +110,21 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
         JobNotResumableError: the job is in any other state.
     """
     interrupt_stale_jobs(session)
     job, requester = _find_job(session, access.project_id, job_id)
+    feature_status.require_job_type_usable(session, job.type)
     # The job counts toward the user who started it, so their limit applies, under the same
     # lock as create_job. A change to the job after this read fails the attempt condition.
-    UserDAO(session).get_for_update(job.requested_by)
+    UserDAO(session).get_for_update(requester.id)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
-        _check_active_job_limit(session, job.requested_by)
+        _check_active_job_limit(session, requester.id)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
     if resumed is None:
         raise JobNotResumableError()

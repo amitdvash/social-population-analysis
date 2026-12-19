@@ -15,3 +15,10 @@ class ModelUnavailableError(AppError):
             "The emotion models are not installed correctly on the server. "
             "Contact an administrator."
         )
+
+
+class ModelDownloadError(AppError):
+    """The setup job could not download or verify a model file; only admins see it."""
+
+    status_code = 502
+    code = "emotions_model_download_failed"

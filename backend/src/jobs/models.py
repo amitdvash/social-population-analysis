@@ -10,20 +10,24 @@ from src.jobs.constants import ERROR_CODE_MAX_LENGTH, JOB_TYPE_MAX_LENGTH, JobSt
 
 
 class Job(Base):
-    """One background run of a job type on a project's data."""
+    """One background run of a job type: on a project's data, or a system job.
+
+    A system job (a feature's setup, src/features) belongs to no project and no user.
+    """
 
     __tablename__ = "jobs"
     __table_args__ = (
         CheckConstraint(
             f"status IN ({', '.join(repr(status.value) for status in JobStatus)})", name="status"
         ),
+        CheckConstraint("(project_id IS NULL) = (requested_by IS NULL)", name="system_job"),
         Index("ix_jobs_project_id_created_at", "project_id", "created_at"),
     )
     __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
-    requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"))
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     # No check constraint, so a new job type needs no migration; enqueue checks the registry.
     type: Mapped[str] = mapped_column(String(JOB_TYPE_MAX_LENGTH))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB)

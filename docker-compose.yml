@@ -125,11 +125,13 @@ services:
       # Leaves cores for the API, the database and the light workers.
       OMP_NUM_THREADS: "6"
       MODELS_DIR: /app/models
-    # Read-only, and outside ./data, which every backend service mounts and the nightly
-    # backup (#72) copies. Only this worker gets the models (infra/README.md).
+    # Outside ./data, which every backend service mounts and the nightly backup (#72)
+    # copies. Only this worker gets the models (infra/README.md). Writable, because the
+    # emotions feature's setup job downloads them here (emotions_setup in JOB_TYPES); the
+    # API and worker-light still have no models folder at all.
     volumes:
       - ./data:/app/data
-      - ./models:/app/models:ro
+      - ./models:/app/models
     deploy:
       replicas: ${HEAVY_WORKERS:-1}
 

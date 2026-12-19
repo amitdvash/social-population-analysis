@@ -26,9 +26,10 @@
 2. **`build_processor(params) -> Processor`**: יוצר פונקציה שמעבדת קבוצה אחת לטבלת תוצאה.
 3. **handler** `tasks.run(context)`: מאמת פרמטרים, מאתר את הדאטהסט וקורא ל-`run_analysis`.
 4. **שורה ב-`JOB_TYPES`**: ה-handler, התור וה-timeout.
+5. **רשומה ב-`FEATURES`** ו-`require_feature` ב-router, כדי שאפשר יהיה לכבות אותו (החלטה 9).
 
 כל השאר משותף: `run_analysis` בודק את ה-metadata, בונה את ה-processor ומריץ את `run_pipeline`. `run_job` מנהל
-סטטוס, heartbeat, fencing ו-resume. מחוץ לתיקייה שלו, מודול מוסיף רק שורה ב-`JOB_TYPES`.
+סטטוס, heartbeat, fencing ו-resume. מחוץ לתיקייה שלו, מודול מוסיף רק שורה ב-`JOB_TYPES` ורשומה ב-`FEATURES`.
 
 "חייב" ו"אסור" הם חלק מהחוזה. "מומלץ" ו"דוגמאות" לא מוסיפים דרישות.
 
@@ -179,6 +180,18 @@
 
    אסור ש-`router.py` ו-`service.py` ייבאו את `tasks.py` או את `processor.py`, כדי שה-API לא יטען torch.
 
+9. **כל מודול הוא פיצ'ר שאפשר לכבות** (#196, נוסף ב-20/12/2026). כל מודול ניתוח, וכל פיצ'ר אופציונלי אחר,
+   חייב להירשם ב-`FEATURES` (`features/constants.py`) עם `key`, שם, תיאור, ה-job types שלו ב-`job_types`, ההגדרות
+   שהוא צריך ב-`required_settings`, ושלב הכנה אופציונלי (`FeatureSetup`: job type בלי פרויקט וגרסה). המצב נשמר
+   בטבלת `features`, ואדמין משנה אותו במסך או ב-`python -m src.features.cli`.
+   - **ה-router** של המודול מקבל `dependencies=[Depends(require_feature("<key>"))]`: כבוי מחזיר 404
+     `feature_disabled`, ודלוק שלא מוכן מחזיר 409 `feature_not_ready`.
+   - **`create_job` ו-`resume_job`** דוחים job type של פיצ'ר כבוי או לא מוכן, בלי שהמודול יעשה משהו.
+   - **בממשק** פריט התפריט וה-routes של המודול נושאים את ה-`key`, ונעלמים כשהוא לא מוכן.
+   - **כיבוי רק מסתיר.** אסור למחוק נתונים או לעצור שירותים כשמכבים. הדלקה מחזירה הכול.
+   - **שלב הכנה** רץ כ-job רגיל, וקורא בסופו ל-`features.service.record_setup_done`. ה-API לא נוגע ב-Docker.
+     כשמה שההכנה מתקינה משתנה (revision חדש של מודל), משנים את ה-`version`, והפיצ'ר חוזר ל"צריך הכנה".
+
 ## דוגמה: מודול חדש
 
 `example` נותן ציון לכל פוסט. זה פסאודו-קוד: השמות והחתימות מחייבים, ו-`...` הוא הקוד של המודול. ה-endpoint
@@ -291,7 +304,7 @@ RESULT_SCHEMA = pa.schema([
 - `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`), במקום
   מודול אמיתי כמו ב-AC של #13. המודול האמיתי הראשון, השאלון (#16, PR #112), מתחבר ל-`run_analysis` אחרי #13.
 
-**מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים. מזהים בגרסה בלתי משתנה,
+**מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים, והוא רשום ב-`FEATURES` (החלטה 9). מזהים בגרסה בלתי משתנה,
 ו-`model_reported` בספק חיצוני (החלטה 5). ה-endpoint בודק את הדאטהסט לפני `enqueue`. יש בדיקות ל-processor
 (עם ספק או מודל מדומה) ולרישום ב-`JOB_TYPES`. נמדד ש-`build_processor` וכל batch עומדים במגבלה של החלטה 3.
 

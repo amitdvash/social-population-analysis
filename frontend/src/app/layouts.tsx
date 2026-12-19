@@ -1,4 +1,6 @@
 import Button from "@mui/material/Button";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
 import { Suspense } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
@@ -12,6 +14,7 @@ import {
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
 import { UploadStatus } from "../features/datasets/components/UploadStatus";
+import { useUsableFeatures } from "../features/features/api";
 import { countActiveRuns } from "../features/jobs/api";
 import { REFRESH_MS } from "../features/jobs/run";
 import { ApiError } from "../api/client";
@@ -67,6 +70,30 @@ export function GlobalLayout() {
   );
 }
 
+const ADMIN_TABS = [
+  { label: "Users", to: "/admin" },
+  { label: "Features", to: "/admin/features" },
+];
+
+/** Admin's pages, with a tab for each. */
+export function AdminLayout() {
+  const { pathname } = useLocation();
+  return (
+    <>
+      <Tabs value={ADMIN_TABS.find((tab) => tab.to === pathname)?.to ?? false}>
+        {ADMIN_TABS.map((tab) => (
+          <Tab key={tab.to} label={tab.label} value={tab.to} component={Link} to={tab.to} />
+        ))}
+      </Tabs>
+      <Outlet />
+    </>
+  );
+}
+
+// A menu item that belongs to an optional feature (backend features/constants.py) shows only
+// while that feature is on and ready.
+type ProjectNavItem = NavItem & { feature?: string };
+
 /** Pages inside a project, `/projects/:projectId/…`, with the project's left menu. */
 export function ProjectLayout() {
   const projectId = useProjectId();
@@ -76,13 +103,14 @@ export function ProjectLayout() {
   const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId), {
     refreshAfter: (count) => (count > 0 ? REFRESH_MS : false),
   }).load;
+  const usableFeatures = useUsableFeatures().load;
   const base = `/projects/${projectId}`;
-  const navItems: NavItem[] = [
+  const allNavItems: ProjectNavItem[] = [
     { label: "Overview", to: base, end: true },
     { label: "Datasets", to: `${base}/datasets` },
     { label: "Questionnaires", to: `${base}/questionnaires` },
-    { label: "Emotions", to: `${base}/emotions` },
-    { label: "Topics", to: `${base}/topics` },
+    { label: "Emotions", to: `${base}/emotions`, feature: "emotions" },
+    { label: "Topics", to: `${base}/topics`, feature: "topics" },
     {
       label: "Runs",
       to: `${base}/runs`,
@@ -90,6 +118,11 @@ export function ProjectLayout() {
     },
     { label: "Members", to: `${base}/members` },
   ];
+  const navItems: NavItem[] = allNavItems.filter(
+    ({ feature }) =>
+      feature === undefined ||
+      (usableFeatures.state === "done" && usableFeatures.data.includes(feature)),
+  );
   const project = projectLoad.load.state === "done" ? projectLoad.load.data : undefined;
   const projects = projectList.state === "done" ? projectList.data : [];
 

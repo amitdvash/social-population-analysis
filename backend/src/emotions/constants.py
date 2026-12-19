@@ -69,6 +69,10 @@ EMOTIONS_MODEL = ModelSpec(
     activation="sigmoid",
 )
 
+MODELS = (SENTIMENT_MODEL, EMOTIONS_MODEL)
+# The models the feature's setup installs; a new revision makes the feature need setup again.
+MODELS_VERSION = ",".join(f"{model.repository}@{model.revision}" for model in MODELS)
+
 SENTIMENT_COLUMNS = tuple(f"sentiment_{label}" for label in SENTIMENT_MODEL.labels)
 EMOTION_COLUMNS = tuple(f"emotion_{label}" for label in EMOTIONS_MODEL.labels)
 

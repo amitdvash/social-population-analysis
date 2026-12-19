@@ -1,14 +1,17 @@
 """Database helpers for tests; the fixtures that use them live in ``conftest.py``."""
 
 import time
-from collections.abc import Generator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL, Engine, text
+from sqlalchemy import URL, Engine, create_engine, text
 from sqlalchemy.orm import Session
 
 from src.config import ENV_FILE, settings
@@ -37,6 +40,38 @@ def superuser_url() -> URL:
     return settings.database_url.set(
         username=superuser.postgres_user, password=superuser.postgres_password.get_secret_value()
     )
+
+
+@contextmanager
+def throwaway_database() -> Iterator[Engine]:
+    """Yield an engine for a new, empty database, dropped at the end.
+
+    The database sits next to the configured one, so the developer's data is untouched.
+    The superuser creates it and the app's role owns and migrates it, as on the server.
+    """
+    name = f"test_{uuid4().hex}"
+    admin_engine = create_engine(superuser_url(), isolation_level="AUTOCOMMIT")
+    owner = admin_engine.dialect.identifier_preparer.quote(settings.postgres_app_user)
+    try:
+        with admin_engine.connect() as connection:
+            connection.execute(text(f'CREATE DATABASE "{name}" OWNER {owner}'))
+        engine = create_engine(settings.database_url.set(database=name))
+        try:
+            yield engine
+        finally:
+            engine.dispose()
+            with admin_engine.connect() as connection:
+                connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+    finally:
+        admin_engine.dispose()
+
+
+def migrate(engine: Engine, revision: str) -> None:
+    """Upgrade the engine's database to the Alembic revision."""
+    with engine.begin() as connection:
+        config = Config(ALEMBIC_INI)
+        config.attributes["connection"] = connection
+        command.upgrade(config, revision)
 
 
 @contextmanager

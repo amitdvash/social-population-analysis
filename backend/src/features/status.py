@@ -1,0 +1,113 @@
+"""Each registered feature's state: off, ready, or on but waiting for the server's setup.
+
+Apart from service.py, which changes the state, because the jobs module imports this file to
+refuse a feature's jobs, and service.py imports the jobs module to queue setup jobs.
+"""
+
+from sqlalchemy.orm import Session
+
+from src.config import settings
+from src.features.constants import FEATURES, Feature, FeatureStatus
+from src.features.dao import FeatureToggleDAO
+from src.features.exceptions import (
+    FeatureDisabledError,
+    FeatureNotFoundError,
+    FeatureNotReadyError,
+)
+from src.features.models import FeatureToggle
+from src.features.types import FeatureState
+from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
+from src.jobs.dao import JobDAO
+
+SETUP_STOPPED_REASON = "The setup stopped before it finished."
+
+
+def get_feature(key: str) -> Feature:
+    """Return the registered feature with this key.
+
+    Raises:
+        FeatureNotFoundError: no such feature.
+    """
+    feature = FEATURES.get(key)
+    if feature is None:
+        raise FeatureNotFoundError(key)
+    return feature
+
+
+def list_states(session: Session) -> list[FeatureState]:
+    """Return the state of every registered feature, in registry order."""
+    toggles = {toggle.key: toggle for toggle in FeatureToggleDAO(session).list_all()}
+    return [_state(session, feature, toggles.get(feature.key)) for feature in FEATURES.values()]
+
+
+def get_state(session: Session, key: str) -> FeatureState:
+    """Return one feature's state.
+
+    Raises:
+        FeatureNotFoundError: no such feature.
+    """
+    return _state(session, get_feature(key), FeatureToggleDAO(session).get(key))
+
+
+def list_usable(session: Session) -> list[str]:
+    """Return the keys of the features that are on and ready."""
+    return [state.feature.key for state in list_states(session) if _is_ready(state)]
+
+
+def is_usable(session: Session, key: str) -> bool:
+    """Whether the feature is on and ready."""
+    return _is_ready(get_state(session, key))
+
+
+def require_usable(session: Session, key: str) -> None:
+    """Raise unless the feature is on and ready.
+
+    Raises:
+        FeatureDisabledError: the feature is off.
+        FeatureNotReadyError: the feature is on, but needs setup or is being set up.
+    """
+    state = get_state(session, key)
+    if state.status is FeatureStatus.OFF:
+        raise FeatureDisabledError(state.feature.name)
+    if not _is_ready(state):
+        raise FeatureNotReadyError(state.feature.name)
+
+
+def require_job_type_usable(session: Session, job_type: str) -> None:
+    """Raise unless the feature the job type belongs to is on and ready; core types pass.
+
+    Raises:
+        FeatureDisabledError: the feature is off.
+        FeatureNotReadyError: the feature is on, but needs setup or is being set up.
+    """
+    for feature in FEATURES.values():
+        if job_type in feature.job_types:
+            require_usable(session, feature.key)
+
+
+def _is_ready(state: FeatureState) -> bool:
+    return state.status is FeatureStatus.READY
+
+
+def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> FeatureState:
+    if toggle is None or not toggle.enabled:
+        return FeatureState(feature=feature, status=FeatureStatus.OFF)
+    missing = [name.upper() for name in feature.required_settings if not getattr(settings, name)]
+    if missing:
+        return FeatureState(
+            feature=feature,
+            status=FeatureStatus.NEEDS_SETUP,
+            reason=f"Set {', '.join(missing)} in the server's .env file, then restart the server.",
+        )
+    setup = feature.setup
+    if setup is None or toggle.setup_version == setup.version:
+        return FeatureState(feature=feature, status=FeatureStatus.READY)
+    job = JobDAO(session).latest_system_job(setup.job_type)
+    if job is not None and job.status in ACTIVE_JOB_STATUSES:
+        return FeatureState(feature=feature, status=FeatureStatus.SETTING_UP, setup_job=job)
+    reason = setup.description
+    if job is not None and job.status == JobStatus.FAILED:
+        reason = f"The setup failed: {job.error_message}"
+    elif job is not None and job.status != JobStatus.SUCCEEDED:
+        reason = SETUP_STOPPED_REASON
+    return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)

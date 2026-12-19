@@ -17,7 +17,7 @@ from src.jobs.constants import (
     JobStatus,
 )
 from src.jobs.exceptions import JobSupersededError
-from src.jobs.types import JobContext
+from src.jobs.types import JobContext, SystemJobContext
 from src.logging_setup import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -51,12 +51,16 @@ def run_job(job_id: int, attempt: int) -> None:
                         f"Job {job_id} is no longer running at attempt {attempt}"
                     )
 
-            context = JobContext(
-                job_id=job.id,
-                project_id=job.project_id,
-                params=job.params,
-                run_dir=service.run_directory(job.id),
-                report_progress=report_progress,
+            context = (
+                SystemJobContext(job_id=job.id, params=job.params, report_progress=report_progress)
+                if job.project_id is None
+                else JobContext(
+                    job_id=job.id,
+                    project_id=job.project_id,
+                    params=job.params,
+                    run_dir=service.run_directory(job.id),
+                    report_progress=report_progress,
+                )
             )
             try:
                 load_handler(job.type)(context)
@@ -132,10 +136,13 @@ class Heartbeat:
             self._last_success = time.monotonic()
 
 
-def load_handler(job_type: str) -> Callable[[JobContext], None]:
-    """Import the job type's handler now, so a worker loads only the modules it runs."""
+def load_handler(job_type: str) -> Callable[[SystemJobContext], None]:
+    """Import the job type's handler now, so a worker loads only the modules it runs.
+
+    A project job's handler takes the JobContext subclass, which run_job gives it.
+    """
     module_name, _, function_name = JOB_TYPES[job_type].handler.rpartition(".")
-    handler: Callable[[JobContext], None] = getattr(
+    handler: Callable[[SystemJobContext], None] = getattr(
         importlib.import_module(module_name), function_name
     )
     return handler

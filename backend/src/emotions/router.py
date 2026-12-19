@@ -13,6 +13,7 @@ from src.emotions.schemas import (
     PopulationScoresList,
     PopulationScoresOverTime,
 )
+from src.features.dependencies import require_feature
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
@@ -20,7 +21,11 @@ from src.shared.export import ExportFormat
 from src.shared.responses import download_responses, file_response
 from src.shared.schemas import PageParams
 
-router = APIRouter(prefix="/api/projects/{project_id}/emotions", tags=["emotions"])
+router = APIRouter(
+    prefix="/api/projects/{project_id}/emotions",
+    tags=["emotions"],
+    dependencies=[Depends(require_feature("emotions"))],
+)
 
 
 @router.post("/runs", status_code=status.HTTP_201_CREATED)
