@@ -4,7 +4,7 @@ import MuiLink from "@mui/material/Link";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import { useId, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { ApiError } from "../../../api/client";
 import {
@@ -23,13 +23,12 @@ import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
-import { isActive, REFRESH_MS, type Run } from "../../../shared/runs";
+import { isActive, REFRESH_MS, runDatasetId, type Run } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
   getPopulationScores,
   listEmotionRuns,
-  runDatasetId,
   startEmotionRun,
   type PopulationScoresList,
 } from "../api";
@@ -234,7 +233,12 @@ export function EmotionsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const reloadAfterChange = useReloadAfterChange();
-  const [datasetChoice, setDatasetChoice] = useState<number | null>(null);
+  // The chosen dataset lives in the address (?dataset=<id>), so Overview can link to it and a
+  // reload keeps it; an id that isn't in the project falls back to the newest.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const datasetChoice = Number(searchParams.get("dataset")) || null;
+  const setDatasetChoice = (datasetId: number) =>
+    setSearchParams({ dataset: String(datasetId) }, { replace: true });
   const [runChoice, setRunChoice] = useState<number | null>(null);
   const [view, setView] = useState<ScoreView>("emotions");
   const [emotionChoice, setEmotionChoice] = useState<string[] | null>(null);
