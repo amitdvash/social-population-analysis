@@ -5,12 +5,22 @@ import pyarrow as pa
 import pytest
 from pydantic import ValidationError
 
-from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
+from src.clients.llm.exceptions import (
+    LLMRequestError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+    PromptTooLongError,
+)
 from src.clients.llm.registry import get_provider
 from src.questionnaires import processor
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
-from src.questionnaires.processor import MAX_ATTEMPTS, build_processor, parse_reply
+from src.questionnaires.processor import (
+    MAX_ATTEMPTS,
+    MAX_TIMED_OUT_IN_A_ROW,
+    build_processor,
+    parse_reply,
+)
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
@@ -83,6 +93,29 @@ def test_only_the_latest_posts_that_do_not_leak_the_answer_are_sent(provider: Fa
 
     assert sent_posts(provider.calls[0]) == ["newest", "I swam in the ocean"]
     assert [row["post_ids"] for row in rows] == [["a1-3", "a1-2"]] * len(ITEM_IDS)
+
+
+@pytest.mark.parametrize(
+    "post",
+    [
+        "My results: Extroversion 80%",
+        "my Big 5 results are in",
+        "my extraversion percentile is 90",
+        "Neuroticism was 12",
+        "took the NEO-PI-R today",
+    ],
+)
+def test_a_post_with_the_authors_own_result_is_not_sent(provider: FakeProvider, post: str) -> None:
+    build_processor(PARAMS)(author_batch(a1=["hello", post]))
+
+    assert sent_posts(provider.calls[0]) == ["hello"]
+
+
+@pytest.mark.parametrize("post", ["soldering a NeoPixel ring", "openness is what we need"])
+def test_a_post_that_only_resembles_a_result_is_sent(provider: FakeProvider, post: str) -> None:
+    build_processor(PARAMS)(author_batch(a1=[post]))
+
+    assert sent_posts(provider.calls[0]) == [post]
 
 
 def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: FakeProvider) -> None:
@@ -187,6 +220,31 @@ def test_an_outage_that_outlasts_the_attempts_stops_the_run(
         build_processor(PARAMS)(author_batch(a1=["hello"]))
 
     assert len(provider.calls) == MAX_ATTEMPTS
+
+
+def test_an_author_the_model_is_too_slow_for_does_not_stop_the_batch(
+    provider: FakeProvider, waits: list[float]
+) -> None:
+    provider.respond = answer_in_turn(*[LLMTimeoutError("slow")] * MAX_ATTEMPTS, reply())
+
+    rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
+
+    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"timed_out"}
+    assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
+    assert waits == []
+
+
+def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvider) -> None:
+    slow = [LLMTimeoutError("slow")] * MAX_ATTEMPTS
+    before_last = slow * (MAX_TIMED_OUT_IN_A_ROW - 1)
+    # The answer in the middle starts the count again.
+    provider.respond = answer_in_turn(*before_last, reply(), *before_last, *slow)
+    process = build_processor(PARAMS)
+
+    for _ in range(2 * MAX_TIMED_OUT_IN_A_ROW - 1):
+        process(author_batch(a1=["hello"]))
+    with pytest.raises(LLMTimeoutError):
+        process(author_batch(a1=["hello"]))
 
 
 def test_a_refused_request_stops_the_run_at_once(

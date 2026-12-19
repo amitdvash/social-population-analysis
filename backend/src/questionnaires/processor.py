@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic import TypeAdapter, ValidationError
 
-from src.clients.llm.exceptions import LLMUnavailableError, PromptTooLongError
+from src.clients.llm.exceptions import LLMTimeoutError, LLMUnavailableError, PromptTooLongError
 from src.clients.llm.registry import get_provider
 from src.questionnaires.constants import (
     MAX_POSTS_BYTES,
@@ -33,6 +33,9 @@ PROMPTS_DIR = Path(__file__).parent / "prompts"
 # Seconds to wait after each failed attempt but the last, so a run survives a short outage.
 RETRY_DELAYS = (10, 30)
 MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+# One slow author is skipped; this many in a row mean the provider itself is stuck, and going
+# on would leave the rest of the run without scores.
+MAX_TIMED_OUT_IN_A_ROW = 3
 # Item number -> scale label or NO_ANSWER.
 REPLY = TypeAdapter(dict[str, str])
 
@@ -40,15 +43,18 @@ REPLY = TypeAdapter(dict[str, str])
 def build_processor(params: QuestionnaireRunParams) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
-    It makes one LLM call per author, repeated if the reply is invalid or the provider is
-    unavailable. Any other provider error, or an outage that outlasts the attempts,
-    propagates and stops the run, which can then be resumed.
+    It makes one LLM call per author, repeated if the reply is invalid, late or the provider
+    is unavailable. Any other provider error, an outage that outlasts the attempts, or
+    ``MAX_TIMED_OUT_IN_A_ROW`` authors without an answer in time propagates and stops the
+    run, which can then be resumed.
     """
     questionnaire = load_questionnaire(params.questionnaire_id)
     provider = get_provider(params.provider)
     system = build_system_prompt(questionnaire)
+    timed_out_in_a_row = 0
 
     def answer_author(author_id: str, author_posts: list[Post]) -> list[dict[str, Any]]:
+        nonlocal timed_out_in_a_row
         posts = select_posts(author_posts, questionnaire, params.posts_per_author)
         if sum(len(post.text.split()) for post in posts) < MIN_WORDS:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
@@ -57,6 +63,7 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
         for attempt in range(MAX_ATTEMPTS):
             try:
                 reply = provider.complete(model=params.model, system=system, user=user)
+                timed_out_in_a_row = 0
                 return parse_reply(reply, author_id, questionnaire, post_ids)
             except PromptTooLongError:
                 # Posts of mostly emoji can pass MAX_POSTS_BYTES and still not fit.
@@ -64,6 +71,13 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
                 return unscored_rows(
                     author_id, questionnaire, AnswerStatus.POSTS_TOO_LONG, post_ids
                 )
+            except LLMTimeoutError:
+                logger.warning("Model %s did not answer in time", params.model)
+                if attempt == MAX_ATTEMPTS - 1:
+                    timed_out_in_a_row += 1
+                    if timed_out_in_a_row == MAX_TIMED_OUT_IN_A_ROW:
+                        raise
+                    return unscored_rows(author_id, questionnaire, AnswerStatus.TIMED_OUT, post_ids)
             except LLMUnavailableError:
                 if attempt == MAX_ATTEMPTS - 1:
                     raise

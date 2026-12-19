@@ -1,6 +1,6 @@
 {
   "questionnaire_id": "big_five_demo",
-  "version": 1,
+  "version": 2,
   "language": "en",
   "title": "Big Five – Development Demo",
   "scale": {
@@ -10,7 +10,7 @@
     "4": "Somewhat accurate",
     "5": "Very accurate"
   },
-  "exclude_posts_matching": "(?i)\\b(?:[IE][NS][TF][JP]|MBTI|big[ -]?five|IPIP|NEO[ -]?(?:PI|FFI)|personality\\s+(?:test|type|score|result)s?|(?:openness|conscientiousness|extraversion|agreeableness|neuroticism)\\s*(?:score|[:=]|\\d))",
+  "exclude_posts_matching": "(?i)\\b(?:[IE][NS][TF][JP]|MBTI|big[ -]?(?:five|5)\\b|IPIP|NEO[ -]?(?:PI|FFI)\\b|personality\\s+(?:test|type|score|result)s?|(?:openness|conscientiousness|extr[ao]version|agreeableness|neuroticism)\\s*(?:score|percentile|[:=]|(?:(?:is|was)\\s+)?\\d))",
   "items": [
     {
       "item_id": "O01",

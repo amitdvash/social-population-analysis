@@ -1,12 +1,25 @@
 import json
+import threading
 
+import fakeredis
 import httpx
 import pytest
 
-from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError, PromptTooLongError
-from src.clients.llm.ollama import MAX_REPLY_TOKENS, OllamaProvider
+from src.clients.llm.exceptions import (
+    LLMRequestError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+    PromptTooLongError,
+)
+from src.clients.llm.ollama import LOCK_EXPIRES_AFTER, MAX_REPLY_TOKENS, TIMEOUT, OllamaProvider
 from src.clients.llm.registry import get_provider
 from src.config import settings
+
+
+@pytest.fixture(autouse=True)
+def redis(redis_server: fakeredis.FakeServer) -> fakeredis.FakeRedis:
+    """The Redis that holds the lock on Ollama."""
+    return fakeredis.FakeRedis(server=redis_server)
 
 
 def complete(response: httpx.Response | Exception, requests: list[httpx.Request]) -> str:
@@ -45,7 +58,7 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     ("response", "message"),
     [
         (httpx.ConnectError("refused"), "not running"),
-        (httpx.ReadTimeout("slow"), "not running"),
+        (httpx.ReadTimeout("slow"), "too long"),
         (httpx.Response(404), "not installed"),
         (httpx.Response(400), "could not run"),
         (httpx.Response(500), "could not run"),
@@ -58,12 +71,64 @@ def test_a_failed_request_is_an_error(response: httpx.Response | Exception, mess
         complete(response, [])
 
 
-@pytest.mark.parametrize(
-    "response", [httpx.ConnectError("refused"), httpx.ReadTimeout("slow"), httpx.Response(503)]
-)
+@pytest.mark.parametrize("response", [httpx.ConnectError("refused"), httpx.Response(503)])
 def test_a_temporary_failure_can_be_retried(response: httpx.Response | Exception) -> None:
     with pytest.raises(LLMUnavailableError):
         complete(response, [])
+
+
+def test_a_request_that_takes_too_long_has_its_own_error() -> None:
+    with pytest.raises(LLMTimeoutError):
+        complete(httpx.ReadTimeout("slow"), [])
+
+
+def test_ollama_gets_one_request_at_a_time(redis: fakeredis.FakeRedis) -> None:
+    locked: list[bool] = []
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        locked.append(redis.lock("lock:ollama").locked())
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    provider = OllamaProvider(httpx.MockTransport(handler))
+    provider.complete(model="llama3.1:8b", system="instructions", user="posts")
+
+    assert locked == [True]
+    assert not redis.lock("lock:ollama").locked()
+
+
+def test_runs_that_overlap_take_turns() -> None:
+    order: list[str] = []
+    both_ready = threading.Barrier(2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        order.append(json.loads(request.content)["model"])
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    def run(name: str) -> None:
+        provider = OllamaProvider(httpx.MockTransport(handler))
+        both_ready.wait()
+        for _ in range(3):
+            provider.complete(model=name, system="instructions", user="posts")
+
+    runs = [threading.Thread(target=run, args=(name,)) for name in ("a", "b")]
+    for thread in runs:
+        thread.start()
+    for thread in runs:
+        thread.join()
+
+    assert sorted(order) == ["a", "a", "a", "b", "b", "b"]
+    assert order[0] != order[1]
+
+
+def test_a_failed_request_frees_ollama_for_the_next_one(redis: fakeredis.FakeRedis) -> None:
+    with pytest.raises(LLMTimeoutError):
+        complete(httpx.ReadTimeout("slow"), [])
+
+    assert not redis.lock("lock:ollama").locked()
+
+
+def test_the_lock_outlives_the_longest_request() -> None:
+    assert TIMEOUT.connect + TIMEOUT.read < LOCK_EXPIRES_AFTER
 
 
 def test_a_prompt_over_the_context_window_has_its_own_error() -> None:
