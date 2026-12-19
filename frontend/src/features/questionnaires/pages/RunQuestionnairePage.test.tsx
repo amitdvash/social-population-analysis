@@ -1,5 +1,5 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { expect, test } from "vitest";
@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { choicesRoutes, localModel, succeeded } from "../testData";
+import { choicesRoutes, dataset, localModel, succeeded } from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
@@ -93,6 +93,34 @@ test("Start run sends the chosen settings, and the new run is in the list as que
       posts_per_author: 20,
     },
   ]);
+});
+
+test("a dataset uploaded while the form is open doesn't change the chosen one", async () => {
+  const bodies: unknown[] = [];
+  const newer = { ...dataset, id: 3, name: "newer" };
+  let items = [dataset];
+  const requests = renderPage({
+    "GET /api/projects/1/datasets": () => ({
+      status: 200,
+      body: { items, total: items.length, page: 1, page_size: 100 },
+    }),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+
+  items = [newer, dataset];
+  act(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "Dataset" }));
+  await screen.findByRole("option", { name: /^newer/ });
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(startButton());
+
+  await waitFor(() => expect(requests.some(({ method }) => method === "POST")).toBe(true));
+  for (const request of requests) if (request.method === "POST") bodies.push(await request.json());
+  expect(bodies).toMatchObject([{ dataset_id: dataset.id }]);
 });
 
 test("a run that can't start says why and stays on the form", async () => {

@@ -46,7 +46,9 @@ class ModelOut(BaseModel):
 
 
 # "scored" means the LLM gave a valid reply, even if it answered NA to every item.
-AuthorOutcome = Literal["scored", "not_enough_data", "invalid_response", "posts_too_long"]
+AuthorOutcome = Literal[
+    "scored", "not_enough_data", "invalid_response", "posts_too_long", "timed_out"
+]
 
 
 class TraitSummary(BaseModel):

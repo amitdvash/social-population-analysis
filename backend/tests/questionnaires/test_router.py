@@ -27,7 +27,11 @@ from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
 from tests.jobs.helpers import queued_jobs
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider
 
-PROVENANCE = {"prompt_version": "v", "questionnaire_version": 1, "model_revision": "sha-1"}
+PROVENANCE = {
+    "prompt_version": "v",
+    "questionnaire_sha256": service.load_questionnaire("big_five_demo").content_sha256,
+    "model_revision": "sha-1",
+}
 TRAITS = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
 
 
@@ -235,6 +239,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "not_enough_data": 1,
         "invalid_response": 1,
         "posts_too_long": 0,
+        "timed_out": 0,
     }
     traits = {trait["name"]: trait for trait in body["traits"]}
     assert list(traits) == TRAITS
@@ -258,6 +263,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "not_enough_data": 1,
         "invalid_response": 1,
         "posts_too_long": 0,
+        "timed_out": 0,
     }
 
 
@@ -276,6 +282,7 @@ def test_the_summary_compares_populations(
         "not_enough_data": 1,
         "invalid_response": 0,
         "posts_too_long": 0,
+        "timed_out": 0,
     }
     assert [trait["name"] for trait in left["traits"]] == TRAITS
     # a2 is the only scored author of left, and a1 of right.
@@ -443,11 +450,14 @@ def test_a_job_of_another_type_is_not_found(
     assert (response.status_code, response.json()["code"]) == (404, "job_not_found")
 
 
-def test_a_changed_questionnaire_is_not_used_to_score_an_old_run(
+def test_a_questionnaire_edited_without_a_new_version_is_not_used_to_score_an_old_run(
     client: TestClient, project: Project, finished_run: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    newer = service.load_questionnaire("big_five_demo").model_copy(update={"version": 2})
-    monkeypatch.setattr(service, "load_questionnaire", lambda _: newer)
+    current = service.load_questionnaire("big_five_demo")
+    first, *others = current.items
+    reversed_first = first.model_copy(update={"direction": "reverse"})
+    edited = current.model_copy(update={"items": [reversed_first, *others]})
+    monkeypatch.setattr(service, "load_questionnaire", lambda _: edited)
     log_in(client, OWNER_EMAIL)
 
     response = client.get(f"{runs_url(project)}/{finished_run.id}/summary")

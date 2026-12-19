@@ -37,9 +37,19 @@ const LLM_SOURCES = [
 
 const formatCost = (dollars: number) => (dollars < 0.01 ? "Under $0.01" : `$${dollars.toFixed(2)}`);
 
-// A provider's model name may contain any separator, so the options go by position.
-const optionsOf = <Item,>(items: Item[], label: (item: Item) => string) =>
-  items.map((item, index) => ({ value: String(index), label: label(item) }));
+// Choices are kept by key, not by position: a reload of the lists can move every position.
+const optionsOf = <Item,>(
+  items: Item[],
+  key: (item: Item) => string,
+  label: (item: Item) => string,
+) => items.map((item) => ({ value: key(item), label: label(item) }));
+
+type ModelChoice = { provider?: string; model: string; label: string };
+
+const questionnaireKey = (item: RunChoices["questionnaires"][number]) => item.questionnaire_id;
+const datasetKey = (item: RunChoices["datasets"][number]) => String(item.id);
+// A model's name may contain any separator.
+const modelKey = ({ provider, model }: ModelChoice) => JSON.stringify([provider, model]);
 
 function describeQuestionnaire({ title, items, scale }: RunChoices["questionnaires"][number]) {
   const scores = Object.keys(scale).map(Number);
@@ -50,23 +60,25 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const { questionnaires, datasets } = choices;
   const navigate = useNavigate();
   const reloadAfterChange = useReloadAfterChange();
-  const [questionnaireIndex, setQuestionnaireIndex] = useState("");
-  const [datasetIndex, setDatasetIndex] = useState("");
+  const [questionnaireId, setQuestionnaireId] = useState("");
+  const [datasetId, setDatasetId] = useState("");
   const [source, setSource] = useState("ollama");
-  const [modelIndex, setModelIndex] = useState("0");
+  // Empty until another model than the first is chosen.
+  const [chosenModel, setChosenModel] = useState("");
   const [postsPerAuthor, setPostsPerAuthor] = useState("20");
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState("");
 
-  const chosen = <Item,>(items: Item[], index: string): Item | undefined =>
-    index === "" ? undefined : items[Number(index)];
-  const questionnaire = chosen(questionnaires, questionnaireIndex);
-  const dataset = chosen(datasets, datasetIndex);
+  const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
+  const dataset = datasets.find((item) => datasetKey(item) === datasetId);
   const isOutside = source === "openrouter";
   const localModels = choices.models.filter(({ sends_posts_out }) => !sends_posts_out);
-  const shownModels = isOutside ? OPENROUTER_MODELS : localModels;
+  const shownModels: ModelChoice[] = isOutside ? OPENROUTER_MODELS : localModels;
+  const shownModel = chosenModel
+    ? shownModels.find((item) => modelKey(item) === chosenModel)
+    : shownModels[0];
   // OpenRouter is a mock (#69), so only a local model can start a run.
-  const model = isOutside ? undefined : chosen(localModels, modelIndex);
+  const model = localModels.find((item) => item === shownModel);
 
   const posts = Number(postsPerAuthor);
   const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= 200;
@@ -144,9 +156,9 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
         <SelectField
           label="Questionnaire"
           placeholder="Choose a questionnaire"
-          value={questionnaireIndex}
-          onChange={setQuestionnaireIndex}
-          options={optionsOf(questionnaires, describeQuestionnaire)}
+          value={questionnaire ? questionnaireId : ""}
+          onChange={setQuestionnaireId}
+          options={optionsOf(questionnaires, questionnaireKey, describeQuestionnaire)}
         />
         <SelectField
           label="Dataset"
@@ -156,10 +168,11 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
               ? "This project has no datasets yet. Upload one under Datasets first."
               : undefined
           }
-          value={datasetIndex}
-          onChange={setDatasetIndex}
+          value={dataset ? datasetId : ""}
+          onChange={setDatasetId}
           options={optionsOf(
             datasets,
+            datasetKey,
             ({ name, report }) => `${name} · ${formatCount(report.authors_kept)} authors`,
           )}
         />
@@ -199,16 +212,16 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           value={source}
           onChange={(value) => {
             setSource(value);
-            setModelIndex("0");
+            setChosenModel("");
           }}
           options={LLM_SOURCES}
         />
         <SelectField
           label="Model"
-          value={shownModels.length > 0 ? modelIndex : ""}
-          placeholder="No model is set up"
-          onChange={setModelIndex}
-          options={optionsOf<{ label: string }>(shownModels, ({ label }) => label)}
+          value={shownModel ? modelKey(shownModel) : ""}
+          placeholder={shownModels.length > 0 ? "Choose a model" : "No model is set up"}
+          onChange={setChosenModel}
+          options={optionsOf(shownModels, modelKey, ({ label }) => label)}
         />
         {isOutside ? (
           <Callout tone="warning">

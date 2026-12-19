@@ -683,7 +683,7 @@ export interface components {
        * Outcome
        * @enum {string}
        */
-      outcome: "scored" | "not_enough_data" | "invalid_response" | "posts_too_long";
+      outcome: "scored" | "not_enough_data" | "invalid_response" | "posts_too_long" | "timed_out";
       /** Scores */
       scores: {
         [key: string]: number | null;

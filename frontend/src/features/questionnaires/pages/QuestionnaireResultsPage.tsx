@@ -63,6 +63,7 @@ const UNSCORED = [
   ["not_enough_data", "with too little text"],
   ["invalid_response", "with no valid answer"],
   ["posts_too_long", "with posts too long for the model"],
+  ["timed_out", "the model was too slow for"],
 ] as const;
 
 /** "of 4,120 · 18 with too little text". */

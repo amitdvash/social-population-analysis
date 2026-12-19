@@ -28,6 +28,7 @@ const itemsWith = (answers: Record<string, number>) =>
       not_enough_data: 0,
       invalid_response: 0,
       posts_too_long: 0,
+      timed_out: 0,
       ...answers,
     },
   }));
@@ -35,7 +36,13 @@ const itemsWith = (answers: Record<string, number>) =>
 const doctors: Population = {
   name: "Doctors",
   authors_total: 4,
-  authors_by_outcome: { scored: 4, not_enough_data: 0, invalid_response: 0, posts_too_long: 0 },
+  authors_by_outcome: {
+    scored: 4,
+    not_enough_data: 0,
+    invalid_response: 0,
+    posts_too_long: 0,
+    timed_out: 0,
+  },
   traits: [
     { name: "extraversion", authors: 4, mean: 2.5, std: 0.5 },
     { name: "openness", authors: 4, mean: 4, std: 1 },
@@ -46,7 +53,13 @@ const doctors: Population = {
 const withoutPopulation: Population = {
   name: null,
   authors_total: 2,
-  authors_by_outcome: { scored: 0, not_enough_data: 2, invalid_response: 0, posts_too_long: 0 },
+  authors_by_outcome: {
+    scored: 0,
+    not_enough_data: 2,
+    invalid_response: 0,
+    posts_too_long: 0,
+    timed_out: 0,
+  },
   traits: [
     { name: "extraversion", authors: 0, mean: null, std: null },
     { name: "openness", authors: 0, mean: null, std: null },
@@ -59,7 +72,13 @@ const summary: RunSummary = {
   params: succeeded.params,
   provenance: { prompt_version: "author_v3", questionnaire_version: 1, model_revision: "46e0c1" },
   authors_total: 6,
-  authors_by_outcome: { scored: 4, not_enough_data: 2, invalid_response: 0, posts_too_long: 0 },
+  authors_by_outcome: {
+    scored: 4,
+    not_enough_data: 2,
+    invalid_response: 0,
+    posts_too_long: 0,
+    timed_out: 0,
+  },
   traits: doctors.traits,
   populations: [doctors, withoutPopulation],
   items: itemsWith({ "1": 1, "5": 2, insufficient_evidence: 1, not_enough_data: 2 }),
