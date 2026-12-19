@@ -15,6 +15,8 @@ const MAX_BAR_WIDTH = 40;
 const BAR_GAP = "2px";
 // The least space between two labels under the axis, about one space character.
 const LABEL_GAP = 4;
+// Up to this many bars each shows its value on top; more would crowd the chart.
+const MAX_VALUE_LABELS = 12;
 
 const tickFormat = new Intl.NumberFormat("en-US", {
   notation: "compact",
@@ -43,11 +45,20 @@ export type BarChartProps = {
   categoryColors?: string[];
 };
 
-/** Rounds up so the middle tick is a round number too: 1,310 -> 1,400, 65,000 -> 66,000. */
-function roundAxisMax(value: number): number {
-  if (value <= 0) return 1;
-  const unit = 10 ** Math.floor(Math.log10(value)) / 10;
-  return Math.ceil(value / (2 * unit)) * 2 * unit;
+type Bar = {
+  key: string;
+  value: number;
+  segments: { key: string; color: string; weight: number }[];
+};
+
+/**
+ * Rounds up so the middle tick is a round number too: 1,310 -> 1,400, 65,000 -> 66,000.
+ * Counts get whole ticks: 7 authors -> 8 / 4 / 0, never 7 / 3.5 / 0.
+ */
+function roundAxisMax(value: number, wholeNumbers: boolean): number {
+  const unit = value > 0 ? 10 ** Math.floor(Math.log10(value)) / 10 : 0.5;
+  const step = 2 * (wholeNumbers ? Math.max(1, unit) : unit);
+  return Math.max(step, Math.ceil(value / step) * step);
 }
 
 /** Bars on one axis that starts at `min` (0 by default), for one or more series. */
@@ -63,6 +74,8 @@ export function BarChart({
   const listRef = useRef<HTMLDivElement>(null);
   // A label goes under every labelStep-th column: as often as labels fit side by side.
   const [labelStep, setLabelStep] = useState(1);
+  // The series unticked in the legend.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -80,133 +93,187 @@ export function BarChart({
     return () => observer.disconnect();
   }, [categories]);
 
-  const stacked = layout === "stacked";
-  const totals = categories.map((_, index) =>
-    stacked
-      ? series.reduce((sum, item) => sum + item.values[index], 0)
-      : Math.max(...series.map((item) => item.values[index])),
+  const ticked = series.filter((item) => !hidden.has(item.label));
+  // Another dataset may bring only series that were unticked here; then they all show.
+  const shown = ticked.length > 0 ? ticked : series;
+  const bars: Bar[][] = categories.map((_, index) =>
+    layout === "stacked"
+      ? [
+          {
+            key: "stack",
+            value: shown.reduce((sum, item) => sum + item.values[index], 0),
+            segments: shown
+              .filter((item) => item.values[index] > 0)
+              .map((item) => ({ key: item.label, color: item.color, weight: item.values[index] })),
+          },
+        ]
+      : shown.map((item) => ({
+          key: item.label,
+          value: item.values[index],
+          segments: [{ key: item.label, color: categoryColors?.[index] ?? item.color, weight: 1 }],
+        })),
   );
+  const wholeNumbers = series.every((item) => item.values.every(Number.isInteger));
+  const tallest = Math.max(...bars.flat().map((bar) => bar.value));
   // Rounded from min, so an axis starting at 1 never ends at 1 too.
-  const top = max ?? min + roundAxisMax(Math.max(...totals) - min);
+  const top = max ?? min + roundAxisMax(tallest - min, wholeNumbers);
   const heightOf = (value: number) => `${(Math.max(0, value - min) / (top - min)) * 100}%`;
   const ticks = [top, (top + min) / 2, min];
+  const tickY = (tick: number) => ((top - tick) / (top - min)) * PLOT_HEIGHT;
+  // Only counts get their value on a bar: how many decimals a score shows is its page's
+  // call. And only while the category labels fit side by side, so values can't overlap.
+  const showValues = wholeNumbers && labelStep === 1 && bars.flat().length <= MAX_VALUE_LABELS;
 
   const describe = (index: number) =>
-    `${categories[index]}: ${series
+    `${categories[index]}: ${shown
       .map((item) => {
         const value = formatCount(item.values[index]);
         return series.length > 1 ? `${item.label} ${value}` : value;
       })
       .join(", ")}`;
 
+  const toggleSeries = (seriesLabel: string, isShown: boolean) =>
+    setHidden((current) => {
+      const next = new Set(current);
+      if (isShown) next.delete(seriesLabel);
+      else next.add(seriesLabel);
+      return next;
+    });
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}>
       {series.length > 1 && (
-        <ChartLegend series={series.map((item) => ({ label: item.label, color: item.color }))} />
+        <ChartLegend
+          series={series.map((item) => ({ label: item.label, color: item.color }))}
+          toggle={{ hidden, onChange: toggleSeries }}
+        />
       )}
-      <Box sx={{ display: "flex", gap: tokens.space.sm }}>
+      {/* The top padding holds the value on a bar as tall as the axis. */}
+      <Box sx={{ display: "flex", gap: tokens.space.sm, pt: tokens.space.lg }}>
         <Box
           aria-hidden
-          sx={{
-            width: AXIS_WIDTH,
-            height: PLOT_HEIGHT,
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-            alignItems: "flex-end",
-          }}
+          sx={{ position: "relative", flex: "none", width: AXIS_WIDTH, height: PLOT_HEIGHT }}
         >
           {ticks.map((tick) => (
-            <Typography key={tick} variant="small" sx={{ color: "text.secondary" }}>
+            <Typography
+              key={tick}
+              variant="small"
+              // Centred on its line, so the top tick lines up with a bar that reaches it.
+              sx={{
+                position: "absolute",
+                right: 0,
+                top: tickY(tick),
+                transform: "translateY(-50%)",
+                color: "text.secondary",
+              }}
+            >
               {tickFormat.format(tick)}
             </Typography>
           ))}
         </Box>
-        <Box
-          ref={listRef}
-          role="list"
-          aria-label={label}
-          sx={{ flex: 1, minWidth: 0, display: "flex", gap: BAR_GAP }}
-        >
-          {categories.map((category, index) => (
-            <Tooltip key={category} title={describe(index)}>
-              <Box
-                role="listitem"
-                aria-label={describe(index)}
-                sx={{
-                  flex: 1,
-                  minWidth: 0,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 0.75,
-                }}
-              >
+        <Box sx={{ position: "relative", flex: 1, minWidth: 0 }}>
+          {/* Faint lines at the ticks, and one axis line under every column. */}
+          {ticks.map((tick) => (
+            <Box
+              key={tick}
+              aria-hidden
+              sx={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: tickY(tick),
+                borderTop: 1,
+                borderColor: tick === min ? tokens.color.surfaceSecondary : tokens.color.chartGrid,
+              }}
+            />
+          ))}
+          <Box
+            ref={listRef}
+            role="list"
+            aria-label={label}
+            sx={{ position: "relative", display: "flex", gap: BAR_GAP }}
+          >
+            {categories.map((category, index) => (
+              <Tooltip key={category} title={describe(index)}>
                 <Box
+                  role="listitem"
+                  aria-label={describe(index)}
                   sx={{
-                    height: PLOT_HEIGHT,
+                    flex: 1,
+                    minWidth: 0,
                     display: "flex",
-                    justifyContent: "center",
-                    alignItems: "flex-end",
-                    gap: BAR_GAP,
-                    borderBottom: 1,
-                    borderColor: tokens.color.surfaceSecondary,
+                    flexDirection: "column",
+                    gap: 0.75,
                   }}
                 >
-                  {stacked ? (
-                    <Box
-                      sx={{
-                        flex: `0 1 ${MAX_BAR_WIDTH}px`,
-                        height: heightOf(totals[index]),
-                        display: "flex",
-                        // The first series sits on the axis.
-                        flexDirection: "column-reverse",
-                        gap: BAR_GAP,
-                        borderRadius: "2px 2px 0 0",
-                        overflow: "hidden",
-                      }}
-                    >
-                      {series
-                        .filter((item) => item.values[index] > 0)
-                        .map((item) => (
-                          <Box
-                            key={item.label}
-                            sx={{ flex: `${item.values[index]} 1 0`, bgcolor: item.color }}
-                          />
-                        ))}
-                    </Box>
-                  ) : (
-                    series.map((item) => (
-                      <Box
-                        key={item.label}
-                        sx={{
-                          flex: `0 1 ${MAX_BAR_WIDTH}px`,
-                          height: heightOf(item.values[index]),
-                          bgcolor: categoryColors?.[index] ?? item.color,
-                          borderRadius: "2px 2px 0 0",
-                        }}
-                      />
-                    ))
-                  )}
-                </Box>
-                {/* A flex row centres a label wider than its column over its hidden
-                    neighbours, instead of cutting it off. */}
-                <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
-                  <Typography
-                    data-axis-label
-                    variant="small"
+                  <Box
                     sx={{
-                      color: "text.secondary",
-                      whiteSpace: "nowrap",
-                      // Hidden, not left out: every column keeps its height, every label its width.
-                      visibility: index % labelStep === 0 ? "visible" : "hidden",
+                      height: PLOT_HEIGHT,
+                      display: "flex",
+                      justifyContent: "center",
+                      alignItems: "flex-end",
+                      gap: BAR_GAP,
                     }}
                   >
-                    {category}
-                  </Typography>
+                    {bars[index].map((bar) => (
+                      <Box
+                        key={bar.key}
+                        sx={{
+                          position: "relative",
+                          flex: `0 1 ${MAX_BAR_WIDTH}px`,
+                          height: heightOf(bar.value),
+                          display: "flex",
+                          // The first series sits on the axis.
+                          flexDirection: "column-reverse",
+                          gap: BAR_GAP,
+                          "& > :last-child": { borderRadius: "2px 2px 0 0" },
+                        }}
+                      >
+                        {showValues && (
+                          <Typography
+                            aria-hidden
+                            variant="small"
+                            sx={{
+                              position: "absolute",
+                              bottom: "100%",
+                              left: "50%",
+                              transform: "translateX(-50%)",
+                              mb: tokens.space.xs,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {formatCount(bar.value)}
+                          </Typography>
+                        )}
+                        {bar.segments.map((segment) => (
+                          <Box
+                            key={segment.key}
+                            sx={{ flex: `${segment.weight} 1 0`, bgcolor: segment.color }}
+                          />
+                        ))}
+                      </Box>
+                    ))}
+                  </Box>
+                  {/* A flex row centres a label wider than its column over its hidden
+                      neighbours, instead of cutting it off. */}
+                  <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
+                    <Typography
+                      data-axis-label
+                      variant="small"
+                      sx={{
+                        color: "text.secondary",
+                        whiteSpace: "nowrap",
+                        // Hidden, not left out: every column keeps its height, every label its width.
+                        visibility: index % labelStep === 0 ? "visible" : "hidden",
+                      }}
+                    >
+                      {category}
+                    </Typography>
+                  </Box>
                 </Box>
-              </Box>
-            </Tooltip>
-          ))}
+              </Tooltip>
+            ))}
+          </Box>
         </Box>
       </Box>
     </Box>
