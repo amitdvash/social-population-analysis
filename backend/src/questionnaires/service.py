@@ -95,7 +95,7 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
     Raises:
         JobNotFoundError: no such questionnaire run in this project.
         JobNotSucceededError: the run has not succeeded.
-        QuestionnaireVersionChangedError: the questionnaire is not the one the run used.
+        QuestionnaireVersionChangedError: the items or the scale changed since the run.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     run = _find_run(session, project_id, job_id)
@@ -243,6 +243,6 @@ def _load_scoring_key(run: FinishedRun) -> tuple[Questionnaire, dict[str, JsonVa
     provenance = run.metadata.config["provenance"]
     assert isinstance(provenance, dict)
     questionnaire = load_questionnaire(run.job.params["questionnaire_id"])
-    if questionnaire.content_sha256 != provenance["questionnaire_sha256"]:
+    if questionnaire.scoring_sha256 != provenance.get("scoring_sha256"):
         raise QuestionnaireVersionChangedError()
     return questionnaire, provenance

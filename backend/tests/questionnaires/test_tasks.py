@@ -82,7 +82,10 @@ def test_a_run_records_what_its_answers_depend_on(
     config = json.loads((context.run_dir / "metadata.json").read_text())["config"]
     provenance = config["provenance"]
     assert config["params"] == context.params
-    assert len({provenance.pop("prompt_sha256"), provenance.pop("questionnaire_sha256")}) == 2
+    hashes = {
+        provenance.pop(name) for name in ("prompt_sha256", "questionnaire_sha256", "scoring_sha256")
+    }
+    assert len(hashes) == 3
     assert provenance == {
         "prompt_version": PROMPT_VERSION,
         "questionnaire_version": 2,

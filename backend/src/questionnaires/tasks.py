@@ -40,6 +40,7 @@ def _provenance(params: QuestionnaireRunParams) -> dict[str, JsonValue]:
         # These catch an edit made without a new version.
         "prompt_sha256": sha256(prompt.encode()).hexdigest(),
         "questionnaire_sha256": questionnaire.content_sha256,
+        "scoring_sha256": questionnaire.scoring_sha256,
         "min_words": MIN_WORDS,
         "max_posts_bytes": MAX_POSTS_BYTES,
         "llm_options": provider.options,

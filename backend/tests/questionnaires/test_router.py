@@ -29,7 +29,7 @@ from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider
 
 PROVENANCE = {
     "prompt_version": "v",
-    "questionnaire_sha256": service.load_questionnaire("big_five_demo").content_sha256,
+    "scoring_sha256": service.load_questionnaire("big_five_demo").scoring_sha256,
     "model_revision": "sha-1",
 }
 TRAITS = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
@@ -466,6 +466,19 @@ def test_a_questionnaire_edited_without_a_new_version_is_not_used_to_score_an_ol
         409,
         "questionnaire_version_changed",
     )
+
+
+def test_a_new_title_keeps_the_results_of_older_runs_open(
+    client: TestClient, project: Project, finished_run: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    current = service.load_questionnaire("big_five_demo")
+    retitled = current.model_copy(update={"title": "Big Five", "version": current.version + 1})
+    monkeypatch.setattr(service, "load_questionnaire", lambda _: retitled)
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"{runs_url(project)}/{finished_run.id}/summary")
+
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize("path", ["", "/1/summary", "/1/authors", "/1/scores?format=csv"])

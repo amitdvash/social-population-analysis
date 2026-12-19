@@ -15,7 +15,16 @@ done
 if ollama show "$MODEL" > /dev/null 2>&1; then
     echo "kept        $MODEL"
 else
-    ollama pull "$MODEL"
+    # deploy.sh fails as soon as this container exits, so a short network error is retried
+    # here. Not forever: a wrong model name has to fail the deploy.
+    attempt=1
+    until ollama pull "$MODEL"; do
+        kill -0 "$server" || exit 1
+        [ "$attempt" -lt 10 ] || exit 1
+        attempt=$((attempt + 1))
+        echo "retrying    $MODEL (attempt $attempt of 10)"
+        sleep 15
+    done
     echo "downloaded  $MODEL"
 fi
 

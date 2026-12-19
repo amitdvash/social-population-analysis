@@ -292,8 +292,12 @@ key.
 There is no separate install step. On every start `infra/ollama/start.sh` checks whether
 the model is already in the `ollama_data` volume, and downloads it only if it is not. So
 the first deploy downloads about 5 GB (and the 3.5 GB Ollama image) and `deploy.sh` waits;
-later deploys find the model and start at once. If the download fails, the container
-restarts and continues it, and the rest of the site works meanwhile.
+later deploys find the model and start at once.
+
+A failed download is tried 10 times, 15 seconds apart, and continues from where it stopped.
+If all of them fail, or the download takes more than 30 minutes, `deploy.sh` reports that
+the deploy failed. The rest of the site still works, and the container keeps trying. Read
+the `ollama` log (below); once it says `downloaded`, run `deploy.sh` again.
 
 To see whether the model was downloaded or kept, and which models the volume holds:
 
@@ -314,8 +318,9 @@ To check that a worker gets an answer, and how long one takes:
     PY
 
 To change the model, set the same name in `MODEL` (`docker-compose.prod.yml`) and in
-`LLM_MODELS` (`.env`), then deploy. The old model stays in the volume until
-`ollama rm <model>` is run in the container.
+`LLM_MODELS` (`.env`), then deploy. The API does not start if a `provider` there is
+unknown. The old model stays in the volume until `ollama rm <model>` is run in the
+container.
 
 The container is limited to 7 GB of memory and answers one request at a time, so
 questionnaire runs that overlap wait for each other. Both are starting values, to tune on

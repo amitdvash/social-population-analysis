@@ -22,7 +22,7 @@ class LLMModelNotAllowedError(AppError):
 
 
 class QuestionnaireVersionChangedError(AppError):
-    """The scoring key on disk is not the one of the version the run used."""
+    """The items or the scale are not the ones the run used."""
 
     status_code = 409
     code = "questionnaire_version_changed"
