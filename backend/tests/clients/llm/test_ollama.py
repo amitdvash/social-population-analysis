@@ -67,7 +67,10 @@ def test_a_temporary_failure_can_be_retried(response: httpx.Response | Exception
 
 
 def test_a_prompt_over_the_context_window_has_its_own_error() -> None:
-    message = "request (9000 tokens) exceeds the available context size (8192 tokens)"
+    # Ollama 0.40.22's answer, as sent to a real server with "truncate": false.
+    message = (
+        "request (12020 tokens) exceeds the available context size (8192 tokens), try increasing it"
+    )
 
     with pytest.raises(PromptTooLongError):
         complete(httpx.Response(400, json={"error": message}), [])

@@ -30,9 +30,9 @@ from src.shared.types import Batch, BatchResult
 logger = logging.getLogger(__name__)
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
-MAX_ATTEMPTS = 3
 # Seconds to wait after each failed attempt but the last, so a run survives a short outage.
 RETRY_DELAYS = (10, 30)
+MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 # Item number -> scale label or NO_ANSWER.
 REPLY = TypeAdapter(dict[str, str])
 
