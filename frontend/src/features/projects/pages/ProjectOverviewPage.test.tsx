@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { Route } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
@@ -183,6 +184,33 @@ test("each coverage cell shows its state and opens the right page", async () => 
   expect(
     within(pandoraQuestionnaire).getByRole("link", { name: "Not run" }).getAttribute("href"),
   ).toBe("/projects/1/questionnaires?dataset=1");
+});
+
+test("a running run with no total yet says Running, not 0%", async () => {
+  vi.mocked(listRuns).mockResolvedValue([
+    aRun(13, 1, "running", { finished_at: null, progress: { done: 12, total: null } }),
+  ]);
+  renderPage();
+
+  const [, pandoraEmotions] = await cellsOf("pandora_v1");
+  expect(within(pandoraEmotions).getByRole("link", { name: "Running" })).toBeTruthy();
+});
+
+test("clicking Dataset doesn't sort, since the table shows only the newest 5", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([
+    aDataset(2, "zeta_newest", 1, 1),
+    aDataset(1, "alpha_older", 1, 1),
+  ]);
+  renderPage();
+
+  await screen.findByText("zeta_newest");
+  await userEvent.click(screen.getByRole("columnheader", { name: "Dataset" }));
+
+  const names = screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.textContent);
+  expect(names[0]).toMatch(/^zeta_newest/);
 });
 
 test("each analysis in the shared list is a column", async () => {

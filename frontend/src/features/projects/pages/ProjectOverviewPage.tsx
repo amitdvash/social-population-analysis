@@ -1,6 +1,7 @@
 import Button from "@mui/material/Button";
 import MuiLink from "@mui/material/Link";
 import type { GridColDef } from "@mui/x-data-grid";
+import { useMemo } from "react";
 import { Link } from "react-router";
 
 import {
@@ -76,7 +77,8 @@ function CoverageCell({
   }
   const badge = badgeFor(run.status);
   let label = badge.label;
-  if (run.status === "running") label = `Running · ${percentDone(run)}%`;
+  // Until the run knows its total, "0%" would look stuck, so the badge just says Running.
+  if (run.status === "running" && run.progress.total) label = `Running · ${percentDone(run)}%`;
   if (run.status === "succeeded" && run.finished_at)
     label = `Done · ${formatDate(run.finished_at)}`;
   return (
@@ -91,34 +93,40 @@ function CoverageCell({
 }
 
 function CoverageTable({ datasets, runs }: { datasets: DatasetOut[]; runs: Run[] }) {
-  const columns: GridColDef<DatasetOut>[] = [
-    {
-      field: "name",
-      headerName: "Dataset",
-      flex: 1,
-      minWidth: 200,
-      renderCell: ({ row }) => (
-        <MuiLink component={Link} to={`datasets/${row.id}`} underline="hover">
-          <StrongCell>{row.name}</StrongCell>
-        </MuiLink>
-      ),
-    },
-    ...ANALYSES.map((analysis): GridColDef<DatasetOut> => ({
-      field: analysis.jobType,
-      headerName: analysis.label,
-      width: 200,
-      sortable: false,
-      renderCell: ({ row }) => (
-        <CellBox>
-          <CoverageCell
-            run={coverageRun(runs, analysis, row.id)}
-            analysis={analysis}
-            datasetId={row.id}
-          />
-        </CellBox>
-      ),
-    })),
-  ];
+  // A new array makes DataGrid rebuild its columns, and runs refresh every few seconds.
+  const columns = useMemo(
+    (): GridColDef<DatasetOut>[] => [
+      {
+        field: "name",
+        headerName: "Dataset",
+        flex: 1,
+        minWidth: 200,
+        // Only the 5 newest are shown, so sorting them would look like sorting every dataset.
+        sortable: false,
+        renderCell: ({ row }) => (
+          <MuiLink component={Link} to={`datasets/${row.id}`} underline="hover">
+            <StrongCell>{row.name}</StrongCell>
+          </MuiLink>
+        ),
+      },
+      ...ANALYSES.map((analysis): GridColDef<DatasetOut> => ({
+        field: analysis.jobType,
+        headerName: analysis.label,
+        width: 200,
+        sortable: false,
+        renderCell: ({ row }) => (
+          <CellBox>
+            <CoverageCell
+              run={coverageRun(runs, analysis, row.id)}
+              analysis={analysis}
+              datasetId={row.id}
+            />
+          </CellBox>
+        ),
+      })),
+    ],
+    [runs],
+  );
 
   return (
     <>
