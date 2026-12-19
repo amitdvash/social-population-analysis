@@ -13,6 +13,25 @@ if ! grep -Eq '^POSTGRES_APP_PASSWORD=.' .env; then
     echo "POSTGRES_APP_PASSWORD is missing from .env; see Database roles in infra/README.md" >&2
     exit 1
 fi
+# The server's own settings (infra/README.md, "Server settings"). docker compose stops on a
+# missing one too, but it cannot tell which TLS_CERT_MODE needs which.
+require_setting() {
+    for name in "$@"; do
+        if ! grep -Eq "^$name=." .env; then
+            echo "$name is missing from .env; see Server settings in infra/README.md" >&2
+            exit 1
+        fi
+    done
+}
+require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT
+case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
+    letsencrypt) require_setting LETSENCRYPT_EMAIL ;;
+    own) require_setting TLS_CERT_DIR TLS_CERT_FILE TLS_KEY_FILE ;;
+    *)
+        echo "TLS_CERT_MODE in .env must be letsencrypt or own; see Server settings in infra/README.md" >&2
+        exit 1
+        ;;
+esac
 
 git pull
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data.

@@ -1,31 +1,13 @@
-# Password guesses per client IP, per auth.md. No account lockout, because lockout would
-# let anyone lock out a known researcher.
-limit_req_zone $binary_remote_addr zone=password_attempts:10m rate=5r/m;
-
-# No nginx version in the Server header or on error pages. Set here, for both servers,
-# so the port-80 redirect does not reveal it either.
-server_tokens off;
-
-server {
-    listen 80;
-    server_name _;
-
-    location /.well-known/acme-challenge/ {
-        root /var/www/certbot;
-    }
-
-    location / {
-        return 301 https://social-analysis.cis.bgu.ac.il$request_uri;
-    }
-}
-
+# The HTTPS site. infra/nginx/tls.sh includes it only once the certificate exists, so on a
+# new server nginx can serve the ACME challenge on port 80 before the first certificate.
 server {
     listen 443 ssl;
     http2 on;
-    server_name social-analysis.cis.bgu.ac.il;
+    server_name ${SITE_DOMAIN};
 
-    ssl_certificate /etc/letsencrypt/live/social-analysis.cis.bgu.ac.il/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/social-analysis.cis.bgu.ac.il/privkey.pem;
+    # Links that infra/nginx/tls.sh points at the certificate of TLS_CERT_MODE.
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
     # Docker's DNS. A proxy_pass to a plain hostname is resolved once at startup, so after

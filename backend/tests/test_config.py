@@ -178,4 +178,5 @@ def test_production_compose_environment_passes_the_production_checks(
 
     assert settings.environment is Environment.PRODUCTION
     assert settings.session_cookie_secure
-    assert settings.public_base_url == "https://social-analysis.cis.bgu.ac.il"
+    # The domain comes from the server's .env, which the compose file only interpolates.
+    assert settings.public_base_url.startswith("https://${SITE_DOMAIN")

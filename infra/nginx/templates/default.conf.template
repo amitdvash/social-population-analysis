@@ -1,0 +1,23 @@
+# Password guesses per client IP, per auth.md. No account lockout, because lockout would
+# let anyone lock out a known researcher.
+limit_req_zone $binary_remote_addr zone=password_attempts:10m rate=5r/m;
+
+# No nginx version in the Server header or on error pages. Set here, for both servers,
+# so the port-80 redirect does not reveal it either.
+server_tokens off;
+
+server {
+    listen 80;
+    server_name _;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://${SITE_DOMAIN}$request_uri;
+    }
+}
+
+# The HTTPS server (https/site.conf.template), once infra/nginx/tls.sh has enabled it.
+include /etc/nginx/https-enabled/*.conf;

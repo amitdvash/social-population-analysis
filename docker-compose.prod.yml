@@ -1,10 +1,11 @@
 # Set on every service that loads the backend settings, so the production checks run in
 # each, and each one passes them: Secure cookies and reset links that point at the real
 # site. Here, not in .env, so a server .env copied from .env.example cannot turn them off.
+# Only the domain comes from .env, and there is no http:// form of it.
 x-production-environment: &production-environment
   ENVIRONMENT: production
   SESSION_COOKIE_SECURE: "true"
-  PUBLIC_BASE_URL: https://social-analysis.cis.bgu.ac.il
+  PUBLIC_BASE_URL: https://${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
 
 # Docker keeps container logs forever by default, so without a cap they would fill the
 # disk; 5 files of 10 MB per container.
@@ -28,7 +29,7 @@ services:
     # --proxy-headers: every request arrives from nginx, so take the client IP from
     # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
     # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
-    # client address (infra/nginx/default.conf).
+    # client address (infra/nginx/templates/https/site.conf.template).
     environment: *production-environment
     command: >
       sh -c "uv run --no-sync alembic upgrade head
@@ -40,22 +41,22 @@ services:
     <<: *logging
     restart: unless-stopped
 
-  # Starting values for the BGU server (8 cores, 15 GiB), to tune with `docker stats`.
-  # Set here, not from .env, so a server .env copied from .env.example keeps them.
+  # Sized for the machine, in .env (infra/README.md). Required here, so a missing value stops
+  # the deploy instead of falling back to the development defaults of docker-compose.yml.
   worker-light:
     <<: *logging
     environment: *production-environment
     deploy:
-      replicas: 8
+      replicas: ${LIGHT_WORKERS:?add LIGHT_WORKERS to .env, see .env.example}
     restart: unless-stopped
 
   worker-heavy:
     <<: *logging
     environment: *production-environment
     deploy:
-      replicas: 1
+      replicas: ${HEAVY_WORKERS:?add HEAVY_WORKERS to .env, see .env.example}
     # The ML models must not take memory the API and the database need.
-    mem_limit: 6g
+    mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
   nginx:
@@ -65,15 +66,45 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
+      TLS_CERT_MODE: ${TLS_CERT_MODE:?add TLS_CERT_MODE to .env, see .env.example}
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-}
+      # The image renders templates/ with envsubst. Only this variable is substituted, so
+      # nginx's own $variables ($host, $request_uri) are left alone.
+      NGINX_ENVSUBST_FILTER: ^SITE_DOMAIN$$
     volumes:
-      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/templates:/etc/nginx/templates:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
+      - ./infra/nginx/tls.sh:/docker-entrypoint.d/40-tls.sh:ro
       - /var/www/certbot:/var/www/certbot:ro
-      # The whole directory, because live/ holds symlinks into archive/.
+      # Whole directories, because Let's Encrypt's live/ holds symlinks into archive/.
+      # /etc/letsencrypt is where the certbot service keeps its certificates;
+      # TLS_CERT_DIR holds the owner's own (TLS_CERT_MODE=own). Its default only gives the
+      # unused mount a source in letsencrypt mode.
       - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/nginx/own-cert:ro
     # Waits for the api healthcheck (docker-compose.yml), which passes only after the
     # migrations, so nginx does not answer 502 while the api starts.
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Issues and renews the Let's Encrypt certificate (TLS_CERT_MODE=letsencrypt); idle in
+  # own mode. The host paths are those of the certbot docs, so certificates from a certbot
+  # installed on the host carry over (infra/README.md).
+  certbot:
+    <<: *logging
+    image: certbot/certbot:v5.12.1
+    entrypoint: ["/bin/sh", "/usr/local/bin/certbot.sh"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
+      TLS_CERT_MODE: ${TLS_CERT_MODE:?add TLS_CERT_MODE to .env, see .env.example}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
+    volumes:
+      - ./infra/certbot/certbot.sh:/usr/local/bin/certbot.sh:ro
+      - /var/www/certbot:/var/www/certbot
+      - /etc/letsencrypt:/etc/letsencrypt
     restart: unless-stopped
