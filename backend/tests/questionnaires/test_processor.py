@@ -142,13 +142,48 @@ def test_an_author_with_too_little_text_is_recorded_without_a_call(
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 
-def test_only_the_newest_posts_that_fit_are_sent(provider: FakeProvider) -> None:
+def test_links_and_mentions_do_not_count_as_text(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
+    posts = ["@user_a @user_b @user_c @user_d https://t.co/abc"] * (MIN_WORDS // 5)
+
+    rows = build_processor(PARAMS)(author_batch(a1=posts)).table.to_pylist()
+
+    assert provider.calls == []
+    assert {row["status"] for row in rows} == {"not_enough_data"}
+
+
+def test_the_newest_posts_are_sent_until_one_is_cut(provider: FakeProvider) -> None:
     # Two bytes per character, so two of these fit and a third does not.
     long = "א" * (MAX_POSTS_BYTES // 5)
 
     build_processor(PARAMS)(author_batch(a1=["old", long, long, long, "newest"]))
 
-    assert sent_posts(provider.calls[0]) == ["newest", long, long]
+    newest, *others, cut = sent_posts(provider.calls[0])
+    assert [newest, *others] == ["newest", long, long]
+    assert cut == "א" * ((MAX_POSTS_BYTES - len("newest") - 2 * len(long.encode())) // 2)
+
+
+def test_a_post_with_no_room_left_is_not_sent(provider: FakeProvider) -> None:
+    full = "x" * MAX_POSTS_BYTES
+
+    rows = build_processor(PARAMS)(author_batch(a1=["old", full])).table.to_pylist()
+
+    assert sent_posts(provider.calls[0]) == [full]
+    assert rows[0]["post_ids"] == ["a1-2"]
+
+
+def test_a_long_post_before_a_short_one_still_gives_enough_text(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
+
+    rows = build_processor(PARAMS)(
+        author_batch(a1=["word " * MAX_POSTS_BYTES, "ok thanks"])
+    ).table.to_pylist()
+
+    assert {row["status"] for row in rows} == {"answered"}
 
 
 def test_a_newest_post_that_does_not_fit_is_cut(provider: FakeProvider) -> None:
