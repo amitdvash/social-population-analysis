@@ -20,6 +20,11 @@ export async function listEmotionRuns(projectId: number): Promise<Run[]> {
   return (await listRuns(projectId)).filter((run) => run.type === "emotions");
 }
 
+/** The dataset an emotions run scored, or null when its params don't say. */
+export function runDatasetId(run: Run): number | null {
+  return typeof run.params.dataset_id === "number" ? run.params.dataset_id : null;
+}
+
 /**
  * Starts the run in the background. A 404 `dataset_not_found`, a 409
  * `active_job_limit_reached` or a 503 `queue_unavailable`.

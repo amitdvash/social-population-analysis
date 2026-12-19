@@ -1,6 +1,7 @@
+import type { Status } from "../../design-system";
 import type { Run } from "./api";
 
-export { badgeFor, isActive, percentDone, REFRESH_MS } from "../../shared/runs";
+export { isActive, REFRESH_MS } from "../../shared/runs";
 
 // The backend's RESUMABLE_QUEUED_AFTER (jobs/constants.py): a run queued this long was most
 // likely never put on the queue.
@@ -25,6 +26,25 @@ export function humanize(name: string): string {
 
 /** "Questionnaire · run #14"; the API has no run name, so any job type reads the same way. */
 export const runTitle = (run: Run) => `${humanize(run.type)} · run #${run.id}`;
+
+/**
+ * The badge for a run: an interrupted run has the failed style with its own label, and a
+ * cancelled one the neutral queued style, since the kit has no cancelled state.
+ */
+export function badgeFor(status: Run["status"]): { status: Status; label?: string } {
+  if (status === "succeeded") return { status: "done" };
+  if (status === "interrupted") return { status: "failed", label: "Interrupted" };
+  if (status === "cancelled") return { status: "queued", label: "Cancelled" };
+  return { status };
+}
+
+/** Whole percent of the run's batches finished; 0 while the total is not known. */
+export function percentDone(run: Run): number {
+  if (run.status === "succeeded") return 100;
+  const { done, total } = run.progress;
+  if (total === null || total === 0) return 0;
+  return Math.min(100, Math.floor((done / total) * 100));
+}
 
 /** "12 / 42 batches", or "12 batches" while the total is not known. */
 export function describeProgress(run: Run): string {
