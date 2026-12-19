@@ -38,6 +38,8 @@ jobs:
           TLS_CERT_DIR=$RUNNER_TEMP/cert
           TLS_CERT_FILE=fullchain.pem
           TLS_KEY_FILE=privkey.pem
+          LIGHT_WORKERS=2
+          HEAVY_WORKERS=1
           HEAVY_WORKER_MEM_LIMIT=1g
           EOF
       - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build nginx
