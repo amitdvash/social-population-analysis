@@ -25,6 +25,7 @@ from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Post, Questionnaire
 from src.shared.pipeline import Processor
+from src.shared.text import count_words
 from src.shared.types import Batch, BatchResult
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
     def answer_author(author_id: str, author_posts: list[Post]) -> list[dict[str, Any]]:
         nonlocal timed_out_in_a_row
         posts = select_posts(author_posts, questionnaire, params.posts_per_author)
-        if sum(len(post.text.split()) for post in posts) < MIN_WORDS:
+        if sum(count_words(post.text) for post in posts) < MIN_WORDS:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
         user = build_user_prompt(posts, questionnaire)
         post_ids = [post.post_id for post in posts]
@@ -117,8 +118,7 @@ def iter_authors(table: pa.Table) -> Iterator[tuple[str, list[Post]]]:
 def select_posts(posts: list[Post], questionnaire: Questionnaire, limit: int) -> list[Post]:
     """Return the latest posts that do not reveal the answer, newest first.
 
-    Stops at the first post that does not fit in ``MAX_POSTS_BYTES``. If that is the newest
-    one, it is cut to fit.
+    The first post that does not fit in ``MAX_POSTS_BYTES`` is cut to fit, and is the last.
     """
     pattern = questionnaire.exclude_posts_matching
     usable = (post for post in reversed(posts) if pattern is None or not pattern.search(post.text))
@@ -128,7 +128,8 @@ def select_posts(posts: list[Post], questionnaire: Questionnaire, limit: int) ->
         encoded = post.text.encode()
         if len(encoded) > free_bytes:
             # errors="ignore" drops a character the cut splits.
-            return selected or [post._replace(text=encoded[:free_bytes].decode(errors="ignore"))]
+            cut = encoded[:free_bytes].decode(errors="ignore")
+            return [*selected, post._replace(text=cut)] if cut else selected
         selected.append(post)
         free_bytes -= len(encoded)
     return selected
