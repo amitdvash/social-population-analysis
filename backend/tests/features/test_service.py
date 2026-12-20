@@ -66,11 +66,15 @@ def test_turning_it_on_again_after_a_failed_setup_retries_it(
     assert state.status is FeatureStatus.SETTING_UP
 
 
-def test_a_setup_job_the_queue_lost_is_queued_again(
-    db_session: Session, redis_server: FakeServer
+def test_a_setup_job_queued_too_long_is_queued_again_and_its_old_entry_does_nothing(
+    db_session: Session,
+    redis_server: FakeServer,
+    task_sessions: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(handlers, "SessionLocal", lambda: jobs_tasks.SessionLocal())
     set_toggle(db_session, "demo", True)
-    add_setup_job(
+    waiting = add_setup_job(
         db_session,
         DEMO_SETUP.job_type,
         JobStatus.QUEUED,
@@ -79,8 +83,32 @@ def test_a_setup_job_the_queue_lost_is_queued_again(
 
     state = service.set_enabled(db_session, "demo", True, actor="user 7")
 
-    assert len(setup_jobs(db_session)) == 2
     assert state.status is FeatureStatus.SETTING_UP
+    assert setup_jobs(db_session) == [waiting]
+    db_session.refresh(waiting)
+    assert waiting.attempt == 2
+    [queued] = queued_jobs(redis_server, JobQueue.HEAVY)
+    assert queued.args == (waiting.id, 2)
+    # The old entry reaches a worker after all: its attempt no longer matches.
+    jobs_tasks.run_job(waiting.id, 1)
+    assert handlers.received == []
+    jobs_tasks.run_job(waiting.id, 2)
+    assert len(handlers.received) == 1
+    db_session.expire_all()
+    assert db_session.get_one(Job, waiting.id).status == JobStatus.SUCCEEDED
+
+
+def test_a_recently_queued_setup_job_is_left_alone(
+    db_session: Session, redis_server: FakeServer
+) -> None:
+    set_toggle(db_session, "demo", True)
+    waiting = add_setup_job(db_session, DEMO_SETUP.job_type, JobStatus.QUEUED)
+
+    service.set_enabled(db_session, "demo", True, actor="user 7")
+
+    db_session.refresh(waiting)
+    assert (setup_jobs(db_session), waiting.attempt) == ([waiting], 1)
+    assert queued_jobs(redis_server, JobQueue.HEAVY) == []
 
 
 def test_a_feature_with_nothing_to_set_up_is_ready_at_once(

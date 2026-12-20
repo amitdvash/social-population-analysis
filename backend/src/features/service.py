@@ -9,6 +9,7 @@ from src.features.dao import FeatureToggleDAO
 from src.features.types import FeatureState
 from src.jobs import runner
 from src.jobs import service as jobs_service
+from src.jobs.constants import JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.models import Job
 
@@ -25,7 +26,9 @@ def set_enabled(session: Session, key: str, enabled: bool, actor: str) -> Featur
     """Turn a feature on or off, commit, and return its state.
 
     Turning on a feature that needs setup queues its setup job, unless one is already
-    queued or running; turning it on again after a failed setup retries it. Turning a
+    queued or running; turning it on again after a failed setup retries it. A setup job
+    queued for over RESUMABLE_QUEUED_AFTER is queued again at its next attempt, so if its
+    old queue entry still reaches a worker, that one does nothing. Turning a
     feature off only hides it: its data and any running setup stay.
 
     Args:
@@ -43,13 +46,14 @@ def set_enabled(session: Session, key: str, enabled: bool, actor: str) -> Featur
     toggle = FeatureToggleDAO(session).set_enabled_and_lock(key, enabled)
     setup = feature.setup
     setup_job: Job | None = None
-    if (
-        enabled
-        and setup is not None
-        and toggle.setup_version != setup.version
-        and not status.is_setup_running(JobDAO(session).latest_system_job(setup.job_type))
-    ):
-        setup_job = jobs_service.create_system_job(session, setup.job_type)
+    if enabled and setup is not None and toggle.setup_version != setup.version:
+        jobs = JobDAO(session)
+        latest = jobs.latest_system_job(setup.job_type)
+        if latest is not None and latest.status == JobStatus.QUEUED:
+            # None while it is still recent, or once a worker has taken it meanwhile.
+            setup_job = jobs.requeue_if_resumable(latest.id, latest.attempt)
+        elif not status.is_setup_running(latest):
+            setup_job = jobs_service.create_system_job(session, setup.job_type)
     # Commits the toggle, with the setup job if there is one, before it goes on the queue.
     session.commit()
     logger.info("Feature %s turned %s by %s", key, "on" if enabled else "off", actor)
