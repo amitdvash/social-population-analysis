@@ -50,6 +50,12 @@ class JobTypeConfig:
 
 
 JOB_TYPES: dict[str, JobTypeConfig] = {
+    "questionnaire": JobTypeConfig(
+        handler="src.questionnaires.tasks.run",
+        queue=JobQueue.LIGHT,
+        # One LLM call per author, on a server without a GPU.
+        timeout_seconds=7 * 24 * 3600,
+    ),
     # About a million full-length posts fit in 48 hours on CPU (docs/adr/emotions-module.md).
     "emotions": JobTypeConfig(
         handler="src.emotions.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=48 * 3600
