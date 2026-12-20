@@ -8,6 +8,7 @@ import argparse
 import sys
 
 from src.clients.postgres import SessionLocal
+from src.db_models import import_all_models
 from src.exceptions import AppError
 from src.features import service, status
 from src.features.constants import FEATURES
@@ -77,6 +78,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     configure_logging()
+    # Outside the API nothing imports every model, and a job's foreign keys name tables
+    # (projects, users) that SQLAlchemy must know before it can insert one.
+    import_all_models()
     if args.command == "list":
         return list_features()
     if args.command == "describe":
