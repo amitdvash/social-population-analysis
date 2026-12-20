@@ -1,3 +1,6 @@
+from collections.abc import Callable
+from functools import cache
+
 from src.clients.llm.base import LLMProvider
 from src.clients.llm.ollama import OllamaProvider
 from src.config import settings
@@ -16,6 +19,12 @@ def get_provider(name: str) -> LLMProvider:
     provider = PROVIDERS.get(name)
     if provider is None:
         raise ValueError(f"Unknown LLM provider {name!r}; add it to PROVIDERS")
+    return _create(provider)
+
+
+@cache
+def _create(provider: Callable[[], LLMProvider]) -> LLMProvider:
+    """Keep one instance per process, so its connections and what it remembers are shared."""
     return provider()
 
 

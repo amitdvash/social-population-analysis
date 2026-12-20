@@ -11,11 +11,11 @@ import {
   TextInputField,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { useProjectId } from "../../../shared/useProjectId";
 import { createQuestionnaire, type NewQuestionnaire } from "../api";
 
 // The form's width in the Figma screen.
 const FORM_WIDTH = 560;
-const LIBRARY = "/questionnaires";
 
 const SCALES = [
   { min: 0, max: 3, labels: "Not at all … Nearly every day" },
@@ -27,6 +27,7 @@ const SCALES = [
 /** Questionnaire library › New questionnaire: its items, answer scale and scoring rule. */
 export function AddQuestionnairePage() {
   const navigate = useNavigate();
+  const library = `/projects/${useProjectId()}/questionnaires/library`;
   const [name, setName] = useState("");
   const [measures, setMeasures] = useState("");
   const [scaleIndex, setScaleIndex] = useState("0");
@@ -56,7 +57,7 @@ export function AddQuestionnairePage() {
         scoring_rule: scoringRule,
         is_public: isPublic,
       });
-      navigate(LIBRARY);
+      navigate(library);
     } finally {
       setIsSaving(false);
     }
@@ -66,7 +67,7 @@ export function AddQuestionnairePage() {
     <>
       <PageHeader
         breadcrumbs={[
-          { label: "Questionnaire library", to: LIBRARY },
+          { label: "Questionnaire library", to: library },
           { label: "New questionnaire" },
         ]}
         title="Add questionnaire"
@@ -132,7 +133,7 @@ export function AddQuestionnairePage() {
           onChange={setIsPublic}
         />
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: tokens.space.sm }}>
-          <Button variant="outlined" component={Link} to={LIBRARY}>
+          <Button variant="outlined" component={Link} to={library}>
             Cancel
           </Button>
           <Button variant="contained" disabled={!canSave || isSaving} onClick={save}>

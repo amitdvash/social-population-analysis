@@ -18,6 +18,7 @@ export const localModel: RunChoices["models"][number] = {
   model: "llama3.1:8b",
   label: "Llama 3.1 8B (local)",
   sends_posts_out: false,
+  unavailable_reason: null,
 };
 export const dataset: RunChoices["datasets"][number] = {
   id: 2,
@@ -68,6 +69,10 @@ const pageOf = (items: unknown[]) => ({
 export const choicesRoutes: FakeRoutes = {
   "GET /api/questionnaires": { status: 200, body: [bigFive] },
   "GET /api/questionnaires/models": { status: 200, body: [localModel] },
+  "GET /api/questionnaires/run-limits": {
+    status: 200,
+    body: { default_posts_per_author: 20, max_posts_per_author: 80 },
+  },
   "GET /api/projects/1/datasets": pageOf([dataset]),
 };
 

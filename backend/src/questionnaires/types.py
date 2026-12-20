@@ -1,5 +1,4 @@
 import re
-from hashlib import sha256
 from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -47,20 +46,6 @@ class Questionnaire(BaseModel):
     def traits(self) -> list[str]:
         """What the questionnaire measures, in the order of its items."""
         return list(dict.fromkeys(item.trait for item in self.items))
-
-    @property
-    def content_sha256(self) -> str:
-        """Identifies the exact content, so an edit made without a new version is caught."""
-        return sha256(self.model_dump_json().encode()).hexdigest()
-
-    @property
-    def scoring_sha256(self) -> str:
-        """Identifies what saved answers mean and how they are scored.
-
-        An edit to anything else, such as the title, leaves older runs readable.
-        """
-        scoring = self.model_dump_json(include={"scale", "items"})
-        return sha256(scoring.encode()).hexdigest()
 
     @model_validator(mode="after")
     def _item_ids_are_unique(self) -> Self:

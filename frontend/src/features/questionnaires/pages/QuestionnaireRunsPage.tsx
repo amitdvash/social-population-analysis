@@ -1,8 +1,10 @@
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { Link, useNavigate } from "react-router";
 
 import { CellBox, DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
+import { tokens } from "../../../design-system/theme";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runs";
@@ -51,17 +53,17 @@ const columns: GridColDef<Row>[] = [
     field: "questionnaire",
     headerName: "Questionnaire",
     flex: 1,
-    minWidth: 200,
+    minWidth: 240,
     renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
   },
-  { field: "dataset", headerName: "Dataset", width: 210 },
+  { field: "dataset", headerName: "Dataset", width: 160 },
   {
     field: "authors",
     headerName: "Authors",
     width: 110,
     valueFormatter: (value: Row["authors"]) => (value === null ? "—" : formatCount(value)),
   },
-  { field: "model", headerName: "LLM", width: 190 },
+  { field: "model", headerName: "LLM", width: 180 },
   {
     field: "status",
     headerName: "Status",
@@ -95,9 +97,14 @@ export function QuestionnaireRunsPage() {
         title="Questionnaires"
         description="Questionnaire runs in this project. Open one to see its progress or its results."
         action={
-          <Button variant="contained" component={Link} to="new">
-            Run questionnaire
-          </Button>
+          <Box sx={{ display: "flex", gap: tokens.space.sm }}>
+            <Button variant="outlined" component={Link} to="library">
+              Questionnaire library
+            </Button>
+            <Button variant="contained" component={Link} to="new">
+              Run questionnaire
+            </Button>
+          </Box>
         }
       />
       <Loaded

@@ -16,26 +16,15 @@ import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import {
-  loadRunChoices,
-  OPENROUTER_MODELS,
-  startQuestionnaireRun,
-  type RunChoices,
-  type RunParams,
-} from "../api";
-import { estimateCost, estimateRun, WORDS_PER_POST } from "../estimate";
+import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
+import { estimateRun, WORDS_PER_POST } from "../estimate";
+import { scaleRange } from "../scores";
 
 // The form column's width in the Figma screen.
 const FORM_WIDTH = 560;
-
-const LLM_SOURCES = [
-  { value: "ollama", label: "Free · Ollama (local model)" },
-  { value: "openrouter", label: "Paid · OpenRouter (outside service)" },
-];
-
-const formatCost = (dollars: number) => (dollars < 0.01 ? "Under $0.01" : `$${dollars.toFixed(2)}`);
 
 // Choices are kept by key, not by position: a reload of the lists can move every position.
 const optionsOf = <Item,>(
@@ -44,46 +33,38 @@ const optionsOf = <Item,>(
   label: (item: Item) => string,
 ) => items.map((item) => ({ value: key(item), label: label(item) }));
 
-type ModelChoice = { provider?: string; model: string; label: string };
-
 const questionnaireKey = (item: RunChoices["questionnaires"][number]) => item.questionnaire_id;
 const datasetKey = (item: RunChoices["datasets"][number]) => String(item.id);
 // A model's name may contain any separator.
-const modelKey = ({ provider, model }: ModelChoice) => JSON.stringify([provider, model]);
+const modelKey = ({ provider, model }: RunChoices["models"][number]) =>
+  JSON.stringify([provider, model]);
 
-function describeQuestionnaire({ title, items, scale }: RunChoices["questionnaires"][number]) {
-  const scores = Object.keys(scale).map(Number);
-  return `${title} (${items.length} items, ${Math.min(...scores)}–${Math.max(...scores)})`;
-}
+const describeQuestionnaire = (questionnaire: RunChoices["questionnaires"][number]) =>
+  `${questionnaire.title} (${questionnaire.items.length} items, ${scaleRange(questionnaire)})`;
 
 function RunForm({ projectId, choices }: { projectId: number; choices: RunChoices }) {
-  const { questionnaires, datasets } = choices;
+  const { questionnaires, datasets, models, limits } = choices;
   const navigate = useNavigate();
   const reloadAfterChange = useReloadAfterChange();
   const [questionnaireId, setQuestionnaireId] = useState("");
   const [datasetId, setDatasetId] = useState("");
-  const [source, setSource] = useState("ollama");
-  // Empty until another model than the first is chosen.
+  // Empty until a model is chosen; the first one that is ready shows until then.
   const [chosenModel, setChosenModel] = useState("");
-  const [postsPerAuthor, setPostsPerAuthor] = useState("20");
+  const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState("");
 
   const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
   const dataset = datasets.find((item) => datasetKey(item) === datasetId);
-  const isOutside = source === "openrouter";
-  const localModels = choices.models.filter(({ sends_posts_out }) => !sends_posts_out);
-  const shownModels: ModelChoice[] = isOutside ? OPENROUTER_MODELS : localModels;
-  const shownModel = chosenModel
-    ? shownModels.find((item) => modelKey(item) === chosenModel)
-    : shownModels[0];
-  // OpenRouter is a mock (#69), so only a local model can start a run.
-  const model = localModels.find((item) => item === shownModel);
+  const model = chosenModel
+    ? models.find((item) => modelKey(item) === chosenModel)
+    : (models.find((item) => item.unavailable_reason === null) ?? models[0]);
 
   const posts = Number(postsPerAuthor);
-  const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= 200;
+  const maxPosts = limits.max_posts_per_author;
+  const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= maxPosts;
   const params: RunParams | null =
-    questionnaire && dataset && model && postsAreValid
+    questionnaire && dataset && model && model.unavailable_reason === null && postsAreValid
       ? {
           questionnaire_id: questionnaire.questionnaire_id,
           dataset_id: dataset.id,
@@ -126,13 +107,6 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
         ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out`
         : "—",
     },
-  ];
-  const costs = [
-    ...localModels.map(({ label }) => ({ label, value: "Free" })),
-    ...OPENROUTER_MODELS.map((outside) => ({
-      label: outside.label,
-      value: estimate ? formatCost(estimateCost(estimate, outside)) : "—",
-    })),
   ];
 
   return (
@@ -192,10 +166,10 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
         <TextInputField
           label="Posts per author"
           type="number"
-          helperText="Each author's latest posts are sent to the LLM."
+          helperText="Each author's latest posts are sent to the LLM, as many as fit in its text limit."
           error={
             postsPerAuthor !== "" && !postsAreValid
-              ? "Enter a whole number from 1 to 200."
+              ? `Enter a whole number from 1 to ${maxPosts}.`
               : undefined
           }
           value={postsPerAuthor}
@@ -204,33 +178,32 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
         <SelectField
           label="LLM"
           helperText={
-            // docs/team-guide.md, the LLM section: a rough estimate for a server without a GPU.
-            isOutside
-              ? undefined
-              : "Runs on our own server and is slow: roughly 30 to 60 seconds per author."
+            model && !model.sends_posts_out
+              ? "Runs on our own server and is slow: it can take minutes per author."
+              : undefined
           }
-          value={source}
-          onChange={(value) => {
-            setSource(value);
-            setChosenModel("");
-          }}
-          options={LLM_SOURCES}
-        />
-        <SelectField
-          label="Model"
-          value={shownModel ? modelKey(shownModel) : ""}
-          placeholder={shownModels.length > 0 ? "Choose a model" : "No model is set up"}
+          value={model ? modelKey(model) : ""}
+          placeholder={models.length > 0 ? "Choose a model" : "No model is set up"}
           onChange={setChosenModel}
-          options={optionsOf(shownModels, modelKey, ({ label }) => label)}
+          options={models.map((item) => ({
+            value: modelKey(item),
+            label: item.unavailable_reason === null ? item.label : `${item.label} · not ready`,
+            disabled: item.unavailable_reason !== null,
+          }))}
         />
-        {isOutside ? (
+        {model?.unavailable_reason && (
           <Callout tone="warning">
-            OpenRouter isn&apos;t connected yet, so this run can&apos;t start. Choose Ollama to run
-            now. With OpenRouter, author posts will be sent to an outside service.
+            {model.unavailable_reason} This page checks again every few seconds.
           </Callout>
-        ) : (
-          <Callout>Author posts are not sent to any outside service for this run.</Callout>
         )}
+        {model &&
+          (model.sends_posts_out ? (
+            <Callout tone="warning">
+              Author posts will be sent to an outside service for this run.
+            </Callout>
+          ) : (
+            <Callout>Author posts are not sent to any outside service for this run.</Callout>
+          ))}
         {error && <Callout tone="warning">{error}</Callout>}
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: tokens.space.sm }}>
           <Button variant="outlined" component={Link} to={`/projects/${projectId}/questionnaires`}>
@@ -257,15 +230,12 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
         <SectionCard title="Summary">
           <KeyValueList items={summary} />
           <Typography variant="small" sx={{ color: "text.secondary" }}>
+            Words and tokens are a rough estimate that assumes {WORDS_PER_POST} words per post.
+          </Typography>
+          <Typography variant="small" sx={{ color: "text.secondary" }}>
             The run saves its questionnaire version, prompt, model and parameters, so the scores can
             be reproduced. Scores are research estimates, never a diagnosis.
           </Typography>
-        </SectionCard>
-        <SectionCard
-          title="Estimated cost by model"
-          description={`A rough estimate that assumes ${WORDS_PER_POST} words per post. Prices are OpenRouter's list prices on 17 Dec 2026.`}
-        >
-          <KeyValueList items={costs} />
         </SectionCard>
       </Box>
     </Box>
@@ -275,8 +245,13 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
 /** Questionnaires › New run: what to score and with which LLM, with a summary of the run. */
 export function RunQuestionnairePage() {
   const projectId = useProjectId();
-  const { load, retry } = useLoad(["questionnaireRunChoices", projectId], () =>
-    loadRunChoices(projectId),
+  const { load, retry } = useLoad(
+    ["questionnaireRunChoices", projectId],
+    () => loadRunChoices(projectId),
+    {
+      refreshAfter: ({ models }) =>
+        models.some((model) => model.unavailable_reason !== null) ? REFRESH_MS : false,
+    },
   );
 
   return (

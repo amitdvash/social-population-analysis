@@ -399,6 +399,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/questionnaires/run-limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Run Limits */
+    get: operations["get_run_limits_api_questionnaires_run_limits_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/questionnaire-runs": {
     parameters: {
       query?: never;
@@ -683,7 +700,13 @@ export interface components {
        * Outcome
        * @enum {string}
        */
-      outcome: "scored" | "not_enough_data" | "invalid_response" | "posts_too_long" | "timed_out";
+      outcome:
+        | "scored"
+        | "insufficient_evidence"
+        | "not_enough_data"
+        | "invalid_response"
+        | "posts_too_long"
+        | "timed_out";
       /** Scores */
       scores: {
         [key: string]: number | null;
@@ -947,6 +970,8 @@ export interface components {
       label: string;
       /** Sends Posts Out */
       sends_posts_out: boolean;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
     };
     /** Page[AuthorScoresOut] */
     Page_AuthorScoresOut_: {
@@ -1258,6 +1283,22 @@ export interface components {
      */
     Role: "admin" | "user";
     /**
+     * RunLimitsOut
+     * @description What the run form may offer.
+     */
+    RunLimitsOut: {
+      /**
+       * Default Posts Per Author
+       * @default 20
+       */
+      default_posts_per_author: number;
+      /**
+       * Max Posts Per Author
+       * @default 80
+       */
+      max_posts_per_author: number;
+    };
+    /**
      * RunSummaryOut
      * @description Scores are research estimates of traits in text, never a diagnosis.
      */
@@ -1278,6 +1319,7 @@ export interface components {
       params: {
         [key: string]: components["schemas"]["JsonValue"];
       };
+      questionnaire: components["schemas"]["QuestionnaireOut"];
       /** Provenance */
       provenance: {
         [key: string]: components["schemas"]["JsonValue"];
@@ -2237,6 +2279,37 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ModelOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_run_limits_api_questionnaires_run_limits_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunLimitsOut"];
         };
       };
       /** @description Error */

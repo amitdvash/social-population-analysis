@@ -12,16 +12,13 @@ from src.clients.duckdb import quote_literal
 from src.questionnaires.constants import AnswerStatus
 from src.questionnaires.types import Questionnaire
 
-# One row per author: a valid reply has an answer or NA for every item, and any other
-# author has the same status on every item.
+# One row per author: an author without any answer has the same status on every item.
 _OUTCOMES = f"""
     SELECT
         author_id,
         any_value(population) AS population,
         CASE
-            WHEN bool_or(status IN (
-                '{AnswerStatus.ANSWERED}', '{AnswerStatus.INSUFFICIENT_EVIDENCE}'
-            )) THEN 'scored'
+            WHEN bool_or(status = '{AnswerStatus.ANSWERED}') THEN 'scored'
             ELSE any_value(status)
         END AS outcome
     FROM answers
@@ -186,7 +183,8 @@ def open_results(
         conn.execute(
             f"""
             CREATE TEMP TABLE answers AS
-            SELECT * FROM read_parquet({parts}) LEFT JOIN authors USING (author_id)
+            SELECT author_id, item_id, status, score, population
+            FROM read_parquet({parts}) LEFT JOIN authors USING (author_id)
             """
         )
         yield QuestionnaireResultDAO(conn)

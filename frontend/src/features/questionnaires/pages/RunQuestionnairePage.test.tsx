@@ -2,7 +2,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
@@ -12,6 +12,10 @@ import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
 const START = "POST /api/projects/1/questionnaire-runs";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function renderPage(routes: FakeRoutes = {}) {
   const requests = fakeApi({ ...choicesRoutes, ...routes });
@@ -138,39 +142,7 @@ test("a run that can't start says why and stays on the form", async () => {
   expect(startButton().disabled).toBe(false);
 });
 
-test("shows what the run would cost in each model", async () => {
-  renderPage();
-  await screen.findByLabelText("Posts per author");
-  expect(summaryValue("Claude Haiku 5.5")).toBe("—");
-
-  await fillForm();
-
-  expect(summaryValue("Llama 3.1 8B (local)")).toBe("Free");
-  expect(summaryValue("Claude Haiku 5.5")).toMatch(/^\$\d+\.\d\d$/);
-});
-
-test("OpenRouter opens its own models, but can't start a run yet", async () => {
-  renderPage();
-  await fillForm();
-  expect(
-    screen.getByText("Author posts are not sent to any outside service for this run."),
-  ).toBeTruthy();
-  expect(startButton().disabled).toBe(false);
-
-  await choose("LLM", "Paid · OpenRouter (outside service)");
-  await choose("Model", "GPT-4o mini");
-
-  expect(screen.getByText(/OpenRouter isn't connected yet/)).toBeTruthy();
-  expect(startButton().disabled).toBe(true);
-
-  await choose("LLM", "Free · Ollama (local model)");
-
-  expect(screen.getByRole("combobox", { name: "Model" }).textContent).toBe("Llama 3.1 8B (local)");
-  expect(startButton().disabled).toBe(false);
-});
-
-test("the free models are those the API says keep posts in, from any provider", async () => {
-  const otherLocal = { ...localModel, provider: "vllm", model: "qwen", label: "Qwen (local)" };
+test("says whether the chosen model sends posts out", async () => {
   const outside = {
     ...localModel,
     provider: "openai",
@@ -178,19 +150,54 @@ test("the free models are those the API says keep posts in, from any provider", 
     label: "GPT (outside)",
     sends_posts_out: true,
   };
-  renderPage({
-    "GET /api/questionnaires/models": { status: 200, body: [localModel, otherLocal, outside] },
-  });
+  renderPage({ "GET /api/questionnaires/models": { status: 200, body: [localModel, outside] } });
+  expect(
+    await screen.findByText("Author posts are not sent to any outside service for this run."),
+  ).toBeTruthy();
 
-  await userEvent.click(await screen.findByRole("combobox", { name: "Model" }));
+  await choose("LLM", "GPT (outside)");
 
-  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "Llama 3.1 8B (local)",
-    "Qwen (local)",
-  ]);
+  expect(screen.getByText(/will be sent to an outside service/)).toBeTruthy();
 });
 
-test("posts per author must be a whole number from 1 to 200", async () => {
+test("a run can't start until its model is ready, and the form notices when it is", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let reason: string | null = "The model is still downloading.";
+  renderPage({
+    "GET /api/questionnaires/models": () => ({
+      status: 200,
+      body: [{ ...localModel, unavailable_reason: reason }],
+    }),
+  });
+  await fillForm();
+  expect(screen.getByText(/The model is still downloading\./)).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
+
+  reason = null;
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+
+  await waitFor(() => expect(startButton().disabled).toBe(false));
+  expect(screen.queryByText(/The model is still downloading\./)).toBeNull();
+});
+
+test("a model that is not ready can't be chosen, and the first ready one is", async () => {
+  const other = { ...localModel, model: "qwen", label: "Qwen (local)" };
+  renderPage({
+    "GET /api/questionnaires/models": {
+      status: 200,
+      body: [{ ...localModel, unavailable_reason: "Missing." }, other],
+    },
+  });
+  const field = await screen.findByRole("combobox", { name: "LLM" });
+  expect(field.textContent).toBe("Qwen (local)");
+
+  await userEvent.click(field);
+
+  const option = screen.getByRole("option", { name: "Llama 3.1 8B (local) · not ready" });
+  expect(option.getAttribute("aria-disabled")).toBe("true");
+});
+
+test("posts per author must be a whole number up to the API's limit", async () => {
   renderPage();
   const posts = await screen.findByLabelText("Posts per author");
   await fillForm();
@@ -198,7 +205,7 @@ test("posts per author must be a whole number from 1 to 200", async () => {
   await userEvent.clear(posts);
   await userEvent.type(posts, "500");
 
-  expect(screen.getByText("Enter a whole number from 1 to 200.")).toBeTruthy();
+  expect(screen.getByText("Enter a whole number from 1 to 80.")).toBeTruthy();
   expect(startButton().disabled).toBe(true);
 });
 

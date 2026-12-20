@@ -9,7 +9,7 @@ import { theme } from "../../../design-system/theme";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { AuthorScoresPage, QuestionnaireRun, RunSummary } from "../api";
-import { choicesRoutes, succeeded } from "../testData";
+import { bigFive, choicesRoutes, succeeded } from "../testData";
 import { QuestionnaireResultsPage } from "./QuestionnaireResultsPage";
 
 type Population = RunSummary["populations"][number];
@@ -38,6 +38,7 @@ const doctors: Population = {
   authors_total: 4,
   authors_by_outcome: {
     scored: 4,
+    insufficient_evidence: 0,
     not_enough_data: 0,
     invalid_response: 0,
     posts_too_long: 0,
@@ -55,6 +56,7 @@ const withoutPopulation: Population = {
   authors_total: 2,
   authors_by_outcome: {
     scored: 0,
+    insufficient_evidence: 0,
     not_enough_data: 2,
     invalid_response: 0,
     posts_too_long: 0,
@@ -70,10 +72,12 @@ const withoutPopulation: Population = {
 const summary: RunSummary = {
   job_id: 12,
   params: succeeded.params,
+  questionnaire: bigFive,
   provenance: { prompt_version: "author_v3", questionnaire_version: 1, model_revision: "46e0c1" },
   authors_total: 6,
   authors_by_outcome: {
     scored: 4,
+    insufficient_evidence: 0,
     not_enough_data: 2,
     invalid_response: 0,
     posts_too_long: 0,
@@ -155,7 +159,7 @@ test("compares the populations' scores per trait", async () => {
   ).toBeTruthy();
 });
 
-test("shows the share of each answer among the scored authors", async () => {
+test("shows the share of each answer among the authors with a valid reply", async () => {
   renderPage();
 
   expect(
@@ -163,7 +167,26 @@ test("shows the share of each answer among the scored authors", async () => {
       name: "Doctors: Very inaccurate 25% (1), Very accurate 50% (2), Not enough evidence 25% (1)",
     }),
   ).toHaveLength(2);
-  expect(screen.getAllByText("No scored authors")).toHaveLength(2);
+  expect(screen.getAllByText("No valid replies")).toHaveLength(2);
+});
+
+test("says how many authors had not enough evidence for any item", async () => {
+  const outcomes = { ...summary.authors_by_outcome, insufficient_evidence: 1, not_enough_data: 1 };
+  renderPage({ ...summary, authors_by_outcome: outcomes });
+
+  expect(
+    await screen.findByText("of 6 · 1 with not enough evidence · 1 with too little text"),
+  ).toBeTruthy();
+});
+
+test("shows the questionnaire as it was in the run, not as it is now", async () => {
+  renderPage({ ...summary, questionnaire: { ...bigFive, title: "Older title", version: 7 } });
+
+  expect(
+    await screen.findByRole("heading", { name: "Older title · covid_healthcare_workers" }),
+  ).toBeTruthy();
+  await userEvent.click(screen.getByRole("tab", { name: "Run details" }));
+  expect(screen.getByText("Older title · version 7")).toBeTruthy();
 });
 
 test("a dataset without populations shows one group", async () => {
@@ -250,14 +273,14 @@ test.each(["running", "failed"] as const)("a %s run leads to its progress page",
   expect(requests.some(({ url }) => url.endsWith("/summary"))).toBe(false);
 });
 
-test("a run whose questionnaire changed since explains why it has no results", async () => {
-  const message = "The questionnaire changed since this run. Start a new run.";
+test("a run whose dataset was deleted explains why it has no results", async () => {
+  const message = "Dataset not found.";
   fakeApi({
     ...choicesRoutes,
     "GET /api/projects/1/jobs/12": { status: 200, body: succeeded },
     "GET /api/projects/1/questionnaire-runs/12/summary": {
-      status: 409,
-      body: { code: "questionnaire_version_changed", message, details: null },
+      status: 404,
+      body: { code: "dataset_not_found", message, details: null },
     },
   });
   render(

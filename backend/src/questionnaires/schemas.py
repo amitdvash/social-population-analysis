@@ -4,6 +4,10 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from src.shared.analysis import AnalysisParams
 
+DEFAULT_POSTS_PER_AUTHOR = 20
+# About as many tweets as fit in MAX_POSTS_BYTES; more would be dropped without notice.
+MAX_POSTS_PER_AUTHOR = 80
+
 
 class QuestionnaireRunParams(AnalysisParams):
     """What one questionnaire run depends on; stored with its job."""
@@ -12,7 +16,14 @@ class QuestionnaireRunParams(AnalysisParams):
     questionnaire_id: str = Field(pattern=r"^[a-z0-9_]+$")
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
-    posts_per_author: int = Field(default=20, ge=1, le=200)
+    posts_per_author: int = Field(default=DEFAULT_POSTS_PER_AUTHOR, ge=1, le=MAX_POSTS_PER_AUTHOR)
+
+
+class RunLimitsOut(BaseModel):
+    """What the run form may offer."""
+
+    default_posts_per_author: int = DEFAULT_POSTS_PER_AUTHOR
+    max_posts_per_author: int = MAX_POSTS_PER_AUTHOR
 
 
 class QuestionnaireItemOut(BaseModel):
@@ -43,11 +54,19 @@ class ModelOut(BaseModel):
     label: str
     # The run form warns about this before the run starts.
     sends_posts_out: bool
+    # Why no run can use the model now; None when it is ready.
+    unavailable_reason: str | None
 
 
-# "scored" means the LLM gave a valid reply, even if it answered NA to every item.
+# "scored" means at least one item has an answer, and "insufficient_evidence" that the LLM
+# answered NA to every item.
 AuthorOutcome = Literal[
-    "scored", "not_enough_data", "invalid_response", "posts_too_long", "timed_out"
+    "scored",
+    "insufficient_evidence",
+    "not_enough_data",
+    "invalid_response",
+    "posts_too_long",
+    "timed_out",
 ]
 
 
@@ -84,6 +103,8 @@ class RunSummaryOut(AuthorsSummary):
 
     job_id: int
     params: dict[str, JsonValue]
+    # As it was when the run started.
+    questionnaire: QuestionnaireOut
     provenance: dict[str, JsonValue]
     # By name; empty when the dataset has no populations.
     populations: list[PopulationSummary]

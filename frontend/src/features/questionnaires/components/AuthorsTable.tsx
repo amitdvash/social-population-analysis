@@ -14,6 +14,7 @@ type AuthorScores = AuthorScoresPage["items"][number];
 
 const OUTCOME_LABELS: Record<AuthorScores["outcome"], string> = {
   scored: "Scored",
+  insufficient_evidence: "Not enough evidence",
   not_enough_data: "Too little text",
   invalid_response: "No valid answer",
   posts_too_long: "Posts too long",
@@ -42,7 +43,7 @@ function columnsFor(traits: string[]): GridColDef<AuthorScores>[] {
     {
       field: "outcome",
       headerName: "Result",
-      width: 150,
+      width: 180,
       valueFormatter: (outcome: AuthorScores["outcome"]) => OUTCOME_LABELS[outcome],
     },
     ...traits.map((trait): GridColDef<AuthorScores> => ({

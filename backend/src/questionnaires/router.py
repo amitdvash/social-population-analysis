@@ -15,6 +15,7 @@ from src.questionnaires.schemas import (
     ModelOut,
     QuestionnaireOut,
     QuestionnaireRunParams,
+    RunLimitsOut,
     RunSummaryOut,
 )
 from src.shared.export import ExportFormat
@@ -41,6 +42,11 @@ def list_questionnaires() -> list[QuestionnaireOut]:
 @router.get("/models")
 def list_models() -> list[ModelOut]:
     return service.list_models()
+
+
+@router.get("/run-limits")
+def get_run_limits() -> RunLimitsOut:
+    return RunLimitsOut()
 
 
 @runs_router.post("", status_code=status.HTTP_201_CREATED)

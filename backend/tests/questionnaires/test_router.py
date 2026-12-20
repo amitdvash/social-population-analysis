@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
+from src.clients.llm.ollama import OllamaProvider
 from src.config import LLMModel, settings
 from src.datasets import service as datasets_service
 from src.datasets.models import Dataset
@@ -29,7 +30,6 @@ from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider
 
 PROVENANCE = {
     "prompt_version": "v",
-    "scoring_sha256": service.load_questionnaire("big_five_demo").scoring_sha256,
     "model_revision": "sha-1",
 }
 TRAITS = ["openness", "conscientiousness", "extraversion", "agreeableness", "neuroticism"]
@@ -81,7 +81,15 @@ def add_run(
         batch_size=1,
         authors_per_batch=1,
         processor_id=MODULE.processor_id,
-        config={"params": params, "provenance": PROVENANCE},
+        config={
+            "params": params,
+            "provenance": {
+                **PROVENANCE,
+                "questionnaire": service.load_questionnaire("big_five_demo").model_dump(
+                    mode="json"
+                ),
+            },
+        },
     )
     store = ParquetResultStore(run_directory(job.id), metadata)
     for index, rows in enumerate(authors):
@@ -143,6 +151,7 @@ def test_the_models_say_whether_posts_are_sent_out(
 ) -> None:
     local = LLMModel(provider="ollama", model="llama3.1:8b", label="Local")
     monkeypatch.setattr(settings, "llm_models", [local])
+    monkeypatch.setattr(OllamaProvider, "unavailable_reason", lambda *_: "Still downloading.")
     log_in(client, OWNER_EMAIL)
 
     assert client.get("/api/questionnaires/models").json() == [
@@ -151,11 +160,29 @@ def test_the_models_say_whether_posts_are_sent_out(
             "model": "llama3.1:8b",
             "label": "Local",
             "sends_posts_out": False,
+            "unavailable_reason": "Still downloading.",
         }
     ]
 
 
-@pytest.mark.parametrize("path", ["/api/questionnaires", "/api/questionnaires/models"])
+def test_the_run_limits_are_those_a_run_is_checked_against(
+    client: TestClient, project: Project, dataset: Dataset, redis_server: fakeredis.FakeServer
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    limits = client.get("/api/questionnaires/run-limits").json()
+
+    most = limits["max_posts_per_author"]
+    assert limits["default_posts_per_author"] == 20
+    for posts, status in ((most, 201), (most + 1, 422)):
+        body = run_body(dataset, posts_per_author=posts)
+        assert client.post(runs_url(project), json=body).status_code == status
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/api/questionnaires", "/api/questionnaires/models", "/api/questionnaires/run-limits"],
+)
 def test_the_lists_need_a_login(client: TestClient, path: str) -> None:
     assert client.get(path).status_code == 401
 
@@ -201,6 +228,19 @@ def test_an_invalid_run_is_not_created(
     assert client.get(runs_url(project)).json()["total"] == 0
 
 
+def test_a_run_on_a_model_that_is_not_ready_is_not_created(
+    client: TestClient, project: Project, dataset: Dataset, provider: FakeProvider
+) -> None:
+    provider.unavailable = "Still downloading."
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(runs_url(project), json=run_body(dataset))
+
+    assert (response.status_code, response.json()["code"]) == (503, "llm_model_unavailable")
+    assert "Still downloading." in response.json()["message"]
+    assert client.get(runs_url(project)).json()["total"] == 0
+
+
 def test_a_dataset_of_another_project_is_not_found(
     client: TestClient, db_session: Session, access: ProjectAccess, dataset: Dataset
 ) -> None:
@@ -236,6 +276,7 @@ def test_the_summary_scores_traits_and_counts_answers(
     assert body["authors_total"] == 4
     assert body["authors_by_outcome"] == {
         "scored": 2,
+        "insufficient_evidence": 0,
         "not_enough_data": 1,
         "invalid_response": 1,
         "posts_too_long": 0,
@@ -279,6 +320,7 @@ def test_the_summary_compares_populations(
     assert (left["authors_total"], right["authors_total"], without["authors_total"]) == (2, 1, 1)
     assert left["authors_by_outcome"] == {
         "scored": 1,
+        "insufficient_evidence": 0,
         "not_enough_data": 1,
         "invalid_response": 0,
         "posts_too_long": 0,
@@ -450,35 +492,40 @@ def test_a_job_of_another_type_is_not_found(
     assert (response.status_code, response.json()["code"]) == (404, "job_not_found")
 
 
-def test_a_questionnaire_edited_without_a_new_version_is_not_used_to_score_an_old_run(
+def test_a_run_is_scored_with_the_questionnaire_it_started_with(
     client: TestClient, project: Project, finished_run: Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    current = service.load_questionnaire("big_five_demo")
-    first, *others = current.items
-    reversed_first = first.model_copy(update={"direction": "reverse"})
-    edited = current.model_copy(update={"items": [reversed_first, *others]})
-    monkeypatch.setattr(service, "load_questionnaire", lambda _: edited)
     log_in(client, OWNER_EMAIL)
+    url = f"{runs_url(project)}/{finished_run.id}/summary"
+    before = client.get(url).json()
+    monkeypatch.setattr(service, "DEFINITIONS_DIR", settings.data_dir)
 
-    response = client.get(f"{runs_url(project)}/{finished_run.id}/summary")
+    assert client.get(url).json() == before
+    assert before["questionnaire"]["title"] == "Big Five – Development Demo"
+    assert before["questionnaire"]["items"][0].keys() == {"item_id", "text"}
 
-    assert (response.status_code, response.json()["code"]) == (
-        409,
-        "questionnaire_version_changed",
+
+def test_an_author_without_a_single_answer_is_not_scored(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    dataset: Dataset,
+) -> None:
+    nothing: dict[str, int | str] = dict.fromkeys(ITEM_IDS, "insufficient_evidence")
+    run = add_run(
+        db_session,
+        access,
+        dataset,
+        saved_rows("a1", **nothing),
+        saved_rows("a2", **{**nothing, "O01": 4}),
     )
-
-
-def test_a_new_title_keeps_the_results_of_older_runs_open(
-    client: TestClient, project: Project, finished_run: Job, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    current = service.load_questionnaire("big_five_demo")
-    retitled = current.model_copy(update={"title": "Big Five", "version": current.version + 1})
-    monkeypatch.setattr(service, "load_questionnaire", lambda _: retitled)
     log_in(client, OWNER_EMAIL)
 
-    response = client.get(f"{runs_url(project)}/{finished_run.id}/summary")
+    body = client.get(f"{runs_url(project)}/{run.id}/summary").json()
 
-    assert response.status_code == 200
+    assert body["authors_by_outcome"]["scored"] == 1
+    assert body["authors_by_outcome"]["insufficient_evidence"] == 1
 
 
 @pytest.mark.parametrize("path", ["", "/1/summary", "/1/authors", "/1/scores?format=csv"])
@@ -489,3 +536,12 @@ def test_a_non_member_is_refused(
     log_in(client, "outsider@lab.example")
 
     assert client.get(runs_url(project) + path).status_code == 403
+
+
+def test_a_non_member_cannot_start_a_run(
+    client: TestClient, db_session: Session, project: Project, dataset: Dataset
+) -> None:
+    make_user(db_session, email="outsider@lab.example")
+    log_in(client, "outsider@lab.example")
+
+    assert client.post(runs_url(project), json=run_body(dataset)).status_code == 403

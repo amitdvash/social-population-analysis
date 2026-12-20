@@ -1,88 +1,68 @@
-import Button from "@mui/material/Button";
-import Tab from "@mui/material/Tab";
-import Tabs from "@mui/material/Tabs";
 import type { GridColDef } from "@mui/x-data-grid";
-import { useState } from "react";
-import { Link } from "react-router";
 
 import { DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
+import { useProjectId } from "../../../shared/useProjectId";
 import { listQuestionnaires, type Questionnaire } from "../api";
-
-const FILTERS = {
-  All: () => true,
-  Public: (questionnaire: Questionnaire) => questionnaire.is_public,
-  Mine: (questionnaire: Questionnaire) => questionnaire.is_mine,
-};
-type Filter = keyof typeof FILTERS;
+import { capitalize, scaleRange } from "../scores";
 
 const columns: GridColDef<Questionnaire>[] = [
   {
-    field: "name",
+    field: "title",
     headerName: "Name",
     flex: 1,
+    minWidth: 260,
     renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
   },
-  { field: "measures", headerName: "Measures", width: 180 },
+  {
+    field: "traits",
+    headerName: "Measures",
+    flex: 2,
+    minWidth: 200,
+    valueGetter: (_value, row) => row.traits.map(capitalize).join(", "),
+  },
   {
     field: "items",
     headerName: "Items",
     width: 80,
     valueGetter: (_value, row) => row.items.length,
   },
-  {
-    field: "scale",
-    headerName: "Scale",
-    width: 90,
-    valueGetter: (_value, row) => `${row.scale_min}–${row.scale_max}`,
-  },
-  {
-    field: "is_public",
-    headerName: "Visibility",
-    width: 110,
-    valueFormatter: (value: boolean) => (value ? "Public" : "Private"),
-  },
-  { field: "added_by", headerName: "Added by", width: 180 },
+  { field: "scale", headerName: "Scale", width: 90, valueGetter: (_value, row) => scaleRange(row) },
+  { field: "language", headerName: "Language", width: 110 },
+  { field: "version", headerName: "Version", width: 100 },
 ];
 
-/** The lab's validated questionnaires, which any project can run. */
+/** Questionnaires › Library: the questionnaires a run can use, the same in every project. */
 export function QuestionnaireLibraryPage() {
+  const projectId = useProjectId();
   const { load, retry } = useLoad(["questionnaires"], listQuestionnaires);
-  const [filter, setFilter] = useState<Filter>("All");
 
   return (
     <>
       <PageHeader
+        breadcrumbs={[
+          { label: "Questionnaires", to: `/projects/${projectId}/questionnaires` },
+          { label: "Library" },
+        ]}
         title="Questionnaire library"
-        description="Validated questionnaires you can run in any project. Public ones are shared with everyone in the lab."
-        action={
-          <Button variant="contained" component={Link} to="new">
-            Add questionnaire
-          </Button>
-        }
+        description="The questionnaires you can run in any project."
       />
-      <Tabs value={filter} onChange={(_event, value: Filter) => setFilter(value)}>
-        {Object.keys(FILTERS).map((label) => (
-          <Tab key={label} label={label} value={label} />
-        ))}
-      </Tabs>
       <Loaded load={load} onRetry={retry} errorMessage="The questionnaire library didn't load.">
-        {(questionnaires) => {
-          const shown = questionnaires.filter(FILTERS[filter]);
-          return shown.length === 0 ? (
+        {(questionnaires) =>
+          questionnaires.length === 0 ? (
             <EmptyState
-              title="No questionnaires here"
-              description={
-                filter === "Mine"
-                  ? "Questionnaires you add appear here."
-                  : "Add a validated questionnaire to run it in your projects."
-              }
+              title="No questionnaires yet"
+              description="No questionnaire is set up on this server."
             />
           ) : (
-            <DataTable rows={shown} columns={columns} />
-          );
-        }}
+            <DataTable
+              rows={questionnaires}
+              columns={columns}
+              getRowId={(questionnaire) => questionnaire.questionnaire_id}
+            />
+          )
+        }
       </Loaded>
     </>
   );

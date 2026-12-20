@@ -35,8 +35,6 @@ import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { capitalize, formatScore } from "../scores";
 
-const PERMANENT_ERRORS = [404, 409];
-
 const TABS = ["Scores", "Per item", "Authors", "Run details"] as const;
 type ResultsTab = (typeof TABS)[number];
 // The Scores tab previews the first items; Per item shows them all.
@@ -60,6 +58,7 @@ function groupsOf(summary: RunSummary): Group[] {
 }
 
 const UNSCORED = [
+  ["insufficient_evidence", "with not enough evidence"],
   ["not_enough_data", "with too little text"],
   ["invalid_response", "with no valid answer"],
   ["posts_too_long", "with posts too long for the model"],
@@ -118,23 +117,19 @@ type ResultsProps = {
 function Results({ projectId, run, summary, choices }: ResultsProps) {
   const [tab, setTab] = useState<ResultsTab>("Scores");
   const { params } = run;
-  const questionnaire = choices.questionnaires.find(
-    (candidate) => candidate.questionnaire_id === params.questionnaire_id,
-  );
+  // As it was when the run started, so a later change to it does not show here.
+  const { questionnaire, provenance } = summary;
   const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
   const model = choices.models.find(
     (candidate) => candidate.provider === params.provider && candidate.model === params.model,
   );
-  const questionnaireName = questionnaire?.title ?? params.questionnaire_id;
   const datasetName = dataset?.name ?? `Dataset #${params.dataset_id}`;
   const modelName = model?.label ?? params.model;
-  const title = `${questionnaireName} · ${datasetName}`;
-  // The API scores only runs of a questionnaire it still has, so the scale is there.
-  const scale = questionnaire?.scale ?? {};
+  const title = `${questionnaire.title} · ${datasetName}`;
+  const { scale } = questionnaire;
   const lowest = Math.min(...Object.keys(scale).map(Number));
   const highest = Math.max(...Object.keys(scale).map(Number));
   const groups = groupsOf(summary);
-  const { provenance } = summary;
 
   return (
     <>
@@ -207,7 +202,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           </SectionCard>
           <SectionCard
             title="Answers per item"
-            description={`How the LLM answered each item for the authors it scored, before reverse scoring. First ${Math.min(PREVIEW_ITEMS, summary.items.length)} of ${summary.items.length} items.`}
+            description={`How the LLM answered each item, for the authors it gave a valid reply, before reverse scoring. First ${Math.min(PREVIEW_ITEMS, summary.items.length)} of ${summary.items.length} items.`}
           >
             <AnswersPerItemChart
               scale={scale}
@@ -222,7 +217,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       {tab === "Per item" && (
         <SectionCard
           title="Answers per item"
-          description="How the LLM answered each item for the authors it scored, before reverse scoring."
+          description="How the LLM answered each item, for the authors it gave a valid reply, before reverse scoring."
         >
           <AnswersPerItemChart scale={scale} groups={groups} />
         </SectionCard>
@@ -244,7 +239,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
             items={[
               {
                 label: "Questionnaire",
-                value: `${questionnaireName} · version ${String(provenance.questionnaire_version)}`,
+                value: `${questionnaire.title} · version ${questionnaire.version}`,
               },
               { label: "Dataset", value: datasetName },
               { label: "Posts per author", value: `The latest ${params.posts_per_author} at most` },
@@ -276,13 +271,9 @@ export function QuestionnaireResultsPage() {
     getQuestionnaireResults(projectId, runId),
   );
 
-  // A run whose questionnaire changed since, or whose dataset was deleted, can never show
-  // results, so the API's reason replaces the advice to retry.
-  if (
-    load.state === "error" &&
-    load.error instanceof ApiError &&
-    PERMANENT_ERRORS.includes(load.error.status)
-  ) {
+  // A run whose dataset was deleted can never show results, so the API's reason replaces the
+  // advice to retry.
+  if (load.state === "error" && load.error instanceof ApiError && load.error.status === 404) {
     return <ErrorState description={load.error.message} />;
   }
   return (

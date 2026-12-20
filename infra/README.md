@@ -290,7 +290,7 @@ publishes no port, so nothing outside the compose network reaches it, and it nee
 key.
 
 There is no separate install step. On every start `infra/ollama/start.sh` checks whether
-the model is already in the `ollama_data` volume, and downloads it only if it is not. So
+each model is already in the `ollama_data` volume, and downloads it only if it is not. So
 the first deploy downloads about 5 GB (and the 3.5 GB Ollama image) and `deploy.sh` waits;
 later deploys find the model and start at once.
 
@@ -317,10 +317,11 @@ To check that a worker gets an answer, and how long one takes:
     print(f"{time.monotonic() - start:.1f}s")
     PY
 
-To change the model, set the same name in `MODEL` (`docker-compose.prod.yml`) and in
-`LLM_MODELS` (`.env`), then deploy. The API does not start if a `provider` there is
-unknown. The old model stays in the volume until `ollama rm <model>` is run in the
-container.
+The models are named in one place, `LLM_MODELS` in `docker-compose.prod.yml`: the API and the
+workers offer them, and the `ollama` container downloads those whose `provider` is `ollama`. To
+change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
+model is downloaded the site shows it as not ready, and no run can start on it.
 
 The container is limited to 7 GB of memory and answers one request at a time, so
 questionnaire runs that overlap wait for each other. Both are starting values, to tune on

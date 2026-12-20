@@ -5,13 +5,20 @@ import fakeredis
 import httpx
 import pytest
 
+from src.clients.llm import ollama
 from src.clients.llm.exceptions import (
     LLMRequestError,
     LLMTimeoutError,
     LLMUnavailableError,
     PromptTooLongError,
 )
-from src.clients.llm.ollama import LOCK_EXPIRES_AFTER, MAX_REPLY_TOKENS, TIMEOUT, OllamaProvider
+from src.clients.llm.ollama import (
+    LOCK_EXPIRES_AFTER,
+    MAX_REPLY_TOKENS,
+    READINESS_KEPT_FOR,
+    TIMEOUT,
+    OllamaProvider,
+)
 from src.clients.llm.registry import get_provider
 from src.config import settings
 
@@ -52,6 +59,8 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     assert body["truncate"] is False
     assert body["options"]["temperature"] == 0
     assert body["options"]["num_predict"] == MAX_REPLY_TOKENS
+    # Posts are untrusted, so the model must not get tools a post could make it use.
+    assert "tools" not in body
 
 
 @pytest.mark.parametrize(
@@ -160,6 +169,47 @@ def test_a_model_without_a_tag_is_the_latest_one() -> None:
 def test_the_revision_of_a_missing_model_is_an_error() -> None:
     with pytest.raises(LLMRequestError, match="not installed"):
         revision("llama3.1:8b", httpx.Response(200, json={"models": []}))
+
+
+def readiness(answer: httpx.Response | Exception, requests: list[httpx.Request]) -> OllamaProvider:
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    return OllamaProvider(httpx.MockTransport(handler))
+
+
+def test_only_a_downloaded_model_is_ready() -> None:
+    models = [{"name": "llama3.1:8b", "digest": "d1"}]
+    provider = readiness(httpx.Response(200, json={"models": models}), [])
+
+    assert provider.unavailable_reason("llama3.1:8b") is None
+    assert "downloading" in (provider.unavailable_reason("other:1b") or "")
+
+
+def test_no_model_is_ready_when_ollama_is_down() -> None:
+    provider = readiness(httpx.ConnectError("refused"), [])
+
+    assert "not answering" in (provider.unavailable_reason("llama3.1:8b") or "")
+
+
+def test_ollama_is_asked_about_its_models_once_in_a_few_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1000.0
+    monkeypatch.setattr(ollama.time, "monotonic", lambda: now)
+    requests: list[httpx.Request] = []
+    provider = readiness(httpx.Response(200, json={"models": []}), requests)
+
+    provider.unavailable_reason("a")
+    provider.unavailable_reason("b")
+    assert len(requests) == 1
+
+    now += READINESS_KEPT_FOR
+    provider.unavailable_reason("a")
+    assert len(requests) == 2
 
 
 def test_the_provider_is_registered() -> None:

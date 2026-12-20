@@ -57,7 +57,7 @@ function Page() {
   );
 }
 
-/** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
+/** Pages outside a project: Projects, Settings, Admin. */
 export function GlobalLayout() {
   return (
     <AppShell user={useShellUser()} status={<UploadStatus />}>

@@ -222,12 +222,20 @@ test("the Runs count refreshes while runs are active and stops at zero", async (
 test.each([
   ["/settings", "Settings"],
   ["/admin", "Users"],
-  ["/questionnaires", "Questionnaire library"],
 ])("%s opens %s outside any project", async (path, heading) => {
   renderAt(path);
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(heading);
   expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+});
+
+test("the questionnaire library opens inside the project, with Questionnaires still current", async () => {
+  renderAt("/projects/1/questionnaires/library");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+    "Questionnaire library",
+  );
+  expect(currentMenuItem()).toBe("Questionnaires");
 });
 
 test("the upload wizard opens inside the project, with Datasets still current", async () => {

@@ -27,7 +27,7 @@ type AnswersPerItemChartProps = {
 
 /**
  * For each item, one stacked bar per population: how the LLM answered it for the authors it
- * scored. The scale runs from light to dark, however many answers it has.
+ * gave a valid reply. The scale runs from light to dark, however many answers it has.
  */
 export function AnswersPerItemChart({ scale, groups }: AnswersPerItemChartProps) {
   const { palette } = useTheme();
@@ -79,7 +79,7 @@ export function AnswersPerItemChart({ scale, groups }: AnswersPerItemChartProps)
                 </Typography>
                 {authors === 0 ? (
                   <Typography variant="small" sx={{ color: "text.secondary" }}>
-                    No scored authors
+                    No valid replies
                   </Typography>
                 ) : (
                   <Box

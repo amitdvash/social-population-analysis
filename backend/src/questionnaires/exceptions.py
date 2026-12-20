@@ -21,17 +21,14 @@ class LLMModelNotAllowedError(AppError):
         super().__init__("This model is not available. Choose one from the list.")
 
 
-class QuestionnaireVersionChangedError(AppError):
-    """The items or the scale are not the ones the run used."""
+class LLMModelUnavailableError(AppError):
+    """The model is on the list, but cannot answer now."""
 
-    status_code = 409
-    code = "questionnaire_version_changed"
+    status_code = 503
+    code = "llm_model_unavailable"
 
-    def __init__(self) -> None:
-        super().__init__(
-            "The questionnaire changed since this run, so its scores can't be computed. "
-            "Start a new run."
-        )
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"{reason} Try again later.")
 
 
 class InvalidResponseError(Exception):

@@ -7,7 +7,7 @@ from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from src.accounts.models import User
-from src.clients.llm.registry import PROVIDERS
+from src.clients.llm.registry import get_provider
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
@@ -20,8 +20,8 @@ from src.questionnaires.constants import MODULE, AnswerStatus
 from src.questionnaires.dao import TraitStatistics, open_results
 from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
+    LLMModelUnavailableError,
     QuestionnaireNotFoundError,
-    QuestionnaireVersionChangedError,
 )
 from src.questionnaires.schemas import (
     AuthorScoresOut,
@@ -29,12 +29,14 @@ from src.questionnaires.schemas import (
     ItemSummary,
     ModelOut,
     PopulationSummary,
+    QuestionnaireOut,
     QuestionnaireRunParams,
     RunSummaryOut,
     TraitSummary,
 )
 from src.questionnaires.types import Questionnaire
 from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
+from src.shared.types import RunMetadata
 
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
 
@@ -57,11 +59,24 @@ def list_questionnaires() -> list[Questionnaire]:
 
 
 def list_models() -> list[ModelOut]:
-    """Return the models a run may use."""
-    return [
-        ModelOut(**model.model_dump(), sends_posts_out=PROVIDERS[model.provider].sends_posts_out)
-        for model in settings.llm_models
-    ]
+    """Return the models a run may use, and whether each is ready."""
+    models = []
+    for model in settings.llm_models:
+        provider = get_provider(model.provider)
+        models.append(
+            ModelOut(
+                **model.model_dump(),
+                sends_posts_out=provider.sends_posts_out,
+                unavailable_reason=provider.unavailable_reason(model.model),
+            )
+        )
+    return models
+
+
+def check_model_allowed(provider: str, model: str) -> None:
+    """Raise LLMModelNotAllowedError unless the model is on the list."""
+    if (provider, model) not in {(item.provider, item.model) for item in settings.llm_models}:
+        raise LLMModelNotAllowedError()
 
 
 def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunParams) -> Job:
@@ -71,14 +86,16 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         LLMModelNotAllowedError: the model is not on the list.
         QuestionnaireNotFoundError: no such questionnaire.
         DatasetNotFoundError: no such dataset in this project.
+        LLMModelUnavailableError: the model cannot answer now.
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
-    allowed = {(model.provider, model.model) for model in settings.llm_models}
-    if (params.provider, params.model) not in allowed:
-        raise LLMModelNotAllowedError()
+    check_model_allowed(params.provider, params.model)
     load_questionnaire(params.questionnaire_id)
     resolve_dataset(session, access.project_id, params.dataset_id)
+    reason = get_provider(params.provider).unavailable_reason(params.model)
+    if reason is not None:
+        raise LLMModelUnavailableError(reason)
     return runner.enqueue(session, access, MODULE.name, params)
 
 
@@ -95,11 +112,10 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
     Raises:
         JobNotFoundError: no such questionnaire run in this project.
         JobNotSucceededError: the run has not succeeded.
-        QuestionnaireVersionChangedError: the items or the scale changed since the run.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     run = _find_run(session, project_id, job_id)
-    questionnaire, provenance = _load_scoring_key(run)
+    questionnaire = saved_questionnaire(run.metadata)
     populations = ParquetDAO(run.dataset_dir).read_populations()
     with open_results(run.run_dir, questionnaire, populations) as results:
         population_answers = results.count_answers_by_population()
@@ -114,7 +130,11 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
     return RunSummaryOut(
         job_id=run.job.id,
         params=run.job.params,
-        provenance=provenance,
+        questionnaire=QuestionnaireOut.model_validate(questionnaire),
+        # The questionnaire is above, without its scoring key.
+        provenance={
+            key: value for key, value in _provenance(run.metadata).items() if key != "questionnaire"
+        },
         **dict(everyone),
         populations=[
             PopulationSummary(
@@ -143,7 +163,7 @@ def list_author_scores(
     Raises the same errors as ``summarize_run``.
     """
     run = _find_run(session, project_id, job_id)
-    questionnaire, _ = _load_scoring_key(run)
+    questionnaire = saved_questionnaire(run.metadata)
     populations = ParquetDAO(run.dataset_dir).read_populations()
     with open_results(run.run_dir, questionnaire, populations) as results:
         rows = results.list_authors(page_size, (page - 1) * page_size)
@@ -169,7 +189,7 @@ def export_scores(
     authors do not fit in an Excel workbook.
     """
     run = _find_run(session, project_id, job_id)
-    questionnaire, _ = _load_scoring_key(run)
+    questionnaire = saved_questionnaire(run.metadata)
     # The request's session closes only after the whole response is sent (see
     # jobs_service.export_results).
     session.commit()
@@ -217,6 +237,7 @@ def _summarize_authors(
         authors_total=sum(by_outcome.values()),
         authors_by_outcome={
             "scored": by_outcome.get("scored", 0),
+            "insufficient_evidence": by_outcome.get("insufficient_evidence", 0),
             "not_enough_data": by_outcome.get("not_enough_data", 0),
             "invalid_response": by_outcome.get("invalid_response", 0),
             "posts_too_long": by_outcome.get("posts_too_long", 0),
@@ -238,11 +259,12 @@ def _find_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
     return jobs_service.find_finished_run(session, project_id, job_id, MODULE.name)
 
 
-def _load_scoring_key(run: FinishedRun) -> tuple[Questionnaire, dict[str, JsonValue]]:
-    """Return the questionnaire the run used and the run's provenance."""
-    provenance = run.metadata.config["provenance"]
+def saved_questionnaire(metadata: RunMetadata) -> Questionnaire:
+    """Return the questionnaire as it was when the run started."""
+    return Questionnaire.model_validate(_provenance(metadata)["questionnaire"])
+
+
+def _provenance(metadata: RunMetadata) -> dict[str, JsonValue]:
+    provenance = metadata.config["provenance"]
     assert isinstance(provenance, dict)
-    questionnaire = load_questionnaire(run.job.params["questionnaire_id"])
-    if questionnaire.scoring_sha256 != provenance.get("scoring_sha256"):
-        raise QuestionnaireVersionChangedError()
-    return questionnaire, provenance
+    return provenance

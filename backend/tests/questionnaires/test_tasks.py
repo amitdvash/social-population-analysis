@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from src.clients.llm.exceptions import LLMUnavailableError
+from src.config import LLMModel, settings
 from src.datasets.models import Dataset
 from src.jobs import service as jobs_service
 from src.jobs import tasks as jobs_tasks
@@ -18,6 +19,9 @@ from src.jobs.types import JobContext
 from src.projects.types import ProjectAccess
 from src.questionnaires import processor, tasks
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PROMPT_VERSION
+from src.questionnaires.exceptions import LLMModelNotAllowedError
+from src.questionnaires.service import load_questionnaire
+from src.questionnaires.types import Questionnaire
 from src.shared.exceptions import RunConfigChangedError
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
 
@@ -37,6 +41,8 @@ def context(
     monkeypatch: pytest.MonkeyPatch,
 ) -> JobContext:
     """A job over the sample dataset, in which two authors have posts."""
+    allowed = LLMModel(provider=PARAMS.provider, model=PARAMS.model, label="Test")
+    monkeypatch.setattr(settings, "llm_models", [allowed])
     monkeypatch.setattr(
         tasks,
         "SessionLocal",
@@ -82,10 +88,9 @@ def test_a_run_records_what_its_answers_depend_on(
     config = json.loads((context.run_dir / "metadata.json").read_text())["config"]
     provenance = config["provenance"]
     assert config["params"] == context.params
-    hashes = {
-        provenance.pop(name) for name in ("prompt_sha256", "questionnaire_sha256", "scoring_sha256")
-    }
-    assert len(hashes) == 3
+    assert len(provenance.pop("prompt_sha256")) == 64
+    saved = Questionnaire.model_validate(provenance.pop("questionnaire"))
+    assert saved == load_questionnaire("big_five_demo")
     assert provenance == {
         "prompt_version": PROMPT_VERSION,
         "questionnaire_version": 2,
@@ -99,7 +104,7 @@ def test_a_run_records_what_its_answers_depend_on(
 def test_a_resume_after_an_outage_sends_only_the_authors_without_results(
     context: JobContext, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(processor, "MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(processor, "RETRY_DELAYS", ())
 
     def respond_to_the_first_author_only() -> str:
         if len(provider.calls) > 1:
@@ -115,6 +120,35 @@ def test_a_resume_after_an_outage_sends_only_the_authors_without_results(
     tasks.run(context)
 
     assert [sent_posts(call) for call in provider.calls] == [["Valid text"]]
+
+
+def test_a_resume_asks_the_questionnaire_the_run_started_with(
+    context: JobContext, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tasks.run(context)
+    last_part = max(context.run_dir.glob("part-*.parquet"))
+    last_part.unlink()
+    current = load_questionnaire("big_five_demo")
+    reworded = current.items[0].model_copy(update={"text": "A new wording."})
+    edited = current.model_copy(update={"items": [reworded, *current.items[1:]]})
+    monkeypatch.setattr(tasks, "load_questionnaire", lambda _: edited)
+    provider.calls.clear()
+
+    tasks.run(context)
+
+    [call] = provider.calls
+    assert current.items[0].text in call["user"]
+
+
+def test_a_run_on_a_model_taken_off_the_list_does_not_resume(
+    context: JobContext, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_models", [])
+
+    with pytest.raises(LLMModelNotAllowedError):
+        tasks.run(context)
+
+    assert provider.calls == []
 
 
 def test_a_failure_of_the_handler_is_saved_on_the_job(
