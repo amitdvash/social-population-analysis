@@ -9,8 +9,8 @@ from src.features.dao import FeatureToggleDAO
 from src.features.types import FeatureState
 from src.jobs import runner
 from src.jobs import service as jobs_service
-from src.jobs.constants import ACTIVE_JOB_STATUSES
 from src.jobs.dao import JobDAO
+from src.jobs.models import Job
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +33,8 @@ def set_enabled(session: Session, key: str, enabled: bool, actor: str) -> Featur
 
     Raises:
         FeatureNotFoundError: no such feature.
-        QueueUnavailableError: Redis could not be reached; the feature stays on and its
-            state shows the failed setup.
+        QueueUnavailableError: Redis could not be reached; the change is saved and logged,
+            and the feature's state shows the failed setup.
     """
     feature = status.get_feature(key)
     # Before the lock: it commits, and a dead worker's job must not block a retry.
@@ -42,13 +42,19 @@ def set_enabled(session: Session, key: str, enabled: bool, actor: str) -> Featur
     # Locked, so two admins turning it on at once queue one setup job.
     toggle = FeatureToggleDAO(session).set_enabled_and_lock(key, enabled)
     setup = feature.setup
-    if enabled and setup is not None and toggle.setup_version != setup.version:
-        latest = JobDAO(session).latest_system_job(setup.job_type)
-        if latest is None or latest.status not in ACTIVE_JOB_STATUSES:
-            # Commits the toggle with the job.
-            runner.enqueue_system(session, setup.job_type)
+    setup_job: Job | None = None
+    if (
+        enabled
+        and setup is not None
+        and toggle.setup_version != setup.version
+        and not status.is_setup_running(JobDAO(session).latest_system_job(setup.job_type))
+    ):
+        setup_job = jobs_service.create_system_job(session, setup.job_type)
+    # Commits the toggle, with the setup job if there is one, before it goes on the queue.
     session.commit()
     logger.info("Feature %s turned %s by %s", key, "on" if enabled else "off", actor)
+    if setup_job is not None:
+        runner.enqueue_system_job(session, setup_job)
     return status.get_state(session, key)
 
 

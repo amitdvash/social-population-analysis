@@ -68,17 +68,15 @@ def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, U
     return job, requester
 
 
-def enqueue_system(session: Session, job_type: str) -> Job:
-    """Record a job that belongs to no project and put it on its type's queue.
+def enqueue_system_job(session: Session, job: Job) -> None:
+    """Put a committed job that belongs to no project on its type's queue.
 
     Raises:
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
     """
-    config = JOB_TYPES[job_type]
-    job = service.create_system_job(session, job_type)
+    config = JOB_TYPES[job.type]
     _put_on_queue(session, job, config)
-    logger.info("System job %s enqueued on %s: type %s", job.id, config.queue, job_type)
-    return job
+    logger.info("System job %s enqueued on %s: type %s", job.id, config.queue, job.type)
 
 
 def _put_on_queue(session: Session, job: Job, config: JobTypeConfig) -> None:

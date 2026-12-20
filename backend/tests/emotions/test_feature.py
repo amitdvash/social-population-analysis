@@ -40,3 +40,17 @@ def test_a_failed_run_of_a_feature_turned_off_cannot_be_resumed(
     assert (response.status_code, response.json()["code"]) == (404, "feature_disabled")
     db_session.refresh(camp_run)
     assert camp_run.status == JobStatus.FAILED
+
+
+def test_while_off_its_runs_cannot_be_downloaded_through_the_jobs_route(
+    client: TestClient, db_session: Session, project: Project, camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    url = f"/api/projects/{project.id}/jobs/{camp_run.id}/results?format=csv"
+    assert client.get(url).status_code == 200
+    db_session.get_one(FeatureToggle, "emotions").enabled = False
+    db_session.flush()
+
+    response = client.get(url)
+
+    assert (response.status_code, response.json()["code"]) == (404, "feature_disabled")
