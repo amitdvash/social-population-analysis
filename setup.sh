@@ -177,7 +177,7 @@ needs_chown() {
 # Compose names the volumes after this folder (the project name), so a new .env here meets
 # the database of an earlier installation, which keeps the passwords it was created with.
 compose_project_name() {
-    basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
+    basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
 }
 
 previous_database_volume() {
@@ -231,7 +231,7 @@ domain_addresses() {
     if [ "$2" = A ]; then
         printf '%s\n' "$answers" | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v '^127\.' | sort -u
     else
-        printf '%s\n' "$answers" | grep ':' | grep -viE '^(::1|::ffff:)' | sort -u
+        printf '%s\n' "$answers" | grep -E '^[0-9a-fA-F:]+$' | grep ':' | grep -viE '^::1$' | sort -u
     fi || true
 }
 
