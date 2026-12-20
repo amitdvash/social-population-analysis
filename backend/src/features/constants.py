@@ -8,6 +8,9 @@ optional feature adds one entry to ``FEATURES`` and supports being off: its rout
 from dataclasses import dataclass
 from enum import StrEnum
 
+# A deliberate exception to the dependency direction (ADR 0005, decision 9): the registry
+# reads what a feature's setup installs from that module's constants, so its pins live in
+# one place. A module's constants.py never imports features, so there is no import cycle.
 from src.emotions.constants import MODELS_VERSION
 
 FEATURE_KEY_MAX_LENGTH = 50
