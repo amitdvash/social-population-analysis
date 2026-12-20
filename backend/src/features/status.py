@@ -23,7 +23,10 @@ from src.jobs.dao import JobDAO
 from src.jobs.models import Job
 
 SETUP_STOPPED_REASON = "The setup stopped before it finished."
-SETUP_NEVER_STARTED_REASON = "The setup never started: no worker took it from the queue."
+SETUP_WAITING_REASON = (
+    "The setup has waited in the queue for over an hour, maybe behind long runs on its "
+    "worker. Run setup puts it back in the queue."
+)
 
 
 def get_feature(key: str) -> Feature:
@@ -92,8 +95,8 @@ def require_job_type_usable(session: Session, job_type: str) -> None:
 def is_setup_running(job: Job | None) -> bool:
     """Whether a setup job is running, or queued recently enough that a worker may still take it.
 
-    A job queued for over RESUMABLE_QUEUED_AFTER was most likely lost by the queue, as for
-    project jobs, so it no longer blocks running the setup again.
+    A job queued for over RESUMABLE_QUEUED_AFTER may have been lost by the queue, as for
+    project jobs, so the admin may queue it again.
     """
     if job is None:
         return False
@@ -126,7 +129,7 @@ def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> 
     if job is not None and job.status == JobStatus.FAILED:
         reason = f"The setup failed: {job.error_message}"
     elif job is not None and job.status == JobStatus.QUEUED:
-        reason = SETUP_NEVER_STARTED_REASON
+        reason = SETUP_WAITING_REASON
     elif job is not None and job.status != JobStatus.SUCCEEDED:
         reason = SETUP_STOPPED_REASON
     return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)
