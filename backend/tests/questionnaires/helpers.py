@@ -46,12 +46,17 @@ class FakeProvider(LLMProvider):
     def __init__(self, respond: Callable[[], str] = reply) -> None:
         self.respond = respond
         self.revision = "sha-1"
+        self.unavailable: str | None = None
         self.calls: list[dict[str, str]] = []
 
     @override
     def complete(self, *, model: str, system: str, user: str) -> str:
         self.calls.append({"model": model, "system": system, "user": user})
         return self.respond()
+
+    @override
+    def unavailable_reason(self, model: str) -> str | None:
+        return self.unavailable
 
     @override
     def model_revision(self, model: str) -> str:

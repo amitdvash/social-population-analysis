@@ -11,6 +11,8 @@ class LLMProvider(ABC):
     not give the model tools or function calling, so a reply can never do more than be read.
     """
 
+    # Whether posts leave the server, which researchers are told before a run starts.
+    sends_posts_out: ClassVar[bool]
     # Sent with every request and able to change the reply, so runs store them.
     options: ClassVar[dict[str, JsonValue]]
 
@@ -22,6 +24,10 @@ class LLMProvider(ABC):
     @abstractmethod
     def complete(self, *, model: str, system: str, user: str) -> str:
         """Return the model's reply to one system instruction and one user message."""
+
+    @abstractmethod
+    def unavailable_reason(self, model: str) -> str | None:
+        """Return why the model cannot answer now, in words for users, or None if it can."""
 
     @abstractmethod
     def model_revision(self, model: str) -> str:

@@ -42,6 +42,11 @@ class Questionnaire(BaseModel):
     exclude_posts_matching: re.Pattern[str] | None = None
     items: list[QuestionnaireItem] = Field(min_length=1)
 
+    @property
+    def traits(self) -> list[str]:
+        """What the questionnaire measures, in the order of its items."""
+        return list(dict.fromkeys(item.trait for item in self.items))
+
     @model_validator(mode="after")
     def _item_ids_are_unique(self) -> Self:
         if len({item.item_id for item in self.items}) != len(self.items):

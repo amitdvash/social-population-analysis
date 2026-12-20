@@ -135,3 +135,17 @@ test("a chart that isn't laid out shows every label until it is", () => {
 
   expect(shownLabels()).toEqual(months.categories);
 });
+
+test("a missing value is read out as missing, not as the lowest value", () => {
+  renderChart({
+    categories: ["Openness"],
+    series: [
+      { label: "Doctors", color: "blue", values: [null] },
+      { label: "Nurses", color: "green", values: [3] },
+    ],
+    min: 1,
+    max: 5,
+  });
+
+  expect(bars()).toEqual(["Openness: Doctors no value, Nurses 3"]);
+});

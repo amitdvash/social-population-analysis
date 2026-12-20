@@ -25,8 +25,13 @@ from src.questionnaires.processor import (
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
+from src.shared.pipeline import Processor
 from src.shared.types import Batch
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
+
+
+def processor_for(params: QuestionnaireRunParams) -> Processor:
+    return build_processor(params, load_questionnaire(params.questionnaire_id))
 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:
@@ -46,7 +51,7 @@ def author_batch(**texts_by_author: list[str]) -> Batch:
 def test_every_author_gets_one_call_and_one_row_per_item(provider: FakeProvider) -> None:
     provider.respond = lambda: reply(O01=3, N02=None)
 
-    result = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["first", "second"]))
+    result = processor_for(PARAMS)(author_batch(a1=["hello"], a2=["first", "second"]))
 
     assert result.index == 7
     assert result.table.schema.equals(RESULT_SCHEMA)
@@ -71,7 +76,7 @@ def test_every_author_gets_one_call_and_one_row_per_item(provider: FakeProvider)
 def test_the_request_is_the_prompt_without_author_details_or_scoring_key(
     provider: FakeProvider,
 ) -> None:
-    build_processor(PARAMS)(author_batch(author_77=["it costs $5"]))
+    processor_for(PARAMS)(author_batch(author_77=["it costs $5"]))
 
     [call] = provider.calls
     assert call["model"] == "test-model"
@@ -90,7 +95,7 @@ def test_only_the_latest_posts_that_do_not_leak_the_answer_are_sent(provider: Fa
     params = PARAMS.model_copy(update={"posts_per_author": 2})
     texts = ["oldest", "I swam in the ocean", "newest", "My MBTI is INTJ", "openness: 90"]
 
-    rows = build_processor(params)(author_batch(a1=texts)).table.to_pylist()
+    rows = processor_for(params)(author_batch(a1=texts)).table.to_pylist()
 
     assert sent_posts(provider.calls[0]) == ["newest", "I swam in the ocean"]
     assert [row["post_ids"] for row in rows] == [["a1-3", "a1-2"]] * len(ITEM_IDS)
@@ -107,20 +112,20 @@ def test_only_the_latest_posts_that_do_not_leak_the_answer_are_sent(provider: Fa
     ],
 )
 def test_a_post_with_the_authors_own_result_is_not_sent(provider: FakeProvider, post: str) -> None:
-    build_processor(PARAMS)(author_batch(a1=["hello", post]))
+    processor_for(PARAMS)(author_batch(a1=["hello", post]))
 
     assert sent_posts(provider.calls[0]) == ["hello"]
 
 
 @pytest.mark.parametrize("post", ["soldering a NeoPixel ring", "openness is what we need"])
 def test_a_post_that_only_resembles_a_result_is_sent(provider: FakeProvider, post: str) -> None:
-    build_processor(PARAMS)(author_batch(a1=[post]))
+    processor_for(PARAMS)(author_batch(a1=[post]))
 
     assert sent_posts(provider.calls[0]) == [post]
 
 
 def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: FakeProvider) -> None:
-    rows = build_processor(PARAMS)(author_batch(a1=["I am an ENFP"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["I am an ENFP"])).table.to_pylist()
 
     assert provider.calls == []
     assert len(rows) == len(ITEM_IDS)
@@ -136,7 +141,7 @@ def test_an_author_with_too_little_text_is_recorded_without_a_call(
     # The excluded post has enough words, but it is not sent.
     short = [half, half.removesuffix(" word"), "My MBTI is INTJ " + half]
 
-    rows = build_processor(PARAMS)(author_batch(a1=short, a2=[half, half])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=short, a2=[half, half])).table.to_pylist()
 
     assert len(provider.calls) == 1
     assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"not_enough_data"}
@@ -149,7 +154,7 @@ def test_links_and_mentions_do_not_count_as_text(
     monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
     posts = ["@user_a @user_b @user_c @user_d https://t.co/abc"] * (MIN_WORDS // 5)
 
-    rows = build_processor(PARAMS)(author_batch(a1=posts)).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=posts)).table.to_pylist()
 
     assert provider.calls == []
     assert {row["status"] for row in rows} == {"not_enough_data"}
@@ -159,7 +164,7 @@ def test_the_newest_posts_are_sent_until_one_is_cut(provider: FakeProvider) -> N
     # Two bytes per character, so two of these fit and a third does not.
     long = "א" * (MAX_POSTS_BYTES // 5)
 
-    build_processor(PARAMS)(author_batch(a1=["old", long, long, long, "newest"]))
+    processor_for(PARAMS)(author_batch(a1=["old", long, long, long, "newest"]))
 
     newest, *others, cut = sent_posts(provider.calls[0])
     assert [newest, *others] == ["newest", long, long]
@@ -169,7 +174,7 @@ def test_the_newest_posts_are_sent_until_one_is_cut(provider: FakeProvider) -> N
 def test_a_post_with_no_room_left_is_not_sent(provider: FakeProvider) -> None:
     full = "x" * MAX_POSTS_BYTES
 
-    rows = build_processor(PARAMS)(author_batch(a1=["old", full])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["old", full])).table.to_pylist()
 
     assert sent_posts(provider.calls[0]) == [full]
     assert rows[0]["post_ids"] == ["a1-2"]
@@ -180,7 +185,7 @@ def test_a_long_post_before_a_short_one_still_gives_enough_text(
 ) -> None:
     monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
 
-    rows = build_processor(PARAMS)(
+    rows = processor_for(PARAMS)(
         author_batch(a1=["word " * MAX_POSTS_BYTES, "ok thanks"])
     ).table.to_pylist()
 
@@ -189,7 +194,7 @@ def test_a_long_post_before_a_short_one_still_gives_enough_text(
 
 def test_a_newest_post_that_does_not_fit_is_cut(provider: FakeProvider) -> None:
     # The first character shifts the rest, so the limit falls inside a character.
-    build_processor(PARAMS)(author_batch(a1=["old", "x" + "א" * MAX_POSTS_BYTES]))
+    processor_for(PARAMS)(author_batch(a1=["old", "x" + "א" * MAX_POSTS_BYTES]))
 
     assert sent_posts(provider.calls[0]) == ["x" + "א" * (MAX_POSTS_BYTES // 2 - 1)]
 
@@ -201,7 +206,7 @@ def test_an_invalid_reply_is_retried_when_the_next_one_can_differ(
     replies = iter(["not JSON", reply()])
     provider.respond = lambda: next(replies)
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
 
     assert len(provider.calls) == 2
     assert {row["status"] for row in rows} == {"answered"}
@@ -214,7 +219,7 @@ def test_an_author_whose_replies_stay_invalid_does_not_stop_the_batch(
     replies = iter(["not JSON", reply()])
     provider.respond = lambda: next(replies)
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
     assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"invalid_response"}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
@@ -245,7 +250,7 @@ def test_a_short_outage_does_not_stop_the_run(provider: FakeProvider, waits: lis
     down = LLMUnavailableError("down")
     provider.respond = answer_in_turn(down, down, reply())
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
 
     assert waits == [10, 30]
     assert {row["status"] for row in rows} == {"answered"}
@@ -257,7 +262,7 @@ def test_an_outage_that_outlasts_the_attempts_stops_the_run(
     provider.respond = answer_in_turn(*[LLMUnavailableError("down")] * (len(RETRY_DELAYS) + 1))
 
     with pytest.raises(LLMUnavailableError):
-        build_processor(PARAMS)(author_batch(a1=["hello"]))
+        processor_for(PARAMS)(author_batch(a1=["hello"]))
 
     assert len(provider.calls) == len(RETRY_DELAYS) + 1
 
@@ -267,7 +272,7 @@ def test_an_author_the_model_is_too_slow_for_does_not_stop_the_batch(
 ) -> None:
     provider.respond = answer_in_turn(*[LLMTimeoutError("slow")] * MAX_FAILED_REPLIES, reply())
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
     assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"timed_out"}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
@@ -280,7 +285,7 @@ def test_outages_do_not_use_up_the_second_try_after_a_late_reply(
     down = LLMUnavailableError("down")
     provider.respond = answer_in_turn(down, LLMTimeoutError("slow"), down, reply())
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
 
     assert {row["status"] for row in rows} == {"answered"}
     assert waits == list(RETRY_DELAYS)
@@ -291,7 +296,7 @@ def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvi
     before_last = slow * (MAX_TIMED_OUT_IN_A_ROW - 1)
     # The answer in the middle starts the count again.
     provider.respond = answer_in_turn(*before_last, reply(), *before_last, *slow)
-    process = build_processor(PARAMS)
+    process = processor_for(PARAMS)
 
     for _ in range(2 * MAX_TIMED_OUT_IN_A_ROW - 1):
         process(author_batch(a1=["hello"]))
@@ -305,7 +310,7 @@ def test_a_refused_request_stops_the_run_at_once(
     provider.respond = answer_in_turn(LLMRequestError("not installed"))
 
     with pytest.raises(LLMRequestError):
-        build_processor(PARAMS)(author_batch(a1=["hello"]))
+        processor_for(PARAMS)(author_batch(a1=["hello"]))
 
     assert (len(provider.calls), waits) == (1, [])
 
@@ -313,7 +318,7 @@ def test_a_refused_request_stops_the_run_at_once(
 def test_an_author_whose_posts_do_not_fit_does_not_stop_the_batch(provider: FakeProvider) -> None:
     provider.respond = answer_in_turn(PromptTooLongError("too long"), reply())
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
     assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"posts_too_long"}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
@@ -325,7 +330,7 @@ def test_a_reply_with_an_answer_outside_the_scale_is_invalid(
 ) -> None:
     provider.respond = lambda: json.dumps({**json.loads(reply()), "1": answer})
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
 
     assert {row["status"] for row in rows} == {"invalid_response"}
 
@@ -336,7 +341,7 @@ def test_a_reply_that_does_not_match_the_items_is_invalid(
 ) -> None:
     provider.respond = lambda: json.dumps({str(number): "NA" for number in numbers})
 
-    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+    rows = processor_for(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
 
     assert {row["status"] for row in rows} == {"invalid_response"}
 

@@ -80,14 +80,15 @@ def list_jobs(
     statuses: list[JobStatus] | None,
     page: int,
     page_size: int,
+    job_type: str | None = None,
 ) -> tuple[list[tuple[Job, User]], int]:
     """Return one page of the project's jobs with their requesters, newest first, and the total.
 
     Stale jobs are marked interrupted first. ``statuses`` limits the list to jobs in any of
-    them; None lists every status.
+    them, and ``job_type`` to one type; None lists every one.
     """
     interrupt_stale_jobs(session)
-    return JobDAO(session).list_in_project(project_id, statuses, page, page_size)
+    return JobDAO(session).list_in_project(project_id, statuses, page, page_size, job_type)
 
 
 def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:

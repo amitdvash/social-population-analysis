@@ -22,7 +22,6 @@ from src.questionnaires.constants import (
 )
 from src.questionnaires.exceptions import InvalidResponseError
 from src.questionnaires.schemas import QuestionnaireRunParams
-from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Post, Questionnaire
 from src.shared.pipeline import Processor
 from src.shared.text import count_words
@@ -43,7 +42,7 @@ MAX_TIMED_OUT_IN_A_ROW = 3
 REPLY = TypeAdapter(dict[str, str])
 
 
-def build_processor(params: QuestionnaireRunParams) -> Processor:
+def build_processor(params: QuestionnaireRunParams, questionnaire: Questionnaire) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
     It makes one LLM call per author, repeated if the reply is late, the provider is
@@ -51,7 +50,6 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
     error, an outage that outlasts ``RETRY_DELAYS``, or ``MAX_TIMED_OUT_IN_A_ROW`` authors
     without an answer in time propagates and stops the run, which can then be resumed.
     """
-    questionnaire = load_questionnaire(params.questionnaire_id)
     provider = get_provider(params.provider)
     system = build_system_prompt(questionnaire)
     timed_out_in_a_row = 0

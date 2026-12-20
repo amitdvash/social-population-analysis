@@ -16,21 +16,20 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { isActive, REFRESH_MS } from "../../../shared/runs";
+import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { getRun, type Run } from "../api";
 import { CancelRunDialog } from "../components/CancelRunDialog";
-import { RunStatusBadge } from "../components/RunStatusBadge";
 import {
   canResume,
   describeProgress,
   formatMinutes,
   formatParam,
   humanize,
-  isActive,
   percentDone,
-  REFRESH_MS,
   runningFor,
   runTitle,
   timeLeft,

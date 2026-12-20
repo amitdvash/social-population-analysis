@@ -2,7 +2,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -22,6 +22,17 @@ EXAMPLE_POSTGRES_APP_PASSWORD = "app"
 class Environment(StrEnum):
     DEVELOPMENT = "development"
     PRODUCTION = "production"
+
+
+class LLMModel(BaseModel):
+    """A model researchers may choose for a run."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # A name in clients.llm.registry.PROVIDERS.
+    provider: str
+    model: str
+    label: str
 
 
 class Settings(BaseSettings):
@@ -52,6 +63,10 @@ class Settings(BaseSettings):
     session_cookie_secure: bool = True
 
     ollama_url: str = "http://127.0.0.1:11434"
+    # In the environment, a JSON list.
+    llm_models: list[LLMModel] = [
+        LLMModel(provider="ollama", model="llama3.1:8b", label="Llama 3.1 8B (local)")
+    ]
 
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"

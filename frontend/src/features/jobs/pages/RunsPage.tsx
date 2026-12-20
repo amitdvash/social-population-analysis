@@ -13,12 +13,13 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
+import { isActive, REFRESH_MS } from "../../../shared/runs";
+import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { listRuns, type Run } from "../api";
 import { CancelRunDialog } from "../components/CancelRunDialog";
-import { RunStatusBadge } from "../components/RunStatusBadge";
-import { canResume, describeProgress, isActive, percentDone, REFRESH_MS, runTitle } from "../run";
+import { canResume, describeProgress, percentDone, runTitle } from "../run";
 import { useCancelRun } from "../useCancelRun";
 import { useResumeRun } from "../useResumeRun";
 
