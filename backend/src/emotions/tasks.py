@@ -1,3 +1,4 @@
+from datetime import timedelta
 from importlib.metadata import version
 
 from pydantic import JsonValue
@@ -5,11 +6,18 @@ from pydantic import JsonValue
 from src.clients.postgres import SessionLocal
 from src.config import settings
 from src.datasets.service import resolve_dataset
-from src.emotions.constants import EMOTIONS_MODEL, MODULE, ONNX_FILE, SENTIMENT_MODEL
+from src.emotions.constants import (
+    EMOTIONS_MODEL,
+    MODULE,
+    ONNX_FILE,
+    SENTIMENT_MODEL,
+    SETUP_JOB_TYPE,
+)
 from src.emotions.model_download import download_models
 from src.emotions.processor import build_processor
 from src.emotions.schemas import EmotionsRunParams
 from src.features import service as features_service
+from src.jobs.constants import JOB_TYPES
 from src.jobs.types import JobContext, SystemJobContext
 from src.shared.analysis import parse_run_params, run_analysis
 from src.shared.text import PREPROCESSING_VERSION
@@ -33,7 +41,8 @@ def run(context: JobContext) -> None:
 
 def set_up(context: SystemJobContext) -> None:
     """Download and verify the models, then mark the emotions feature ready, as a job."""
-    download_models(settings.models_dir, context.report_progress)
+    timeout = timedelta(seconds=JOB_TYPES[SETUP_JOB_TYPE].timeout_seconds)
+    download_models(settings.models_dir, context.report_progress, leftover_after=timeout)
     with SessionLocal() as session:
         features_service.record_setup_done(session, MODULE.name)
 

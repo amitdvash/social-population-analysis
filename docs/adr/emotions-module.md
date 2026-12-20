@@ -537,8 +537,11 @@ queue, which downloads the pinned files over HTTPS and checks them against each 
 (`emotions/model_download.py`). So the mount is now read-write, and `worker-heavy` reaches Hugging Face, but only
 from the setup job; a run still opens files only. The trade-off: a bug in a run could now change the model files,
 where the read-only mount made that impossible. It is accepted because `worker-heavy` already writes all lab data in
-`./data`, the API and `worker-light` still have no models folder, and a changed file fails its checksum at the next
-setup. The other option, a separate setup worker with the only writable mount, costs a container that idles almost
+`./data`, and the API and `worker-light` still have no models folder. A changed file is caught only by the next setup,
+which finds that it does not match and downloads it again; while the feature is ready, nothing checks the files
+again until a pinned revision changes. A run with a damaged file fails as `emotions_model_unavailable` or gives
+other scores, and the screen offers no way to check a ready feature again, so damaged files are replaced by
+hand, as when Hugging Face is blocked (`infra/README.md`). The other option, a separate setup worker with the only writable mount, costs a container that idles almost
 always.
 
 The Hugging Face hub layout, resolved with `huggingface_hub`, was rejected: the library would have to be forced

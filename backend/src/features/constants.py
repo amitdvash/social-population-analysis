@@ -11,7 +11,7 @@ from enum import StrEnum
 # A deliberate exception to the dependency direction (ADR 0005, decision 9): the registry
 # reads what a feature's setup installs from that module's constants, so its pins live in
 # one place. A module's constants.py never imports features, so there is no import cycle.
-from src.emotions.constants import MODELS_VERSION
+from src.emotions.constants import MODELS_VERSION, SETUP_JOB_TYPE
 
 FEATURE_KEY_MAX_LENGTH = 50
 
@@ -58,7 +58,7 @@ FEATURES: dict[str, Feature] = {
             description="Scores every post for 28 emotions and for sentiment, with local models.",
             job_types=("emotions",),
             setup=FeatureSetup(
-                job_type="emotions_setup",
+                job_type=SETUP_JOB_TYPE,
                 version=MODELS_VERSION,
                 description="The emotion models (about 2.5 GB) are not downloaded yet.",
             ),
