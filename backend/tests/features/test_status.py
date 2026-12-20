@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from sqlalchemy.orm import Session
 
@@ -9,7 +11,7 @@ from src.features.exceptions import (
     FeatureNotFoundError,
     FeatureNotReadyError,
 )
-from src.jobs.constants import JobStatus
+from src.jobs.constants import RESUMABLE_QUEUED_AFTER, JobStatus
 from tests.features.conftest import DEMO
 from tests.features.helpers import add_setup_job, set_toggle
 
@@ -84,6 +86,23 @@ def test_while_its_setup_job_is_active_the_feature_is_setting_up(
 
     assert state.status is FeatureStatus.SETTING_UP
     assert state.setup_job == job
+
+
+def test_a_setup_job_queued_too_long_no_longer_counts_as_running(db_session: Session) -> None:
+    set_toggle(db_session, "demo", True)
+    add_setup_job(
+        db_session,
+        DEMO_SETUP.job_type,
+        JobStatus.QUEUED,
+        queued_at=datetime.now(UTC) - RESUMABLE_QUEUED_AFTER - timedelta(minutes=1),
+    )
+
+    state = status.get_state(db_session, "demo")
+
+    assert (state.status, state.reason) == (
+        FeatureStatus.NEEDS_SETUP,
+        status.SETUP_NEVER_STARTED_REASON,
+    )
 
 
 @pytest.mark.parametrize(

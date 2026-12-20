@@ -4,6 +4,8 @@ Apart from service.py, which changes the state, because the jobs module imports 
 refuse a feature's jobs, and service.py imports the jobs module to queue setup jobs.
 """
 
+from datetime import UTC, datetime
+
 from sqlalchemy.orm import Session
 
 from src.config import settings
@@ -16,10 +18,12 @@ from src.features.exceptions import (
 )
 from src.features.models import FeatureToggle
 from src.features.types import FeatureState
-from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
+from src.jobs.constants import RESUMABLE_QUEUED_AFTER, JobStatus
 from src.jobs.dao import JobDAO
+from src.jobs.models import Job
 
 SETUP_STOPPED_REASON = "The setup stopped before it finished."
+SETUP_NEVER_STARTED_REASON = "The setup never started: no worker took it from the queue."
 
 
 def get_feature(key: str) -> Feature:
@@ -85,6 +89,19 @@ def require_job_type_usable(session: Session, job_type: str) -> None:
             require_usable(session, feature.key)
 
 
+def is_setup_running(job: Job | None) -> bool:
+    """Whether a setup job is running, or queued recently enough that a worker may still take it.
+
+    A job queued for over RESUMABLE_QUEUED_AFTER was most likely lost by the queue, as for
+    project jobs, so it no longer blocks running the setup again.
+    """
+    if job is None:
+        return False
+    if job.status == JobStatus.QUEUED:
+        return datetime.now(UTC) - job.queued_at < RESUMABLE_QUEUED_AFTER
+    return job.status == JobStatus.RUNNING
+
+
 def _is_ready(state: FeatureState) -> bool:
     return state.status is FeatureStatus.READY
 
@@ -103,11 +120,13 @@ def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> 
     if setup is None or toggle.setup_version == setup.version:
         return FeatureState(feature=feature, status=FeatureStatus.READY)
     job = JobDAO(session).latest_system_job(setup.job_type)
-    if job is not None and job.status in ACTIVE_JOB_STATUSES:
+    if is_setup_running(job):
         return FeatureState(feature=feature, status=FeatureStatus.SETTING_UP, setup_job=job)
     reason = setup.description
     if job is not None and job.status == JobStatus.FAILED:
         reason = f"The setup failed: {job.error_message}"
+    elif job is not None and job.status == JobStatus.QUEUED:
+        reason = SETUP_NEVER_STARTED_REASON
     elif job is not None and job.status != JobStatus.SUCCEEDED:
         reason = SETUP_STOPPED_REASON
     return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)

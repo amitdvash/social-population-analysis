@@ -4,6 +4,8 @@ import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
 
+import { ApiError } from "../../../api/client";
+
 import {
   Callout,
   CellBox,
@@ -101,7 +103,16 @@ export function FeaturesPage() {
     setError("");
     try {
       await setFeatureEnabled(feature.key, enabled);
-    } catch {
+    } catch (caught) {
+      // The server saves the change before it queues the setup, so the feature is on even
+      // though its setup could not start; the list shows that once it reloads.
+      if (caught instanceof ApiError && caught.code === "queue_unavailable") {
+        setError(
+          `${feature.name} is on, but its setup couldn't start because the job queue is unavailable. Try Run setup again in a few minutes.`,
+        );
+        await reloadAfterChange();
+        return;
+      }
       setError(`${feature.name} wasn't turned ${enabled ? "on" : "off"}. ${GENERAL_ERROR}`);
       return;
     }

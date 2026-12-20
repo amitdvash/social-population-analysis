@@ -69,10 +69,8 @@ def create_job(
 
 
 def create_system_job(session: Session, job_type: str) -> Job:
-    """Record a new job that belongs to no project, as queued, and commit."""
-    job = JobDAO(session).create(Job(type=job_type, params={}, status=JobStatus.QUEUED))
-    session.commit()
-    return job
+    """Record a new job that belongs to no project, as queued; the caller commits."""
+    return JobDAO(session).create(Job(type=job_type, params={}, status=JobStatus.QUEUED))
 
 
 def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
@@ -201,9 +199,12 @@ def export_results(
         JobNotFoundError: no such job, or it belongs to another project.
         JobNotSucceededError: the job has not succeeded.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         NotExportableToExcelError: the results do not fit in an Excel workbook.
     """
     run = find_finished_run(session, project_id, job_id)
+    feature_status.require_job_type_usable(session, run.job.type)
     # The request's session closes only after the whole response is sent. Without this, a
     # slow download would keep a pooled connection for its entire length.
     session.commit()
