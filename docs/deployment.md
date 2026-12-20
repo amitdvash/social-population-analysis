@@ -37,7 +37,6 @@ If you are not sure, start with local. You can install a server later; each inst
 - Builds and starts all the services: the site, the API, the database, the job queue and the workers.
 - Offers the optional features and turns on the ones you choose.
 - Creates your first admin account.
-
 - Makes the site start again by itself when Docker starts, for example after a reboot.
 
 Nothing is installed on your computer outside Docker, except the folders `data/` and `models/` in the repository.
@@ -92,7 +91,7 @@ Here are the questions, in the order they come.
 | 1 | `Mode (local or server)` `[local]` | both | `local` or `server`. |
 | 2 | `Port for the site (http://localhost:<port>)` `[8080]` | local | A free port from 1024 to 65535. If it is lower or taken, the script asks again. |
 | 3 | `The site's domain, without https://` | server | For example `analysis.example.org`. Without `https://` and without a path. The script then checks the DNS record. |
-| 4 | `Does <address> reach this server? (y/n)` `[n]` | server | Asked when the domain's address is not on any of the server's network interfaces. That is normal on most clouds (AWS, GCP, Azure), where the public address is translated by the network, so the script cannot compare. Answer `y` if the address it shows is your server's public address. The script stops if it can see that a record points elsewhere. If the server's own `/etc/hosts` names the domain, it asks `Does the DNS record of <domain> point at this server's public address?` instead; answer the same way. |
+| 4 | `Does <address> reach this server? (y/n)` `[n]` | server | Asked when the domain's address is not on any of the server's network interfaces. That is normal on most clouds (AWS, GCP, Azure), where the public address is translated by the network, so the script cannot compare. Answer `y` if the address it shows is your server's public address. Answering `n` stops the script. The script stops if it can see that a record points elsewhere. If the server's own `/etc/hosts` names the domain, it asks `Does the DNS record of <domain> point at this server's public address?` instead; answer the same way. |
 | 5 | `Certificate (letsencrypt or own)` `[letsencrypt]` | server | `letsencrypt` for a server reachable from the internet. `own` for your own files. |
 | 6 | `Contact email for the Let's Encrypt account` | server, `letsencrypt` | An address you read. Let's Encrypt does not warn before a certificate expires, so this is for account notices only. |
 | 7 | `Do you accept it? (y/n)` `[n]` | server, `letsencrypt` | The Let's Encrypt Subscriber Agreement, at the link the script shows. Answering `n` stops the script. Run it again and choose `own` if you cannot accept. |
@@ -165,6 +164,8 @@ If you changed files in the repository, `git pull` can refuse. Undo your changes
 
 The mode (local or server) is set by the first run and cannot be changed by running the script again. To use the other mode, make a second installation, below.
 
+Never rename or move an installation's folder. The database is tied to the folder name, so a renamed or moved folder starts with a new, empty database while the lab's data stays in the old one. The site then looks freshly installed and asks for a first admin. Moving the folder back brings the data back.
+
 Never delete or move away the `.env` of an installation that holds data. The database keeps the passwords it was created with, and a new `.env` would have different ones, so the site would not start. If the script finds a database or `data/` but no `.env`, it stops and says so. Put the old `.env` back and run `./setup.sh` again.
 
 ### Second installation on the same machine
@@ -182,7 +183,7 @@ If you clone into a folder with the same name (in another parent folder), the sc
 Two installations can run at the same time in these cases:
 
 - Two local installations, with different site ports. They publish only their own site port.
-- A local and a server installation, as long as the site port is not 80, 443, 8000 or 5433 (they are 1024 and up, and 8000 and 5433 are taken by the server).
+- A local and a server installation, as long as the local site port is not 8000 or 5433, which the server uses.
 
 Two server installations cannot, because both need ports 80, 443, 8000 and 5433.
 
@@ -224,7 +225,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml stop
 ```
 
 - **Stop:** `docker compose <files> stop`. Your data stays.
-- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code with `git pull` and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot. On Ubuntu, Docker starts at boot by default.
+- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code with `git pull` and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
 - **Status:** `docker compose <files> ps`.
 - **Logs:** `docker compose <files> logs -f --tail=100 <service>`. The services are `api`, `worker-light`, `worker-heavy`, `nginx`, `db`, `redis` and, with Let's Encrypt, `certbot`. Leave `<service>` out to see all of them.
 
@@ -248,6 +249,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 | `Port <n> is already in use` | Something else uses that port. On Linux, `sudo ss -ltnp 'sport = :<n>'` shows what. Stop it. These ports are checked on a server (80, 443, 8000 and 5433, all fixed). In local mode only the site port is checked, as you answer, and you can choose another. |
 | `<domain> does not resolve` | Create the DNS record, wait until it is visible (`getent hosts <domain>` on the server), and run the script again. DNS changes can take minutes to hours. |
 | `The A record of <domain> points to ..., but this server's IPv4 addresses are ...` (or `The AAAA record ... IPv6`) | A record points at another machine. Point it at this server. For an AAAA record you do not use, delete it, because visitors and Let's Encrypt use every record. |
+| `Point the DNS record of <domain> at this server's public address.` or `Create a DNS record (A, or AAAA) that points <domain> at this server.` | You answered `n` when the script asked whether the domain's record reaches this server. Create or fix the record, wait until it is visible, and run the script again. |
 | `This folder already holds an earlier installation ..., but no .env` | The folder has a database or `data/` from an earlier installation. Put that installation's `.env` back and run `./setup.sh`, which updates it and keeps the data. For a new installation, use a folder with another name. Do not delete the database to get past this unless you mean to lose the lab's data. |
 | `The certificate file ... does not exist`, `is not the key of the certificate`, `is not for <domain>`, `has expired` | Fix the files, and check the paths you gave. Both files must be PEM, inside the directory you named. |
 
