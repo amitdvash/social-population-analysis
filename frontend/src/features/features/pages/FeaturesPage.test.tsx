@@ -56,7 +56,7 @@ test("each feature shows its status, why it needs setup, and the setup's progres
 
   const emotionsRow = within(await rowOf("Emotions and sentiment"));
   expect(emotionsRow.getByText("Setting up")).toBeTruthy();
-  expect(emotionsRow.getByText("3 / 6")).toBeTruthy();
+  expect(emotionsRow.getByText("50%")).toBeTruthy();
   expect(
     emotionsRow.getByRole("progressbar", { name: "Setting up Emotions and sentiment" }),
   ).toBeTruthy();
@@ -139,6 +139,47 @@ test("a change that fails says so and keeps the dialog open", async () => {
   expect(
     await within(screen.getByRole("dialog")).findByText(/Emotions and sentiment wasn't turned off/),
   ).toBeTruthy();
+});
+
+test("when the setup can't be queued, the page says the feature is on and shows its state", async () => {
+  let turnedOn = false;
+  renderPage({
+    "GET /api/admin/features": () => ({
+      status: 200,
+      body: turnedOn
+        ? [
+            {
+              ...emotions,
+              status: "needs_setup",
+              reason: "The setup failed: The job queue is unavailable.",
+              setup_progress: null,
+              can_run_setup: true,
+            },
+            topics,
+            email,
+          ]
+        : [{ ...emotions, enabled: false, status: "off", setup_progress: null }, topics, email],
+    }),
+    "PATCH /api/admin/features/emotions": () => {
+      turnedOn = true;
+      return {
+        status: 503,
+        body: { code: "queue_unavailable", message: "The job queue is unavailable." },
+      };
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Emotions and sentiment")).getByRole("button", { name: "Turn on" }),
+  );
+
+  expect(
+    await screen.findByText(/Emotions and sentiment is on, but its setup couldn't start/),
+  ).toBeTruthy();
+  const row = within(await rowOf("Emotions and sentiment"));
+  expect(await row.findByText("The setup failed: The job queue is unavailable.")).toBeTruthy();
+  expect(row.getByRole("button", { name: "Run setup" })).toBeTruthy();
+  expect(screen.queryByText(/wasn't turned on/)).toBeNull();
 });
 
 test("a list that fails to load offers Try again", async () => {

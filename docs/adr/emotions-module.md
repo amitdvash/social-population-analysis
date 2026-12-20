@@ -528,9 +528,18 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 `MODELS_DIR`, and defaults to `<repo root>/models` (ignored by git). The layout is
 `<models_dir>/<org>/<name>/<revision>/<file>`, for example
 `models/Horizon-Labs/multilingual-sentiment-base/527798bd…/onnx/model.onnx`, with the files listed under
-"#124" below, each at its own path inside the revision folder. The code only opens files, so it has no way to reach
-the network, and it needs no Hugging Face library or environment variable. #124 fills this layout, for example
-with a download into `--local-dir`, and mounts `MODELS_DIR` read-only into `worker-heavy`.
+"#124" below, each at its own path inside the revision folder. The processor only opens files, so a run has no way
+to reach the network, and it needs no Hugging Face library or environment variable. #124 filled this layout with a
+download script, and mounted `MODELS_DIR` read-only into `worker-heavy`.
+
+**Changed in #196: the feature's setup job fills the folder.** Turning emotions on runs `emotions_setup` on the heavy
+queue, which downloads the pinned files over HTTPS and checks them against each repository's `SHA256SUMS`
+(`emotions/model_download.py`). So the mount is now read-write, and `worker-heavy` reaches Hugging Face, but only
+from the setup job; a run still opens files only. The trade-off: a bug in a run could now change the model files,
+where the read-only mount made that impossible. It is accepted because `worker-heavy` already writes all lab data in
+`./data`, the API and `worker-light` still have no models folder, and a changed file fails its checksum at the next
+setup. The other option, a separate setup worker with the only writable mount, costs a container that idles almost
+always.
 
 The Hugging Face hub layout, resolved with `huggingface_hub`, was rejected: the library would have to be forced
 offline, and it reads its own environment variables (`HF_HOME`, `HF_HUB_OFFLINE`).
