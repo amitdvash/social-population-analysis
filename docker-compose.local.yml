@@ -2,13 +2,42 @@
 # with no domain and no certificate. Used with docker-compose.yml instead of
 # docker-compose.override.yml, so it runs the built images, not the developer's source.
 # Settings that only differ by mode (ENVIRONMENT, PUBLIC_BASE_URL) are in .env, which
-# setup.sh writes.
+# setup.sh writes. !reset needs Compose 2.24, which setup.sh checks.
+
+# Like docker-compose.prod.yml: the site comes back when Docker starts (after a reboot),
+# and each container keeps at most 5 log files of 10 MB.
+x-local: &local
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
 services:
+  # Only nginx is published: the API and Postgres are reached inside the compose network,
+  # so nothing else on the computer can clash with their ports.
+  db:
+    <<: *local
+    ports: !reset []
+
+  redis:
+    <<: *local
+
+  api:
+    <<: *local
+    ports: !reset []
+
+  worker-light:
+    <<: *local
+
   worker-heavy:
+    <<: *local
     # The ML models must not take memory the API and the database need.
     mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
 
   nginx:
+    <<: *local
     # Builds the frontend and serves it; see frontend/Dockerfile.
     build: ./frontend
     # 127.0.0.1 only: over plain HTTP the site must not be reachable from the network.

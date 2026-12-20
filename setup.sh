@@ -10,9 +10,12 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")" && pwd)
 LOCAL_FILES=(-f docker-compose.yml -f docker-compose.local.yml)
 SERVER_FILES=(-f docker-compose.yml -f docker-compose.prod.yml)
-# The ports the stack publishes on 127.0.0.1 in both modes: the API and Postgres.
+# The ports a server publishes on 127.0.0.1 for the API and Postgres; local mode publishes
+# neither (docker-compose.local.yml).
 API_PORT=8000
 POSTGRES_PORT=5433
+# docker-compose.local.yml uses !reset, which needs Compose 2.24.
+MIN_COMPOSE_MINOR=24
 # What one heavy worker needs for the emotion models and DuckDB (docs/adr/emotions-module.md).
 HEAVY_WORKER_GIB=6
 GIB=1073741824
@@ -116,8 +119,11 @@ check_docker() {
         return 0
     fi
     version=${version#v}
-    if [ "${version%%.*}" -lt 2 ] 2>/dev/null; then
-        problem "Docker Compose $version is too old; version 2 or later is needed ($install_link)."
+    local major=${version%%.*} minor
+    minor=${version#*.}
+    minor=${minor%%.*}
+    if ! [ "$major" -gt 2 ] 2>/dev/null && ! { [ "$major" -eq 2 ] && [ "$minor" -ge $MIN_COMPOSE_MINOR ]; } 2>/dev/null; then
+        problem "Docker Compose $version is too old; version 2.$MIN_COMPOSE_MINOR or later is needed ($install_link)."
     fi
     local output
     if ! output=$(docker info 2>&1 >/dev/null); then
@@ -168,6 +174,29 @@ needs_chown() {
     ! uses_docker_desktop && [ "$(id -u)" -ne 1000 ]
 }
 
+# Compose names the volumes after this folder (the project name), so a new .env here meets
+# the database of an earlier installation, which keeps the passwords it was created with.
+compose_project_name() {
+    basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
+}
+
+previous_database_volume() {
+    docker volume ls -q --filter "label=com.docker.compose.project=$(compose_project_name)" \
+        --filter label=com.docker.compose.volume=postgres_data
+}
+
+KEEP_ENV_ADVICE="A new .env would get new generated passwords, which the existing database refuses, so the site would not start. Put back the .env of that installation and run ./setup.sh again: that updates it and keeps its data. Never run 'docker compose down -v' or delete data/ unless you mean to delete the lab's data for good."
+
+check_no_previous_installation() {
+    local volume
+    volume=$(previous_database_volume)
+    if [ -n "$volume" ] || [ -n "$(ls -A data 2>/dev/null)" ]; then
+        local found=data/
+        [ -n "$volume" ] && found="the database volume $volume"
+        problem "This folder already holds an earlier installation ($found), but no .env. $KEEP_ENV_ADVICE"
+    fi
+}
+
 check_ports_free() {
     local port
     for port in "$@"; do
@@ -186,29 +215,76 @@ is_private_address() {
     return 1
 }
 
-# Compares the domain's addresses with this machine's. Behind NAT (most clouds) the public
-# address is not on any interface, so then the owner confirms instead of a false failure.
+# The domain's addresses of one family (A or AAAA), one per line. From DNS when dig is
+# installed. Otherwise from getent, which reads /etc/hosts first: a server named after the
+# domain answers itself with 127.0.1.1 there, so loopback answers are dropped, and so are
+# the IPv4-mapped addresses getent gives for AAAA when there is none.
+domain_addresses() {
+    local answers
+    if command -v dig >/dev/null; then
+        answers=$(dig +short "$1" "$2" || true)
+    elif [ "$2" = A ]; then
+        answers=$( (getent ahostsv4 "$1" || true) | awk '{print $1}')
+    else
+        answers=$( (getent ahostsv6 "$1" || true) | awk '{print $1}')
+    fi
+    if [ "$2" = A ]; then
+        printf '%s\n' "$answers" | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v '^127\.' | sort -u
+    else
+        printf '%s\n' "$answers" | grep ':' | grep -viE '^(::1|::ffff:)' | sort -u
+    fi || true
+}
+
+# match, mismatch, unsure or none, for one family. $1: the domain's addresses, $2: this
+# machine's addresses of that family. Without a public address on an interface (NAT, the
+# usual cloud setup for IPv4) the public one cannot be seen here, so that is unsure.
+family_status() {
+    local address has_public=no
+    [ -n "$1" ] || { echo none && return 0; }
+    for address in $1; do
+        case " $2 " in *" $address "*) echo match && return 0 ;; esac
+    done
+    for address in $2; do
+        is_private_address "$address" || has_public=yes
+    done
+    if [ "$has_public" = yes ]; then echo mismatch; else echo unsure; fi
+}
+
+# Compares the domain's A records with this machine's IPv4 addresses and its AAAA records
+# with its IPv6 ones. Fails only when sure; when it cannot tell, the owner confirms.
 check_domain_points_here() {
-    local domain=$1 resolved local_addresses address
-    # getent fails when the name does not resolve; that is the empty case below.
-    resolved=$( (getent ahosts "$domain" || true) | awk '{print $1}' | sort -u | xargs)
-    if [ -z "$resolved" ]; then
+    local domain=$1 v4 v6 local_v4 local_v6 resolved status4 status6
+    v4=$(domain_addresses "$domain" A | xargs)
+    v6=$(domain_addresses "$domain" AAAA | xargs)
+    resolved=$(echo "$v4 $v6" | xargs)
+    local_v4=$(hostname -I | tr ' ' '\n' | grep -v ':' | xargs || true)
+    local_v6=$(hostname -I | tr ' ' '\n' | grep ':' | xargs || true)
+    if [ -z "$v4$v6" ]; then
+        if [ -n "$(getent hosts "$domain" || true)" ]; then
+            say "$domain resolves here only to a loopback address (in /etc/hosts, as the name of"
+            say "this server), so this script cannot see its DNS record."
+            ask_yes_no "Does the DNS record of $domain point at this server's public address?" n ||
+                problem "Create a DNS record (A, or AAAA) that points $domain at this server."
+            return 0
+        fi
         problem "$domain does not resolve. Create a DNS record (A, or AAAA) that points it at this server, wait until it is visible, then run ./setup.sh again."
         return 0
     fi
-    local_addresses=$(hostname -I | xargs)
-    for address in $resolved; do
-        case " $local_addresses " in *" $address "*) return 0 ;; esac
-    done
-    for address in $local_addresses; do
-        if ! is_private_address "$address"; then
-            problem "$domain points to $resolved, but this server's addresses are $local_addresses. Point the DNS record at this server."
-            return 0
-        fi
-    done
-    say "$domain points to $resolved. This server has only private addresses ($local_addresses),"
-    say "so it is probably behind NAT and this script cannot tell whether that is its public address."
-    ask_yes_no "Is $resolved the public address of this server?" n ||
+    status4=$(family_status "$v4" "$local_v4")
+    status6=$(family_status "$v6" "$local_v6")
+    [ "$status4" = mismatch ] &&
+        problem "The A record of $domain points to $v4, but this server's IPv4 addresses are ${local_v4:-none}. Point it at this server (visitors and Let's Encrypt use every record)."
+    [ "$status6" = mismatch ] &&
+        problem "The AAAA record of $domain points to $v6, but this server's IPv6 addresses are ${local_v6:-none}. Point it at this server, or delete it (visitors and Let's Encrypt use every record)."
+    case "$status4 $status6" in
+        *mismatch*) return 0 ;;
+        *unsure*) ;;
+        *) return 0 ;;
+    esac
+    say "$domain points to $resolved, which is not an address on this server's network"
+    say "interfaces ($(echo "${local_v4:-no IPv4} $local_v6" | xargs)). Behind NAT, as on most clouds, the public"
+    say "address is not on an interface, so this script cannot tell whether it reaches this server."
+    ask_yes_no "Does $resolved reach this server?" n ||
         problem "Point the DNS record of $domain at this server's public address."
 }
 
@@ -256,10 +332,13 @@ ask_mode() {
 ask_local_port() {
     while :; do
         ask LOCAL_PORT "Port for the site (http://localhost:<port>)" 8080
-        case "$LOCAL_PORT" in
-            *[!0-9]* | "") say "A port is a number." ;;
-            *) if port_in_use "$LOCAL_PORT"; then say "Port $LOCAL_PORT is in use; choose another."; else return 0; fi ;;
-        esac
+        if ! [[ "$LOCAL_PORT" =~ ^[0-9]+$ ]] || [ "$LOCAL_PORT" -lt 1024 ] || [ "$LOCAL_PORT" -gt 65535 ]; then
+            say "Choose a port from 1024 to 65535 (lower ones need root)."
+        elif port_in_use "$LOCAL_PORT"; then
+            say "Port $LOCAL_PORT is in use; choose another."
+        else
+            return 0
+        fi
     done
 }
 
@@ -307,29 +386,35 @@ ask_certificate() {
 # Starting values from the cores and memory Docker can use (on Docker Desktop that is its
 # VM, not the whole computer). Our server, 8 cores and 15 GiB, gets 8, 1, 6g and 6.
 ask_worker_sizes() {
-    local cores memory_bytes memory_gib by_memory by_cores
+    local cores memory_bytes memory_gib by_memory by_cores heavy_gib left_mib
     read -r cores memory_bytes <<<"$(docker info --format '{{.NCPU}} {{.MemTotal}}')"
     memory_gib=$((memory_bytes / GIB))
-    # Light jobs mostly wait for the LLM, so one per core.
-    LIGHT_WORKERS=$((cores > 2 ? cores : 2))
-    # Each heavy worker gets its memory limit; about 4 GiB stay for the rest.
+    # Each heavy worker gets its memory limit; about 4 GiB stay for the API, Postgres and
+    # Redis.
     if [ "$memory_gib" -ge $((HEAVY_WORKER_GIB + 4)) ]; then
-        HEAVY_WORKER_MEM_LIMIT=${HEAVY_WORKER_GIB}g
+        heavy_gib=$HEAVY_WORKER_GIB
     else
-        HEAVY_WORKER_MEM_LIMIT=$((memory_gib > 6 ? memory_gib - 4 : 2))g
-        warn "Docker has ${memory_gib} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory."
+        heavy_gib=$((memory_gib > 6 ? memory_gib - 4 : 2))
+        warn "Docker has ${memory_gib} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory. Later runs of ./setup.sh do not ask again: to change the worker values, edit HEAVY_WORKER_MEM_LIMIT (and LIGHT_WORKERS, HEAVY_WORKERS, OMP_NUM_THREADS) in .env and run ./setup.sh again."
     fi
+    HEAVY_WORKER_MEM_LIMIT=${heavy_gib}g
     by_memory=$(((memory_gib - 4) / HEAVY_WORKER_GIB))
     by_cores=$((cores / 8))
     HEAVY_WORKERS=$((by_memory < by_cores ? by_memory : by_cores))
     [ "$HEAVY_WORKERS" -ge 1 ] || HEAVY_WORKERS=1
+    # Light jobs mostly wait for the network (the LLM), so one per core, but each is a
+    # Python process with the app loaded plus the process its job forks. 512 MiB each is a
+    # starting budget for that, taken from what the heavy workers and the 4 GiB leave.
+    left_mib=$(((memory_gib - 4 - HEAVY_WORKERS * heavy_gib) * 1024))
+    LIGHT_WORKERS=$((left_mib / 512 < cores ? left_mib / 512 : cores))
+    [ "$LIGHT_WORKERS" -ge 2 ] || LIGHT_WORKERS=2
     # The heavy workers share the cores, leaving two for the API and the database.
     OMP_NUM_THREADS=$(((cores - 2) / HEAVY_WORKERS))
     [ "$OMP_NUM_THREADS" -ge 1 ] || OMP_NUM_THREADS=1
 
     say "Docker can use $cores cores and $memory_gib GiB of memory. Suggested workers:"
-    say "  light-queue workers (questionnaires):        $LIGHT_WORKERS"
-    say "  heavy-queue workers (emotions, topics):      $HEAVY_WORKERS"
+    say "  light-queue workers (jobs that run at once): $LIGHT_WORKERS"
+    say "  heavy-queue workers (local-model jobs):      $HEAVY_WORKERS"
     say "  memory limit of each heavy worker:           $HEAVY_WORKER_MEM_LIMIT"
     say "  inference threads of each heavy worker:      $OMP_NUM_THREADS"
     ask_yes_no "Use these values?" y && return 0
@@ -356,13 +441,21 @@ ask_smtp() {
     say "Email lets users who forgot their password get a reset link. Without it, an admin"
     say "resets passwords on the Admin page. You can add it later in .env (infra/README.md)."
     ask_yes_no "Set up email now?" n || return 0
-    ask SMTP_HOST "SMTP server (e.g. smtp.gmail.com)"
+    while :; do
+        ask SMTP_HOST "SMTP server (e.g. smtp.gmail.com)"
+        [[ "$SMTP_HOST" =~ ^[A-Za-z0-9.-]+$ ]] && break
+        say "That is not a server name."
+    done
     ask_number SMTP_PORT "SMTP port (587 for STARTTLS, 465 for TLS)" 587
-    ask SMTP_USER "SMTP user name (usually the email address)"
-    ask_secret SMTP_PASSWORD "SMTP password (not shown; for Gmail an app password)"
-    case "$SMTP_USER$SMTP_PASSWORD" in
-        *"'"*) die "the SMTP user name and password cannot contain a ' character" ;;
-    esac
+    # Written to .env in single quotes, which cannot hold a single quote.
+    while :; do
+        ask SMTP_USER "SMTP user name (usually the email address)"
+        case "$SMTP_USER" in *"'"*) say "It cannot contain a ' character." ;; *) break ;; esac
+    done
+    while :; do
+        ask_secret SMTP_PASSWORD "SMTP password (not shown; for Gmail an app password)"
+        case "$SMTP_PASSWORD" in *"'"*) say "It cannot contain a ' character." ;; *) break ;; esac
+    done
 }
 
 # --- Changes ------------------------------------------------------------------------------
@@ -432,12 +525,13 @@ prepare_data_dirs() {
 start_stack() {
     say "Building and starting the services. The first time this takes several minutes."
     if [ "$mode" = server ]; then
-        # The same deploy as our own server, with its checks of .env.
-        "$REPO_ROOT/infra/deploy.sh" </dev/null
+        # The same deploy as our own server, with its checks of .env. pull_latest already
+        # pulled (or the checkout tracks no branch), so deploy.sh must not pull again.
+        SKIP_GIT_PULL=1 "$REPO_ROOT/infra/deploy.sh" </dev/null
         return 0
     fi
     if ! compose up -d --build --wait </dev/null; then
-        die "the services did not start (error above). Each service's log says why: docker compose ${LOCAL_FILES[*]} logs --tail=50"
+        die "the services did not start (error above). Each service's log says why: docker compose ${LOCAL_FILES[*]} logs --tail=50. If a setting is wrong (LOCAL_PORT for a port that is busy, a worker value), change that line in .env and run ./setup.sh again. Do not delete .env: the database keeps the passwords in it."
     fi
     # Every build leaves the previous images untagged.
     docker image prune -f >/dev/null
@@ -538,6 +632,13 @@ wait_for_https() {
         [ "$attempt" -lt 18 ] && sleep 10
     done
     say ""
+    if [ "$(env_value TLS_CERT_MODE)" = own ]; then
+        say "Everything else is installed and running, but nginx has not turned on HTTPS: it"
+        say "cannot find or read the certificate files. Check TLS_CERT_DIR, TLS_CERT_FILE and"
+        say "TLS_KEY_FILE in .env, then run ./setup.sh again. nginx's log says what it found:"
+        say "    docker compose ${SERVER_FILES[*]} logs nginx | grep tls.sh"
+        exit 1
+    fi
     say "Everything else is installed and running, but Let's Encrypt has not issued the"
     say "certificate yet, so the site answers only on port 80. Usual causes:"
     say "  - The DNS record of $SITE_DOMAIN does not point at this server's public address yet."
@@ -563,7 +664,10 @@ finish() {
     [ -n "${admin_email:-}" ] && say "Log in as $admin_email."
     say "Features: Admin > Features. To update later: ./setup.sh (it asks nothing again)."
     if [ "$mode" = local ]; then
-        say "To stop it: docker compose ${LOCAL_FILES[*]} stop; to start it again: ./setup.sh"
+        say "It starts again by itself when Docker starts. To stop it:"
+        say "    docker compose ${LOCAL_FILES[*]} stop"
+        say "and to start it again without updating:"
+        say "    docker compose ${LOCAL_FILES[*]} up -d"
     fi
 }
 
@@ -579,9 +683,10 @@ install() {
     if [ "$mode" = server ]; then
         check_ubuntu_lts
         check_sudo
-        check_ports_free 80 443
+        check_ports_free 80 443 "$API_PORT" "$POSTGRES_PORT"
     fi
-    check_ports_free "$API_PORT" "$POSTGRES_PORT"
+    stop_if_problems
+    check_no_previous_installation
     stop_if_problems
     if [ "$mode" = local ] && needs_chown; then
         check_sudo
@@ -648,7 +753,7 @@ main() {
     mode=$(env_value SETUP_MODE)
     case "$mode" in
         local | server) update ;;
-        *) die ".env exists but was not written by ./setup.sh (it has no SETUP_MODE). To install from scratch, move it away. To keep it, check it has every setting in .env.example and infra/README.md, add SETUP_MODE=local or SETUP_MODE=server, and run ./setup.sh again." ;;
+        *) die ".env exists but was not written by ./setup.sh (it has no SETUP_MODE). If this folder already runs the system with it, keep it: check it has every setting in .env.example and infra/README.md, add SETUP_MODE=local or SETUP_MODE=server, and run ./setup.sh again. Moving it away to start over does not work once this folder has a database. $KEEP_ENV_ADVICE" ;;
     esac
 }
 

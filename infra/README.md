@@ -45,7 +45,7 @@ Then deploy with the script, which runs from any directory:
 
     ./infra/deploy.sh
 
-It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
+It runs `git pull` (skipped on a checkout that tracks no branch), then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
 up -d --build --wait`, then `docker image prune -f`, which removes the untagged images each build
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
@@ -120,8 +120,9 @@ a message naming what is missing). `.env.example` describes each variable.
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
 `docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
-suggests the four from the cores and memory Docker can use: a light worker per core, a
-heavy worker per 6 GiB beyond 4 GiB and per 8 cores (at least one), a `6g` limit (what the
+suggests the four from the cores and memory Docker can use: a heavy worker per 6 GiB
+beyond 4 GiB and per 8 cores (at least one), a light worker per core but at most one per
+512 MiB left after the heavy workers and 4 GiB (at least two), a `6g` limit (what the
 emotion models and DuckDB need, `docs/adr/emotions-module.md`), and the cores minus two
 shared among the heavy workers. On our server that gives the values above.
 
@@ -131,12 +132,17 @@ shared among the heavy workers. On our server that gives the values above.
 updates it later (#198). Its first run asks the mode, the owner's settings and the first
 admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
 everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
+It refuses a first run in a folder that already has a database volume or files in
+`data/`: a new `.env` would hold new passwords, which that database refuses. The fix is to
+put the old `.env` back.
 
-- Server mode writes the settings above and deploys with `infra/deploy.sh`.
+- Server mode writes the settings above and deploys with `infra/deploy.sh`, telling it
+  not to pull again (`SKIP_GIT_PULL=1`).
 - Local mode runs `docker-compose.yml` with `docker-compose.local.yml`, not the
   development override: the built images, with nginx serving the site over plain HTTP at
   `http://localhost:<LOCAL_PORT>` (`infra/nginx/local.conf`), published on `127.0.0.1`
-  only. Its `.env` sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`:
+  only; the API and Postgres ports are not published. Like production, containers restart
+  when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env` sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`:
   without HTTPS a Secure cookie protects nothing, and a plain one works in every browser.
 
 It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
