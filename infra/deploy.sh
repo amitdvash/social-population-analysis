@@ -44,7 +44,15 @@ case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
         ;;
 esac
 
-git pull
+# ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
+# (a tag, on purpose) has nothing to pull.
+if [ -n "${SKIP_GIT_PULL:-}" ]; then
+    :
+elif git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+    git pull
+else
+    echo "This checkout tracks no branch, so git pull is skipped and the checked-out code is deployed."
+fi
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data, and the
 # emotions setup job to ./models. Docker creates a missing bind-mount directory as root, so
 # create them first.

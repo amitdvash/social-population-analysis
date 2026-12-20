@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fakeredis import FakeServer
@@ -10,7 +11,7 @@ from src.features import service
 from src.features.constants import FeatureStatus
 from src.features.models import FeatureToggle
 from src.jobs import tasks as jobs_tasks
-from src.jobs.constants import JobQueue, JobStatus
+from src.jobs.constants import RESUMABLE_QUEUED_AFTER, JobQueue, JobStatus
 from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.jobs.types import SystemJobContext
@@ -58,6 +59,23 @@ def test_turning_it_on_again_after_a_failed_setup_retries_it(
 ) -> None:
     set_toggle(db_session, "demo", True)
     add_setup_job(db_session, DEMO_SETUP.job_type, JobStatus.FAILED)
+
+    state = service.set_enabled(db_session, "demo", True, actor="user 7")
+
+    assert len(setup_jobs(db_session)) == 2
+    assert state.status is FeatureStatus.SETTING_UP
+
+
+def test_a_setup_job_the_queue_lost_is_queued_again(
+    db_session: Session, redis_server: FakeServer
+) -> None:
+    set_toggle(db_session, "demo", True)
+    add_setup_job(
+        db_session,
+        DEMO_SETUP.job_type,
+        JobStatus.QUEUED,
+        queued_at=datetime.now(UTC) - RESUMABLE_QUEUED_AFTER - timedelta(minutes=1),
+    )
 
     state = service.set_enabled(db_session, "demo", True, actor="user 7")
 
@@ -113,16 +131,23 @@ def test_the_setup_job_runs_without_a_project_and_makes_the_feature_ready(
 
 
 def test_without_redis_the_feature_stays_on_and_shows_the_failed_setup(
-    db_session: Session, monkeypatch: pytest.MonkeyPatch, redis_server: FakeServer
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    redis_server: FakeServer,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     def unreachable(*args: object, **kwargs: object) -> None:
         raise RedisConnectionError()
 
     monkeypatch.setattr("rq.Queue.enqueue", unreachable)
 
-    with pytest.raises(QueueUnavailableError):
+    with (
+        caplog.at_level(logging.INFO, logger="src.features.service"),
+        pytest.raises(QueueUnavailableError),
+    ):
         service.set_enabled(db_session, "demo", True, actor="user 7")
 
+    assert "Feature demo turned on by user 7" in caplog.messages
     [state] = [s for s in service.list_states(db_session) if s.feature.key == "demo"]
     assert state.status is FeatureStatus.NEEDS_SETUP
     assert state.reason == f"The setup failed: {QueueUnavailableError.MESSAGE}"
