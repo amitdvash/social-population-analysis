@@ -132,7 +132,8 @@ shared among the heavy workers. On our server that gives the values above.
 
 `./setup.sh` at the repository root installs the whole system on a new machine and
 updates it later (#198). The guide for whoever installs it is
-[`docs/deployment.md`](../docs/deployment.md); this section is what a maintainer needs. Its first run asks the mode, the owner's settings and the first
+[`docs/deployment.md`](../docs/deployment.md); this section is what a maintainer needs.
+Its first run asks the mode, the owner's settings and the first
 admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
 everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
 It refuses a first run in a folder that already has a database volume or files in
