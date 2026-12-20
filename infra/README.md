@@ -4,7 +4,9 @@ Production runs on the BGU VM (`social-analysis.cis.bgu.ac.il`) with
 `docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only service exposed
 to the network; Postgres and the API listen on `127.0.0.1` only.
 
-All commands below run on the server from the repository root.
+All commands below run on the server from the repository root. To install on a new machine,
+follow [`docs/deployment.md`](../docs/deployment.md); this file is for operating a server
+that exists.
 
 ## Start or update the stack
 
@@ -128,7 +130,8 @@ shared among the heavy workers. On our server that gives the values above.
 ## Installer
 
 `./setup.sh` at the repository root installs the whole system on a new machine and
-updates it later (#198). Its first run asks the mode, the owner's settings and the first
+updates it later (#198). The guide for whoever installs it is
+[`docs/deployment.md`](../docs/deployment.md); this section is what a maintainer needs. Its first run asks the mode, the owner's settings and the first
 admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
 everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
 
@@ -299,7 +302,7 @@ The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
 `multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
 folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it at
 `/app/models`; the API and `worker-light` do not. It is outside `data/`, so the
-nightly backup does not copy it: the files can always be downloaded again.
+nightly backup (#72, not built yet) will not copy it: the files can always be downloaded again.
 
 Turning emotions on runs its setup job on the heavy queue: it downloads each missing or
 changed file from Hugging Face, checks it against the repository's `SHA256SUMS`, and keeps
