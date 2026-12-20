@@ -285,7 +285,8 @@ records it with no `project_id` and no `requested_by`, and `runner.enqueue_syste
 it on its queue once committed. It is in no project's list and counts toward no user's
 limit. Its handler gets a `SystemJobContext` (no project, no run directory) and otherwise
 runs like any job: status, progress, heartbeat, interruption. A setup job queued for over
-`RESUMABLE_QUEUED_AFTER` no longer counts as running, so the admin can run the setup again.
+`RESUMABLE_QUEUED_AFTER` no longer counts as running: Run setup queues the same job again at
+its next attempt, so its old queue entry does nothing if a worker still reaches it.
 
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
