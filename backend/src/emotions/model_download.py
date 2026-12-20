@@ -15,6 +15,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 from src.emotions.constants import MODELS, ONNX_FILE, ModelSpec
@@ -34,6 +35,7 @@ PROGRESS_INTERVAL_SECONDS = 5
 BYTES_PER_MB = 1_000_000
 # Errors of the connection or of the file system, shown to the admin with their reason.
 TRANSFER_ERRORS = (OSError, http.client.HTTPException)
+TEMPORARY_PATTERN = ".*.part"
 
 ReportProgress = Callable[[int, int | None], None]
 
@@ -65,10 +67,16 @@ class _Progress:
         self._report(self._done // BYTES_PER_MB, total)
 
 
-def download_models(models_dir: Path, report_progress: ReportProgress) -> None:
+def download_models(
+    models_dir: Path, report_progress: ReportProgress, leftover_after: timedelta
+) -> None:
     """Fill models_dir with every pinned model file that is missing or does not match.
 
-    Progress is in megabytes downloaded.
+    Progress is in megabytes downloaded, with no total if the sizes cannot be learnt.
+
+    Args:
+        leftover_after: Age after which a temporary download file belongs to no running
+            setup (a killed worker leaves it behind), so it is deleted.
 
     Raises:
         ModelDownloadError: a download failed after its retries, a file does not match its
@@ -78,6 +86,7 @@ def download_models(models_dir: Path, report_progress: ReportProgress) -> None:
     pending: list[_Download] = []
     for model in MODELS:
         folder = models_dir / model.repository / model.revision
+        _delete_leftovers(folder, leftover_after)
         for name in MODEL_FILES:
             expected = _expected_checksum(model, folder, name)
             target = folder / name
@@ -114,13 +123,25 @@ def _open(request: urllib.request.Request) -> http.client.HTTPResponse:
     return response
 
 
+def _delete_leftovers(folder: Path, older_than: timedelta) -> None:
+    with _file_errors(f"clean up {folder}"):
+        if not folder.is_dir():
+            return
+        cutoff = time.time() - older_than.total_seconds()
+        for leftover in folder.rglob(TEMPORARY_PATTERN):
+            if leftover.stat().st_mtime < cutoff:
+                leftover.unlink(missing_ok=True)
+                logger.info("Deleted the leftover download %s", leftover)
+
+
 def _content_length(url: str) -> int | None:
+    """The file's size, only for the progress total: a failure here never fails the setup."""
     try:
         with _open(urllib.request.Request(url, method="HEAD")) as response:
-            length = response.headers.get("Content-Length")
-    except TRANSFER_ERRORS as error:
-        raise ModelDownloadError(f"Could not reach {url}: {error}") from error
-    return None if length is None else int(length)
+            return int(response.headers["Content-Length"])
+    except (*TRANSFER_ERRORS, KeyError, ValueError) as error:
+        logger.warning("No size for %s, so progress has no total: %r", url, error)
+        return None
 
 
 def _matches(path: Path, expected: str) -> bool:
@@ -174,7 +195,10 @@ def _download_once(download: _Download, progress: _Progress | None) -> None:
         download.target.parent.mkdir(parents=True, exist_ok=True)
         # Unique, so two setups at once never write into each other's partial file.
         handle, temporary_name = tempfile.mkstemp(
-            dir=download.target.parent, prefix=f".{download.target.name}.", suffix=".part"
+            # Matches TEMPORARY_PATTERN.
+            dir=download.target.parent,
+            prefix=f".{download.target.name}.",
+            suffix=".part",
         )
     temporary = Path(temporary_name)
     digest = hashlib.sha256()

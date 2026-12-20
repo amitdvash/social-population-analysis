@@ -70,6 +70,8 @@ EMOTIONS_MODEL = ModelSpec(
 )
 
 MODELS = (SENTIMENT_MODEL, EMOTIONS_MODEL)
+# The feature's setup job (features/constants.py), which downloads MODELS.
+SETUP_JOB_TYPE = "emotions_setup"
 # The models the feature's setup installs; a new revision makes the feature need setup again.
 MODELS_VERSION = ",".join(f"{model.repository}@{model.revision}" for model in MODELS)
 

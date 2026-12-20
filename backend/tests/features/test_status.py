@@ -101,7 +101,7 @@ def test_a_setup_job_queued_too_long_no_longer_counts_as_running(db_session: Ses
 
     assert (state.status, state.reason) == (
         FeatureStatus.NEEDS_SETUP,
-        status.SETUP_NEVER_STARTED_REASON,
+        status.SETUP_WAITING_REASON,
     )
 
 
