@@ -8,6 +8,7 @@ from typing import Self
 from rq.timeouts import JobTimeoutException
 
 from src.clients.postgres import SessionLocal
+from src.db_models import import_all_models
 from src.exceptions import AppError
 from src.jobs import service
 from src.jobs.constants import (
@@ -34,6 +35,9 @@ def run_job(job_id: int, attempt: int) -> None:
     """
     # The worker is started by the rq CLI, which configures only RQ's own logger.
     configure_logging()
+    # The worker imports only what its handlers use, and SQLAlchemy needs every table a
+    # foreign key names before a handler inserts a row. Cached after the first job.
+    import_all_models()
     with SessionLocal() as session:
         # Here, not in a custom RQ worker: a crash is caught when the next run starts.
         service.interrupt_stale_jobs(session)
