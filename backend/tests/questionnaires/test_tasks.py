@@ -108,7 +108,7 @@ def test_a_run_records_what_its_answers_depend_on(
 def test_a_resume_after_an_outage_sends_only_the_authors_without_results(
     context: JobContext, provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(processor, "MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(processor, "RETRY_DELAYS", ())
 
     def respond_to_the_first_author_only() -> str:
         if len(provider.calls) > 1:

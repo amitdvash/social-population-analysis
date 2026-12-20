@@ -33,7 +33,9 @@ logger = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 # Seconds to wait after each failed attempt but the last, so a run survives a short outage.
 RETRY_DELAYS = (10, 30)
-MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
+# Late or invalid replies before an author is skipped. One more try is enough for a first
+# request that was late because it also loaded the model.
+MAX_FAILED_REPLIES = 2
 # One slow author is skipped; this many in a row mean the provider itself is stuck, and going
 # on would leave the rest of the run without scores.
 MAX_TIMED_OUT_IN_A_ROW = 3
@@ -44,10 +46,10 @@ REPLY = TypeAdapter(dict[str, str])
 def build_processor(params: QuestionnaireRunParams) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
-    It makes one LLM call per author, repeated if the reply is invalid, late or the provider
-    is unavailable. Any other provider error, an outage that outlasts the attempts, or
-    ``MAX_TIMED_OUT_IN_A_ROW`` authors without an answer in time propagates and stops the
-    run, which can then be resumed.
+    It makes one LLM call per author, repeated if the reply is late, the provider is
+    unavailable, or the reply is invalid and another one could differ. Any other provider
+    error, an outage that outlasts ``RETRY_DELAYS``, or ``MAX_TIMED_OUT_IN_A_ROW`` authors
+    without an answer in time propagates and stops the run, which can then be resumed.
     """
     questionnaire = load_questionnaire(params.questionnaire_id)
     provider = get_provider(params.provider)
@@ -61,7 +63,9 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
         user = build_user_prompt(posts, questionnaire)
         post_ids = [post.post_id for post in posts]
-        for attempt in range(MAX_ATTEMPTS):
+        outages = 0
+        failed_replies = 0
+        while failed_replies < MAX_FAILED_REPLIES:
             try:
                 reply = provider.complete(model=params.model, system=system, user=user)
                 timed_out_in_a_row = 0
@@ -74,19 +78,24 @@ def build_processor(params: QuestionnaireRunParams) -> Processor:
                 )
             except LLMTimeoutError:
                 logger.warning("Model %s did not answer in time", params.model)
-                if attempt == MAX_ATTEMPTS - 1:
+                failed_replies += 1
+                if failed_replies == MAX_FAILED_REPLIES:
                     timed_out_in_a_row += 1
                     if timed_out_in_a_row == MAX_TIMED_OUT_IN_A_ROW:
                         raise
                     return unscored_rows(author_id, questionnaire, AnswerStatus.TIMED_OUT, post_ids)
             except LLMUnavailableError:
-                if attempt == MAX_ATTEMPTS - 1:
+                if outages == len(RETRY_DELAYS):
                     raise
                 logger.warning("The provider of model %s is unavailable", params.model)
-                time.sleep(RETRY_DELAYS[attempt])
+                time.sleep(RETRY_DELAYS[outages])
+                outages += 1
             except InvalidResponseError:
                 # Not the reply itself: it may quote the author's posts.
                 logger.warning("Invalid questionnaire reply from model %s", params.model)
+                if provider.repeats_replies:
+                    break
+                failed_replies += 1
         return unscored_rows(author_id, questionnaire, AnswerStatus.INVALID_RESPONSE, post_ids)
 
     def process(batch: Batch) -> BatchResult:

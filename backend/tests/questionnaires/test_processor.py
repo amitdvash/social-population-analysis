@@ -16,8 +16,9 @@ from src.questionnaires import processor
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
 from src.questionnaires.processor import (
-    MAX_ATTEMPTS,
+    MAX_FAILED_REPLIES,
     MAX_TIMED_OUT_IN_A_ROW,
+    RETRY_DELAYS,
     build_processor,
     parse_reply,
 )
@@ -193,7 +194,10 @@ def test_a_newest_post_that_does_not_fit_is_cut(provider: FakeProvider) -> None:
     assert sent_posts(provider.calls[0]) == ["x" + "א" * (MAX_POSTS_BYTES // 2 - 1)]
 
 
-def test_an_invalid_reply_is_retried(provider: FakeProvider) -> None:
+def test_an_invalid_reply_is_retried_when_the_next_one_can_differ(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(provider, "options", {"temperature": 0.7})
     replies = iter(["not JSON", reply()])
     provider.respond = lambda: next(replies)
 
@@ -206,7 +210,8 @@ def test_an_invalid_reply_is_retried(provider: FakeProvider) -> None:
 def test_an_author_whose_replies_stay_invalid_does_not_stop_the_batch(
     provider: FakeProvider,
 ) -> None:
-    replies = iter(["not JSON"] * MAX_ATTEMPTS + [reply()])
+    # At temperature 0 a second request would get the same reply, so there is only one.
+    replies = iter(["not JSON", reply()])
     provider.respond = lambda: next(replies)
 
     rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
@@ -249,18 +254,18 @@ def test_a_short_outage_does_not_stop_the_run(provider: FakeProvider, waits: lis
 def test_an_outage_that_outlasts_the_attempts_stops_the_run(
     provider: FakeProvider, waits: list[float]
 ) -> None:
-    provider.respond = answer_in_turn(*[LLMUnavailableError("down")] * MAX_ATTEMPTS)
+    provider.respond = answer_in_turn(*[LLMUnavailableError("down")] * (len(RETRY_DELAYS) + 1))
 
     with pytest.raises(LLMUnavailableError):
         build_processor(PARAMS)(author_batch(a1=["hello"]))
 
-    assert len(provider.calls) == MAX_ATTEMPTS
+    assert len(provider.calls) == len(RETRY_DELAYS) + 1
 
 
 def test_an_author_the_model_is_too_slow_for_does_not_stop_the_batch(
     provider: FakeProvider, waits: list[float]
 ) -> None:
-    provider.respond = answer_in_turn(*[LLMTimeoutError("slow")] * MAX_ATTEMPTS, reply())
+    provider.respond = answer_in_turn(*[LLMTimeoutError("slow")] * MAX_FAILED_REPLIES, reply())
 
     rows = build_processor(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
@@ -269,8 +274,20 @@ def test_an_author_the_model_is_too_slow_for_does_not_stop_the_batch(
     assert waits == []
 
 
+def test_outages_do_not_use_up_the_second_try_after_a_late_reply(
+    provider: FakeProvider, waits: list[float]
+) -> None:
+    down = LLMUnavailableError("down")
+    provider.respond = answer_in_turn(down, LLMTimeoutError("slow"), down, reply())
+
+    rows = build_processor(PARAMS)(author_batch(a1=["hello"])).table.to_pylist()
+
+    assert {row["status"] for row in rows} == {"answered"}
+    assert waits == list(RETRY_DELAYS)
+
+
 def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvider) -> None:
-    slow = [LLMTimeoutError("slow")] * MAX_ATTEMPTS
+    slow = [LLMTimeoutError("slow")] * MAX_FAILED_REPLIES
     before_last = slow * (MAX_TIMED_OUT_IN_A_ROW - 1)
     # The answer in the middle starts the count again.
     provider.respond = answer_in_turn(*before_last, reply(), *before_last, *slow)
@@ -362,6 +379,11 @@ def test_duplicate_item_ids_are_rejected() -> None:
 def test_a_questionnaire_id_cannot_leave_the_definitions_folder() -> None:
     with pytest.raises(ValidationError):
         QuestionnaireRunParams.model_validate({**PARAMS.model_dump(), "questionnaire_id": "../x"})
+
+
+def test_more_posts_than_fit_in_a_request_are_refused() -> None:
+    with pytest.raises(ValidationError, match="posts_per_author"):
+        QuestionnaireRunParams.model_validate({**PARAMS.model_dump(), "posts_per_author": 81})
 
 
 def test_an_unknown_provider_is_rejected() -> None:

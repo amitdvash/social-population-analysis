@@ -17,8 +17,8 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 
-# The first request also loads the model, which can take a minute. Three attempts at one
-# author, with the waits between them, must end within the 10 minutes a batch may take
+# The first request also loads the model, which can take a minute. Two late replies for
+# one author, with the waits for a short outage, must end within the 10 minutes a batch may take
 # (ADR 0005), not counting the wait for other runs' requests.
 TIMEOUT = httpx.Timeout(170, connect=10)
 # Longer than any request, so the lock never expires while Ollama still works on one.

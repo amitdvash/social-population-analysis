@@ -52,6 +52,8 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     assert body["truncate"] is False
     assert body["options"]["temperature"] == 0
     assert body["options"]["num_predict"] == MAX_REPLY_TOKENS
+    # Posts are untrusted, so the model must not get tools a post could make it use.
+    assert "tools" not in body
 
 
 @pytest.mark.parametrize(

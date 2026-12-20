@@ -10,4 +10,5 @@ class QuestionnaireRunParams(AnalysisParams):
     questionnaire_id: str = Field(pattern=r"^[a-z0-9_]+$")
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
-    posts_per_author: int = Field(default=20, ge=1, le=200)
+    # About as many tweets as fit in MAX_POSTS_BYTES; more would be dropped without notice.
+    posts_per_author: int = Field(default=20, ge=1, le=80)

@@ -245,7 +245,7 @@ class QuestionnaireRunParams(AnalysisParams):
     questionnaire_id: str
     provider: str
     model: str
-    posts_per_author: int                    # 20 by default, up to 200
+    posts_per_author: int                    # 20 by default, up to 80
 
 RESULT_SCHEMA = pa.schema([
     pa.field("author_id", pa.string(), nullable=False),
@@ -259,6 +259,13 @@ RESULT_SCHEMA = pa.schema([
 ה-`provenance` שלו: הגרסה וה-sha256 של הפרומפט ושל הגדרת השאלון, מגבלות הטקסט, ההגדרות שנשלחות לספק
 וה-digest של המודל. הספק הנוכחי, Ollama, מקומי, ולכן ה-digest מזהה את המשקולות ואין עמודת
 `model_reported`. ספק חיצוני (#69) יצטרך אותה (החלטה 5).
+
+**מגבלה ידועה:** פוסטים הם קלט לא אמין. פוסט שמכתיב תשובות יכול לשנות את הציונים של הכותב שלו, גם כשהפרומפט
+אוסר על כך (#188), אבל לא של כותבים אחרים. לכן ספק LLM לא נותן למודל כלים (tools), והתשובה נקראת רק
+כתוויות מהסולם.
+
+**ההמתנה לתור של Ollama** (נעילה אחת לכל הריצות) לא נכללת ב-10 הדקות של החלטה 3 ואין לה מגבלה. ריצה
+שבוטלה בזמן ההמתנה נעצרת רק אחרי הכותב הנוכחי.
 
 **סנטימנט ורגשות** הם `POST` בתור `heavy`. כל 28 ההסתברויות `emotion_<label>` נשמרות לצד עמודות
 `ekman_<group>` הנגזרות. ה-`provenance` הוא ה-revision של כל מודל.
