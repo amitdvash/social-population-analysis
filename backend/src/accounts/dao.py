@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.constants import Role
@@ -45,6 +45,12 @@ class UserDAO(BaseDAO[User]):
                 .order_by(User.id)
                 .with_for_update(key_share=True)
             )
+        )
+
+    def count_active_admins(self) -> int:
+        return (
+            self.session.scalar(select(func.count()).where(User.role == Role.ADMIN, User.is_active))
+            or 0
         )
 
     def page_users(

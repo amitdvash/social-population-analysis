@@ -92,6 +92,18 @@ services:
 
   api:
     <<: *backend
+    # Only the api service runs migrations, once, before uvicorn starts its workers.
+    # Other services built from this image (the workers) must not run them, so two
+    # processes never migrate the same database at once. docker-compose.override.yml
+    # replaces this for development.
+    # --proxy-headers: every request arrives from nginx, so take the client IP from
+    # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
+    # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
+    # client address (infra/nginx/site.conf).
+    command: >
+      sh -c "uv run --no-sync alembic upgrade head
+      && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
+      --proxy-headers --forwarded-allow-ips='*'"
     ports:
       - "127.0.0.1:8000:8000"
     # Passes once uvicorn answers, which is after the migrations it runs first. A fresh
@@ -120,10 +132,10 @@ services:
   worker-heavy:
     <<: *worker
     command: ["sh", "-c", *worker-command, "sh", "heavy"]
+    # OMP_NUM_THREADS comes from .env, sized for the machine (infra/README.md); unset,
+    # as in development, onnxruntime uses every core.
     environment:
       <<: *backend-environment
-      # Leaves cores for the API, the database and the light workers.
-      OMP_NUM_THREADS: "6"
       MODELS_DIR: /app/models
     # Outside ./data, which every backend service mounts and the nightly backup (#72)
     # copies. Only this worker gets the models (infra/README.md). Writable, because the

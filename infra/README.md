@@ -116,9 +116,31 @@ a message naming what is missing). `.env.example` describes each variable.
 | `LIGHT_WORKERS` | Light-queue workers | `8` |
 | `HEAVY_WORKERS` | Heavy-queue workers | `1` |
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
+| `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
-`docker stats`. A changed value applies on the next `./infra/deploy.sh`.
+`docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
+suggests the four from the cores and memory Docker can use: a light worker per core, a
+heavy worker per 6 GiB beyond 4 GiB and per 8 cores (at least one), a `6g` limit (what the
+emotion models and DuckDB need, `docs/adr/emotions-module.md`), and the cores minus two
+shared among the heavy workers. On our server that gives the values above.
+
+## Installer
+
+`./setup.sh` at the repository root installs the whole system on a new machine and
+updates it later (#198). Its first run asks the mode, the owner's settings and the first
+admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
+everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
+
+- Server mode writes the settings above and deploys with `infra/deploy.sh`.
+- Local mode runs `docker-compose.yml` with `docker-compose.local.yml`, not the
+  development override: the built images, with nginx serving the site over plain HTTP at
+  `http://localhost:<LOCAL_PORT>` (`infra/nginx/local.conf`), published on `127.0.0.1`
+  only. Its `.env` sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`:
+  without HTTPS a Secure cookie protects nothing, and a plain one works in every browser.
+
+It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
+running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
 
 ## Local development
 

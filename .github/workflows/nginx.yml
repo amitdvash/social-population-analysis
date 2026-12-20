@@ -41,6 +41,7 @@ jobs:
           LIGHT_WORKERS=2
           HEAVY_WORKERS=1
           HEAVY_WORKER_MEM_LIMIT=1g
+          OMP_NUM_THREADS=1
           EOF
       - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build nginx
       - name: Own certificate, nginx -T serves HTTPS for the domain

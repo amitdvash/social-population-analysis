@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.accounts import cli, security
+from src.accounts.constants import Role
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
 from tests.auth_helpers import make_user
@@ -120,3 +121,15 @@ def test_cli_sets_up_logging_so_admin_creation_is_logged(monkeypatch: pytest.Mon
     cli.main(CREATE_ADMIN)
 
     assert calls == [None]
+
+
+def test_count_admins_counts_only_active_admins(
+    db_session: Session, capsys: pytest.CaptureFixture[str]
+) -> None:
+    make_user(db_session, email="admin@lab.example", role=Role.ADMIN)
+    make_user(db_session, email="former@lab.example", role=Role.ADMIN, is_active=False)
+    make_user(db_session, email="researcher@lab.example")
+
+    assert cli.main(["count-admins"]) == 0
+
+    assert capsys.readouterr().out == "1\n"

@@ -9,6 +9,7 @@ from src.config import settings
 from src.features import cli
 from src.features.constants import FEATURES
 from src.features.models import FeatureToggle
+from tests.features.conftest import DEMO
 
 pytestmark = pytest.mark.usefixtures("redis_server", "demo_feature")
 
@@ -73,3 +74,17 @@ def test_a_queue_that_is_down_fails_the_command(
 
     assert cli.main(["enable", "demo"]) == 1
     assert capsys.readouterr().err.startswith("demo: The job queue is unavailable")
+
+
+def test_describe_prints_each_feature_with_the_settings_it_misses(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "smtp_host", "")
+
+    assert cli.main(["describe"]) == 0
+
+    rows = [line.split("\t") for line in capsys.readouterr().out.splitlines()]
+    assert [row[0] for row in rows] == list(FEATURES)
+    by_key = {row[0]: row for row in rows}
+    assert by_key["demo"] == ["demo", DEMO.name, DEMO.description, ""]
+    assert by_key["password_reset_email"][3] == "SMTP_HOST"

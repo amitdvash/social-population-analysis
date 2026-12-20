@@ -18,7 +18,7 @@ DATASET_NAME_MAX_LENGTH = 100
 MAX_POPULATIONS = 4
 
 # Per file, as the upload screen promises ("CSV, up to 5 GB"). nginx allows twice this
-# per request, for the two files (infra/nginx/templates/https/site.conf.template).
+# per request, for the two files (infra/nginx/site.conf).
 MAX_UPLOAD_FILE_BYTES = 5 * 1024**3
 
 # Fixed, as in the Figma "Dataset details" frame, so two datasets can be compared. The

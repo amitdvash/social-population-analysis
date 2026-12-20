@@ -4,6 +4,8 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
 `infra/README.md`.
 
 ## nginx
+- A location goes in `infra/nginx/site.conf`, which both the HTTPS server and local mode
+  (`local.conf`) include. Why: one copy of the site for both.
 - Every `proxy_pass` to the API is `set $api_upstream http://api:8000;` followed by
   `proxy_pass $api_upstream;`. Never `proxy_pass http://api:8000;`. Why: a plain hostname
   is resolved once at startup, so after a deploy recreates `api` nginx returns 502 until

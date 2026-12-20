@@ -162,7 +162,7 @@ def test_production_compose_environment_passes_the_production_checks(
     # compose file alone must make each service pass the production checks.
     compose = yaml.safe_load((REPO_ROOT / "docker-compose.prod.yml").read_text())
     # Interpolates ${NAME...} from the server's .env, as docker compose does.
-    server_env = {"SITE_DOMAIN": "analysis.example.org"}
+    server_env = {"SITE_DOMAIN": "analysis.example.org", "OMP_NUM_THREADS": "6"}
     service_environment = {
         name: re.sub(r"\$\{(\w+)[^}]*\}", lambda match: server_env[match[1]], str(value))
         for name, value in compose["services"][service]["environment"].items()
