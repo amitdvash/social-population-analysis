@@ -302,18 +302,21 @@ Then drop the temporary database:
 
 This replaces the whole database with the dump: everything written after it is lost.
 
-1. Choose the dump from before the mistake. Do not run `backup-db.sh` now: it would
-   replace today's dump with the damaged data.
+1. Choose the dump from before the mistake and copy it to a name that the nightly run never
+   deletes, so it cannot disappear while you investigate. Do not run `backup-db.sh` now: it
+   would replace today's dump with the damaged data.
+
+       cp ~/backups/postgres/<file>.dump ~/backups/postgres/keep-<file>.dump
 2. Stop everything that uses the database, and close any open `psql`:
 
        docker compose -f docker-compose.yml -f docker-compose.prod.yml stop api worker-light worker-heavy
 
-3. Keep the current state too, in case the dump turns out to be the wrong one. This file is
-   never deleted automatically, so delete it when you are done:
+3. Keep the current state too, in case the dump turns out to be the wrong one. The time in
+   the name keeps a second attempt from overwriting it:
 
        docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
            sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-           > ~/backups/postgres/before-restore.dump
+           > ~/backups/postgres/before-restore-$(date +%F-%H%M).dump
 
 4. Restore. `--create` with `--clean` drops the database and creates it again, so tables
    added after the dump (by a bad migration) do not stay behind. Owners are part of the
@@ -321,9 +324,23 @@ This replaces the whole database with the dump: everything written after it is l
 
        docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
            sh -c 'pg_restore --clean --if-exists --create --exit-on-error -U "$POSTGRES_USER" -d postgres' \
-           < ~/backups/postgres/<file>.dump
+           < ~/backups/postgres/keep-<file>.dump
 
-5. Start again:
+5. Move aside the results of jobs newer than the dump. The restored database gives their
+   ids to new jobs, which would find the old `data/results/job_<id>` folders. The move runs
+   in a container, so the files stay owned by uid 1000:
+
+       last=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
+           sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT coalesce(max(id), 0) FROM jobs"')
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps -T api sh -c '
+           aside=/app/data/results-after-restore-$(date +%F-%H%M)
+           for dir in /app/data/results/job_*; do
+               if [ -d "$dir" ] && [ "${dir##*job_}" -gt "$1" ]; then
+                   mkdir -p "$aside" && mv -v "$dir" "$aside/"
+               fi
+           done' sh "$last"
+
+6. Start again:
 
        docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait api worker-light worker-heavy
 
@@ -334,6 +351,9 @@ This replaces the whole database with the dump: everything written after it is l
 The database dump and `data/` are from different times. After restoring only the database,
 some dataset or result rows may point to files that are missing, and some files may have
 no row. If the files are needed too, ask IT to restore them from a snapshot.
+
+When you are done, delete the `keep-` and `before-restore-` dumps and the
+`data/results-after-restore-*` folder: nothing deletes them automatically.
 
 ## Emotion models
 
