@@ -4,6 +4,7 @@ import Typography from "@mui/material/Typography";
 import { useState } from "react";
 
 import {
+  BarChart,
   CheckboxField,
   DataTable,
   EmptyState,
@@ -18,6 +19,7 @@ import {
   StatCard,
   StatusBadge,
   Toast,
+  type BarSeries,
   type LineSeries,
   type Status,
   type ToastMessage,
@@ -127,7 +129,16 @@ const STAT_CARD_WIDTH = 240;
 // LineChart isn't in the Figma kit yet (built first under ADR 0003, #175); about half a page.
 const LINE_CHART_WIDTH = 480;
 
-const LINE_CHART_MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026"];
+// As wide as "Posts per author" in the Figma kit's Datasets · Details frame.
+const BAR_CHART_WIDTH = 555;
+
+const CHART_MONTHS = ["Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026"];
+const BAR_CHART_SERIES: BarSeries[] = [
+  { label: "Doctors", color: POPULATION_COLORS[0], values: [412, 398, 455, 690, 1210, 1580] },
+  { label: "Nurses", color: POPULATION_COLORS[1], values: [520, 505, 610, 930, 1720, 2240] },
+];
+const POST_COUNT_BUCKETS = ["1–10", "11–50", "51–100", "101–250", "251–500", "500+"];
+const AUTHORS_PER_BUCKET = [610, 1240, 860, 790, 410, 210];
 const LINE_CHART_SERIES: LineSeries[] = [
   {
     label: "Doctors",
@@ -392,12 +403,34 @@ export function KitPage() {
           </Box>
         </Section>
 
+        <Section title="Bar chart (BarChart) · not in the kit yet">
+          <Box sx={{ width: BAR_CHART_WIDTH, maxWidth: "100%" }}>
+            <Example name="Stacked by population; untick a population to hide it">
+              <BarChart
+                label="Posts per month"
+                layout="stacked"
+                categories={CHART_MONTHS}
+                series={BAR_CHART_SERIES}
+              />
+            </Example>
+            <Example name="One series">
+              <BarChart
+                label="Authors by number of posts"
+                categories={POST_COUNT_BUCKETS}
+                series={[
+                  { label: "Authors", color: tokens.color.accent, values: AUTHORS_PER_BUCKET },
+                ]}
+              />
+            </Example>
+          </Box>
+        </Section>
+
         <Section title="Line chart (LineChart) · not in the kit yet">
           <Box sx={{ width: LINE_CHART_WIDTH, maxWidth: "100%" }}>
             <Example name="Two series, each with a gap; hover or use the arrow keys">
               <LineChart
                 label="Fear"
-                categories={LINE_CHART_MONTHS}
+                categories={CHART_MONTHS}
                 series={LINE_CHART_SERIES}
                 min={0}
                 max={0.4}
