@@ -9,9 +9,18 @@ from pydantic import JsonValue, ValidationError
 
 from src.datasets.ingestion import build_dataset
 from src.datasets.mapping_loader import load_mapping
+from src.datasets.parquet_dao import ParquetDAO
 from src.jobs.exceptions import JobSupersededError
-from src.shared.analysis import AnalysisModule, AnalysisParams, parse_run_params, run_analysis
-from src.shared.exceptions import RunConfigChangedError
+from src.shared.analysis import (
+    AnalysisModule,
+    AnalysisParams,
+    PopulationChoice,
+    choose_authors,
+    parse_run_params,
+    run_analysis,
+    with_sample_seed,
+)
+from src.shared.exceptions import PopulationWithoutAuthorsError, RunConfigChangedError
 from src.shared.pipeline import Processor
 from src.shared.result_store import RunMetadataMismatchError
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
@@ -468,3 +477,156 @@ def test_a_new_param_with_a_default_after_the_run_started_is_a_config_change(run
         run(params=params)
 
     assert len(run.built) == 1
+
+
+# --- Choosing the authors of a run (#185) ---
+
+
+def _choice(population: str | None, authors: int | None = None) -> PopulationChoice:
+    return PopulationChoice(population=population, authors=authors)
+
+
+AUTHORS = [(0, "doctors"), (1, "nurses"), (2, "doctors"), (3, None), (4, "doctors"), (5, "nurses")]
+
+
+def test_a_population_in_full_takes_all_its_authors_in_order() -> None:
+    assert choose_authors(AUTHORS, [_choice("nurses"), _choice(None)], seed=None) == [1, 3, 5]
+
+
+def test_a_sample_is_the_same_for_the_same_seed_and_differs_between_seeds() -> None:
+    sample = choose_authors(AUTHORS, [_choice("doctors", 2)], seed=1)
+
+    assert len(sample) == 2
+    assert set(sample) <= {0, 2, 4}
+    assert choose_authors(AUTHORS, [_choice("doctors", 2)], seed=1) == sample
+    samples = {tuple(choose_authors(AUTHORS, [_choice("doctors", 2)], seed)) for seed in range(20)}
+    assert len(samples) > 1
+
+
+def test_one_population_s_sample_does_not_depend_on_the_others() -> None:
+    alone = choose_authors(AUTHORS, [_choice("doctors", 1)], seed=5)
+    with_nurses = choose_authors(AUTHORS, [_choice("nurses"), _choice("doctors", 1)], seed=5)
+
+    assert with_nurses == sorted([*alone, 1, 5])
+
+
+def test_a_sample_as_large_as_its_population_takes_all_of_it_without_a_seed() -> None:
+    assert choose_authors(AUTHORS, [_choice("nurses", 5)], seed=None) == [1, 5]
+
+
+def test_choosing_the_authors_without_a_population_when_every_author_has_one_fails() -> None:
+    with_population = [(seq, population) for seq, population in AUTHORS if population]
+
+    with pytest.raises(PopulationWithoutAuthorsError, match="without a population"):
+        choose_authors(with_population, [_choice("doctors"), _choice(None)], seed=None)
+
+
+def test_a_sample_without_a_seed_fails() -> None:
+    with pytest.raises(ValueError, match="sample_seed"):
+        choose_authors(AUTHORS, [_choice("doctors", 1)], seed=None)
+
+
+def test_params_reject_a_population_chosen_twice_or_an_empty_choice() -> None:
+    with pytest.raises(ValidationError, match="only once"):
+        AnalysisParams(dataset_id=7, populations=[_choice("doctors"), _choice("doctors", 1)])
+    with pytest.raises(ValidationError):
+        AnalysisParams(dataset_id=7, populations=[])
+    with pytest.raises(ValidationError):
+        AnalysisParams(dataset_id=7, populations=[_choice("doctors", 0)])
+
+
+def test_params_without_a_choice_dump_as_before_the_choice_existed() -> None:
+    assert PARAMS.model_dump(mode="json") == {"dataset_id": 7, "threshold": 0.9}
+    chosen = ThresholdParams(dataset_id=7, populations=[_choice("IL", 1)], sample_seed=3)
+    assert chosen.model_dump(mode="json") == {
+        "dataset_id": 7,
+        "populations": [{"population": "IL", "authors": 1}],
+        "sample_seed": 3,
+        "threshold": 0.5,
+    }
+
+
+def test_with_sample_seed_draws_a_seed_only_for_a_sample_that_has_none() -> None:
+    sampled = AnalysisParams(dataset_id=7, populations=[_choice("IL", 1)])
+    seeded = sampled.model_copy(update={"sample_seed": 3})
+    in_full = AnalysisParams(dataset_id=7, populations=[_choice("IL")])
+
+    assert isinstance(with_sample_seed(sampled).sample_seed, int)
+    assert with_sample_seed(seeded) is seeded
+    assert with_sample_seed(in_full) is in_full
+    assert with_sample_seed(AnalysisParams(dataset_id=7)).sample_seed is None
+
+
+@pytest.fixture
+def run_with_populations(tmp_path: Path) -> Run:
+    """The sample dataset with country as its population: a1 and a3 are IL, a2 is US."""
+    dataset_dir = tmp_path / "0123abcd"
+    mapping = load_mapping(FIXTURES / "mapping.json")
+    mapping = mapping.model_copy(
+        update={"authors": mapping.authors.model_copy(update={"population": "country"})}
+    )
+    build_dataset(FIXTURES / "authors.csv", FIXTURES / "posts.csv", mapping, dataset_dir)
+    return Run(dataset_dir, tmp_path / "run")
+
+
+def _rows(run: Run) -> list[dict[str, object]]:
+    return [row for part in run.parts() for row in pq.read_table(run.run_dir / part).to_pylist()]
+
+
+def test_an_author_module_analyzes_only_the_chosen_population(run_with_populations: Run) -> None:
+    params = AnalysisParams(dataset_id=7, populations=[_choice("US")])
+
+    summary = run_with_populations(AUTHOR_MODULE, _post_count, params)
+
+    assert summary == RunSummary(processed=1, skipped=0)
+    assert _rows(run_with_populations) == [{"author_id": "a2", "post_count": 1}]
+    stored = RunMetadata.model_validate_json(
+        (run_with_populations.run_dir / "metadata.json").read_bytes()
+    )
+    assert stored.config["params"] == {
+        "dataset_id": 7,
+        "populations": [{"population": "US", "authors": None}],
+    }
+
+
+def test_a_post_module_counts_its_total_over_the_chosen_authors(run_with_populations: Run) -> None:
+    params = ThresholdParams(dataset_id=7, populations=[_choice("IL")])
+
+    summary = run_with_populations(replace(POST_MODULE, batch_size=1), params=params)
+
+    assert summary == RunSummary(processed=2, skipped=0)
+    assert run_with_populations.progress == [(1, 2), (2, 2)]
+    assert [row["post_id"] for row in _rows(run_with_populations)] == ["p1", "p2"]
+
+
+def test_a_population_with_no_authors_fails_before_the_processor_is_built(
+    run_with_populations: Run,
+) -> None:
+    params = ThresholdParams(dataset_id=7, populations=[_choice("IL"), _choice("FR")])
+
+    with pytest.raises(PopulationWithoutAuthorsError, match="FR"):
+        run_with_populations(params=params)
+
+    assert run_with_populations.built == []
+    assert run_with_populations.progress == []
+
+
+# Seed 11 drew a3 before authors without posts were left out of the draw.
+@pytest.mark.parametrize("seed", [2, 11])
+def test_a_sample_draws_only_authors_with_posts_and_a_resume_the_same(
+    run_with_populations: Run, seed: int
+) -> None:
+    # IL is a1 and a3, and a3 kept no posts.
+    params = AnalysisParams(dataset_id=7, populations=[_choice("IL", 1)], sample_seed=seed)
+    run_with_populations(AUTHOR_MODULE, _post_count, params)
+
+    summary = run_with_populations(AUTHOR_MODULE, _post_count, params)
+
+    assert summary == RunSummary(processed=0, skipped=1)
+    assert _rows(run_with_populations) == [{"author_id": "a1", "post_count": 2}]
+
+
+def test_the_authors_to_draw_from_are_those_with_posts(run_with_populations: Run) -> None:
+    dao = ParquetDAO(run_with_populations.dataset_dir)
+
+    assert [population for _, population in dao.list_author_populations()] == ["IL", "US"]
