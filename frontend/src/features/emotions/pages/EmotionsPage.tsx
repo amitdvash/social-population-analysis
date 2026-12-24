@@ -366,11 +366,13 @@ export function EmotionsPage() {
                     </Callout>
                   )}
                   {newestRun &&
-                    (newestRun.status === "failed" || newestRun.status === "interrupted") && (
+                    (newestRun.status === "failed" ||
+                      newestRun.status === "interrupted" ||
+                      newestRun.status === "stopped") && (
                       <Callout tone="warning">
                         The latest emotion analysis on this dataset didn't finish.{" "}
                         {newestRun.error?.message ??
-                          "It was interrupted. Open the run to resume it."}{" "}
+                          `It was ${newestRun.status}. Open the run to resume it.`}{" "}
                         <RunLink projectId={projectId} run={newestRun} />
                       </Callout>
                     )}

@@ -443,12 +443,17 @@ test("a run that failed shows its error and links to the run", async () => {
   );
 });
 
-test("an interrupted run says so when it has no error", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([aRun(14, 2, { status: "interrupted" })]);
-  renderPage();
+test.each(["interrupted", "stopped"] as const)(
+  "a %s run says so and offers to resume it",
+  async (status) => {
+    vi.mocked(api.listEmotionRuns).mockResolvedValue([aRun(14, 2, { status })]);
+    renderPage();
 
-  expect(await screen.findByText(/It was interrupted/)).toBeTruthy();
-});
+    expect(
+      await screen.findByText(`It was ${status}. Open the run to resume it.`, { exact: false }),
+    ).toBeTruthy();
+  },
+);
 
 test("a dataset without a succeeded run offers to run the analysis", async () => {
   vi.mocked(api.listEmotionRuns).mockResolvedValue([newestRun]);

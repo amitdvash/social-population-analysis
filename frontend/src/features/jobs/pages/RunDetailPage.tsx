@@ -36,6 +36,7 @@ import {
 } from "../run";
 import { useCancelRun } from "../useCancelRun";
 import { useResumeRun } from "../useResumeRun";
+import { useStopRun } from "../useStopRun";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -50,12 +51,15 @@ function describeStartAndRequester(run: Run): string {
     : `${describeStart(run.started_at)} ${by}`;
 }
 
-// An interrupted run has no error from the job itself: its worker stopped.
+// An interrupted or stopped run has no error from the job itself.
 const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
+// Resume is refused until the batch it was on is saved, so the message says so.
+const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on first.";
 
 function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
+  const { stop, error: stopError, isStopping } = useStopRun(projectId);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   // A run that finished while the dialog was open closes it, and it must not reopen later.
   if (isCancelDialogOpen && !isActive(run)) setIsCancelDialogOpen(false);
@@ -65,7 +69,7 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   const left = timeLeft(run, now);
   const percent = percentDone(run);
   const { done, total } = run.progress;
-  const stopped = run.status === "failed" || run.status === "interrupted";
+  const unfinished = canResume(run, now) && run.status !== "queued";
   const parameters = Object.entries(run.params).map(([key, value]) => ({
     label: humanize(key),
     value: formatParam(value),
@@ -86,6 +90,11 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
                 </Button>
               )}
               {isActive(run) && (
+                <Button variant="outlined" disabled={isStopping} onClick={() => void stop(run)}>
+                  Stop run
+                </Button>
+              )}
+              {isActive(run) && (
                 <Button
                   variant="outlined"
                   disabled={isCancelling}
@@ -98,13 +107,15 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
           )
         }
       />
-      {stopped && (
+      {unfinished && (
         <Callout tone="warning">
-          {run.error?.message ?? INTERRUPTED_MESSAGE} Resume continues from the last finished batch.
+          {run.error?.message ?? (run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE)}{" "}
+          Resume continues from the last finished batch.
         </Callout>
       )}
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
       {cancelError && <Callout tone="warning">{cancelError}</Callout>}
+      {stopError && <Callout tone="warning">{stopError}</Callout>}
       <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Progress" value={`${percent}%`} />
         <StatCard

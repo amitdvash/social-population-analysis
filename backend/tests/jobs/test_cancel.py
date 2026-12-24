@@ -22,24 +22,10 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
 from tests.jobs import handlers
-from tests.jobs.helpers import db_now, enqueue, queued_jobs
+from tests.jobs.helpers import db_now, enqueue, queued_jobs, running_job, set_state
 from tests.projects.helpers import add_to_project
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server", "task_sessions")
-
-
-def set_state(session: Session, job: Job, status: JobStatus, **values: object) -> Job:
-    job.status = status
-    for name, value in values.items():
-        setattr(job, name, value)
-    session.commit()
-    return job
-
-
-def running_job(session: Session, access: ProjectAccess) -> Job:
-    return set_state(
-        session, enqueue(session, access), JobStatus.RUNNING, heartbeat_at=db_now(session)
-    )
 
 
 def test_cancelling_a_queued_job_marks_it_cancelled(
@@ -146,7 +132,13 @@ def test_a_cancelled_job_frees_its_place_under_the_active_job_limit(
 
 @pytest.mark.parametrize(
     "status",
-    [JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.INTERRUPTED, JobStatus.CANCELLED],
+    [
+        JobStatus.SUCCEEDED,
+        JobStatus.FAILED,
+        JobStatus.INTERRUPTED,
+        JobStatus.CANCELLED,
+        JobStatus.STOPPED,
+    ],
 )
 def test_a_job_that_is_not_queued_or_running_cannot_be_cancelled(
     db_session: Session, access: ProjectAccess, status: JobStatus
