@@ -19,7 +19,6 @@ const AVATAR_SIZE = 28;
 
 const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
-  { label: "Questionnaire library", to: "/questionnaires" },
   { label: "Settings", to: "/settings" },
   { label: "Admin", to: "/admin", adminOnly: true },
 ];
@@ -29,7 +28,7 @@ export type NavItem = {
   to: string;
   /** Orange count next to the label, e.g. running jobs on "Runs". */
   badgeCount?: number;
-  /** Active only on exactly `to`, not its sub-pages, e.g. a project's Overview. */
+  /** Active only on exactly `to`, not its sub-pages, e.g. a project's Statistics. */
   end?: boolean;
 };
 

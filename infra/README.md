@@ -229,13 +229,140 @@ only if that is the same partition. To confirm, compare the "Mounted on" column 
 Both are unauthenticated and never return sizes or paths; the disk check answers 503
 with the error code `disk_low`.
 
+## Backups
+
+Two things protect the server's data.
+
+**BGU IT's snapshots** cover the whole VM: the database, `data/` (uploaded datasets and
+results), Redis, `models/`, `.env`, the certificates and our dumps. IT keeps hourly
+snapshots for the last 24 hours, daily ones for the last 2 weeks and monthly ones for the
+last 2 months. Use them when the disk is lost, the VM is broken or a file is gone. Only IT
+can restore, the whole VM or single files: email cis-helpdesk@bgu.ac.il with the server
+name (`social-analysis.cis.bgu.ac.il`), what to restore and the date and time of the
+snapshot, the last one before the problem. After a restore, check that the site is up
+(`https://social-analysis.cis.bgu.ac.il/api/health`), that `.env` and
+`/etc/letsencrypt/live/social-analysis.cis.bgu.ac.il/` are there, and that the
+database has the expected data. If it does not start or is damaged, restore it from a dump
+(below).
+
+**Our nightly dump** covers the database only, so a mistake made inside the app (a bad
+migration, a wrong deletion) can be undone without IT. `infra/backup-db.sh` writes
+`~/backups/postgres/<db>-YYYY-MM-DD.dump` in the home of the user who runs it and keeps 7
+days. A second run on the same day replaces that day's dump. A failed run leaves the older
+dumps as they are. Nothing sends an alert yet, so check the log from time to time.
+
+### Install, once
+
+Run it by hand as the user who deploys (who must be able to run docker without `sudo`, as
+for deploys). This also creates the folder that the log goes into:
+
+    ./infra/backup-db.sh
+
+Then run `crontab -e` as the same user and add this line, with the repository's full path.
+It runs every night at 03:00:
+
+    0 3 * * * /path/to/social-population-analysis/infra/backup-db.sh >> $HOME/backups/postgres/backup.log 2>&1
+
+To check that it ran (one `backup OK` line and one file per night):
+
+    tail -n 20 ~/backups/postgres/backup.log
+    ls -lh ~/backups/postgres
+
+### Test a restore
+
+This restores a dump into a temporary database and leaves the live one alone. Run it once
+after installing. Make a fresh dump first, so the counts can match:
+
+    ./infra/backup-db.sh
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+        sh -c 'createdb -U "$POSTGRES_USER" restore_check'
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
+        sh -c 'pg_restore --exit-on-error -U "$POSTGRES_USER" -d restore_check' \
+        < ~/backups/postgres/<file>.dump
+
+Compare the row counts of the live database and the restored one. They should be equal,
+unless someone used the site in between:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db sh -c '
+        for db in "$POSTGRES_DB" restore_check; do
+            echo "== $db"
+            psql -U "$POSTGRES_USER" -d "$db" -c "SELECT
+                (SELECT count(*) FROM users) AS users,
+                (SELECT count(*) FROM projects) AS projects,
+                (SELECT count(*) FROM datasets) AS datasets,
+                (SELECT count(*) FROM jobs) AS jobs"
+        done'
+
+Then drop the temporary database:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec db \
+        sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
+
+### Restore the database
+
+This replaces the whole database with the dump: everything written after it is lost.
+
+1. Choose the dump from before the mistake and copy it to a name that the nightly run never
+   deletes, so it cannot disappear while you investigate. Do not run `backup-db.sh` now: it
+   would replace today's dump with the damaged data.
+
+       cp ~/backups/postgres/<file>.dump ~/backups/postgres/keep-<file>.dump
+2. Stop everything that uses the database, and close any open `psql`:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml stop api worker-light worker-heavy
+
+3. Keep the current state too, in case the dump turns out to be the wrong one. The time in
+   the name keeps a second attempt from overwriting it:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
+           sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+           > ~/backups/postgres/before-restore-$(date +%F-%H%M).dump
+
+4. Restore. `--create` with `--clean` drops the database and creates it again, so tables
+   added after the dump (by a bad migration) do not stay behind. Owners are part of the
+   dump, so the app role still owns the database and its tables:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
+           sh -c 'pg_restore --clean --if-exists --create --exit-on-error -U "$POSTGRES_USER" -d postgres' \
+           < ~/backups/postgres/keep-<file>.dump
+
+5. Move aside the results of jobs newer than the dump. The restored database gives their
+   ids to new jobs, which would find the old `data/results/job_<id>` folders. The move runs
+   in a container, so the files stay owned by uid 1000:
+
+       last=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
+           sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT coalesce(max(id), 0) FROM jobs"')
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps -T api sh -c '
+           aside=/app/data/results-after-restore-$(date +%F-%H%M)
+           for dir in /app/data/results/job_*; do
+               if [ -d "$dir" ] && [ "${dir##*job_}" -gt "$1" ]; then
+                   mkdir -p "$aside" && mv -v "$dir" "$aside/"
+               fi
+           done' sh "$last"
+
+6. Start again:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait api worker-light worker-heavy
+
+   The `api` runs the migrations when it starts. To undo a bad migration, first revert it
+   on `main`, and instead of this command run `./infra/deploy.sh`. Otherwise the same
+   migration runs again.
+
+The database dump and `data/` are from different times. After restoring only the database,
+some dataset or result rows may point to files that are missing, and some files may have
+no row. If the files are needed too, ask IT to restore them from a snapshot.
+
+When you are done, delete the `keep-` and `before-restore-` dumps and the
+`data/results-after-restore-*` folder: nothing deletes them automatically.
+
 ## Emotion models
 
 The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
 `multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
 folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it read-only
-at `/app/models`; the API and `worker-light` do not. It is outside `data/`, so the
-nightly backup does not copy it: the files can always be downloaded again. The worker
+at `/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU
+IT's snapshots include it, but the nightly database dump does not (Backups, above): the files
+can always be downloaded again. The worker
 never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
 
 Install them once, and again only when a pull request changes a pinned revision (its
@@ -281,6 +408,51 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
         -F authors_file=@/tmp/big.bin -F posts_file=@/tmp/big.bin \
         https://social-analysis.cis.bgu.ac.il/api/projects/1/datasets
     rm /tmp/big.bin
+
+## Local LLM (Ollama)
+
+Questionnaires run on a local model, so posts never leave the server. The `ollama`
+container (`docker-compose.prod.yml`) answers the workers at `http://ollama:11434`. It
+publishes no port, so nothing outside the compose network reaches it, and it needs no API
+key.
+
+There is no separate install step. On every start `infra/ollama/start.sh` checks whether
+each model is already in the `ollama_data` volume, and downloads it only if it is not. So
+the first deploy downloads about 5 GB (and the 3.5 GB Ollama image) and `deploy.sh` waits;
+later deploys find the model and start at once.
+
+A failed download is tried 10 times, 15 seconds apart, and continues from where it stopped.
+If all of them fail, or the download takes more than 30 minutes, `deploy.sh` reports that
+the deploy failed. The rest of the site still works, and the container keeps trying. Read
+the `ollama` log (below); once it says `downloaded`, run `deploy.sh` again.
+
+To see whether the model was downloaded or kept, and which models the volume holds:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=20 ollama
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec ollama ollama list
+
+To check that a worker gets an answer, and how long one takes:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light \
+        uv run --no-sync python - <<'PY'
+    import time
+    from src.clients.llm.registry import get_provider
+
+    start = time.monotonic()
+    print(get_provider("ollama").complete(
+        model="llama3.1:8b", system='Reply only with JSON: {"1": "yes"}', user="Are you there?"))
+    print(f"{time.monotonic() - start:.1f}s")
+    PY
+
+The models are named in one place, `LLM_MODELS` in `docker-compose.prod.yml`: the API and the
+workers offer them, and the `ollama` container downloads those whose `provider` is `ollama`. To
+change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
+model is downloaded the site shows it as not ready, and no run can start on it.
+
+The container is limited to 7 GB of memory and answers one request at a time, so
+questionnaire runs that overlap wait for each other. Both are starting values, to tune on
+the server with `docker stats`.
 
 ## First admin
 

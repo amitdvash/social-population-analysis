@@ -1,6 +1,7 @@
 from functools import cache
 
 from redis import Redis
+from redis.lock import Lock
 from rq import Queue
 
 from src.config import settings
@@ -22,3 +23,11 @@ def get_redis() -> Redis:
 def get_queue(name: str) -> Queue:
     """Return the RQ queue with this name."""
     return Queue(name, connection=get_redis())
+
+
+def get_lock(name: str, expires_after: float) -> Lock:
+    """Return a lock shared by every worker, to use in a ``with`` block that waits for it.
+
+    ``expires_after`` is in seconds and frees the lock of a worker that died holding it.
+    """
+    return get_redis().lock(f"lock:{name}", timeout=expires_after)

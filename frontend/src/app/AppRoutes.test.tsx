@@ -27,6 +27,8 @@ const wildfire = {
   my_role: "owner",
 };
 
+const noDatasets = { status: 200, body: { items: [], total: 0, page: 1, page_size: 100 } };
+
 const loggedIn: FakeRoutes = {
   "GET /api/auth/me": { status: 200, body: aProfile() },
   "GET /api/projects": {
@@ -39,6 +41,8 @@ const loggedIn: FakeRoutes = {
     status: 200,
     body: { items: [], total: 2, page: 1, page_size: 1 },
   },
+  "GET /api/projects/1/datasets": noDatasets,
+  "GET /api/projects/3/datasets": noDatasets,
   "GET /api/projects/98": {
     status: 403,
     body: { code: "project_access_denied", message: "You do not have access to this project." },
@@ -98,12 +102,12 @@ test("the home page is the projects list, with no project menu", async () => {
   expect(await screen.findByText("Omri")).toBeTruthy();
 });
 
-test("a project's address opens its Overview, with the project in the top bar", async () => {
+test("a project's address opens its Statistics, with the project in the top bar", async () => {
   renderAt("/projects/1");
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Statistics");
   expect(screen.getByRole("button", { name: /Project: Depression study/ })).toBeTruthy();
-  expect(currentMenuItem()).toBe("Overview");
+  expect(currentMenuItem()).toBe("Statistics");
 });
 
 test("a project page marks only its own menu item as current", async () => {
@@ -119,10 +123,10 @@ test("the project switcher lists the user's projects and opens the one chosen", 
   await userEvent.click(await screen.findByRole("button", { name: /Project: Depression study/ }));
   await userEvent.click(screen.getByRole("menuitem", { name: "Wildfire firefighters" }));
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
-    "Wildfire firefighters",
-  );
-  expect(screen.getByText(/Your role: Owner/)).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: /Project: Wildfire firefighters/ }),
+  ).toBeTruthy();
+  expect(await heading()).toBe("Statistics");
 });
 
 test("a project that doesn't exist says so, with a way back and no project data", async () => {
@@ -155,7 +159,7 @@ test("a project that fails to load for another reason offers Try again", async (
 
   await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Statistics");
 });
 
 test("/login shows the login page without the app shell", async () => {
@@ -222,12 +226,20 @@ test("the Runs count refreshes while runs are active and stops at zero", async (
 test.each([
   ["/settings", "Settings"],
   ["/admin", "Users"],
-  ["/questionnaires", "Questionnaire library"],
 ])("%s opens %s outside any project", async (path, heading) => {
   renderAt(path);
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(heading);
   expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
+});
+
+test("the questionnaire library opens inside the project, with Questionnaires still current", async () => {
+  renderAt("/projects/1/questionnaires/library");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+    "Questionnaire library",
+  );
+  expect(currentMenuItem()).toBe("Questionnaires");
 });
 
 test("the upload wizard opens inside the project, with Datasets still current", async () => {

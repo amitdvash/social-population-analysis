@@ -26,8 +26,8 @@ const tickFormat = new Intl.NumberFormat("en-US", {
 export type BarSeries = {
   label: string;
   color: string;
-  /** One value per category, in the order of `categories`. */
-  values: number[];
+  /** One value per category, in the order of `categories`; null is no value, and no bar. */
+  values: (number | null)[];
 };
 
 export type BarChartProps = {
@@ -47,7 +47,7 @@ export type BarChartProps = {
 
 type Bar = {
   key: string;
-  value: number;
+  value: number | null;
   segments: { key: string; color: string; weight: number }[];
 };
 
@@ -101,10 +101,16 @@ export function BarChart({
       ? [
           {
             key: "stack",
-            value: shown.reduce((sum, item) => sum + item.values[index], 0),
+            value: shown.every((item) => item.values[index] === null)
+              ? null
+              : shown.reduce((sum, item) => sum + (item.values[index] ?? 0), 0),
             segments: shown
-              .filter((item) => item.values[index] > 0)
-              .map((item) => ({ key: item.label, color: item.color, weight: item.values[index] })),
+              .map((item) => ({
+                key: item.label,
+                color: item.color,
+                weight: item.values[index] ?? 0,
+              }))
+              .filter((segment) => segment.weight > 0),
           },
         ]
       : shown.map((item) => ({
@@ -113,8 +119,10 @@ export function BarChart({
           segments: [{ key: item.label, color: categoryColors?.[index] ?? item.color, weight: 1 }],
         })),
   );
-  const wholeNumbers = series.every((item) => item.values.every(Number.isInteger));
-  const tallest = Math.max(...bars.flat().map((bar) => bar.value));
+  const wholeNumbers = series.every((item) =>
+    item.values.every((value) => value === null || Number.isInteger(value)),
+  );
+  const tallest = Math.max(...bars.flat().map((bar) => bar.value ?? min));
   // Rounded from min, so an axis starting at 1 never ends at 1 too.
   const top = max ?? min + roundAxisMax(tallest - min, wholeNumbers);
   const heightOf = (value: number) => `${(Math.max(0, value - min) / (top - min)) * 100}%`;
@@ -127,7 +135,8 @@ export function BarChart({
   const describe = (index: number) =>
     `${categories[index]}: ${shown
       .map((item) => {
-        const value = formatCount(item.values[index]);
+        const amount = item.values[index];
+        const value = amount === null ? "no value" : formatCount(amount);
         return series.length > 1 ? `${item.label} ${value}` : value;
       })
       .join(", ")}`;
@@ -221,7 +230,7 @@ export function BarChart({
                         sx={{
                           position: "relative",
                           flex: `0 1 ${MAX_BAR_WIDTH}px`,
-                          height: heightOf(bar.value),
+                          height: heightOf(bar.value ?? min),
                           display: "flex",
                           // The first series sits on the axis.
                           flexDirection: "column-reverse",
@@ -229,7 +238,7 @@ export function BarChart({
                           "& > :last-child": { borderRadius: "2px 2px 0 0" },
                         }}
                       >
-                        {showValues && (
+                        {showValues && bar.value !== null && (
                           <Typography
                             aria-hidden
                             variant="small"

@@ -217,3 +217,43 @@ test("a chart that isn't laid out shows every label until it is", () => {
 
   expect(shownLabels()).toEqual(months.categories);
 });
+
+test("a missing value is read out as missing, not as the lowest value", () => {
+  renderChart({
+    categories: ["Openness"],
+    series: [
+      { label: "Doctors", color: "blue", values: [null] },
+      { label: "Nurses", color: "green", values: [3] },
+    ],
+    min: 1,
+    max: 5,
+  });
+
+  expect(bars()).toEqual(["Openness: Doctors no value, Nurses 3"]);
+});
+
+test("a missing count has no value on its bar, and the axis keeps whole numbers", () => {
+  renderChart({
+    categories: ["employees", "students"],
+    series: [{ label: "Authors", color: "grey", values: [null, 7] }],
+  });
+
+  expect(screen.getByText("7")).toBeTruthy();
+  expect(screen.queryByText("3.5")).toBeNull();
+  // The only 0 is the axis, not a bar.
+  expect(screen.getAllByText("0")).toHaveLength(1);
+});
+
+test("a stacked bar adds up the values it has, and shows none if all are missing", () => {
+  renderChart({
+    categories: ["Mar", "Apr"],
+    series: [
+      { label: "employees", color: "orange", values: [null, null] },
+      { label: "students", color: "grey", values: [33, null] },
+    ],
+    layout: "stacked",
+  });
+
+  expect(screen.getByText("33")).toBeTruthy();
+  expect(screen.getAllByText("0")).toHaveLength(1);
+});

@@ -19,6 +19,7 @@ import {
   type LineSeries,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { DownloadFile } from "../../../shared/DownloadFile";
 import { formatCount, formatPeriod, formatPeriodShort } from "../../../shared/format";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
@@ -31,7 +32,6 @@ import {
   type Resolution,
 } from "../api";
 import {
-  MAX_XLSX_CELLS,
   nextPeriodStart,
   overTimeFitsInExcel,
   periodCount,
@@ -294,50 +294,19 @@ function OverTimeCharts({
         )}
         <Box
           sx={{
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: tokens.space.sm,
             pt: tokens.space.md,
             borderTop: 1,
             borderColor: tokens.color.surfaceSecondary,
           }}
         >
-          <Box>
-            <Typography variant="bodyStrong" component="p">
-              Download this view
-            </Typography>
-            <Typography variant="small" sx={{ color: "text.secondary" }}>
-              Holds every score and every population, by {resolution}, {rangeText(query)}, not only
-              what the charts show.
-            </Typography>
-          </Box>
-          <Box sx={{ display: "flex", alignItems: "center", gap: tokens.space.sm }}>
-            <Button
-              variant="outlined"
-              component="a"
-              href={overTimeDownloadUrl(projectId, runId, query, "csv")}
-              aria-label="Download scores over time as CSV"
-            >
-              CSV
-            </Button>
-            {overTimeFitsInExcel(items.length, allScores) ? (
-              <Button
-                variant="outlined"
-                component="a"
-                href={overTimeDownloadUrl(projectId, runId, query, "xlsx")}
-                aria-label="Download scores over time as Excel"
-              >
-                Excel
-              </Button>
-            ) : (
-              <Typography variant="small" sx={{ color: "text.secondary" }}>
-                Too large for an Excel file (over {MAX_XLSX_CELLS.toLocaleString("en-US")} cells).
-                Download it as CSV.
-              </Typography>
-            )}
-          </Box>
+          <DownloadFile
+            title="Download this view"
+            description={`Holds every score and every population, by ${resolution}, ${rangeText(query)}, not only what the charts show.`}
+            name="scores over time"
+            csvUrl={overTimeDownloadUrl(projectId, runId, query, "csv")}
+            excelUrl={overTimeDownloadUrl(projectId, runId, query, "xlsx")}
+            fitsInExcel={overTimeFitsInExcel(items.length, allScores)}
+          />
         </Box>
       </SectionCard>
     </>

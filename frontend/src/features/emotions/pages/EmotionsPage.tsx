@@ -19,6 +19,7 @@ import {
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { DatasetPicker } from "../../../shared/DatasetPicker";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
@@ -319,20 +320,14 @@ export function EmotionsPage() {
                       gap: tokens.space.md,
                     }}
                   >
-                    <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
-                      <SelectField
-                        label="Dataset"
-                        value={String(dataset.id)}
-                        onChange={(value) => {
-                          setDatasetChoice(Number(value));
-                          setRunChoice(null);
-                        }}
-                        options={datasetList.map((candidate) => ({
-                          value: String(candidate.id),
-                          label: candidate.name,
-                        }))}
-                      />
-                    </Box>
+                    <DatasetPicker
+                      datasets={datasetList}
+                      value={dataset.id}
+                      onChange={(datasetId) => {
+                        setDatasetChoice(datasetId);
+                        setRunChoice(null);
+                      }}
+                    />
                     {run && (
                       <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                         <SelectField
