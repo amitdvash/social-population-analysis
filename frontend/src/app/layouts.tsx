@@ -78,7 +78,7 @@ export function ProjectLayout() {
   }).load;
   const base = `/projects/${projectId}`;
   const navItems: NavItem[] = [
-    { label: "Overview", to: base, end: true },
+    { label: "Statistics", to: base, end: true },
     { label: "Datasets", to: `${base}/datasets` },
     { label: "Questionnaires", to: `${base}/questionnaires` },
     { label: "Emotions", to: `${base}/emotions` },
