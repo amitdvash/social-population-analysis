@@ -12,13 +12,12 @@ import { useState } from "react";
 import { Link, NavLink } from "react-router";
 
 import { FULL_VIEWPORT_HEIGHT, TOUCH_TARGET_SIZE, tokens } from "../../theme";
-import { PopulationsMark } from "../PopulationsMark/PopulationsMark";
+import { LinkedGroupsMark } from "../LinkedGroupsMark/LinkedGroupsMark";
 
 // Layout sizes from the Figma kit's app shell (page "2 · Page templates").
 const TOP_BAR_HEIGHT = 56;
 const MENU_WIDTH = 232;
 const AVATAR_SIZE = 28;
-const LOGO_MARK_SIZE = 20;
 
 // Out of sight on the narrowest screens, but still read by screen readers.
 const HIDDEN_BELOW_SM = {
@@ -237,7 +236,7 @@ export function AppShell({
               justifyContent: "center",
             }}
           >
-            <PopulationsMark sx={{ fontSize: LOGO_MARK_SIZE }} />
+            <LinkedGroupsMark sx={{ fontSize: tokens.space.lg }} />
           </Box>
           <Typography
             variant="sectionTitle"
