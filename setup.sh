@@ -413,7 +413,8 @@ read_machine_size() {
 }
 
 ask_local_llm() {
-    local needed=$((RESERVED_GIB + OLLAMA_GIB + HEAVY_WORKER_GIB)) suggested=n
+    # The reserve, the model, one heavy worker and the two light workers' 512 MiB each.
+    local needed=$((RESERVED_GIB + OLLAMA_GIB + HEAVY_WORKER_GIB + 1)) suggested=n
     say "Questionnaires need a language model. A local one runs on this machine with Ollama,"
     say "so posts never leave it. It takes about $OLLAMA_GIB GiB of memory and downloads about"
     say "5 GB on its first start. Without it, questionnaires have no model until another one"
@@ -429,7 +430,7 @@ ask_local_llm() {
         LLM_MODELS=$LOCAL_MODELS
         LOCAL_LLM_GIB=$OLLAMA_GIB
         [ "$MEMORY_GIB" -ge "$needed" ] ||
-            warn "the local model and a heavy job at full size may not fit in memory together; run them at different times, or lower OLLAMA_MEM_LIMIT and the worker values in .env and run ./setup.sh again."
+            warn "with the local model, Docker's $MEMORY_GIB GiB may not hold it and an emotions run at the same time (about $needed GiB with the rest). Run them at different times, or lower OLLAMA_MEM_LIMIT and the worker values in .env and run ./setup.sh again."
     else
         LLM_MODELS='[]'
         LOCAL_LLM_GIB=0
@@ -442,14 +443,16 @@ ask_local_llm() {
 # with docker stats, because the limits seldom peak together.
 ask_worker_sizes() {
     local by_memory by_cores heavy_gib left_mib budget_gib
-    budget_gib=$((MEMORY_GIB - RESERVED_GIB - LOCAL_LLM_GIB))
-    if [ "$budget_gib" -ge "$HEAVY_WORKER_GIB" ]; then
+    # The heavy limit ignores the local model: a smaller one would fail emotions even when it
+    # runs alone. ask_local_llm warns when the two may not fit at the same time.
+    if [ $((MEMORY_GIB - RESERVED_GIB)) -ge "$HEAVY_WORKER_GIB" ]; then
         heavy_gib=$HEAVY_WORKER_GIB
     else
-        heavy_gib=$((budget_gib > 2 ? budget_gib : 2))
+        heavy_gib=$((MEMORY_GIB - RESERVED_GIB > 2 ? MEMORY_GIB - RESERVED_GIB : 2))
         warn "Docker has ${MEMORY_GIB} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory. Later runs of ./setup.sh do not ask again: to change the worker values, edit HEAVY_WORKER_MEM_LIMIT (and LIGHT_WORKERS, HEAVY_WORKERS, OMP_NUM_THREADS) in .env and run ./setup.sh again."
     fi
     HEAVY_WORKER_MEM_LIMIT=${heavy_gib}g
+    budget_gib=$((MEMORY_GIB - RESERVED_GIB - LOCAL_LLM_GIB))
     by_memory=$((budget_gib / HEAVY_WORKER_GIB))
     by_cores=$((CORES / 8))
     HEAVY_WORKERS=$((by_memory < by_cores ? by_memory : by_cores))
@@ -524,8 +527,14 @@ ask_backup() {
     fi
 }
 
+# The script's path as cron needs it: single-quoted for spaces, and % escaped, which cron
+# would otherwise turn into a newline.
+cron_backup_command() {
+    printf "'%s'" "$BACKUP_SCRIPT" | sed 's/%/\\%/g'
+}
+
 backup_scheduled() {
-    (crontab -l 2>/dev/null || true) | grep -Fq "$BACKUP_SCRIPT"
+    (crontab -l 2>/dev/null || true) | grep -v '^[[:space:]]*#' | grep -Fq "$(cron_backup_command)"
 }
 
 # What infra/README.md (Backups, Install once) says: one run by hand, which also creates
@@ -533,15 +542,24 @@ backup_scheduled() {
 turn_on_backup() {
     say ""
     say "Turning on the nightly backup: a first dump now, then the crontab line."
+    case "$BACKUP_SCRIPT" in
+        *"'"*)
+            warn "the folder's path contains a ' character, which the crontab line cannot hold. Add the line by hand, as Backups in infra/README.md says."
+            return 0
+            ;;
+    esac
     "$BACKUP_SCRIPT" </dev/null ||
         warn "the first dump failed (reason above); the crontab line is added anyway, so check its log tomorrow."
     if backup_scheduled; then
         say "The backup is already in your crontab."
         return 0
     fi
+    local current
+    # Read before writing: the new crontab replaces the old one.
+    current=$(crontab -l 2>/dev/null || true)
     # shellcheck disable=SC2016 # cron expands $HOME when it runs the line
-    { crontab -l 2>/dev/null || true
-      printf '0 3 * * * %s >> $HOME/backups/postgres/backup.log 2>&1\n' "$BACKUP_SCRIPT"; } | crontab -
+    { [ -z "$current" ] || printf '%s\n' "$current"
+      printf '0 3 * * * %s >> $HOME/backups/postgres/backup.log 2>&1\n' "$(cron_backup_command)"; } | crontab -
     say "Scheduled for 03:00 every night. Its log: ~/backups/postgres/backup.log"
 }
 

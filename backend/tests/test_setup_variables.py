@@ -31,7 +31,7 @@ def test_a_setting_setup_does_not_write_fails(tmp_path: Path) -> None:
         tmp_path,
         env_example="JWT_SECRET=x\n# NEW_LIMIT=4g\n",
         compose="services:\n  api:\n    mem_limit: ${OTHER_LIMIT:?set it}\n",
-        setup='say "JWT_SECRET=$(random_secret 48)"\n',
+        setup='write_env() {\n    say "JWT_SECRET=$(random_secret 48)"\n}\n',
     )
 
     result = check(repo)
@@ -51,3 +51,20 @@ def test_allowlisted_and_container_side_variables_pass(tmp_path: Path) -> None:
     )
 
     assert check(repo).returncode == 0
+
+
+def test_a_setting_named_outside_write_env_is_not_written(tmp_path: Path) -> None:
+    repo = make_repo(
+        tmp_path,
+        env_example="# LLM_MODELS=[]\n",
+        compose="services: {}\n",
+        setup=(
+            'write_env() {\n    say "SETUP_MODE=local"\n}\n\n'
+            'help() {\n    say "LLM_MODELS=... in .env"\n}\n'
+        ),
+    )
+
+    result = check(repo)
+
+    assert result.returncode == 1
+    assert "LLM_MODELS is an installation setting" in result.stderr
