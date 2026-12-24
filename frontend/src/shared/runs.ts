@@ -33,7 +33,7 @@ export function getRun(projectId: number, runId: number): Promise<Run> {
 }
 
 /**
- * Continues a failed or interrupted run from its last finished batch. A 409
+ * Continues a failed, interrupted or stopped run from its last finished batch. A 409
  * `active_job_limit_reached` or `job_not_resumable`, or a 503 `queue_unavailable`.
  */
 export function resumeRun(projectId: number, runId: number): Promise<Run> {
@@ -45,7 +45,7 @@ export function resumeRun(projectId: number, runId: number): Promise<Run> {
 }
 
 /**
- * Stops a queued or running run. A 409 `job_not_cancellable` for a run that already
+ * Ends a queued or running run for good. A 409 `job_not_cancellable` for a run that already
  * finished.
  */
 export function cancelRun(projectId: number, runId: number): Promise<Run> {
@@ -56,19 +56,31 @@ export function cancelRun(projectId: number, runId: number): Promise<Run> {
   );
 }
 
+/**
+ * Stops a queued or running run after its current batch, so that Resume continues it later.
+ * A 409 `job_not_stoppable` for a run that already finished.
+ */
+export function stopRun(projectId: number, runId: number): Promise<Run> {
+  return unwrap(
+    api.POST("/api/projects/{project_id}/jobs/{job_id}/stop", {
+      params: { path: { project_id: projectId, job_id: runId } },
+    }),
+  );
+}
+
 // The backend's RESUMABLE_QUEUED_AFTER (jobs/constants.py): a run queued this long was most
 // likely never put on the queue.
 const RESUMABLE_QUEUED_AFTER_MS = 3600_000;
 
 /**
- * Failed and interrupted runs continue from their last finished batch, and so does a run
- * that has waited in the queue for over an hour.
+ * Failed, interrupted and stopped runs continue from their last finished batch, and so does
+ * a run that has waited in the queue for over an hour.
  */
 export function canResume(run: Run, now = new Date()): boolean {
   if (run.status === "queued") {
     return now.getTime() - new Date(run.queued_at).getTime() > RESUMABLE_QUEUED_AFTER_MS;
   }
-  return run.status === "failed" || run.status === "interrupted";
+  return run.status === "failed" || run.status === "interrupted" || run.status === "stopped";
 }
 
 /** "emotion_analysis" -> "Emotion analysis". */

@@ -216,13 +216,13 @@ def test_post_module_runs_one_batch_per_dao_batch(
     )
 
 
-def test_author_module_runs_whole_authors_without_a_total(run: Run) -> None:
+def test_author_module_runs_whole_authors_and_counts_its_total(run: Run) -> None:
     summary = run(AUTHOR_MODULE, _post_count, AnalysisParams(dataset_id=7))
 
-    # a3 has no posts, so there is no batch 2.
+    # a3 has no posts, so there is no batch 2, and the total does not count it.
     assert summary == RunSummary(processed=2, skipped=0)
     assert run.built == [AnalysisParams(dataset_id=7)]
-    assert run.progress == [(1, None), (2, None)]
+    assert run.progress == [(1, 2), (2, 2)]
     assert run.parts() == ["part-00000.parquet", "part-00001.parquet"]
     rows = [pq.read_table(run.run_dir / part).to_pylist() for part in run.parts()]
     assert rows == [[{"author_id": "a1", "post_count": 2}], [{"author_id": "a2", "post_count": 1}]]
@@ -266,6 +266,16 @@ def test_a_null_identity_fails_before_it_is_saved(run: Run, column: str) -> None
         run(process=_returning(table))
 
     assert run.parts() == []
+
+
+def test_an_author_run_s_total_counts_batches_of_authors_per_batch_authors(run: Run) -> None:
+    # a1 and a2 share batch 0; a3, alone in batch 1, has no posts.
+    summary = run(
+        replace(AUTHOR_MODULE, authors_per_batch=2), _post_count, AnalysisParams(dataset_id=7)
+    )
+
+    assert summary == RunSummary(processed=1, skipped=0)
+    assert run.progress == [(1, 1)]
 
 
 def test_a_resumed_run_skips_saved_batches_and_continues_the_progress(run: Run) -> None:
@@ -579,6 +589,7 @@ def test_an_author_module_analyzes_only_the_chosen_population(run_with_populatio
     summary = run_with_populations(AUTHOR_MODULE, _post_count, params)
 
     assert summary == RunSummary(processed=1, skipped=0)
+    assert run_with_populations.progress == [(1, 1)]
     assert _rows(run_with_populations) == [{"author_id": "a2", "post_count": 1}]
     stored = RunMetadata.model_validate_json(
         (run_with_populations.run_dir / "metadata.json").read_bytes()
@@ -623,6 +634,8 @@ def test_a_sample_draws_only_authors_with_posts_and_a_resume_the_same(
     summary = run_with_populations(AUTHOR_MODULE, _post_count, params)
 
     assert summary == RunSummary(processed=0, skipped=1)
+    # The resume reports the same total as the first attempt.
+    assert run_with_populations.progress == [(1, 1), (1, 1)]
     assert _rows(run_with_populations) == [{"author_id": "a1", "post_count": 2}]
 
 

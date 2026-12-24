@@ -149,8 +149,9 @@
    3. קורא ל-`build_processor(params)`, פעם אחת לכל ניסיון.
    4. בונה `ParquetDAO(dataset_dir, module.batch_size)` ואת המקור לפי `batch_unit`.
    5. עוטף את ה-processor בבדיקת הסכמה (החלטה 4), וקורא ל-`run_pipeline` עם
-      `on_batch_done=lambda done: report_progress(done, total)`. `total` הוא `dao.num_batches()` ב-POST ו-`None`
-      ב-AUTHOR.
+      `on_batch_done=lambda done: report_progress(done, total)`. `total` הוא `dao.num_batches()` ב-POST, וב-AUTHOR
+      מספר האינדקסים `author_seq // authors_per_batch` של הכותבים שמנותחים (#221), כי אינדקס בלי כותב עם פוסטים
+      לא מגיע ל-batch.
 
    - **אין בה התניה לפי מודול,** ו-`run_pipeline` לא משתנה. `P` גנרי, כדי ש-`build_processor` יקבל את מודל
      הפרמטרים של המודול.

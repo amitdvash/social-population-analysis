@@ -33,7 +33,7 @@ import { useResumeRun } from "../../../shared/useResumeRun";
 // Fits the progress bar and the Resume button.
 const ROW_HEIGHT = 53;
 
-/** Every run in the project, with its progress; resume a failed or interrupted one, cancel a queued or running one. */
+/** Every run in the project, with its progress; resume a failed, interrupted or stopped one, cancel a queued or running one. */
 export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();

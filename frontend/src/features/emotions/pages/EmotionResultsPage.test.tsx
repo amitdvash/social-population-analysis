@@ -338,7 +338,7 @@ test("choosing other scores or emotions only redraws, and loads no other scores"
   expect(api.getPopulationScores).toHaveBeenCalledTimes(1);
 });
 
-test.each(["queued", "running", "failed", "interrupted", "cancelled"] as const)(
+test.each(["queued", "running", "failed", "interrupted", "stopped", "cancelled"] as const)(
   "a %s run has no scores yet, so its link opens its run page",
   async (status) => {
     vi.mocked(getRun).mockResolvedValue(aRun(14, 2, { status, finished_at: null }));
