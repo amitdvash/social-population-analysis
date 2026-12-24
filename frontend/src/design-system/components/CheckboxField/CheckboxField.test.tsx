@@ -6,11 +6,11 @@ import { expect, test, vi } from "vitest";
 import { theme } from "../../theme";
 import { CheckboxField } from "./CheckboxField";
 
-function renderCheckbox(checked: boolean) {
+function renderCheckbox(checked: boolean, disabled = false) {
   const onChange = vi.fn();
   render(
     <ThemeProvider theme={theme}>
-      <CheckboxField label="mbti" checked={checked} onChange={onChange} />
+      <CheckboxField label="mbti" checked={checked} onChange={onChange} disabled={disabled} />
     </ThemeProvider>,
   );
   return { onChange, checkbox: screen.getByRole<HTMLInputElement>("checkbox", { name: "mbti" }) };
@@ -34,4 +34,8 @@ test("clicking a ticked box unticks it", async () => {
   await userEvent.click(checkbox);
 
   expect(onChange).toHaveBeenCalledWith(false);
+});
+
+test("a disabled box can't be unticked", () => {
+  expect(renderCheckbox(true, true).checkbox.disabled).toBe(true);
 });

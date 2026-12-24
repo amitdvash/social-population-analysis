@@ -71,6 +71,7 @@ name as `tokens.space["2xl"]`.
 | color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
 | color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
 | chart/accent-light | `chartAccentLight` | `#fbc483` | third of `POPULATION_COLORS`: `accent`, `heading`, `chartAccentLight`, `border` |
+| chart/grid | `chartGrid` | `#eef1f3` | guide lines behind `BarChart`'s bars |
 
 `primary.contrastText` is `color/text`, never white: text on orange is always dark.
 
