@@ -246,14 +246,19 @@ def test_with_smtp_host_empty_the_feature_is_not_ready_and_nothing_is_stored(
     db_session: Session,
     sent_emails: list[EmailMessage],
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(settings, "smtp_host", "")
     make_user(db_session)
 
-    response = forgot_password(client)
+    with caplog.at_level(logging.WARNING, logger="src.accounts.service"):
+        response = forgot_password(client)
 
     assert response.status_code == 409
     assert response.json()["code"] == "feature_not_ready"
+    # The endpoint is public: the setting is named only in the log.
+    assert "SMTP_HOST" not in response.json()["message"]
+    assert any("SMTP_HOST" in message for message in caplog.messages)
     assert sent_emails == []
     assert stored_tokens(db_session) == []
 

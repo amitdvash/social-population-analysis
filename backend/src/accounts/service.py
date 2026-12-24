@@ -41,6 +41,8 @@ from src.accounts.types import PasswordResetEmail, SessionClaims
 from src.clients import smtp
 from src.config import settings
 from src.features import status as feature_status
+from src.features.constants import FeatureStatus
+from src.features.exceptions import FeatureNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -117,9 +119,17 @@ def request_password_reset(
     account is deactivated. A new link makes the user's older unused ones expire.
 
     Raises:
-        FeatureNotReadyError: email cannot go out (no ``SMTP_HOST``).
+        FeatureNotReadyError: email cannot go out (no ``SMTP_HOST``). The endpoint is
+            public, so the error names no setting; the log and Admin › Features do.
     """
-    feature_status.require_usable(session, PASSWORD_RESET_FEATURE)
+    state = feature_status.get_state(session, PASSWORD_RESET_FEATURE)
+    if state.status is not FeatureStatus.READY:
+        logger.warning(
+            "Password reset requested from %s, but the feature is not ready: %s",
+            client_ip,
+            state.reason,
+        )
+        raise FeatureNotReadyError(state.feature.name, None)
     users = UserDAO(session)
     user = users.get_by_email(normalize_email(email))
     if user is None or not user.is_active:
