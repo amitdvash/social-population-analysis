@@ -29,7 +29,7 @@ test("shows the app name, the global links and the page inside main", () => {
 
   expect(screen.getByRole("link", { name: "Population Analysis" })).toBeTruthy();
   const main = within(screen.getByRole("navigation", { name: "Main" }));
-  for (const name of ["Projects", "Questionnaire library", "Settings", "Admin"]) {
+  for (const name of ["Projects", "Settings", "Admin"]) {
     expect(main.getByRole("link", { name })).toBeTruthy();
   }
   expect(screen.getByRole("main").textContent).toBe("Page content");

@@ -8,7 +8,7 @@ import { useId } from "react";
 
 const CHEVRON_SIZE = 16;
 
-export type SelectOption = { value: string; label: string };
+export type SelectOption = { value: string; label: string; disabled?: boolean };
 
 export type SelectFieldProps = {
   label: string;
@@ -66,7 +66,7 @@ export function SelectField({
         sx={value === "" ? { color: "text.secondary" } : undefined}
       >
         {options.map((option) => (
-          <MenuItem key={option.value} value={option.value}>
+          <MenuItem key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </MenuItem>
         ))}

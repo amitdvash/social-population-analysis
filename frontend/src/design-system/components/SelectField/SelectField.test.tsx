@@ -79,3 +79,13 @@ test("an empty error string is no error: the helper text stays and the field is 
   expect(screen.getByText("The column that identifies each author.")).toBeTruthy();
   expect(screen.getByRole("combobox").getAttribute("aria-invalid")).not.toBe("true");
 });
+
+test("a disabled option is listed but can't be chosen", async () => {
+  renderField({ options: [{ value: "username", label: "username", disabled: true }] });
+
+  await userEvent.click(screen.getByRole("combobox", { name: "Author id" }));
+
+  expect(screen.getByRole("option", { name: "username" }).getAttribute("aria-disabled")).toBe(
+    "true",
+  );
+});

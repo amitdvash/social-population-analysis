@@ -23,7 +23,8 @@ require_setting() {
         fi
     done
 }
-require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT
+require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT \
+    LLM_MODELS OLLAMA_MEM_LIMIT
 # The certbot service runs only in letsencrypt mode (its compose profile).
 profile=()
 case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
@@ -52,8 +53,8 @@ if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
     exit 1
 fi
 if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml "${profile[@]}" up -d --build --wait; then
-    echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
-    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2
+    echo "The deploy failed: see the error above. If a container is unhealthy, its log says why:" >&2
+    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 api worker-light worker-heavy ollama" >&2
     exit 1
 fi
 # Every build leaves the previous images untagged, and they would fill the disk. Dangling

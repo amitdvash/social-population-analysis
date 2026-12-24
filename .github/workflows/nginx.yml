@@ -41,6 +41,8 @@ jobs:
           LIGHT_WORKERS=2
           HEAVY_WORKERS=1
           HEAVY_WORKER_MEM_LIMIT=1g
+          LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama"}]'
+          OLLAMA_MEM_LIMIT=1g
           EOF
       - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build nginx
       - name: Own certificate, nginx -T serves HTTPS for the domain

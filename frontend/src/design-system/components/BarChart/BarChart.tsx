@@ -24,8 +24,8 @@ const tickFormat = new Intl.NumberFormat("en-US", {
 export type BarSeries = {
   label: string;
   color: string;
-  /** One value per category, in the order of `categories`. */
-  values: number[];
+  /** One value per category, in the order of `categories`; null is no value, and no bar. */
+  values: (number | null)[];
 };
 
 export type BarChartProps = {
@@ -83,8 +83,8 @@ export function BarChart({
   const stacked = layout === "stacked";
   const totals = categories.map((_, index) =>
     stacked
-      ? series.reduce((sum, item) => sum + item.values[index], 0)
-      : Math.max(...series.map((item) => item.values[index])),
+      ? series.reduce((sum, item) => sum + (item.values[index] ?? 0), 0)
+      : Math.max(...series.map((item) => item.values[index] ?? min)),
   );
   // Rounded from min, so an axis starting at 1 never ends at 1 too.
   const top = max ?? min + roundAxisMax(Math.max(...totals) - min);
@@ -94,7 +94,8 @@ export function BarChart({
   const describe = (index: number) =>
     `${categories[index]}: ${series
       .map((item) => {
-        const value = formatCount(item.values[index]);
+        const amount = item.values[index];
+        const value = amount === null ? "no value" : formatCount(amount);
         return series.length > 1 ? `${item.label} ${value}` : value;
       })
       .join(", ")}`;
@@ -166,7 +167,7 @@ export function BarChart({
                       }}
                     >
                       {series
-                        .filter((item) => item.values[index] > 0)
+                        .filter((item) => (item.values[index] ?? 0) > 0)
                         .map((item) => (
                           <Box
                             key={item.label}
@@ -180,7 +181,7 @@ export function BarChart({
                         key={item.label}
                         sx={{
                           flex: `0 1 ${MAX_BAR_WIDTH}px`,
-                          height: heightOf(item.values[index]),
+                          height: heightOf(item.values[index] ?? min),
                           bgcolor: categoryColors?.[index] ?? item.color,
                           borderRadius: "2px 2px 0 0",
                         }}

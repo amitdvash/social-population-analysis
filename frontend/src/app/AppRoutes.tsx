@@ -140,6 +140,8 @@ export function AppRoutes() {
               <Route path="datasets/:datasetId" element={<DatasetPage />} />
               <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
               <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
+              <Route path="questionnaires/library" element={<QuestionnaireLibraryPage />} />
+              <Route path="questionnaires/library/new" element={<AddQuestionnairePage />} />
               <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
               <Route path="emotions" element={<EmotionsPage />} />
               <Route path="topics" element={<TopicsPage />} />
@@ -151,8 +153,6 @@ export function AppRoutes() {
             </Route>
             <Route element={<GlobalLayout />}>
               <Route index element={<ProjectsPage />} />
-              <Route path="questionnaires" element={<QuestionnaireLibraryPage />} />
-              <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route element={<RequireAdmin />}>
                 <Route path="admin" element={<UsersPage />} />
