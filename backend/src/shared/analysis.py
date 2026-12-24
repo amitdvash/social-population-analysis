@@ -195,8 +195,8 @@ def run_analysis[P: AnalysisParams](
     build_processor once, only after run_dir accepted the run's metadata and the chosen
     populations have authors, so a run that cannot resume, or has no one to analyze in a
     chosen population, fails before any model or provider is loaded. Calls
-    report_progress(done, total) after every batch; total is None for AUTHOR. An
-    exception it raises stops the run before the next batch.
+    report_progress(done, total) after every batch. An exception it raises stops the run
+    before the next batch.
 
     Raises:
         RunConfigChangedError: run_dir holds a run with other metadata.
@@ -223,12 +223,12 @@ def run_analysis[P: AnalysisParams](
     )
     process = build_processor(params)
     source: PostBatchSource | AuthorBatchSource
-    total: int | None
     if module.batch_unit == "POST":
         source, total = PostBatchSource(dao, author_seqs), dao.num_batches(author_seqs)
     else:
         assert module.authors_per_batch is not None
-        source, total = AuthorBatchSource(dao, module.authors_per_batch, author_seqs), None
+        source = AuthorBatchSource(dao, module.authors_per_batch, author_seqs)
+        total = source.num_batches()
 
     def process_and_check(batch: Batch) -> BatchResult:
         result = process(batch)
