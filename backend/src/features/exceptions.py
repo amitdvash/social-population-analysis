@@ -22,15 +22,10 @@ class FeatureDisabledError(AppError):
 
 
 class FeatureNotReadyError(AppError):
-    """The feature is on, but the server is not set up for it yet.
-
-    The reason may name server settings, so only admins see it, in Admin › Features.
-    """
+    """The feature is on, but the server is not ready for a new run of it yet."""
 
     status_code = 409
     code = "feature_not_ready"
 
-    def __init__(self, name: str) -> None:
-        super().__init__(
-            f"{name} is not set up on this server yet. An admin can see why in Admin › Features."
-        )
+    def __init__(self, name: str, reason: str | None) -> None:
+        super().__init__(f"{name} is not ready on this server yet. {reason or ''}".rstrip())

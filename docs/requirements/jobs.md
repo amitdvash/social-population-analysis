@@ -277,8 +277,9 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
   entry.
 - A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
-  refused, by `create_job`, `resume_job` and `export_results`, while its feature is off (404
-  `feature_disabled`) or not ready (409 `feature_not_ready`).
+  refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
+  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only while
+  it is off: a finished run's results stay readable while its feature waits for setup.
 
 A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
 records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts

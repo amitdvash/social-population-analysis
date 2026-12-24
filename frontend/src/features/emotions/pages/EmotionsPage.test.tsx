@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
+import { fakeApi } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
@@ -216,6 +217,29 @@ beforeEach(() => {
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
   vi.mocked(api.getPopulationScoresOverTime).mockReset().mockResolvedValue(monthly);
   vi.mocked(api.startEmotionRun).mockReset();
+  fakeApi({
+    "GET /api/features": { status: 200, body: [{ key: "emotions", ready: true, reason: null }] },
+  });
+});
+
+test("while the models are not set up, the results show and a new run can't start", async () => {
+  fakeApi({
+    "GET /api/features": {
+      status: 200,
+      body: [
+        { key: "emotions", ready: false, reason: "The emotion models are not downloaded yet." },
+      ],
+    },
+  });
+  renderPage();
+
+  expect(
+    await screen.findByText("New runs can't start yet. The emotion models are not downloaded yet."),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Run emotion analysis" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
 });
 
 test("draws each population, and the authors without one, as a series of the chart", async () => {
