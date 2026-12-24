@@ -18,7 +18,9 @@ from src.emotions.dao import (
     POPULATION_PERIOD_SCHEMA,
     POPULATION_SCHEMA,
     EmotionScoresDAO,
+    lock_run_start,
 )
+from src.emotions.exceptions import SameRunActiveError
 from src.emotions.schemas import (
     AuthorScores,
     AuthorScoresPage,
@@ -30,24 +32,68 @@ from src.emotions.schemas import (
     PopulationScoresOverTime,
 )
 from src.jobs import runner
+from src.jobs.constants import ACTIVE_JOB_STATUSES
+from src.jobs.dao import JobDAO
 from src.jobs.models import Job
-from src.jobs.service import RESEARCH_ESTIMATES_NOTE, describe_run, find_finished_run
+from src.jobs.service import (
+    RESEARCH_ESTIMATES_NOTE,
+    describe_run,
+    find_finished_run,
+    interrupt_stale_jobs,
+)
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
 from src.shared.result_store import list_part_files
+from src.shared.schemas import MAX_PAGE_SIZE
 
 
 def start_run(session: Session, access: ProjectAccess, params: EmotionsRunParams) -> Job:
-    """Queue an emotions run over one of the project's datasets.
+    """Queue an emotions run over one of the project's datasets, unless the same one is active.
 
     Raises:
         DatasetNotFoundError: No such dataset in the project; nothing is queued.
+        SameRunActiveError: A queued or running emotions run has the same params; nothing is
+            queued.
         ActiveJobLimitError: The user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
     resolve_dataset(session, access.project_id, params.dataset_id)
+    # A run whose worker died must not count as active; this commits, before the lock.
+    interrupt_stale_jobs(session)
+    # Held until enqueue commits the new job, so a second identical request waits here and
+    # then sees it: the check and the insert are one step for each dataset.
+    lock_run_start(session, params.dataset_id)
+    same = _active_run_with_params(session, access.project_id, params)
+    if same is not None:
+        raise SameRunActiveError(same.id)
     return runner.enqueue(session, access, MODULE.name, params)
+
+
+def _active_run_with_params(
+    session: Session, project_id: int, params: EmotionsRunParams
+) -> Job | None:
+    """The project's queued or running emotions run with these params, if any.
+
+    The seed of a sample is left out: enqueue draws it, so the request has none to compare.
+    """
+
+    def without_seed(raw: dict[str, Any]) -> dict[str, Any]:
+        return {name: value for name, value in raw.items() if name != "sample_seed"}
+
+    wanted = without_seed(params.model_dump(mode="json"))
+    dao = JobDAO(session)
+    page = 1
+    while True:
+        rows, total = dao.list_in_project(
+            project_id, ACTIVE_JOB_STATUSES, page, MAX_PAGE_SIZE, job_type=MODULE.name
+        )
+        for job, _ in rows:
+            if without_seed(job.params) == wanted:
+                return job
+        if page * MAX_PAGE_SIZE >= total:
+            return None
+        page += 1
 
 
 def read_author_scores(

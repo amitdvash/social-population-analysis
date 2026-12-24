@@ -55,7 +55,8 @@ export function runAuthorCount(run: Run, report: DatasetOut["report"]): number {
 
 /**
  * Starts the run in the background. A 404 `dataset_not_found`, a 409
- * `active_job_limit_reached` or a 503 `queue_unavailable`.
+ * `active_job_limit_reached`, a 409 `same_run_active` naming the identical run still active
+ * in `details.run_id`, or a 503 `queue_unavailable`.
  */
 export function startEmotionRun(projectId: number, datasetId: number): Promise<Run> {
   return unwrap(

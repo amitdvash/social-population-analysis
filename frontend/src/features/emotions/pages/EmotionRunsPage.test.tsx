@@ -315,3 +315,25 @@ test("a run refused because too many are active says so in the dialog", async ()
 
   expect(await within(dialog).findByText(/Too many runs are active/)).toBeTruthy();
 });
+
+test("a run identical to an active one links to that run instead", async () => {
+  vi.mocked(api.startEmotionRun).mockRejectedValue(
+    new ApiError(409, {
+      code: "same_run_active",
+      message: "An identical emotion run is already active: run #14.",
+      details: { run_id: 14 },
+    }),
+  );
+  renderPage();
+  await rowOf(13);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
+  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
+  await userEvent.click(screen.getByRole("option", { name: /^covid_healthcare_workers/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+
+  expect(await within(dialog).findByText(/already running on this dataset/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("link", { name: "Open run #14" }));
+  expect(await screen.findByRole("heading", { name: "Progress of run 14" })).toBeTruthy();
+});

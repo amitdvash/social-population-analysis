@@ -1,5 +1,6 @@
+import MuiLink from "@mui/material/Link";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import { ApiError } from "../../../api/client";
 import { Callout, FormDialog, SelectField } from "../../../design-system";
@@ -15,6 +16,18 @@ const RUN_ERRORS: Record<string, string> = {
   dataset_not_found:
     "This dataset is no longer in the project. Close this dialog and choose another.",
 };
+
+/** The run a `same_run_active` refusal names, which is still going. */
+function sameActiveRunId(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.code !== "same_run_active") return null;
+  const { details } = error;
+  return typeof details === "object" &&
+    details !== null &&
+    "run_id" in details &&
+    typeof details.run_id === "number"
+    ? details.run_id
+    : null;
+}
 
 function runErrorMessage(error: unknown): string {
   return (
@@ -35,6 +48,7 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
   const reloadAfterChange = useReloadAfterChange();
   const [datasetId, setDatasetId] = useState("");
   const [runError, setRunError] = useState("");
+  const [sameRunId, setSameRunId] = useState<number | null>(null);
 
   async function startRun() {
     try {
@@ -43,7 +57,9 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
       // The run page and the menu's count need fresh data; this page is already left.
       void reloadAfterChange();
     } catch (error) {
-      setRunError(runErrorMessage(error));
+      const activeRunId = sameActiveRunId(error);
+      setRunError(activeRunId === null ? runErrorMessage(error) : "");
+      setSameRunId(activeRunId);
     }
   }
 
@@ -64,6 +80,7 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
         onChange={(value) => {
           setDatasetId(value);
           setRunError("");
+          setSameRunId(null);
         }}
         error={runError}
         options={datasets.map((candidate) => ({
@@ -71,6 +88,15 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
           label: `${candidate.name} · ${formatCount(candidate.report.posts_kept)} posts`,
         }))}
       />
+      {sameRunId !== null && (
+        <Callout tone="warning">
+          The same emotion analysis is already running on this dataset. Wait for it to finish, or
+          cancel it to start again.{" "}
+          <MuiLink component={Link} to={`/projects/${projectId}/runs/${sameRunId}`} color="inherit">
+            Open run #{sameRunId}
+          </MuiLink>
+        </Callout>
+      )}
       <Callout tone="success">
         Runs on the university server. Posts do not leave the server, and there is no cost.
       </Callout>

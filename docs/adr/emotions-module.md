@@ -502,7 +502,9 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 - **#174:** the addendum's read endpoint and downloads, and aggregation version `"2"`. It stays open until Noa
   approves the addendum (item 7). #175 shows the scores over time on the screen.
 - **#225:** the screen opens on a list of the project's emotions runs; a finished run's scores have a page of
-  their own, Over time first, then Overall.
+  their own, Over time first, then Overall. A run with the same params as a queued or running one is refused
+  (`409 same_run_active`), under a Postgres advisory lock per dataset so that two requests at once cannot both
+  start.
 - **#128:** sets the batch size and timeout from the server's own numbers. Ollama shares the CPU, so the server
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):
