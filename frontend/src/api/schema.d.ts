@@ -182,8 +182,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List Usable Features */
-    get: operations["list_usable_features_api_features_get"];
+    /** List Enabled Features */
+    get: operations["list_enabled_features_api_features_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -868,6 +868,18 @@ export interface components {
       dataset_id: number;
     };
     /**
+     * EnabledFeatureOut
+     * @description A feature that is on, so the site shows its pages; new runs need it ready too.
+     */
+    EnabledFeatureOut: {
+      /** Key */
+      key: string;
+      /** Ready */
+      ready: boolean;
+      /** Reason */
+      reason: string | null;
+    };
+    /**
      * ErrorResponse
      * @description Body of every error the API returns: domain errors, invalid input and HTTP errors.
      */
@@ -1430,14 +1442,6 @@ export interface components {
       is_active?: boolean | null;
     };
     /**
-     * UsableFeaturesOut
-     * @description The features that are on and ready, so the site shows their pages.
-     */
-    UsableFeaturesOut: {
-      /** Keys */
-      keys: string[];
-    };
-    /**
      * UserOut
      * @description A user as the admin sees them.
      */
@@ -1829,7 +1833,7 @@ export interface operations {
       };
     };
   };
-  list_usable_features_api_features_get: {
+  list_enabled_features_api_features_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -1846,7 +1850,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["UsableFeaturesOut"];
+          "application/json": components["schemas"]["EnabledFeatureOut"][];
         };
       };
       /** @description Error */

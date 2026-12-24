@@ -20,6 +20,7 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { useNotReadyReason } from "../../../shared/features";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
@@ -283,8 +284,9 @@ export function EmotionsPage() {
     }
   }
 
+  const notReady = useNotReadyReason("emotions");
   const runButton = (
-    <Button variant="contained" onClick={openRunDialog}>
+    <Button variant="contained" onClick={openRunDialog} disabled={notReady !== null}>
       Run emotion analysis
     </Button>
   );
@@ -296,6 +298,11 @@ export function EmotionsPage() {
         description="Emotion and sentiment scores per author and per population."
         action={runButton}
       />
+      {notReady && (
+        <Box sx={{ mb: tokens.space.md }}>
+          <Callout tone="warning">New runs can't start yet. {notReady}</Callout>
+        </Box>
+      )}
       <Loaded
         load={datasets.load}
         onRetry={datasets.retry}

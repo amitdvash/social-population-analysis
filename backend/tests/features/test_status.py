@@ -27,14 +27,14 @@ def test_a_new_installation_has_every_feature_off(db_session: Session) -> None:
 
     assert [state.feature.key for state in states] == list(FEATURES)
     assert {state.status for state in states} == {FeatureStatus.OFF}
-    assert status.list_usable(db_session) == []
+    assert status.list_enabled(db_session) == []
 
 
 def test_a_feature_with_nothing_to_set_up_is_ready_once_on(db_session: Session) -> None:
     set_toggle(db_session, "topics", True)
 
     assert status.get_state(db_session, "topics").status is FeatureStatus.READY
-    assert status.list_usable(db_session) == ["topics"]
+    assert [state.feature.key for state in status.list_enabled(db_session)] == ["topics"]
     status.require_usable(db_session, "topics")
 
 
@@ -144,6 +144,16 @@ def test_a_job_type_is_checked_against_its_feature_and_core_types_always_pass(
     with pytest.raises(FeatureDisabledError):
         status.require_job_type_usable(db_session, "demo_run")
     status.require_job_type_usable(db_session, "not_a_feature_job")
+
+
+def test_require_enabled_lets_a_feature_that_is_not_ready_through(db_session: Session) -> None:
+    with pytest.raises(FeatureDisabledError):
+        status.require_enabled(db_session, "demo")
+    set_toggle(db_session, "demo", True)
+
+    status.require_enabled(db_session, "demo")
+    with pytest.raises(FeatureNotReadyError, match="Its files are missing."):
+        status.require_usable(db_session, "demo")
 
 
 def test_an_unknown_feature_is_not_found(db_session: Session) -> None:

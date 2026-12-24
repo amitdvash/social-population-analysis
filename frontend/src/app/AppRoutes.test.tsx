@@ -35,7 +35,13 @@ const loggedIn: FakeRoutes = {
   },
   "GET /api/projects/1": { status: 200, body: depression },
   // Topics is off on this server.
-  "GET /api/features": { status: 200, body: { keys: ["emotions", "questionnaires"] } },
+  "GET /api/features": {
+    status: 200,
+    body: [
+      { key: "emotions", ready: true, reason: null },
+      { key: "questionnaires", ready: true, reason: null },
+    ],
+  },
   "GET /api/projects/3": { status: 200, body: wildfire },
   "GET /api/projects/1/jobs": {
     status: 200,
