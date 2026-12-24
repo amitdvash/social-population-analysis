@@ -44,8 +44,8 @@ const aDataset = (id: number, name: string, postsKept: number): DatasetOut => ({
     posts_kept: postsKept,
     rejected_authors: {},
     rejected_posts: {},
-    population_counts: null,
-    authors_without_population: null,
+    population_counts: { Doctors: 2310, Nurses: 1810 },
+    authors_without_population: 5,
   },
 });
 const covid = aDataset(2, "covid_healthcare_workers", 812430);
@@ -254,6 +254,44 @@ test("the authors table shows each author with its population and post count", a
   expect(within(row).getByText("No population")).toBeTruthy();
   expect(within(row).getByText("0.21")).toBeTruthy();
   expect(vi.mocked(api.getAuthorScores)).toHaveBeenCalledWith(1, 13, 1, 25);
+});
+
+test("a dataset without populations shows its authors as All authors", async () => {
+  mockElementWidths(() => 1200);
+  vi.mocked(listDatasets).mockResolvedValue([
+    {
+      ...covid,
+      report: { ...covid.report, population_counts: null, authors_without_population: null },
+    },
+  ]);
+  const allAuthors = { ...populationScores.items[2], author_count: 905 };
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: [allAuthors],
+  });
+  vi.mocked(api.getAuthorScores).mockResolvedValue({
+    ...authorsPage(1),
+    items: [authorsPage(1).items[1]],
+  });
+  renderPage();
+
+  expect(await barLabel("Fear: 0.1")).toBeTruthy();
+  expect(screen.getByText("905 All authors")).toBeTruthy();
+  expect(await screen.findByText("u_102")).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
+  expect(screen.queryByText("No population")).toBeNull();
+});
+
+test("a run of only the authors without a population names them No population", async () => {
+  mockElementWidths(() => 1200);
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: [populationScores.items[2]],
+  });
+  renderPage();
+
+  expect(await screen.findByText("5 No population")).toBeTruthy();
+  expect(screen.queryByText(/All authors/)).toBeNull();
 });
 
 test("choosing another dataset, run, scores or emotions only redraws and starts no run", async () => {

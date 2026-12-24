@@ -18,11 +18,10 @@ import {
   StatCard,
   StrongCell,
 } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
 import { ApiError } from "../../../api/client";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import { populationSeries } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -48,13 +47,12 @@ type Group = AuthorsSummary & { label: string; color: string };
 
 function groupsOf(summary: RunSummary): Group[] {
   if (summary.populations.length === 0) {
-    return [{ ...summary, label: "All authors", color: tokens.color.accent }];
+    return [{ ...summary, ...populationSeries(null, 0, false) }];
   }
   // The API puts the authors without a population last, so the others keep their colours.
   return summary.populations.map((population, index) => ({
     ...population,
-    label: population.name ?? NO_POPULATION,
-    color: populationColor(population.name, index),
+    ...populationSeries(population.name, index, true),
   }));
 }
 
@@ -173,8 +171,8 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       {tab === "Scores" && (
         <>
           <SectionCard
-            title="Mean score per trait"
-            description={`On a scale from ${lowest} to ${highest}. Each author counts once, and only for the traits they have a score for.`}
+            title="Scores by population"
+            description={`Each bar is the mean score, from ${lowest} to ${highest}, of a population's authors. Each author counts once, and only for the traits they have a score for.`}
           >
             <BarChart
               label="Mean score per trait"
@@ -229,6 +227,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           runId={run.id}
           traits={summary.traits.map(({ name }) => name)}
           authorCount={summary.authors_total}
+          hasPopulations={summary.populations.length > 0}
         />
       )}
       {tab === "Run details" && (
