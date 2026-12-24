@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { DATA_TABLE_PAGE_SIZE, DataTable, SectionCard, StrongCell } from "../../../design-system";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION } from "../../../shared/populations";
+import { populationColumns } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { getAuthorScores, type AuthorScoresPage } from "../api";
 import { POLARITY_KEY, scoreLabel } from "../scores";
@@ -24,12 +24,6 @@ const signedTwoDecimals = new Intl.NumberFormat("en-US", {
 });
 
 function columnsFor(keys: string[], hasPopulations: boolean): GridColDef<AuthorScores>[] {
-  const population: GridColDef<AuthorScores> = {
-    field: "population",
-    headerName: "Population",
-    width: 140,
-    valueGetter: (population: string | null) => population ?? NO_POPULATION,
-  };
   return [
     {
       field: "author_id",
@@ -39,8 +33,7 @@ function columnsFor(keys: string[], hasPopulations: boolean): GridColDef<AuthorS
       minWidth: 140,
       renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
     },
-    // Without populations every row would say the same, while the charts say "All authors".
-    ...(hasPopulations ? [population] : []),
+    ...populationColumns<AuthorScores>(hasPopulations),
     {
       field: "post_count",
       headerName: "Posts",

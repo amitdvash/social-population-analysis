@@ -1,3 +1,5 @@
+import type { GridColDef } from "@mui/x-data-grid";
+
 import { POPULATION_COLORS, tokens } from "../design-system/theme";
 
 export const NO_POPULATION = "No population";
@@ -30,4 +32,22 @@ export function populationSeries(
     label: populationLabel(population, hasPopulations),
     color: hasPopulations ? populationColor(population, index) : tokens.color.accent,
   };
+}
+
+/**
+ * An authors table's Population column, or no column in a dataset without populations,
+ * where every row would say the same while the charts say "All authors".
+ */
+export function populationColumns<Row extends { population: string | null }>(
+  hasPopulations: boolean,
+): GridColDef<Row>[] {
+  if (!hasPopulations) return [];
+  return [
+    {
+      field: "population",
+      headerName: "Population",
+      width: 140,
+      valueGetter: (population: string | null) => population ?? NO_POPULATION,
+    },
+  ];
 }

@@ -121,6 +121,7 @@ type ChartsProps = {
   keys: string[];
   /** The run's populations, in the order that gives each its colour. */
   populations: (string | null)[];
+  hasPopulations: boolean;
   isLoading: boolean;
 };
 
@@ -131,6 +132,7 @@ function OverTimeCharts({
   view,
   keys,
   populations,
+  hasPopulations,
   isLoading,
 }: ChartsProps) {
   const [hidden, setHidden] = useState<(string | null)[]>([]);
@@ -195,7 +197,6 @@ function OverTimeCharts({
   }, [items, populations, query, resolution]);
 
   const named = populations.filter((population) => population !== null);
-  const hasPopulations = named.length > 0;
   const seriesOf = (population: string | null) =>
     populationSeries(population, named.indexOf(population ?? ""), hasPopulations);
   const visible = chart.inData.filter((population) => !hidden.includes(population));

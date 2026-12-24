@@ -5,7 +5,7 @@ import { DATA_TABLE_PAGE_SIZE, DataTable, SectionCard, StrongCell } from "../../
 import { DownloadFile } from "../../../shared/DownloadFile";
 import { fitsRowsAndCells } from "../../../shared/excel";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION } from "../../../shared/populations";
+import { populationColumns } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { getAuthorScores, scoresDownloadUrl, type AuthorScoresPage } from "../api";
 import { capitalize, formatScore } from "../scores";
@@ -25,12 +25,6 @@ const OUTCOME_LABELS: Record<AuthorScores["outcome"], string> = {
 const IDENTIFYING_COLUMNS = 3;
 
 function columnsFor(traits: string[], hasPopulations: boolean): GridColDef<AuthorScores>[] {
-  const population: GridColDef<AuthorScores> = {
-    field: "population",
-    headerName: "Population",
-    width: 140,
-    valueGetter: (population: string | null) => population ?? NO_POPULATION,
-  };
   return [
     {
       field: "author_id",
@@ -40,8 +34,7 @@ function columnsFor(traits: string[], hasPopulations: boolean): GridColDef<Autho
       minWidth: 140,
       renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
     },
-    // Without populations every row would say the same, while the charts say "All authors".
-    ...(hasPopulations ? [population] : []),
+    ...populationColumns<AuthorScores>(hasPopulations),
     {
       field: "outcome",
       headerName: "Result",

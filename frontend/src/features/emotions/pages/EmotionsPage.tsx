@@ -126,7 +126,9 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
   const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
   const populations = scores.items;
   const named = populations.filter((population) => population.population !== null);
-  const hasPopulations = named.length > 0;
+  // From the dataset, not the run: a run limited to the authors without a population
+  // still shows them as "No population".
+  const hasPopulations = Object.keys(dataset.report.population_counts ?? {}).length > 0;
   const populationOrder = useMemo(
     () => populations.map((population) => population.population),
     [populations],
@@ -224,6 +226,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             view={view}
             keys={chartScoreKeys}
             populations={populationOrder}
+            hasPopulations={hasPopulations}
           />
         </TabPanel>
       )}
