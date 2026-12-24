@@ -8,26 +8,23 @@ import { ApiError } from "../../../api/client";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
-import type { Run } from "../../../shared/runs";
+import { getRun, type Run } from "../../../shared/runs";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
-import { EmotionsPage } from "./EmotionsPage";
+import { EmotionResultsPage } from "./EmotionResultsPage";
 
 vi.mock("../../../shared/datasets", () => ({ listDatasets: vi.fn() }));
-// So the test of the automatic refresh doesn't wait 5 s.
 vi.mock("../../../shared/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/runs")>()),
-  REFRESH_MS: 20,
+  getRun: vi.fn(),
 }));
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof api>();
   return {
     ...actual,
-    listEmotionRuns: vi.fn(),
     getPopulationScores: vi.fn(),
     getAuthorScores: vi.fn(),
     getPopulationScoresOverTime: vi.fn(),
-    startEmotionRun: vi.fn(),
   };
 });
 
@@ -68,7 +65,6 @@ const aRun = (id: number, datasetId: number, overrides: Partial<Run> = {}): Run 
   ...overrides,
 });
 const newestRun = aRun(13, 2);
-const olderRun = aRun(9, 2, { finished_at: "2026-12-01T12:00:00Z" });
 
 // The 38 scores of the API, all 0 unless a test says otherwise.
 const EMOTIONS = [
@@ -189,13 +185,14 @@ const weekly = overTime([
   period("2026-12-07", "Doctors", { emotion_fear: 0.3 }),
 ]);
 
-function renderPage() {
+function renderPage(runId = 13) {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/1/emotions"]}>
+        <MemoryRouter initialEntries={[`/projects/1/emotions/${runId}`]}>
           <Routes>
-            <Route path="projects/:projectId/emotions" element={<EmotionsPage />} />
+            <Route path="projects/:projectId/emotions" element={<h1>Emotion runs</h1>} />
+            <Route path="projects/:projectId/emotions/:runId" element={<EmotionResultsPage />} />
             <Route path="projects/:projectId/runs/:runId" element={<h1>A run</h1>} />
           </Routes>
         </MemoryRouter>
@@ -209,13 +206,12 @@ const barLabel = (name: string) => screen.findByRole("listitem", { name });
 beforeEach(() => {
   mockElementWidths(() => 0);
   vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, pandora]);
-  vi.mocked(api.listEmotionRuns).mockReset().mockResolvedValue([newestRun, olderRun]);
+  vi.mocked(getRun).mockReset().mockResolvedValue(newestRun);
   vi.mocked(api.getPopulationScores).mockReset().mockResolvedValue(populationScores);
   vi.mocked(api.getAuthorScores)
     .mockReset()
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
   vi.mocked(api.getPopulationScoresOverTime).mockReset().mockResolvedValue(monthly);
-  vi.mocked(api.startEmotionRun).mockReset();
 });
 
 test("draws each population, and the authors without one, as a series of the chart", async () => {
@@ -294,34 +290,86 @@ test("a run of only the authors without a population names them No population", 
   expect(screen.queryByText(/All authors/)).toBeNull();
 });
 
-test("choosing another dataset, run, scores or emotions only redraws and starts no run", async () => {
-  renderPage();
-  await screen.findByRole("combobox", { name: "Dataset" });
+test("a link to a run opens that run's scores, with breadcrumbs back to the list", async () => {
+  vi.mocked(getRun).mockResolvedValue(aRun(9, 2, { finished_at: "2026-12-01T12:00:00Z" }));
+  renderPage(9);
 
-  await userEvent.click(screen.getByRole("combobox", { name: "Run" }));
-  await userEvent.click(screen.getByRole("option", { name: "Run #9 · 1 Dec 2026" }));
+  expect(await screen.findByText("u_101")).toBeTruthy();
+  expect(getRun).toHaveBeenCalledWith(1, 9);
+  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 9);
+  expect(api.getAuthorScores).toHaveBeenCalledWith(1, 9, 1, 25);
+  expect(screen.getByRole("heading", { name: "covid_healthcare_workers" })).toBeTruthy();
+  expect(screen.getByText("Run #9 · finished 1 Dec 2026")).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Breadcrumb" }).textContent).toBe(
+    "Emotions / covid_healthcare_workers · Run #9",
+  );
+
+  await userEvent.click(screen.getByRole("link", { name: "Emotions" }));
+  expect(await screen.findByRole("heading", { name: "Emotion runs" })).toBeTruthy();
+});
+
+test("the run is chosen by its link, so there is no Dataset or Run picker", async () => {
+  renderPage();
+  await screen.findByRole("combobox", { name: "Scores" });
+
+  expect(screen.queryByRole("combobox", { name: "Dataset" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Run" })).toBeNull();
+});
+
+test("choosing other scores or emotions only redraws, and loads no other scores", async () => {
+  renderPage();
+  await screen.findByRole("combobox", { name: "Scores" });
+
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Sentiment" }));
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Emotions" }));
   await userEvent.click(screen.getByRole("button", { name: /Choose emotions/ }));
   await userEvent.click(screen.getByRole("button", { name: "Show" }));
-  await userEvent.click(screen.getByRole("combobox", { name: "Dataset" }));
-  await userEvent.click(screen.getByRole("option", { name: "pandora_v1" }));
 
-  expect(api.startEmotionRun).not.toHaveBeenCalled();
+  expect(api.getPopulationScores).toHaveBeenCalledTimes(1);
 });
 
-test("a previous run loads its own scores", async () => {
+test.each(["queued", "running", "failed", "interrupted", "cancelled"] as const)(
+  "a %s run has no scores yet, so its link opens its run page",
+  async (status) => {
+    vi.mocked(getRun).mockResolvedValue(aRun(14, 2, { status, finished_at: null }));
+    renderPage(14);
+
+    expect(await screen.findByRole("heading", { name: "A run" })).toBeTruthy();
+    expect(api.getPopulationScores).not.toHaveBeenCalled();
+  },
+);
+
+test("a run of another analysis, or of another project, is not found", async () => {
+  vi.mocked(getRun).mockResolvedValue(aRun(14, 2, { type: "questionnaire" }));
+  const { unmount } = renderPage(14);
+  expect(await screen.findByText("Run not found")).toBeTruthy();
+  expect(api.getPopulationScores).not.toHaveBeenCalled();
+  unmount();
+
+  vi.mocked(getRun).mockRejectedValue(
+    new ApiError(404, { code: "job_not_found", message: "No such job." }),
+  );
+  renderPage(15);
+  expect(await screen.findByText(/This project has no emotion run #15/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a run whose dataset was deleted says so", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([pandora]);
   renderPage();
-  await screen.findByRole("combobox", { name: "Run" });
 
-  await userEvent.click(screen.getByRole("combobox", { name: "Run" }));
-  await userEvent.click(screen.getByRole("option", { name: "Run #9 · 1 Dec 2026" }));
+  expect(await screen.findByText(/no longer in this project/)).toBeTruthy();
+  expect(api.getPopulationScores).not.toHaveBeenCalled();
+});
 
-  expect(await screen.findByText("u_101")).toBeTruthy();
-  expect(api.getPopulationScores).toHaveBeenLastCalledWith(1, 9);
-  expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 9, 1, 25);
+test("shows a loading state until the run arrives", () => {
+  vi.mocked(getRun).mockReturnValue(new Promise(() => undefined));
+  renderPage();
+
+  expect(screen.getByText("Loading…")).toBeTruthy();
+  expect(screen.queryByRole("combobox", { name: "Scores" })).toBeNull();
 });
 
 test("the Sentiment view draws the sentiment classes, and its table adds polarity", async () => {
@@ -377,43 +425,6 @@ test("the next page of authors is page 2 of the API, and page 1 stays until it a
   expect(await screen.findByText("u_201")).toBeTruthy();
 });
 
-test("while a run is queued or running, it says so and links to the run", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([
-    aRun(14, 2, { status: "running", finished_at: null }),
-    newestRun,
-  ]);
-  renderPage();
-
-  expect(await screen.findByText(/Emotion analysis is running on this dataset/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "View run" }).getAttribute("href")).toBe(
-    "/projects/1/runs/14",
-  );
-  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 13);
-});
-
-test("with only a running run, it says scores will come and offers no second run", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([
-    aRun(14, 2, { status: "queued", finished_at: null }),
-  ]);
-  renderPage();
-
-  expect(await screen.findByText("Scores will appear when the run finishes")).toBeTruthy();
-  expect(screen.queryByText("No emotion scores for this dataset yet")).toBeNull();
-  expect(api.getPopulationScores).not.toHaveBeenCalled();
-});
-
-test("while a run is active the page reloads, and shows its scores once it succeeds", async () => {
-  vi.mocked(api.listEmotionRuns)
-    .mockResolvedValueOnce([aRun(14, 2, { status: "running", finished_at: null })])
-    .mockResolvedValue([aRun(14, 2)]);
-  renderPage();
-  expect(await screen.findByText("Scores will appear when the run finishes")).toBeTruthy();
-
-  expect(await screen.findByText("u_101")).toBeTruthy();
-
-  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 14);
-});
-
 test("the Ekman view warns against comparing one group with another", async () => {
   renderPage();
   await screen.findByRole("combobox", { name: "Scores" });
@@ -427,91 +438,12 @@ test("the Ekman view warns against comparing one group with another", async () =
   ).toBeTruthy();
 });
 
-test("a run that failed shows its error and links to the run", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([
-    aRun(14, 2, {
-      status: "failed",
-      error: { code: "internal_error", message: "The model files were missing." },
-    }),
-    newestRun,
-  ]);
-  renderPage();
-
-  expect(await screen.findByText(/The model files were missing/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "View run" }).getAttribute("href")).toBe(
-    "/projects/1/runs/14",
-  );
-});
-
-test("an interrupted run says so when it has no error", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([aRun(14, 2, { status: "interrupted" })]);
-  renderPage();
-
-  expect(await screen.findByText(/It was interrupted/)).toBeTruthy();
-});
-
-test("a dataset without a succeeded run offers to run the analysis", async () => {
-  vi.mocked(api.listEmotionRuns).mockResolvedValue([newestRun]);
-  renderPage();
-  await screen.findByRole("combobox", { name: "Dataset" });
-
-  await userEvent.click(screen.getByRole("combobox", { name: "Dataset" }));
-  await userEvent.click(screen.getByRole("option", { name: "pandora_v1" }));
-
-  expect(await screen.findByText("No emotion scores for this dataset yet")).toBeTruthy();
-  expect(api.getPopulationScores).toHaveBeenCalledTimes(1);
-});
-
-test("a project without datasets says so", async () => {
-  vi.mocked(listDatasets).mockResolvedValue([]);
-  renderPage();
-
-  expect(await screen.findByText("No datasets yet")).toBeTruthy();
-});
-
-test("shows a loading state until the datasets arrive", () => {
-  vi.mocked(listDatasets).mockReturnValue(new Promise(() => undefined));
-  renderPage();
-
-  expect(screen.queryByText("No datasets yet")).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Dataset" })).toBeNull();
-});
-
 test("a failed load says what failed and offers to retry", async () => {
   vi.mocked(api.getPopulationScores).mockRejectedValue(new Error("down"));
   renderPage();
 
   expect(await screen.findByText(/The emotion scores didn't load/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-});
-
-test("Run emotion analysis starts a run on the chosen dataset and opens it", async () => {
-  vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, 2, { status: "queued" }));
-  renderPage();
-  await screen.findByRole("combobox", { name: "Dataset" });
-
-  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
-  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
-  expect(within(dialog).getByText(/Posts do not leave the server/)).toBeTruthy();
-  expect(within(dialog).queryByRole("combobox", { name: "Model" })).toBeNull();
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
-
-  expect(api.startEmotionRun).toHaveBeenCalledWith(1, 2);
-  expect(await screen.findByRole("heading", { name: "A run" })).toBeTruthy();
-});
-
-test("a run refused because too many are active says so in the dialog", async () => {
-  vi.mocked(api.startEmotionRun).mockRejectedValue(
-    new ApiError(409, { code: "active_job_limit_reached", message: "Too many." }),
-  );
-  renderPage();
-  await screen.findByRole("combobox", { name: "Dataset" });
-
-  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
-  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
-
-  expect(await within(dialog).findByText(/Too many runs are active/)).toBeTruthy();
 });
 
 test("six download links, a CSV and an Excel file for posts, authors and populations", async () => {
@@ -624,7 +556,7 @@ test("the Overall tab is unchanged, and comes back as it was", async () => {
   expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
 });
 
-test("resolution, From and To load again with them, and never start a run", async () => {
+test("resolution, From and To load again with them", async () => {
   await openOverTime();
   await fearChart();
 
@@ -634,8 +566,6 @@ test("resolution, From and To load again with them, and never start a run", asyn
   await lastOverTimeQuery({ resolution: "week", from: "2026-12-01" });
   setDate("To", "2026-12-31");
   await lastOverTimeQuery({ resolution: "week", from: "2026-12-01", to: "2026-12-31" });
-
-  expect(api.startEmotionRun).not.toHaveBeenCalled();
 });
 
 test("To before From says so and asks for nothing", async () => {
