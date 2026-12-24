@@ -138,6 +138,16 @@ describe("on a phone", () => {
     expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
   });
 
+  test("the user's name is hidden from sight only, so screen readers still get it", () => {
+    mockScreenWidth(360);
+    renderAt("/", <AppShell user={ADMIN}>Page</AppShell>);
+
+    const name = screen.getByText("Omri");
+
+    expect(getComputedStyle(name).display).not.toBe("none");
+    expect(name.closest("[aria-hidden]")).toBeNull();
+  });
+
   test("the menu button opens a drawer with the project's menu and the global links", async () => {
     mockScreenWidth(360);
     renderAt(

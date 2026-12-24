@@ -20,6 +20,16 @@ const MENU_WIDTH = 232;
 const AVATAR_SIZE = 28;
 const LOGO_MARK_SIZE = 20;
 
+// Out of sight on the narrowest screens, but still read by screen readers.
+const HIDDEN_BELOW_SM = {
+  position: { xs: "absolute", sm: "static" },
+  width: { xs: "1px", sm: "auto" },
+  height: { xs: "1px", sm: "auto" },
+  overflow: { xs: "hidden", sm: "visible" },
+  clipPath: { xs: "inset(50%)", sm: "none" },
+  whiteSpace: "nowrap",
+} as const;
+
 const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
   { label: "Settings", to: "/settings" },
@@ -328,16 +338,12 @@ export function AppShell({
                   justifyContent: "center",
                   borderRadius: "50%",
                   bgcolor: "primary.main",
-                  color: "common.white",
+                  color: "primary.contrastText",
                 }}
               >
                 {user.name.charAt(0).toUpperCase()}
               </Typography>
-              <Typography
-                variant="bodyStrong"
-                component="span"
-                sx={{ display: { xs: "none", sm: "inline" } }}
-              >
+              <Typography variant="bodyStrong" component="span" sx={HIDDEN_BELOW_SM}>
                 {user.name}
               </Typography>
             </Box>
