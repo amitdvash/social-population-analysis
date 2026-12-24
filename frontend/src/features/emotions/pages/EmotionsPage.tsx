@@ -23,7 +23,7 @@ import { DatasetPicker } from "../../../shared/DatasetPicker";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import { populationLabel, populationSeries } from "../../../shared/populations";
 import { isActive, REFRESH_MS, type Run } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -126,6 +126,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
   const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
   const populations = scores.items;
   const named = populations.filter((population) => population.population !== null);
+  const hasPopulations = named.length > 0;
   const populationOrder = useMemo(
     () => populations.map((population) => population.population),
     [populations],
@@ -159,7 +160,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           caption={populations
             .map(
               (population) =>
-                `${formatCount(population.author_count)} ${population.population ?? NO_POPULATION}`,
+                `${formatCount(population.author_count)} ${populationLabel(population.population, hasPopulations)}`,
             )
             .join(" · ")}
         />
@@ -196,8 +197,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             label="Mean scores by population"
             categories={chartScoreKeys.map(scoreLabel)}
             series={populations.map((population) => ({
-              label: population.population ?? NO_POPULATION,
-              color: populationColor(population.population, named.indexOf(population)),
+              ...populationSeries(population.population, named.indexOf(population), hasPopulations),
               values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
             }))}
             min={0}
@@ -212,6 +212,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           scoreKeys={scoreKeys(populations)}
           postCount={dataset.report.posts_kept}
           populationCount={populations.length}
+          hasPopulations={hasPopulations}
         />
       </TabPanel>
       {overTimeOpened && (

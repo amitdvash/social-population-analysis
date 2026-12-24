@@ -18,11 +18,10 @@ import {
   StatCard,
   StrongCell,
 } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
 import { ApiError } from "../../../api/client";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import { populationSeries } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -47,13 +46,12 @@ type Group = AuthorsSummary & { label: string; color: string };
 
 function groupsOf(summary: RunSummary): Group[] {
   if (summary.populations.length === 0) {
-    return [{ ...summary, label: "All authors", color: tokens.color.accent }];
+    return [{ ...summary, ...populationSeries(null, 0, false) }];
   }
   // The API puts the authors without a population last, so the others keep their colours.
   return summary.populations.map((population, index) => ({
     ...population,
-    label: population.name ?? NO_POPULATION,
-    color: populationColor(population.name, index),
+    ...populationSeries(population.name, index, true),
   }));
 }
 

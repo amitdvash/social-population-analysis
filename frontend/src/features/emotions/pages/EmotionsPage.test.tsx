@@ -256,6 +256,26 @@ test("the authors table shows each author with its population and post count", a
   expect(vi.mocked(api.getAuthorScores)).toHaveBeenCalledWith(1, 13, 1, 25);
 });
 
+test("a dataset without populations shows its authors as All authors", async () => {
+  mockElementWidths(() => 1200);
+  const allAuthors = { ...populationScores.items[2], author_count: 905 };
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: [allAuthors],
+  });
+  vi.mocked(api.getAuthorScores).mockResolvedValue({
+    ...authorsPage(1),
+    items: [authorsPage(1).items[1]],
+  });
+  renderPage();
+
+  expect(await barLabel("Fear: 0.1")).toBeTruthy();
+  expect(screen.getByText("905 All authors")).toBeTruthy();
+  expect(await screen.findByText("u_102")).toBeTruthy();
+  expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
+  expect(screen.queryByText("No population")).toBeNull();
+});
+
 test("choosing another dataset, run, scores or emotions only redraws and starts no run", async () => {
   renderPage();
   await screen.findByRole("combobox", { name: "Dataset" });

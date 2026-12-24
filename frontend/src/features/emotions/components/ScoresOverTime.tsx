@@ -21,7 +21,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { DownloadFile } from "../../../shared/DownloadFile";
 import { formatCount, formatPeriod, formatPeriodShort } from "../../../shared/format";
-import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import { populationLabel, populationSeries } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import {
   getPopulationScoresOverTime,
@@ -195,8 +195,9 @@ function OverTimeCharts({
   }, [items, populations, query, resolution]);
 
   const named = populations.filter((population) => population !== null);
-  const colorOf = (population: string | null) =>
-    populationColor(population, named.indexOf(population ?? ""));
+  const hasPopulations = named.length > 0;
+  const seriesOf = (population: string | null) =>
+    populationSeries(population, named.indexOf(population ?? ""), hasPopulations);
   const visible = chart.inData.filter((population) => !hidden.includes(population));
   // A loop, not Math.max(...scores): years of days can hold more scores than a call takes.
   const highest = items
@@ -207,10 +208,9 @@ function OverTimeCharts({
       0,
     );
   const top = scaleTop(highest);
-  const seriesOf = (key: string): LineSeries[] =>
+  const linesOf = (key: string): LineSeries[] =>
     visible.map((population) => ({
-      label: population ?? NO_POPULATION,
-      color: colorOf(population),
+      ...seriesOf(population),
       values: chart.periods.map(
         (period) => chart.rows.get(population)?.get(period)?.scores[key] ?? null,
       ),
@@ -232,8 +232,8 @@ function OverTimeCharts({
         </Typography>
         {chart.inData.map((population) => (
           <CheckboxField
-            key={population ?? NO_POPULATION}
-            label={population ?? NO_POPULATION}
+            key={populationLabel(population, hasPopulations)}
+            label={populationLabel(population, hasPopulations)}
             checked={!hidden.includes(population)}
             onChange={(checked) =>
               setHidden((current) =>
@@ -258,12 +258,7 @@ function OverTimeCharts({
           <Typography variant="body">Choose at least one population to show.</Typography>
         ) : (
           <>
-            <ChartLegend
-              series={visible.map((population) => ({
-                label: population ?? NO_POPULATION,
-                color: colorOf(population),
-              }))}
-            />
+            <ChartLegend series={visible.map(seriesOf)} />
             {chart.periods.length > MAX_READABLE_PERIODS && longer && (
               <Typography variant="small" sx={{ color: "text.secondary" }}>
                 {formatCount(chart.periods.length)} {resolution}s on each chart. {longer} is easier
@@ -283,7 +278,7 @@ function OverTimeCharts({
                     label={scoreLabel(key)}
                     categories={chart.categories}
                     categoryTitles={chart.titles}
-                    series={seriesOf(key)}
+                    series={linesOf(key)}
                     min={0}
                     max={top}
                   />
