@@ -42,10 +42,16 @@ test("outside a project there is no project name and no project menu", () => {
   expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
 });
 
-test("inside a project, the top bar shows its name", () => {
-  renderAt("/datasets", <AppShell projectName="Depression study">Page</AppShell>);
+test("the Projects link stays available until the project list loads", () => {
+  renderAt(
+    "/datasets",
+    <AppShell projectName="Depression study" projectLinks={[]}>
+      Page
+    </AppShell>,
+  );
 
   expect(screen.getByText("Project: Depression study")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/");
 });
 
 test("the menu marks the item for the current URL, including its sub-pages", () => {
@@ -120,7 +126,12 @@ describe("on a phone", () => {
     mockScreenWidth(360);
     renderAt(
       "/overview",
-      <AppShell user={ADMIN} navItems={NAV_ITEMS}>
+      <AppShell
+        user={ADMIN}
+        navItems={NAV_ITEMS}
+        projectName="Depression study"
+        projectLinks={[{ label: "Depression study", to: "/overview" }]}
+      >
         Page
       </AppShell>,
     );
@@ -133,6 +144,7 @@ describe("on a phone", () => {
     );
     expect(project.getByRole("link", { name: "Runs 2" })).toBeTruthy();
     const main = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(main.getByRole("link", { name: "Projects" }).getAttribute("href")).toBe("/");
     expect(main.getByRole("link", { name: "Admin" })).toBeTruthy();
   });
 

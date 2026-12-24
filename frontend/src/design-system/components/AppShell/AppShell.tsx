@@ -149,7 +149,10 @@ export function AppShell({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   // noSsr: decide on the first render, so a phone never flashes the desktop menu.
   const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
-  const globalLinks = GLOBAL_LINKS.filter((link) => !link.adminOnly || user?.isAdmin);
+  const showProjectsLink = isPhone || !projectName || !projectLinks?.length;
+  const globalLinks = GLOBAL_LINKS.filter(
+    (link) => (link.to !== "/" || showProjectsLink) && (!link.adminOnly || user?.isAdmin),
+  );
   const closeDrawer = () => setIsDrawerOpen(false);
   // A drawer left open when the screen grows past md would open again by itself when it
   // shrinks back (a tablet rotated twice). Reset during render, as React recommends.
