@@ -140,7 +140,7 @@ type AppShellProps = {
 ```
 
 - Top bar: 56 px, background `heading`, white app name, global links (Projects,
-  Questionnaire library, Settings, Admin), user avatar and name.
+  Settings, Admin), user avatar and name.
 - Left menu: 232 px, background `surface`. Active item (from the router, not a
   prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
   orange count badge (e.g. Runs · 2).

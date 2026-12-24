@@ -516,7 +516,7 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 
 #122 writes the code that loads the models, and #124 puts them on the server. What both must keep:
 - **One place, read-only.** `worker-heavy` gets the files through its own mount. It is outside `./data`, which
-  the nightly backup copies (#72) and every backend service mounts. The API and the light workers do not get it.
+  every backend service mounts. The API and the light workers do not get it.
 - **Readable by uid 1000,** the user the backend image runs as (`backend/Dockerfile`).
 - **The revision is part of the path,** so files of another commit are never loaded under the pinned name.
 - **The location comes from `config.settings`,** never from `os.environ` (`backend/AGENTS.md`), and is in

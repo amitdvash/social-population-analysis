@@ -34,7 +34,7 @@ from tests.emotions.helpers import (
 )
 
 # Fixtures of the jobs tests that a run through run_job needs.
-from tests.jobs.conftest import redis_server, task_sessions  # noqa: F401
+from tests.jobs.conftest import task_sessions  # noqa: F401
 
 
 @pytest.fixture

@@ -4,8 +4,8 @@ from src.features.constants import FEATURES, Feature, FeatureSetup
 from src.jobs.constants import JOB_TYPES, JobQueue, JobTypeConfig
 from tests.features import handlers
 
-# The jobs tests' fixture, for the setup jobs that turning a feature on queues.
-from tests.jobs.conftest import redis_server, task_sessions  # noqa: F401
+# The jobs tests' fixture that runs a setup job on the test's connection.
+from tests.jobs.conftest import task_sessions  # noqa: F401
 
 DEMO = Feature(
     key="demo",

@@ -13,10 +13,13 @@ vi.mock("../api");
 test("saves the name, items, scale and rule, then goes back to the library", async () => {
   render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter initialEntries={["/questionnaires/new"]}>
+      <MemoryRouter initialEntries={["/projects/1/questionnaires/library/new"]}>
         <Routes>
-          <Route path="questionnaires/new" element={<AddQuestionnairePage />} />
-          <Route path="questionnaires" element={<h1>Library</h1>} />
+          <Route
+            path="projects/:projectId/questionnaires/library/new"
+            element={<AddQuestionnairePage />}
+          />
+          <Route path="projects/:projectId/questionnaires/library" element={<h1>Library</h1>} />
         </Routes>
       </MemoryRouter>
     </ThemeProvider>,

@@ -4,6 +4,8 @@ Apart from service.py, which changes the state, because the jobs module imports 
 refuse a feature's jobs, and service.py imports the jobs module to queue setup jobs.
 """
 
+import importlib
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
@@ -105,6 +107,12 @@ def is_setup_running(job: Job | None) -> bool:
     return job.status == JobStatus.RUNNING
 
 
+def _load_ready_check(path: str) -> Callable[[], str | None]:
+    module_name, _, function_name = path.rpartition(".")
+    check: Callable[[], str | None] = getattr(importlib.import_module(module_name), function_name)
+    return check
+
+
 def _is_ready(state: FeatureState) -> bool:
     return state.status is FeatureStatus.READY
 
@@ -119,6 +127,10 @@ def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> 
             status=FeatureStatus.NEEDS_SETUP,
             reason=f"Set {', '.join(missing)} in the server's .env file, then restart the server.",
         )
+    if feature.ready_check is not None:
+        reason = _load_ready_check(feature.ready_check)()
+        if reason is not None:
+            return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)
     setup = feature.setup
     if setup is None or toggle.setup_version == setup.version:
         return FeatureState(feature=feature, status=FeatureStatus.READY)
