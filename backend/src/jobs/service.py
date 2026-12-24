@@ -21,6 +21,7 @@ from src.jobs.exceptions import (
     JobNotResumableError,
     JobNotStoppableError,
     JobNotSucceededError,
+    JobStillStoppingError,
 )
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun
@@ -103,6 +104,7 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
         JobNotFoundError: no such job, or it belongs to another project.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
+        JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
         JobNotResumableError: the job is in any other state.
     """
     interrupt_stale_jobs(session)
@@ -114,6 +116,8 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     if job.status not in ACTIVE_JOB_STATUSES:
         _check_active_job_limit(session, job.requested_by)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
+    if resumed is None and job.status == JobStatus.STOPPED:
+        raise JobStillStoppingError()
     if resumed is None:
         raise JobNotResumableError()
     session.commit()
@@ -334,6 +338,16 @@ def record_progress(
     )
     session.commit()
     return job is not None
+
+
+def record_stopped_worker_exit(session: Session, job_id: int, attempt: int) -> None:
+    """Clear the heartbeat of a job stopped at this attempt, so it can be resumed.
+
+    Its worker calls this once it has stopped writing to the run directory. Does nothing
+    for a job in any other state, or at another attempt.
+    """
+    JobDAO(session).update_if(job_id, attempt, JobStatus.STOPPED, {"heartbeat_at": None})
+    session.commit()
 
 
 def record_heartbeat(session: Session, job_id: int, attempt: int) -> bool:

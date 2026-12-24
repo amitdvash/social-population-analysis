@@ -139,9 +139,13 @@ next one. Batches already finished stay on disk.
 **Then** its status becomes `stopped` and `finished_at` is set, the same as a cancel, and it
 no longer counts toward its user's active-job limit. Batches already finished stay on disk.
 
-**Given** a job is `stopped`
+**Given** a job is `stopped`, and its worker has saved the batch it was on and exited
 **When** a project member resumes it
 **Then** it is `queued` at its next attempt, and it continues from the last finished batch.
+
+**Given** a job is `stopped`, but its worker is still finishing its batch
+**When** I try to resume it
+**Then** I get `409` `job_still_stopping`, and I can resume it once the batch is saved.
 
 **Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
 **When** I try to stop it
@@ -248,8 +252,12 @@ queue is not touched.
   progress matches no row, so `report_progress` raises and `run_job` exits without a
   transition. It does not wait for the next heartbeat.
 
-Stop (#222) is the same `UPDATE` with `status = 'stopped'`. The only difference is that
-resume accepts `stopped`, as it accepts `interrupted` and `failed`.
+Stop (#222) is the same `UPDATE` with `status = 'stopped'`, but a stopped job can be
+resumed. Its worker may still be in its batch, so resume waits for it, to keep one writer
+per run directory (ADR 0003): when `run_job` stops for a superseded job, it clears
+`heartbeat_at` of a job stopped at its attempt, and resume accepts `stopped` only with no
+heartbeat, or one older than 15 minutes (the worker died). Resume clears `heartbeat_at`,
+so an old one never blocks a stop of the queued attempt.
 
 ## Queues
 

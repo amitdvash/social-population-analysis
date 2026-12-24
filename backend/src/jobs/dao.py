@@ -118,7 +118,8 @@ class JobDAO(BaseDAO[Job]):
     def requeue_if_resumable(self, job_id: int, attempt: int) -> Job | None:
         """Move the job back to queued at the next attempt, if it is resumable at this attempt.
 
-        Resumable: interrupted, failed, stopped, or queued for over RESUMABLE_QUEUED_AFTER. Returns
+        Resumable: interrupted, failed, queued for over RESUMABLE_QUEUED_AFTER, or stopped once
+        its worker has exited (no heartbeat), or has had none for STALE_AFTER (it died). Returns
         the updated job, or None if it is not resumable or another request moved it first.
         """
         return self.session.scalar(
@@ -127,7 +128,16 @@ class JobDAO(BaseDAO[Job]):
                 Job.id == job_id,
                 Job.attempt == attempt,
                 or_(
-                    Job.status.in_([JobStatus.INTERRUPTED, JobStatus.FAILED, JobStatus.STOPPED]),
+                    Job.status.in_([JobStatus.INTERRUPTED, JobStatus.FAILED]),
+                    # One writer per run directory (ADR 0003): not while the stopped
+                    # attempt's worker may still be finishing its batch.
+                    and_(
+                        Job.status == JobStatus.STOPPED,
+                        or_(
+                            Job.heartbeat_at.is_(None),
+                            Job.heartbeat_at < func.now() - STALE_AFTER,
+                        ),
+                    ),
                     and_(
                         Job.status == JobStatus.QUEUED,
                         Job.queued_at < func.now() - RESUMABLE_QUEUED_AFTER,
@@ -141,6 +151,9 @@ class JobDAO(BaseDAO[Job]):
                 error_message=None,
                 finished_at=None,
                 queued_at=func.now(),
+                # The next attempt's worker writes its own; an old one would make a stop of
+                # the queued attempt look like a worker still running.
+                heartbeat_at=None,
             )
             .returning(Job)
         )

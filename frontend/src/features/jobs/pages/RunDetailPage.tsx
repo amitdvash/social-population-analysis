@@ -53,7 +53,8 @@ function describeStartAndRequester(run: Run): string {
 
 // An interrupted or stopped run has no error from the job itself.
 const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
-const STOPPED_MESSAGE = "This run was stopped before it finished.";
+// Resume is refused until the batch it was on is saved, so the message says so.
+const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on first.";
 
 function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);

@@ -58,6 +58,18 @@ class JobNotStoppableError(AppError):
         super().__init__("Only a queued or running job can be stopped.")
 
 
+class JobStillStoppingError(AppError):
+    """A stopped job's worker is still finishing its batch, so it cannot resume yet."""
+
+    status_code = 409
+    code = "job_still_stopping"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The run is finishing the batch it was on. Resume it once that batch is saved."
+        )
+
+
 class JobNotSucceededError(AppError):
     """Only a job that succeeded has complete results to read."""
 

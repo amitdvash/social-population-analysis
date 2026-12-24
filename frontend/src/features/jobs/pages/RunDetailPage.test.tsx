@@ -217,7 +217,7 @@ test("Stop run stops the run at once, and a stopped run can be resumed", async (
   await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
 
   expect(await screen.findAllByText("Stopped")).not.toHaveLength(0);
-  expect(screen.getByText(/This run was stopped before it finished/)).toBeTruthy();
+  expect(screen.getByText(/This run was stopped. It saves the batch it was on first/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
   expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
