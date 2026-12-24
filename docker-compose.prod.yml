@@ -6,6 +6,10 @@ x-production-environment: &production-environment
   ENVIRONMENT: production
   SESSION_COOKIE_SECURE: "true"
   PUBLIC_BASE_URL: https://${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
+  OLLAMA_URL: http://ollama:11434
+  # The server's models, from .env: the ollama service downloads the ones whose provider is
+  # ollama. Set here too, so the app and the ollama service always read the same list.
+  LLM_MODELS: &llm-models ${LLM_MODELS:?add LLM_MODELS to .env, see .env.example}
 
 # Docker keeps container logs forever by default, so without a cap they would fill the
 # disk; 5 files of 10 MB per container.
@@ -50,6 +54,14 @@ services:
       replicas: ${HEAVY_WORKERS:?add HEAVY_WORKERS to .env, see .env.example}
     # The ML models must not take memory the API and the database need.
     mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
+    restart: unless-stopped
+
+  ollama:
+    <<: *logging
+    environment:
+      LLM_MODELS: *llm-models
+    # The model must not take memory the database and the API need.
+    mem_limit: ${OLLAMA_MEM_LIMIT:?add OLLAMA_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
   nginx:

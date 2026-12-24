@@ -24,7 +24,7 @@ require_setting() {
     done
 }
 require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT \
-    OMP_NUM_THREADS
+    OMP_NUM_THREADS LLM_MODELS OLLAMA_MEM_LIMIT
 # The certbot service runs only in letsencrypt mode (its compose profile).
 profile=()
 case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
@@ -43,6 +43,12 @@ case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
         exit 1
         ;;
 esac
+
+# The ollama service runs only when the server's models include a local one (its compose
+# profile), the same test infra/ollama/start.sh uses.
+if grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"'; then
+    profile+=(--profile ollama)
+fi
 
 # ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
 # (a tag, on purpose) has nothing to pull.
@@ -64,8 +70,8 @@ for dir in data models; do
     fi
 done
 if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml "${profile[@]}" up -d --build --wait; then
-    echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
-    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2
+    echo "The deploy failed: see the error above. If a container is unhealthy, its log says why:" >&2
+    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 api worker-light worker-heavy ollama" >&2
     exit 1
 fi
 # Every build leaves the previous images untagged, and they would fill the disk. Dangling

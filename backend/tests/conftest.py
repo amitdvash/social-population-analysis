@@ -1,5 +1,7 @@
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
+import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -8,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from src.accounts import security
 from src.accounts.models import User
+from src.clients import redis as redis_client
 from src.clients.postgres import get_db
+from src.config import settings
 from src.features.constants import FEATURES
 from src.features.models import FeatureToggle
 from src.main import create_app
@@ -67,6 +71,21 @@ def project(db_session: Session, owner: User) -> Project:
 @pytest.fixture
 def access(project: Project, owner: User) -> ProjectAccess:
     return ProjectAccess(project_id=project.id, user=owner, role=ProjectRole.OWNER)
+
+
+@pytest.fixture
+def redis_server(monkeypatch: pytest.MonkeyPatch) -> fakeredis.FakeServer:
+    """An in-memory Redis of its own for each test, so queues never carry over."""
+    server = fakeredis.FakeServer()
+    monkeypatch.setattr(redis_client, "get_redis", lambda: fakeredis.FakeRedis(server=server))
+    return server
+
+
+@pytest.fixture
+def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A DATA_DIR of the test's own, so uploads never touch the developer's data."""
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    return tmp_path
 
 
 TurnOnFeatures = Callable[..., None]

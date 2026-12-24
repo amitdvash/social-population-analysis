@@ -35,7 +35,7 @@ const loggedIn: FakeRoutes = {
   },
   "GET /api/projects/1": { status: 200, body: depression },
   // Topics is off on this server.
-  "GET /api/features": { status: 200, body: { keys: ["emotions"] } },
+  "GET /api/features": { status: 200, body: { keys: ["emotions", "questionnaires"] } },
   "GET /api/projects/3": { status: 200, body: wildfire },
   "GET /api/projects/1/jobs": {
     status: 200,
@@ -225,7 +225,6 @@ test.each([
   ["/settings", "Settings"],
   ["/admin", "Users"],
   ["/admin/features", "Features"],
-  ["/questionnaires", "Questionnaire library"],
 ])("%s opens %s outside any project", async (path, heading) => {
   renderAt(path);
 
@@ -249,6 +248,15 @@ test("the admin pages have a tab each, and the current one is selected", async (
   expect(screen.getByRole("tab", { name: "Features" }).getAttribute("aria-selected")).toBe("true");
   await userEvent.click(screen.getByRole("tab", { name: "Users" }));
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Users");
+});
+
+test("the questionnaire library opens inside the project, with Questionnaires still current", async () => {
+  renderAt("/projects/1/questionnaires/library");
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
+    "Questionnaire library",
+  );
+  expect(currentMenuItem()).toBe("Questionnaires");
 });
 
 test("the upload wizard opens inside the project, with Datasets still current", async () => {

@@ -416,6 +416,126 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/questionnaires": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Questionnaires */
+    get: operations["list_questionnaires_api_questionnaires_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/questionnaires/models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Models */
+    get: operations["list_models_api_questionnaires_models_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/questionnaires/run-limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Run Limits */
+    get: operations["get_run_limits_api_questionnaires_run_limits_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/questionnaire-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Questionnaire Runs */
+    get: operations["list_questionnaire_runs_api_projects__project_id__questionnaire_runs_get"];
+    put?: never;
+    /** Start Questionnaire Run */
+    post: operations["start_questionnaire_run_api_projects__project_id__questionnaire_runs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/questionnaire-runs/{job_id}/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Questionnaire Run Summary */
+    get: operations["get_questionnaire_run_summary_api_projects__project_id__questionnaire_runs__job_id__summary_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/questionnaire-runs/{job_id}/authors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Questionnaire Run Authors */
+    get: operations["list_questionnaire_run_authors_api_projects__project_id__questionnaire_runs__job_id__authors_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/projects/{project_id}/questionnaire-runs/{job_id}/scores": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download Questionnaire Run Scores */
+    get: operations["download_questionnaire_run_scores_api_projects__project_id__questionnaire_runs__job_id__scores_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/emotions/runs": {
     parameters: {
       query?: never;
@@ -619,6 +739,31 @@ export interface components {
       };
     };
     /**
+     * AuthorScoresOut
+     * @description One author's research estimates, never a diagnosis.
+     */
+    AuthorScoresOut: {
+      /** Author Id */
+      author_id: string;
+      /** Population */
+      population: string | null;
+      /**
+       * Outcome
+       * @enum {string}
+       */
+      outcome:
+        | "scored"
+        | "insufficient_evidence"
+        | "not_enough_data"
+        | "invalid_response"
+        | "posts_too_long"
+        | "timed_out";
+      /** Scores */
+      scores: {
+        [key: string]: number | null;
+      };
+    };
+    /**
      * AuthorScoresPage
      * @description One page of an emotions run's authors, by population (none last), then author_id.
      */
@@ -798,6 +943,17 @@ export interface components {
       /** Authors Without Population */
       authors_without_population: number | null;
     };
+    /** ItemSummary */
+    ItemSummary: {
+      /** Item Id */
+      item_id: string;
+      /** Text */
+      text: string;
+      /** Counts */
+      counts: {
+        [key: string]: number;
+      };
+    };
     /** JobError */
     JobError: {
       /** Code */
@@ -881,6 +1037,30 @@ export interface components {
        * Format: date-time
        */
       added_at: string;
+    };
+    /** ModelOut */
+    ModelOut: {
+      /** Provider */
+      provider: string;
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+      /** Sends Posts Out */
+      sends_posts_out: boolean;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
+    };
+    /** Page[AuthorScoresOut] */
+    Page_AuthorScoresOut_: {
+      /** Items */
+      items: components["schemas"]["AuthorScoresOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
     };
     /** Page[DatasetOut] */
     Page_DatasetOut_: {
@@ -1012,6 +1192,21 @@ export interface components {
       /** Items */
       items: components["schemas"]["PopulationPeriodScores"][];
     };
+    /** PopulationSummary */
+    PopulationSummary: {
+      /** Authors Total */
+      authors_total: number;
+      /** Authors By Outcome */
+      authors_by_outcome: {
+        [key: string]: number;
+      };
+      /** Traits */
+      traits: components["schemas"]["TraitSummary"][];
+      /** Items */
+      items: components["schemas"]["ItemSummary"][];
+      /** Name */
+      name: string | null;
+    };
     /**
      * PostColumnMapping
      * @description Maps the uploaded posts file's columns to the canonical post fields.
@@ -1082,6 +1277,54 @@ export interface components {
      */
     ProjectRole: "owner" | "member";
     /**
+     * QuestionnaireItemOut
+     * @description A statement without its scoring key.
+     */
+    QuestionnaireItemOut: {
+      /** Item Id */
+      item_id: string;
+      /** Text */
+      text: string;
+    };
+    /** QuestionnaireOut */
+    QuestionnaireOut: {
+      /** Questionnaire Id */
+      questionnaire_id: string;
+      /** Version */
+      version: number;
+      /** Title */
+      title: string;
+      /** Language */
+      language: string;
+      /** Scale */
+      scale: {
+        [key: string]: string;
+      };
+      /** Items */
+      items: components["schemas"]["QuestionnaireItemOut"][];
+      /** Traits */
+      traits: string[];
+    };
+    /**
+     * QuestionnaireRunParams
+     * @description What one questionnaire run depends on; stored with its job.
+     */
+    QuestionnaireRunParams: {
+      /** Dataset Id */
+      dataset_id: number;
+      /** Questionnaire Id */
+      questionnaire_id: string;
+      /** Provider */
+      provider: string;
+      /** Model */
+      model: string;
+      /**
+       * Posts Per Author
+       * @default 20
+       */
+      posts_per_author: number;
+    };
+    /**
      * RejectionReason
      * @description Why a row was dropped during ingestion.
      * @enum {string}
@@ -1117,6 +1360,62 @@ export interface components {
      * @enum {string}
      */
     Role: "admin" | "user";
+    /**
+     * RunLimitsOut
+     * @description What the run form may offer.
+     */
+    RunLimitsOut: {
+      /**
+       * Default Posts Per Author
+       * @default 20
+       */
+      default_posts_per_author: number;
+      /**
+       * Max Posts Per Author
+       * @default 80
+       */
+      max_posts_per_author: number;
+    };
+    /**
+     * RunSummaryOut
+     * @description Scores are research estimates of traits in text, never a diagnosis.
+     */
+    RunSummaryOut: {
+      /** Authors Total */
+      authors_total: number;
+      /** Authors By Outcome */
+      authors_by_outcome: {
+        [key: string]: number;
+      };
+      /** Traits */
+      traits: components["schemas"]["TraitSummary"][];
+      /** Items */
+      items: components["schemas"]["ItemSummary"][];
+      /** Job Id */
+      job_id: number;
+      /** Params */
+      params: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      questionnaire: components["schemas"]["QuestionnaireOut"];
+      /** Provenance */
+      provenance: {
+        [key: string]: components["schemas"]["JsonValue"];
+      };
+      /** Populations */
+      populations: components["schemas"]["PopulationSummary"][];
+    };
+    /** TraitSummary */
+    TraitSummary: {
+      /** Name */
+      name: string;
+      /** Authors */
+      authors: number;
+      /** Mean */
+      mean: number | null;
+      /** Std */
+      std: number | null;
+    };
     /**
      * UpdateUserIn
      * @description Only the fields to change; a missing or null field stays as it is.
@@ -2103,6 +2402,280 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DatasetStatsOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_questionnaires_api_questionnaires_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QuestionnaireOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_models_api_questionnaires_models_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_run_limits_api_questionnaires_run_limits_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunLimitsOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_questionnaire_runs_api_projects__project_id__questionnaire_runs_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_JobOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  start_questionnaire_run_api_projects__project_id__questionnaire_runs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QuestionnaireRunParams"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_questionnaire_run_summary_api_projects__project_id__questionnaire_runs__job_id__summary_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunSummaryOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_questionnaire_run_authors_api_projects__project_id__questionnaire_runs__job_id__authors_get: {
+    parameters: {
+      query?: {
+        page?: number;
+        page_size?: number;
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page_AuthorScoresOut_"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  download_questionnaire_run_scores_api_projects__project_id__questionnaire_runs__job_id__scores_get: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormat"];
+      };
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description One row per author: population, outcome and a score per trait */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": string;
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
         };
       };
       /** @description Error */

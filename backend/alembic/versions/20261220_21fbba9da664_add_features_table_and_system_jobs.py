@@ -19,7 +19,7 @@ depends_on: str | Sequence[str] | None = None
 # Every feature registered when this migration was written, with emotions' setup version
 # then (src.emotions.constants.MODELS_VERSION). Copied, not imported: a migration must give
 # the same result whatever the code becomes.
-EXISTING_FEATURES = ("emotions", "topics", "password_reset_email")
+EXISTING_FEATURES = ("emotions", "questionnaires", "topics", "password_reset_email")
 EMOTIONS_SETUP_VERSION = (
     "Horizon-Labs/multilingual-sentiment-base@527798bdff86b0e3edf1df2a61361879ca41e7ec,"
     "Horizon-Labs/multilingual-emotions-base@e45e74a580a979d0be0fa6e2576da93e3ce759d2"
