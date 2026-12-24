@@ -24,7 +24,7 @@ require_setting() {
     done
 }
 require_setting SITE_DOMAIN TLS_CERT_MODE LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT \
-    OMP_NUM_THREADS
+    OMP_NUM_THREADS LLM_MODELS OLLAMA_MEM_LIMIT
 # The certbot service runs only in letsencrypt mode (its compose profile).
 profile=()
 case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in

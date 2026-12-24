@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts Ollama and downloads the models of LLM_MODELS (docker-compose.prod.yml) whose provider
+# Starts Ollama and downloads the models of LLM_MODELS (the server's .env) whose provider
 # is ollama, unless the volume already holds them. See infra/README.md.
 set -eu
 

@@ -117,6 +117,8 @@ a message naming what is missing). `.env.example` describes each variable.
 | `HEAVY_WORKERS` | Heavy-queue workers | `1` |
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
+| `LLM_MODELS` | The models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
 `docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
@@ -147,6 +149,10 @@ put the old `.env` back.
 
 It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
 running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
+
+Every `docker compose` command with `docker-compose.prod.yml` reads them, including the
+nightly backup (`infra/backup-db.sh`, Backups below): with one missing, the backup fails
+with the same message as the deploy, and its log says which.
 
 ## Local development
 
@@ -516,15 +522,15 @@ To check that a worker gets an answer, and how long one takes:
     print(f"{time.monotonic() - start:.1f}s")
     PY
 
-The models are named in one place, `LLM_MODELS` in `docker-compose.prod.yml`: the API and the
-workers offer them, and the `ollama` container downloads those whose `provider` is `ollama`. To
-change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+The models are named in one place, `LLM_MODELS` in the server's `.env` (Server settings,
+above): the API and the workers offer them, and the `ollama` container downloads those whose
+`provider` is `ollama`. To change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
-The container is limited to 7 GB of memory and answers one request at a time, so
-questionnaire runs that overlap wait for each other. Both are starting values, to tune on
-the server with `docker stats`.
+The container is limited to `OLLAMA_MEM_LIMIT` of memory (7g on our server) and answers one
+request at a time, so questionnaire runs that overlap wait for each other. Both are starting
+values, to tune on the server with `docker stats`.
 
 ## First admin
 
