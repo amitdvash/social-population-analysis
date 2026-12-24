@@ -140,7 +140,9 @@ type AppShellProps = {
 ```
 
 - Top bar: 56 px, background `heading`, white app name, global links (Projects,
-  Settings, Admin), user avatar and name.
+  Settings, Admin), user avatar and name. On desktop, the project switcher replaces
+  the Projects link when it has projects to show. The app name links to all projects.
+  The phone drawer keeps the Projects link.
 - Left menu: 232 px, background `surface`. Active item (from the router, not a
   prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
   orange count badge (e.g. Runs · 2).

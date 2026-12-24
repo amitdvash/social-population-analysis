@@ -113,10 +113,16 @@ test("a project page marks only its own menu item as current", async () => {
   expect(currentMenuItem()).toBe("Datasets");
 });
 
-test("the project switcher lists the user's projects and opens the one chosen", async () => {
+test("the project switcher replaces the Projects link and opens the chosen project", async () => {
   renderAt("/projects/1");
 
-  await userEvent.click(await screen.findByRole("button", { name: /Project: Depression study/ }));
+  const switcher = await screen.findByRole("button", { name: /Project: Depression study/ });
+  const main = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(main.queryByRole("link", { name: "Projects" })).toBeNull();
+  expect(main.getByRole("link", { name: "Settings" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Population Analysis" }).getAttribute("href")).toBe("/");
+
+  await userEvent.click(switcher);
   await userEvent.click(screen.getByRole("menuitem", { name: "Wildfire firefighters" }));
 
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
