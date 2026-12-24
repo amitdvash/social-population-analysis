@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import {
-  Callout,
   CheckboxField,
   KeyValueList,
   PageHeader,
@@ -17,6 +16,7 @@ import { tokens } from "../../../design-system/theme";
 import { useNotReadyReason } from "../../../shared/features";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { listTopicDatasets, startTopicRun } from "../api";
@@ -83,7 +83,7 @@ export function RunTopicModelingPage() {
       />
       {notReady && (
         <Box sx={{ mb: tokens.space.md }}>
-          <Callout tone="warning">New runs can't start yet. {notReady}</Callout>
+          <NotReadyCallout reason={notReady} />
         </Box>
       )}
       <Loaded load={load} onRetry={retry} errorMessage="The datasets didn't load.">

@@ -23,6 +23,7 @@ import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { useNotReadyReason } from "../../../shared/features";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { NO_POPULATION, populationColor } from "../../../shared/populations";
 import { isActive, REFRESH_MS, type Run } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
@@ -300,7 +301,7 @@ export function EmotionsPage() {
       />
       {notReady && (
         <Box sx={{ mb: tokens.space.md }}>
-          <Callout tone="warning">New runs can't start yet. {notReady}</Callout>
+          <NotReadyCallout reason={notReady} />
         </Box>
       )}
       <Loaded
