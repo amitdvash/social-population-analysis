@@ -12,6 +12,7 @@ from pathlib import Path
 
 import duckdb
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
@@ -136,21 +137,24 @@ class EmotionScoresDAO:
             for batch in reader:
                 yield pa.Table.from_batches([batch]).cast(AUTHOR_SCHEMA)
 
-    def read_population_scores(self) -> pa.Table:
-        """Return every population with its authors' mean scores, by population, None last."""
+    def read_population_scores(self) -> tuple[pa.Table, int]:
+        """Return every population with its authors' mean scores, and the run's post count.
+
+        By population, None last. The post count is every post the run scored, from the same
+        read of the part files.
+        """
         with self._connect() as conn:
-            return (
-                conn.sql(
-                    f"""
-                    SELECT population, count(*) AS author_count, {_MEANS}
-                    FROM author_scores
-                    GROUP BY population
-                    ORDER BY population NULLS LAST
-                    """
-                )
-                .to_arrow_table()
-                .cast(POPULATION_SCHEMA)
-            )
+            table = conn.sql(
+                f"""
+                SELECT population, count(*) AS author_count, sum(post_count) AS post_count,
+                    {_MEANS}
+                FROM author_scores
+                GROUP BY population
+                ORDER BY population NULLS LAST
+                """
+            ).to_arrow_table()
+        post_count = int(pc.sum(table["post_count"]).as_py() or 0)
+        return table.drop_columns("post_count").cast(POPULATION_SCHEMA), post_count
 
     def read_population_scores_over_time(
         self, resolution: Resolution, first_day: date | None, last_day: date | None

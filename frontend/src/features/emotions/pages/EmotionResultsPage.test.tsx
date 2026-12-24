@@ -89,6 +89,7 @@ const scoresOf = (scores: Record<string, number>) => ({
 
 const populationScores: api.PopulationScoresList = {
   aggregation_version: "1",
+  post_count: 18240,
   provenance: {
     models: {
       "Horizon-Labs/multilingual-sentiment-base": "527798bd",
@@ -203,6 +204,12 @@ function renderPage(runId = 13) {
 
 const barLabel = (name: string) => screen.findByRole("listitem", { name });
 
+async function openOverall(runId = 13) {
+  renderPage(runId);
+  await userEvent.click(await screen.findByRole("tab", { name: "Overall" }));
+}
+const overallPanel = () => screen.getByRole("tabpanel", { name: "Overall" });
+
 beforeEach(() => {
   mockElementWidths(() => 0);
   vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, pandora]);
@@ -215,12 +222,12 @@ beforeEach(() => {
 });
 
 test("draws each population, and the authors without one, as a series of the chart", async () => {
-  renderPage();
+  await openOverall();
 
   expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
-  expect(screen.getByText("Doctors")).toBeTruthy();
-  expect(screen.getByText("Nurses")).toBeTruthy();
-  expect(screen.getByText("No population")).toBeTruthy();
+  expect(within(overallPanel()).getByRole("checkbox", { name: "Doctors" })).toBeTruthy();
+  expect(within(overallPanel()).getByRole("checkbox", { name: "Nurses" })).toBeTruthy();
+  expect(within(overallPanel()).getByRole("checkbox", { name: "No population" })).toBeTruthy();
 });
 
 test("says what a score is, and that the rules are provisional", async () => {
@@ -230,11 +237,11 @@ test("says what a score is, and that the rules are provisional", async () => {
   expect(screen.getByText(/provisional \(version 1\)/)).toBeTruthy();
 });
 
-test("the stat cards count the dataset's posts and the run's authors and models", async () => {
+test("the stat cards count the run's posts, authors and models", async () => {
   renderPage();
 
-  expect(await screen.findByText("Posts in dataset")).toBeTruthy();
-  expect(screen.getByText("812,430")).toBeTruthy();
+  expect(await screen.findByText("Posts analyzed")).toBeTruthy();
+  expect(screen.getByText("18,240")).toBeTruthy();
   expect(screen.getByText("4,125")).toBeTruthy();
   expect(screen.getByText("2,310 Doctors · 1,810 Nurses · 5 No population")).toBeTruthy();
   expect(screen.getByText("Models")).toBeTruthy();
@@ -243,7 +250,7 @@ test("the stat cards count the dataset's posts and the run's authors and models"
 });
 
 test("the authors table shows each author with its population and post count", async () => {
-  renderPage();
+  await openOverall();
 
   expect(await screen.findByText("u_101")).toBeTruthy();
   const row = screen.getByText("u_102").closest("[role=row]") as HTMLElement;
@@ -269,7 +276,7 @@ test("a dataset without populations shows its authors as All authors", async () 
     ...authorsPage(1),
     items: [authorsPage(1).items[1]],
   });
-  renderPage();
+  await openOverall();
 
   expect(await barLabel("Fear: 0.1")).toBeTruthy();
   expect(screen.getByText("905 All authors")).toBeTruthy();
@@ -292,7 +299,7 @@ test("a run of only the authors without a population names them No population", 
 
 test("a link to a run opens that run's scores, with breadcrumbs back to the list", async () => {
   vi.mocked(getRun).mockResolvedValue(aRun(9, 2, { finished_at: "2026-12-01T12:00:00Z" }));
-  renderPage(9);
+  await openOverall(9);
 
   expect(await screen.findByText("u_101")).toBeTruthy();
   expect(getRun).toHaveBeenCalledWith(1, 9);
@@ -384,7 +391,7 @@ test("the Sentiment view draws the sentiment classes, and its table adds polarit
       },
     ],
   });
-  renderPage();
+  await openOverall();
   await screen.findByRole("combobox", { name: "Scores" });
 
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
@@ -397,7 +404,7 @@ test("the Sentiment view draws the sentiment classes, and its table adds polarit
 });
 
 test("choosing emotions shows only those, and keeps at least one", async () => {
-  renderPage();
+  await openOverall();
   await userEvent.click(await screen.findByRole("button", { name: "Choose emotions · 8 shown" }));
   const dialog = screen.getByRole("dialog", { name: "Choose emotions" });
 
@@ -416,7 +423,7 @@ test("choosing emotions shows only those, and keeps at least one", async () => {
 });
 
 test("the next page of authors is page 2 of the API, and page 1 stays until it arrives", async () => {
-  renderPage();
+  await openOverall();
   await screen.findByText("u_101");
 
   await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
@@ -426,15 +433,16 @@ test("the next page of authors is page 2 of the API, and page 1 stays until it a
 });
 
 test("the Ekman view warns against comparing one group with another", async () => {
-  renderPage();
-  await screen.findByRole("combobox", { name: "Scores" });
+  await openOverall();
   expect(screen.queryByText(/not one group with another/)).toBeNull();
 
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));
 
   expect(
-    screen.getByText(/Compare a group between populations, not one group with another\./),
+    within(overallPanel()).getByText(
+      /Compare a group between populations, not one group with another\./,
+    ),
   ).toBeTruthy();
 });
 
@@ -448,7 +456,7 @@ test("a failed load says what failed and offers to retry", async () => {
 
 test("six download links, a CSV and an Excel file for posts, authors and populations", async () => {
   vi.mocked(listDatasets).mockResolvedValue([aDataset(2, "covid_healthcare_workers", 50_000)]);
-  renderPage();
+  await openOverall();
   await screen.findByText("u_101");
 
   const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
@@ -472,9 +480,9 @@ test("six download links, a CSV and an Excel file for posts, authors and populat
 });
 
 test("a file too large for Excel offers only CSV, and says why", async () => {
-  vi.mocked(listDatasets).mockResolvedValue([aDataset(2, "huge", 58_824)]);
+  vi.mocked(api.getPopulationScores).mockResolvedValue({ ...populationScores, post_count: 58_824 });
   vi.mocked(api.getAuthorScores).mockResolvedValue(authorsPage(48_781));
-  renderPage();
+  await openOverall();
   await screen.findByText("u_101");
 
   expect(screen.getByRole("link", { name: "Download posts as CSV" })).toBeTruthy();
@@ -497,7 +505,7 @@ const lineColor = (chart: HTMLElement, population: string) =>
 async function openOverTime() {
   mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
   renderPage();
-  await userEvent.click(await screen.findByRole("tab", { name: "Over time" }));
+  await screen.findByRole("tab", { name: "Over time", selected: true });
 }
 
 async function chooseResolution(name: string) {
@@ -512,14 +520,13 @@ const afterDatesApply = () => act(() => new Promise((resolve) => setTimeout(reso
 const lastOverTimeQuery = (query: api.OverTimeQuery) =>
   waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
 
-test("scores over time load only when their tab opens, by month, a line per population", async () => {
-  renderPage();
-  await screen.findByText("u_101");
-  expect(api.getPopulationScoresOverTime).not.toHaveBeenCalled();
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+test("Over time is the first tab and loads with the page, by month, a line per population", async () => {
+  await openOverTime();
 
-  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
-
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "Over time",
+    "Overall",
+  ]);
   const chart = await fearChart();
   expect(chart.getAttribute("aria-label")).toBe(
     "Fear: Doctors, Nurses, No population, Oct 2026 to Dec 2026",
@@ -528,6 +535,43 @@ test("scores over time load only when their tab opens, by month, a line per popu
   expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, { resolution: "month" });
   expect(screen.queryByRole("heading", { name: "Scores by population" })).toBeNull();
   expect(screen.getByText(/Periods are in UTC, and weeks start on Monday/)).toBeTruthy();
+});
+
+test("Overall loads its authors only when its tab opens", async () => {
+  await openOverTime();
+  await fearChart();
+  expect(api.getAuthorScores).not.toHaveBeenCalled();
+
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+
+  expect(await screen.findByText("u_101")).toBeTruthy();
+  expect(api.getAuthorScores).toHaveBeenCalledWith(1, 13, 1, 25);
+});
+
+test("the Overall axis ends just above the highest bar shown, not at 1", async () => {
+  await openOverall();
+  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+
+  expect(within(overallPanel()).getByText("0.4")).toBeTruthy();
+  expect(within(overallPanel()).queryByText("1")).toBeNull();
+  await userEvent.click(within(overallPanel()).getByRole("checkbox", { name: "Nurses" }));
+
+  expect(within(overallPanel()).getByText("0.3")).toBeTruthy();
+  expect(within(overallPanel()).queryByText("0.4")).toBeNull();
+});
+
+test("each choice of scores says what its scores are", async () => {
+  renderPage();
+  const scores = await screen.findByRole("combobox", { name: "Scores" });
+  expect(scores.getAttribute("aria-describedby")).toBeTruthy();
+  expect(screen.getByText(/27 emotions, each 0 to 1/)).toBeTruthy();
+
+  await userEvent.click(scores);
+  await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));
+  expect(screen.getByText(/Ekman's six basic emotions, and neutral/)).toBeTruthy();
+  await userEvent.click(scores);
+  await userEvent.click(screen.getByRole("option", { name: "Sentiment" }));
+  expect(screen.getByText(/in each post they add up to 1/)).toBeTruthy();
 });
 
 test("a period with no posts is a gap, and the tooltip says so", async () => {
@@ -751,23 +795,22 @@ test("scores over time too large for Excel offer only CSV", async () => {
   expect(within(overTimePanel()).getByText(/Too large for an Excel file/)).toBeTruthy();
 });
 
-test("switching tabs keeps each one as it was: the authors' page, the resolution", async () => {
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
-  renderPage();
+test("switching tabs keeps each one as it was: the resolution, the authors' page", async () => {
+  await openOverTime();
+  await fearChart();
+  await chooseResolution("Year");
+
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
   await screen.findByText("u_101");
   await userEvent.click(screen.getByRole("button", { name: "Go to next page" }));
   expect(await screen.findByText("u_201")).toBeTruthy();
-
   await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
-  await fearChart();
-  await chooseResolution("Year");
-  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
 
-  expect(screen.getByText("u_201")).toBeTruthy();
-  expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 13, 2, 25);
-  await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
   expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toBe("Year");
   expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "year" });
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+  expect(screen.getByText("u_201")).toBeTruthy();
+  expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 13, 2, 25);
 });
 
 test("From and To set the axis, so months without posts at either end are gaps", async () => {

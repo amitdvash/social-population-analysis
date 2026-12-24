@@ -1110,6 +1110,8 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      /** Post Count */
+      post_count: number;
       /** Items */
       items: components["schemas"]["PopulationScores"][];
     };

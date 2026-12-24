@@ -41,7 +41,7 @@ import {
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
-const TABS = ["Overall", "Over time"] as const;
+const TABS = ["Over time", "Overall"] as const;
 type ResultsTab = (typeof TABS)[number];
 
 /** The models' short names, e.g. "multilingual-emotions-base", from the run's provenance. */
@@ -84,9 +84,9 @@ type ResultsProps = {
 };
 
 function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
-  const [tab, setTab] = useState<ResultsTab>("Overall");
-  // Over time loads its data the first time it opens, not with the page.
-  const [overTimeOpened, setOverTimeOpened] = useState(false);
+  const [tab, setTab] = useState<ResultsTab>("Over time");
+  // Overall loads its authors the first time it opens, not with the page.
+  const [overallOpened, setOverallOpened] = useState(false);
   const tabsId = useId();
   const tabId = (label: ResultsTab) => `${tabsId}-tab-${TABS.indexOf(label)}`;
   const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
@@ -117,11 +117,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
         {scores.aggregation_version}).
       </Callout>
       <CardGrid columns="repeat(3, 1fr)">
-        <StatCard
-          label="Posts in dataset"
-          value={dataset.report.posts_kept}
-          caption={dataset.name}
-        />
+        <StatCard label="Posts analyzed" value={scores.post_count} caption={dataset.name} />
         <StatCard
           label="Authors"
           value={populations.reduce((sum, population) => sum + population.author_count, 0)}
@@ -138,7 +134,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
         value={tab}
         onChange={(_event, value: ResultsTab) => {
           setTab(value);
-          if (value === "Over time") setOverTimeOpened(true);
+          if (value === "Overall") setOverallOpened(true);
         }}
       >
         {TABS.map((label) => (
@@ -147,51 +143,54 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             label={label}
             value={label}
             id={tabId(label)}
-            // Over time's panel exists only once it has opened.
-            aria-controls={label === "Over time" && !overTimeOpened ? undefined : panelId(label)}
+            // Overall's panel exists only once it has opened.
+            aria-controls={label === "Overall" && !overallOpened ? undefined : panelId(label)}
           />
         ))}
       </Tabs>
-      <TabPanel id={panelId("Overall")} tabId={tabId("Overall")} hidden={tab !== "Overall"}>
-        <SectionCard
-          title="Scores by population"
-          description={`Each bar is the mean score, from 0 to 1, of a population's authors. Each author counts once.${
-            view === "ekman"
-              ? " Compare a group between populations, not one group with another."
-              : ""
-          }`}
-        >
-          <BarChart
-            label="Mean scores by population"
-            categories={chartScoreKeys.map(scoreLabel)}
-            series={populations.map((population) => ({
-              ...populationSeries(population.population, named.indexOf(population), hasPopulations),
-              values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
-            }))}
-            min={0}
-            max={1}
-          />
-        </SectionCard>
-        <AuthorsAndDownloads
+      <TabPanel id={panelId("Over time")} tabId={tabId("Over time")} hidden={tab !== "Over time"}>
+        <ScoresOverTime
           key={run.id}
           projectId={projectId}
           runId={run.id}
-          keys={tableScoreKeys}
-          scoreKeys={scoreKeys(populations)}
-          postCount={dataset.report.posts_kept}
-          populationCount={populations.length}
+          view={view}
+          keys={chartScoreKeys}
+          populations={populationOrder}
           hasPopulations={hasPopulations}
         />
       </TabPanel>
-      {overTimeOpened && (
-        <TabPanel id={panelId("Over time")} tabId={tabId("Over time")} hidden={tab !== "Over time"}>
-          <ScoresOverTime
+      {overallOpened && (
+        <TabPanel id={panelId("Overall")} tabId={tabId("Overall")} hidden={tab !== "Overall"}>
+          <SectionCard
+            title="Scores by population"
+            description={`Each bar is the mean score of a population's authors, each counted once. Scores run from 0 to 1; the axis ends just above the highest bar shown.${
+              view === "ekman"
+                ? " Compare a group between populations, not one group with another."
+                : ""
+            }`}
+          >
+            <BarChart
+              label="Mean scores by population"
+              categories={chartScoreKeys.map(scoreLabel)}
+              series={populations.map((population) => ({
+                ...populationSeries(
+                  population.population,
+                  named.indexOf(population),
+                  hasPopulations,
+                ),
+                values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
+              }))}
+              min={0}
+            />
+          </SectionCard>
+          <AuthorsAndDownloads
             key={run.id}
             projectId={projectId}
             runId={run.id}
-            view={view}
-            keys={chartScoreKeys}
-            populations={populationOrder}
+            keys={tableScoreKeys}
+            scoreKeys={scoreKeys(populations)}
+            postCount={scores.post_count}
+            populationCount={populations.length}
             hasPopulations={hasPopulations}
           />
         </TabPanel>
@@ -236,6 +235,7 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
             value={view}
             onChange={(value) => setView(value as ScoreView)}
             options={SCORE_VIEWS}
+            helperText={SCORE_VIEWS.find((option) => option.value === view)?.description}
           />
         </Box>
         {view === "emotions" && scores && (

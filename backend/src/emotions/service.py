@@ -93,8 +93,10 @@ def read_population_scores(session: Session, project_id: int, job_id: int) -> Po
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    rows = _scores_dao(run).read_population_scores().to_pylist()
+    table, post_count = _scores_dao(run).read_population_scores()
+    rows = table.to_pylist()
     return PopulationScoresList(
+        post_count=post_count,
         items=[
             PopulationScores(
                 population=row.pop("population"), author_count=row.pop("author_count"), scores=row
@@ -170,7 +172,7 @@ def export_population_scores(
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    table = _scores_dao(run).read_population_scores()
+    table, _ = _scores_dao(run).read_population_scores()
     filename = _filename(run, "populations", export_format)
     return filename, _export_table(POPULATION_SCHEMA, table, export_format, _about(run))
 
