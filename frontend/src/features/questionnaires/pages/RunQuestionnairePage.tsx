@@ -17,6 +17,7 @@ import { messageOf } from "../../../shared/apiErrors";
 import { useNotReadyReason } from "../../../shared/features";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -206,7 +207,8 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           ) : (
             <Callout>Author posts are not sent to any outside service for this run.</Callout>
           ))}
-        {notReady && <Callout tone="warning">New runs can't start yet. {notReady}</Callout>}
+        {/* The chosen model's own reason, above, already says the same. */}
+        {notReady && !model?.unavailable_reason && <NotReadyCallout reason={notReady} />}
         {error && <Callout tone="warning">{error}</Callout>}
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: tokens.space.sm }}>
           <Button variant="outlined" component={Link} to={`/projects/${projectId}/questionnaires`}>
