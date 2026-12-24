@@ -38,7 +38,7 @@ export type DatasetUpload = {
 
 /**
  * Uploads both files and converts them; the answer carries the ingestion report. A taken
- * name is a 409, a file over 5 GB a 413, and a bad mapping or unreadable CSV a 422.
+ * name is a 409, a file over 10 GB a 413, and a bad mapping or unreadable CSV a 422.
  * `onProgress` gets the share of the files sent so far, 0 to 1; at 1 the server converts.
  */
 export function uploadDataset(

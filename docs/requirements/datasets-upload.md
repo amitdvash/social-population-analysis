@@ -172,7 +172,7 @@ only means changing one setting.
 
 1. **Upload:** Starlette spools each file to a temporary file (in memory only up to
    1 MB), and the service copies it to `.staging/<uuid>/` in 1 MB chunks, counting
-   bytes against the 5 GB limit. Neither step holds a whole file in memory.
+   bytes against the 10 GB limit. Neither step holds a whole file in memory.
 2. **Parquet:** check that the mapped columns exist, then run `build_dataset()`
    with its output in the same staging folder. This is the only step that reads the
    CSVs, and it produces the ingestion report.
@@ -210,13 +210,15 @@ race. The loser gets `409` and its files are deleted.
 
 - **Memory:** uploads are streamed to disk, and ingestion runs in DuckDB with
   `DUCKDB_MEMORY_LIMIT`, per the backend rule "never load a full dataset into memory".
-- **File size:** the Figma upload screen says "CSV, up to 5 GB" per file. The API
-  enforces 5 GB per file (`MAX_UPLOAD_FILE_BYTES`). nginx's
-  `location ~ ^/api/projects/[0-9]+/datasets/?$` allows 10 GB per request (both files),
+- **File size:** the Figma upload screen says "CSV, up to 10 GB" per file. The API
+  enforces 10 GB per file (`MAX_UPLOAD_FILE_BYTES`). nginx's
+  `location ~ ^/api/projects/[0-9]+/datasets/?$` allows 10 GB per request (both files together),
   passes the body on as it arrives (`proxy_request_buffering off`), and waits up to
   300 s for the response.
 - **Time:** `build_dataset()` converted 5,000 authors and 3M posts (300 MB of CSV) in
-  2.8 s on a development laptop, so ingestion runs inside the request (decision 1).
+  2.8 s on a development laptop, so ingestion runs inside the request (decision 1). A real
+  5.65 GB posts file (17.6M posts) took 157 s on a laptop, so a file near 10 GB may reach
+  the 300 s limit.
 
 ## Error cases
 
@@ -231,7 +233,7 @@ race. The loser gets `409` and its files are deleted.
 | The population column has more than 4 distinct values among the kept authors | `422` `too_many_populations`, naming the column and the number of values |
 | No posts kept after validation | `422` `no_posts_kept`, with the report in `details`, so the user sees why |
 | Name already used in the project | `409` `dataset_name_taken` |
-| One file larger than 5 GB | `413` `file_too_large`, naming the authors or posts file |
+| One file larger than 10 GB | `413` `file_too_large`, naming the authors or posts file |
 | The request larger than 10 GB | `413` from nginx, as nginx's HTML page, not an `ErrorResponse` |
 
 In every error case, nothing is saved.

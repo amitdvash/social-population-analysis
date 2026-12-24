@@ -1,4 +1,4 @@
-// Enough for any header row; the rest of a file of up to 5 GB is never read.
+// Enough for any header row; the rest of a file of up to 10 GB is never read.
 const HEADER_BYTES = 64 * 1024;
 
 /**
