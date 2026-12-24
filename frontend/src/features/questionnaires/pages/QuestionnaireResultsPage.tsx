@@ -31,6 +31,7 @@ import {
   type RunChoices,
   type RunSummary,
 } from "../api";
+import { describeChosenAuthors } from "../authorsToScore";
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { capitalize, formatScore } from "../scores";
@@ -242,6 +243,10 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
                 value: `${questionnaire.title} · version ${questionnaire.version}`,
               },
               { label: "Dataset", value: datasetName },
+              {
+                label: "Authors",
+                value: describeChosenAuthors(params.populations, summary.populations.length > 0),
+              },
               { label: "Posts per author", value: `The latest ${params.posts_per_author} at most` },
               { label: "LLM", value: modelName },
               { label: "Model revision", value: String(provenance.model_revision) },

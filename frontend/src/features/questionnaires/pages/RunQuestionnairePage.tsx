@@ -20,6 +20,8 @@ import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
+import { authorGroups, chooseAuthors, isValidChoice, type GroupPick } from "../authorsToScore";
+import { AuthorsToScoreField } from "../components/AuthorsToScoreField";
 import { estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
 
@@ -51,11 +53,22 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   // Empty until a model is chosen; the first one that is ready shows until then.
   const [chosenModel, setChosenModel] = useState("");
   const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
+  const [everyone, setEveryone] = useState(true);
+  const [picks, setPicks] = useState<Record<string, GroupPick>>({});
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState("");
 
   const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
   const dataset = datasets.find((item) => datasetKey(item) === datasetId);
+  const groups = dataset ? authorGroups(dataset.report) : [];
+  const authorsChoice = chooseAuthors(groups, picks, everyone);
+
+  // Another dataset has other populations, so the choice starts again from every author.
+  function chooseDataset(id: string) {
+    setDatasetId(id);
+    setEveryone(true);
+    setPicks({});
+  }
   const model = chosenModel
     ? models.find((item) => modelKey(item) === chosenModel)
     : (models.find((item) => item.unavailable_reason === null) ?? models[0]);
@@ -64,13 +77,19 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const maxPosts = limits.max_posts_per_author;
   const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= maxPosts;
   const params: RunParams | null =
-    questionnaire && dataset && model && model.unavailable_reason === null && postsAreValid
+    questionnaire &&
+    dataset &&
+    model &&
+    model.unavailable_reason === null &&
+    postsAreValid &&
+    isValidChoice(authorsChoice)
       ? {
           questionnaire_id: questionnaire.questionnaire_id,
           dataset_id: dataset.id,
           provider: model.provider,
           model: model.model,
           posts_per_author: posts,
+          ...(authorsChoice.populations && { populations: authorsChoice.populations }),
         }
       : null;
 
@@ -88,13 +107,19 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     await reloadAfterChange();
   }
 
-  const authors = dataset?.report.authors_kept;
+  const authors = dataset && isValidChoice(authorsChoice) ? authorsChoice.authors : undefined;
   const estimate =
-    questionnaire && dataset && postsAreValid
-      ? estimateRun(questionnaire, dataset, posts)
+    questionnaire && dataset && postsAreValid && authors !== undefined
+      ? estimateRun(questionnaire, dataset, posts, authors)
       : undefined;
   const summary = [
-    { label: "Authors", value: authors === undefined ? "—" : formatCount(authors) },
+    {
+      label: "Authors",
+      value:
+        authors === undefined
+          ? "—"
+          : `${formatCount(authors)}${authorsChoice.description && ` (${authorsChoice.description})`}`,
+    },
     {
       label: "LLM calls",
       value: authors === undefined ? "—" : `Up to ${formatCount(authors)} (one per author)`,
@@ -143,25 +168,20 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
               : undefined
           }
           value={dataset ? datasetId : ""}
-          onChange={setDatasetId}
+          onChange={chooseDataset}
           options={optionsOf(
             datasets,
             datasetKey,
             ({ name, report }) => `${name} · ${formatCount(report.authors_kept)} authors`,
           )}
         />
-        <SelectField
-          label="Authors to score"
-          disabled={!dataset}
-          value="all"
-          onChange={() => {}}
-          options={[
-            {
-              value: "all",
-              label:
-                authors === undefined ? "All authors" : `All authors (${formatCount(authors)})`,
-            },
-          ]}
+        <AuthorsToScoreField
+          groups={groups}
+          everyone={everyone}
+          onEveryoneChange={setEveryone}
+          picks={picks}
+          onPickChange={(key, pick) => setPicks((current) => ({ ...current, [key]: pick }))}
+          errors={authorsChoice.errors}
         />
         <TextInputField
           label="Posts per author"

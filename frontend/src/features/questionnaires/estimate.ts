@@ -18,13 +18,13 @@ export type RunEstimate = {
 
 const countWords = (text: string) => text.split(/\s+/).length;
 
-/** Roughly what a run over the whole dataset sends to the LLM and gets back. */
+/** Roughly what a run over this many of the dataset's authors sends to the LLM and gets back. */
 export function estimateRun(
   { items }: RunChoices["questionnaires"][number],
   { report }: RunChoices["datasets"][number],
   postsPerAuthor: number,
+  authors: number,
 ): RunEstimate {
-  const authors = report.authors_kept;
   const posts = Math.min(authors * postsPerAuthor, report.posts_kept);
   const words = posts * WORDS_PER_POST;
   const itemWords = items.reduce((total, item) => total + countWords(item.text), 0);

@@ -259,11 +259,24 @@ test("Run details shows what the scores depend on", async () => {
   await userEvent.click(await screen.findByRole("tab", { name: "Run details" }));
 
   expect(screen.getByText("Big Five · version 1")).toBeTruthy();
+  expect(screen.getByText("All authors")).toBeTruthy();
   expect(screen.getByText("46e0c1")).toBeTruthy();
   expect(screen.getByText("author_v3")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open the run's page" }).getAttribute("href")).toBe(
     "/projects/1/runs/12",
   );
+});
+
+test("Run details says which authors a run chose", async () => {
+  const populations = [
+    { population: "Doctors", authors: 20 },
+    { population: null, authors: null },
+  ];
+  renderPage(summary, { ...succeeded, params: { ...succeeded.params, populations } });
+
+  await userEvent.click(await screen.findByRole("tab", { name: "Run details" }));
+
+  expect(screen.getByText("Doctors: a random sample of 20 · No population: all")).toBeTruthy();
 });
 
 test.each(["running", "failed"] as const)("a %s run leads to its progress page", async (status) => {
