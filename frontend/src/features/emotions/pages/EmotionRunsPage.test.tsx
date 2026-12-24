@@ -7,7 +7,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { ApiError } from "../../../api/client";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
-import { cancelRun, resumeRun, type Run } from "../../../shared/runs";
+import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { EmotionRunsPage } from "./EmotionRunsPage";
@@ -19,6 +19,7 @@ vi.mock("../../../shared/runs", async (importOriginal) => ({
   REFRESH_MS: 20,
   resumeRun: vi.fn(),
   cancelRun: vi.fn(),
+  stopRun: vi.fn(),
 }));
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof api>()),
@@ -118,6 +119,7 @@ beforeEach(() => {
   vi.mocked(api.startEmotionRun).mockReset();
   vi.mocked(resumeRun).mockReset();
   vi.mocked(cancelRun).mockReset();
+  vi.mocked(stopRun).mockReset();
 });
 
 test("lists each run with its dataset, authors, status, progress and start", async () => {
@@ -197,6 +199,7 @@ test("a finished run opens its scores", async () => {
 test.each([
   ["running", running],
   ["failed", failed],
+  ["stopped", aRun(11, { status: "stopped" })],
   ["cancelled", aRun(10, { status: "cancelled" })],
 ])("a %s run opens its progress", async (_status, run) => {
   vi.mocked(api.listEmotionRuns).mockResolvedValue([run]);
@@ -207,15 +210,31 @@ test.each([
   expect(await screen.findByRole("heading", { name: `Progress of run ${run.id}` })).toBeTruthy();
 });
 
-test("Resume and Cancel show only where they apply", async () => {
+test("Resume, Stop and Cancel show only where they apply", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    running,
+    succeeded,
+    failed,
+    aRun(11, { status: "stopped", progress: { done: 7, total: 40 } }),
+    aRun(10, { status: "cancelled" }),
+  ]);
   renderPage();
 
   const runningRow = await rowOf(14);
+  expect(within(runningRow).getByRole("button", { name: "Stop" })).toBeTruthy();
   expect(within(runningRow).getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(within(runningRow).queryByRole("button", { name: "Resume" })).toBeNull();
+  const stoppedRow = await rowOf(11);
+  expect(within(stoppedRow).getByText("Stopped")).toBeTruthy();
+  expect(within(stoppedRow).getByText("7 / 40 batches")).toBeTruthy();
+  expect(within(stoppedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(stoppedRow).queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(within(stoppedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(within(await rowOf(10)).queryByRole("button")).toBeNull();
   const failedRow = await rowOf(12);
   expect(within(failedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
   expect(within(failedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(within(failedRow).queryByRole("button", { name: "Stop" })).toBeNull();
   expect(within(await rowOf(13)).queryByRole("button")).toBeNull();
 });
 
@@ -227,6 +246,28 @@ test("Resume resumes the run and stays on the list", async () => {
 
   expect(resumeRun).toHaveBeenCalledWith(1, 12);
   expect(screen.getByRole("heading", { name: "Emotions" })).toBeTruthy();
+});
+
+test("Stop stops the run, to resume later, and stays on the list", async () => {
+  vi.mocked(stopRun).mockResolvedValue({ ...running, status: "stopped" });
+  renderPage();
+
+  await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Stop" }));
+
+  expect(stopRun).toHaveBeenCalledWith(1, 14);
+  expect(cancelRun).not.toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: /Progress of run/ })).toBeNull();
+});
+
+test("a refused stop says why", async () => {
+  vi.mocked(stopRun).mockRejectedValue(
+    new ApiError(409, { code: "job_not_stoppable", message: "This run already finished." }),
+  );
+  renderPage();
+
+  await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Stop" }));
+
+  expect(await screen.findByText("This run already finished.")).toBeTruthy();
 });
 
 test("a refused resume says why", async () => {

@@ -44,7 +44,7 @@ def job_count(session: Session) -> int:
 
 @pytest.fixture
 def other_dataset(db_session: Session, access: ProjectAccess, dataset: Dataset) -> Dataset:
-    """A second dataset of the project, from the same files."""
+    """A second dataset of the project, from the same files, stored where `dataset` stores."""
     mapping = ColumnMapping.model_validate_json(MAPPING_JSON)
     uploaded, _ = datasets_service.upload_dataset(
         db_session, access, "Pilot tweets again", BytesIO(AUTHORS_CSV), BytesIO(POSTS_CSV), mapping

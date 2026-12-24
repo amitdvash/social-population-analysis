@@ -1,3 +1,4 @@
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
@@ -12,6 +13,7 @@ import {
   ProgressBar,
   StrongCell,
 } from "../../../design-system";
+import { tokens } from "../../../design-system/theme";
 import { CancelDialogForRun } from "../../../shared/CancelRunDialog";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatStarted } from "../../../shared/format";
@@ -29,13 +31,17 @@ import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
+import { useStopRun } from "../../../shared/useStopRun";
 import { listEmotionRuns, runAuthorCount, runDatasetId } from "../api";
 import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 
 // Fits the progress bar and the Resume button, as on Runs.
 const ROW_HEIGHT = 53;
 
-/** The project's emotions runs; a finished one opens its scores, any other its progress. */
+/**
+ * The project's emotions runs; a finished one opens its scores, any other its progress. Stop
+ * keeps a run to resume later, Cancel ends it for good.
+ */
 export function EmotionRunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
@@ -46,6 +52,7 @@ export function EmotionRunsPage() {
   const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
+  const { stop, error: stopError, isStopping } = useStopRun(projectId);
   const [runIdToCancel, setRunIdToCancel] = useState<number | null>(null);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
 
@@ -111,36 +118,51 @@ export function EmotionRunsPage() {
     {
       field: "actions",
       headerName: "",
-      width: 200,
+      // Room for Resume, Stop and Cancel together, on a run queued for over an hour.
+      width: 300,
       sortable: false,
       align: "right",
       // The buttons stop their click from reaching the row, which opens the run.
       renderCell: ({ row }) => (
         <CellBox>
-          {canResume(row) && (
-            <Button
-              variant="outlined"
-              disabled={isResuming}
-              onClick={(event) => {
-                event.stopPropagation();
-                void resume(row);
-              }}
-            >
-              Resume
-            </Button>
-          )}
-          {isActive(row) && (
-            <Button
-              variant="text"
-              disabled={isCancelling}
-              onClick={(event) => {
-                event.stopPropagation();
-                setRunIdToCancel(row.id);
-              }}
-            >
-              Cancel
-            </Button>
-          )}
+          <Box sx={{ display: "flex", gap: tokens.space.sm }}>
+            {canResume(row) && (
+              <Button
+                variant="outlined"
+                disabled={isResuming}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void resume(row);
+                }}
+              >
+                Resume
+              </Button>
+            )}
+            {isActive(row) && (
+              <Button
+                variant="outlined"
+                disabled={isStopping}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void stop(row);
+                }}
+              >
+                Stop
+              </Button>
+            )}
+            {isActive(row) && (
+              <Button
+                variant="text"
+                disabled={isCancelling}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRunIdToCancel(row.id);
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+          </Box>
         </CellBox>
       ),
     },
@@ -162,6 +184,7 @@ export function EmotionRunsPage() {
       <Callout>Scores are research estimates of what a text expresses, never a diagnosis.</Callout>
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
       {cancelError && <Callout tone="warning">{cancelError}</Callout>}
+      {stopError && <Callout tone="warning">{stopError}</Callout>}
       <Loaded load={runs.load} onRetry={runs.retry} errorMessage="The emotion runs didn't load.">
         {(loadedRuns) =>
           loadedRuns.length === 0 ? (
