@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -12,39 +12,26 @@ import {
   ProgressBar,
   StrongCell,
 } from "../../../design-system";
+import { CancelDialogForRun } from "../../../shared/CancelRunDialog";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS } from "../../../shared/runs";
+import {
+  canResume,
+  describeProgress,
+  isActive,
+  listRuns,
+  percentDone,
+  REFRESH_MS,
+  runTitle,
+  type Run,
+} from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
+import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { listRuns, type Run } from "../api";
-import { CancelRunDialog } from "../components/CancelRunDialog";
-import { canResume, describeProgress, percentDone, runTitle } from "../run";
-import { useCancelRun } from "../useCancelRun";
-import { useResumeRun } from "../useResumeRun";
+import { useResumeRun } from "../../../shared/useResumeRun";
 
 // Fits the progress bar and the Resume button.
 const ROW_HEIGHT = 53;
-
-/**
- * The dialog follows the run as the list refreshes: its wording tracks the run's status, and
- * it closes once the run is no longer queued or running, since there is nothing left to cancel.
- */
-function CancelDialogForRun({
-  run,
-  onConfirm,
-  onClose,
-}: {
-  run: Run | undefined;
-  onConfirm: (run: Run) => Promise<void>;
-  onClose: () => void;
-}) {
-  const cancellable = run && isActive(run) ? run : null;
-  useEffect(() => {
-    if (run && !cancellable) onClose();
-  }, [run, cancellable, onClose]);
-  return <CancelRunDialog run={cancellable} onConfirm={onConfirm} onClose={onClose} />;
-}
 
 /** Every run in the project, with its progress; resume a failed or interrupted one, cancel a queued or running one. */
 export function RunsPage() {
