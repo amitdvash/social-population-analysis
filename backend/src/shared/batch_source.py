@@ -48,6 +48,13 @@ class AuthorBatchSource:
         self._authors_per_batch = authors_per_batch
         self._author_seqs = author_seqs
 
+    def num_batches(self) -> int:
+        """Return how many Batches iter_batches yields: one per index with an author to analyze."""
+        author_seqs = self._author_seqs
+        if author_seqs is None:
+            author_seqs = [author_seq for author_seq, _ in self._dao.list_author_populations()]
+        return len({author_seq // self._authors_per_batch for author_seq in author_seqs})
+
     def iter_batches(self) -> Iterator[Batch]:
         """Relies on post_seq order, which ingestion makes contiguous per author."""
         current: int | None = None

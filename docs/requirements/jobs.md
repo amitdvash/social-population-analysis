@@ -305,8 +305,8 @@ check runs first, as for a single job.
 `requested_by` (`user_id`, `full_name`), `created_at`, `started_at`, `finished_at`.
 
 - `progress` is `{done, total}`. `done` counts finished batches, including ones skipped
-  on resume. `total` is `null` until the handler knows it: an AUTHOR-batched run cannot
-  know in advance how many batches have posts.
+  on resume. `total` is `null` until the handler knows it. An analysis run
+  reports it from its first batch, AUTHOR-batched runs included (#221).
 - `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
   `code` and `message`. For anything else they are `internal_error` and "The job failed
   unexpectedly.", the same rule as the API's error handler.
