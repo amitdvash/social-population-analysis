@@ -9,6 +9,7 @@ from pydantic import JsonValue, ValidationError
 
 from src.datasets.ingestion import build_dataset
 from src.datasets.mapping_loader import load_mapping
+from src.datasets.parquet_dao import ParquetDAO
 from src.jobs.exceptions import JobSupersededError
 from src.shared.analysis import (
     AnalysisModule,
@@ -600,12 +601,22 @@ def test_a_population_with_no_authors_runs_no_batch(run_with_populations: Run) -
     assert run_with_populations.progress == []
 
 
-def test_a_resumed_sample_draws_the_same_authors(run_with_populations: Run) -> None:
-    # Seed 2 draws a1 of IL's a1 and a3 (a3 has no posts, so a draw of it has no batch).
-    params = AnalysisParams(dataset_id=7, populations=[_choice("IL", 1)], sample_seed=2)
+# Seed 11 drew a3 before authors without posts were left out of the draw.
+@pytest.mark.parametrize("seed", [2, 11])
+def test_a_sample_draws_only_authors_with_posts_and_a_resume_the_same(
+    run_with_populations: Run, seed: int
+) -> None:
+    # IL is a1 and a3, and a3 kept no posts.
+    params = AnalysisParams(dataset_id=7, populations=[_choice("IL", 1)], sample_seed=seed)
     run_with_populations(AUTHOR_MODULE, _post_count, params)
 
     summary = run_with_populations(AUTHOR_MODULE, _post_count, params)
 
     assert summary == RunSummary(processed=0, skipped=1)
     assert _rows(run_with_populations) == [{"author_id": "a1", "post_count": 2}]
+
+
+def test_the_authors_to_draw_from_are_those_with_posts(run_with_populations: Run) -> None:
+    dao = ParquetDAO(run_with_populations.dataset_dir)
+
+    assert [population for _, population in dao.list_author_populations()] == ["IL", "US"]

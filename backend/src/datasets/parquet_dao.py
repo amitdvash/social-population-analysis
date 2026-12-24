@@ -161,17 +161,19 @@ class ParquetDAO:
             return dict(known.project("author_id, population").fetchall())
 
     def list_author_populations(self) -> list[tuple[int, str | None]]:
-        """Return (author_seq, population) of every author, by author_seq.
+        """Return (author_seq, population) of every author who kept a post, by author_seq.
 
-        The population is None for an author without one, and for every author of a
-        dataset uploaded before authors.parquet had a population column.
+        An author without posts has nothing to analyze, so a sample drawn from this list
+        has as many authors as it asked for. The population is None for an author without
+        one, and for every author of a dataset uploaded before authors.parquet had a
+        population column.
         """
         authors_path = quote_literal(str(self.authors_path))
         population = "population" if self.has_population_column() else "NULL::VARCHAR"
         with duckdb_client.connection() as conn:
             return conn.execute(
                 f"SELECT author_seq, {population} FROM read_parquet({authors_path}) "
-                "ORDER BY author_seq"
+                "WHERE num_posts > 0 ORDER BY author_seq"
             ).fetchall()
 
     def count_posts_by_month_and_population(self) -> list[tuple[date, str | None, int]]:
