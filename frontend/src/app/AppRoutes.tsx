@@ -32,11 +32,11 @@ const ProjectsPage = lazyPage(
   () => import("../features/projects/pages/ProjectsPage"),
   "ProjectsPage",
 );
-const ProjectOverviewPage = lazyPage(
-  () => import("../features/projects/pages/ProjectOverviewPage"),
-  "ProjectOverviewPage",
-);
 const MembersPage = lazyPage(() => import("../features/projects/pages/MembersPage"), "MembersPage");
+const StatisticsPage = lazyPage(
+  () => import("../features/datasets/pages/StatisticsPage"),
+  "StatisticsPage",
+);
 const DatasetsPage = lazyPage(
   () => import("../features/datasets/pages/DatasetsPage"),
   "DatasetsPage",
@@ -134,7 +134,7 @@ export function AppRoutes() {
         <Route element={<RequirePasswordChanged />}>
           <Route element={<WithUploads />}>
             <Route path="projects/:projectId" element={<ProjectLayout />}>
-              <Route index element={<ProjectOverviewPage />} />
+              <Route index element={<StatisticsPage />} />
               <Route path="datasets" element={<DatasetsPage />} />
               <Route path="datasets/upload" element={<UploadDatasetPage />} />
               <Route path="datasets/:datasetId" element={<DatasetPage />} />
