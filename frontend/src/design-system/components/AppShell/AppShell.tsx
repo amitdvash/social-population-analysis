@@ -28,7 +28,7 @@ export type NavItem = {
   to: string;
   /** Orange count next to the label, e.g. running jobs on "Runs". */
   badgeCount?: number;
-  /** Active only on exactly `to`, not its sub-pages, e.g. a project's Overview. */
+  /** Active only on exactly `to`, not its sub-pages, e.g. a project's Statistics. */
   end?: boolean;
 };
 
