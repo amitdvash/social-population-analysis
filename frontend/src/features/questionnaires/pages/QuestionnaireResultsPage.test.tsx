@@ -151,7 +151,9 @@ test("compares the populations' scores per trait", async () => {
   expect(
     await screen.findByRole("heading", { level: 1, name: "Big Five · covid_healthcare_workers" }),
   ).toBeTruthy();
-  expect(screen.getByText("Run #12 · Llama 3.1 8B (local) · finished 29 Nov 2026")).toBeTruthy();
+  expect(
+    screen.getByText("Run #12 · Llama 3.1 8B (local) · All authors · finished 29 Nov 2026"),
+  ).toBeTruthy();
   expect(screen.getByText(/never a diagnosis/)).toBeTruthy();
   expect(screen.getByText("of 6 · 2 with too little text")).toBeTruthy();
   expect(
@@ -161,6 +163,7 @@ test("compares the populations' scores per trait", async () => {
 
 test("shows the share of each answer among the authors with a valid reply", async () => {
   renderPage();
+  await userEvent.click(await screen.findByRole("tab", { name: "Per item" }));
 
   expect(
     await screen.findAllByRole("img", {
@@ -185,8 +188,6 @@ test("shows the questionnaire as it was in the run, not as it is now", async () 
   expect(
     await screen.findByRole("heading", { name: "Older title · covid_healthcare_workers" }),
   ).toBeTruthy();
-  await userEvent.click(screen.getByRole("tab", { name: "Run details" }));
-  expect(screen.getByText("Older title · version 7")).toBeTruthy();
 });
 
 test("a dataset without populations shows one group", async () => {
@@ -267,30 +268,26 @@ test("authors too many for an Excel file download as CSV only", async () => {
   expect(screen.getByText(/Too large for an Excel file/)).toBeTruthy();
 });
 
-test("Run details shows what the scores depend on", async () => {
-  renderPage();
-
-  await userEvent.click(await screen.findByRole("tab", { name: "Run details" }));
-
-  expect(screen.getByText("Big Five · version 1")).toBeTruthy();
-  expect(screen.getByText("All authors")).toBeTruthy();
-  expect(screen.getByText("46e0c1")).toBeTruthy();
-  expect(screen.getByText("author_v3")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Open the run's page" }).getAttribute("href")).toBe(
-    "/projects/1/runs/12",
-  );
-});
-
-test("Run details says which authors a run chose", async () => {
+test("the header says which authors a run chose, and there is no Run details tab", async () => {
   const populations = [
     { population: "Doctors", authors: 20 },
     { population: null, authors: null },
   ];
   renderPage(summary, { ...succeeded, params: { ...succeeded.params, populations } });
 
-  await userEvent.click(await screen.findByRole("tab", { name: "Run details" }));
+  expect(
+    await screen.findByText(
+      "Run #12 · Llama 3.1 8B (local) · Doctors: a random sample of 20 · No population: all · finished 29 Nov 2026",
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByRole("tab", { name: "Run details" })).toBeNull();
+});
 
-  expect(screen.getByText("Doctors: a random sample of 20 · No population: all")).toBeTruthy();
+test("the Scores tab has no Answers per item preview", async () => {
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Scores by population" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Answers per item" })).toBeNull();
 });
 
 test.each(["running", "failed"] as const)("a %s run leads to its progress page", async (status) => {
