@@ -24,7 +24,13 @@ const OUTCOME_LABELS: Record<AuthorScores["outcome"], string> = {
 // The file's columns before its traits: author_id, population and outcome.
 const IDENTIFYING_COLUMNS = 3;
 
-function columnsFor(traits: string[]): GridColDef<AuthorScores>[] {
+function columnsFor(traits: string[], hasPopulations: boolean): GridColDef<AuthorScores>[] {
+  const population: GridColDef<AuthorScores> = {
+    field: "population",
+    headerName: "Population",
+    width: 140,
+    valueGetter: (population: string | null) => population ?? NO_POPULATION,
+  };
   return [
     {
       field: "author_id",
@@ -34,12 +40,8 @@ function columnsFor(traits: string[]): GridColDef<AuthorScores>[] {
       minWidth: 140,
       renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
     },
-    {
-      field: "population",
-      headerName: "Population",
-      width: 140,
-      valueGetter: (population: string | null) => population ?? NO_POPULATION,
-    },
+    // Without populations every row would say the same, while the charts say "All authors".
+    ...(hasPopulations ? [population] : []),
     {
       field: "outcome",
       headerName: "Result",
@@ -63,10 +65,17 @@ type AuthorsTableProps = {
   runId: number;
   traits: string[];
   authorCount: number;
+  hasPopulations: boolean;
 };
 
 /** Each author's population and trait scores, a page at a time, and the links to download them. */
-export function AuthorsTable({ projectId, runId, traits, authorCount }: AuthorsTableProps) {
+export function AuthorsTable({
+  projectId,
+  runId,
+  traits,
+  authorCount,
+  hasPopulations,
+}: AuthorsTableProps) {
   const [page, setPage] = useState(0);
   const { load, retry } = useLoad(["questionnaireAuthors", projectId, runId, page], () =>
     getAuthorScores(projectId, runId, page + 1, DATA_TABLE_PAGE_SIZE),
@@ -74,38 +83,42 @@ export function AuthorsTable({ projectId, runId, traits, authorCount }: AuthorsT
   // The page on screen stays until the next one arrives, instead of a loading state.
   const [shown, setShown] = useState<AuthorScoresPage | null>(null);
   if (load.state === "done" && load.data !== shown) setShown(load.data);
-  const columns = useMemo(() => columnsFor(traits), [traits]);
+  const columns = useMemo(() => columnsFor(traits, hasPopulations), [traits, hasPopulations]);
 
   return (
-    <SectionCard
-      title="Authors"
-      description="Each author's score per trait. A dash means there is no score."
-    >
-      <DownloadFile
-        title="Download this table"
-        description="One row per author, with the population and every score."
-        name="authors"
-        csvUrl={scoresDownloadUrl(projectId, runId, "csv")}
-        excelUrl={scoresDownloadUrl(projectId, runId, "xlsx")}
-        fitsInExcel={fitsRowsAndCells(authorCount, IDENTIFYING_COLUMNS + traits.length)}
-      />
-      {shown === null || load.state === "error" ? (
-        <Loaded load={load} onRetry={retry} errorMessage="The authors didn't load.">
-          {() => null}
-        </Loaded>
-      ) : (
-        <DataTable
-          rows={shown.items}
-          columns={columns}
-          getRowId={(author) => author.author_id}
-          serverPagination={{
-            rowCount: shown.total,
-            page,
-            onPageChange: setPage,
-            loading: load.state === "loading",
-          }}
+    <>
+      <SectionCard
+        title="Authors"
+        description="Each author's score per trait. A dash means there is no score."
+      >
+        {shown === null || load.state === "error" ? (
+          <Loaded load={load} onRetry={retry} errorMessage="The authors didn't load.">
+            {() => null}
+          </Loaded>
+        ) : (
+          <DataTable
+            rows={shown.items}
+            columns={columns}
+            getRowId={(author) => author.author_id}
+            serverPagination={{
+              rowCount: shown.total,
+              page,
+              onPageChange: setPage,
+              loading: load.state === "loading",
+            }}
+          />
+        )}
+      </SectionCard>
+      <SectionCard title="Download results">
+        <DownloadFile
+          title="Authors"
+          description="Each author's population, result and scores per trait"
+          name="authors"
+          csvUrl={scoresDownloadUrl(projectId, runId, "csv")}
+          excelUrl={scoresDownloadUrl(projectId, runId, "xlsx")}
+          fitsInExcel={fitsRowsAndCells(authorCount, IDENTIFYING_COLUMNS + traits.length)}
         />
-      )}
-    </SectionCard>
+      </SectionCard>
+    </>
   );
 }

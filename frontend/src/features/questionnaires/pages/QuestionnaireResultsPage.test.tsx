@@ -233,6 +233,20 @@ test("Authors shows each author's population and scores, a page at a time", asyn
   ]);
 });
 
+test("Authors of a dataset without populations has no population column", async () => {
+  mockElementWidths(() => 1200);
+  renderPage({ ...summary, populations: [] });
+  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+
+  expect(cellsOf(await screen.findByRole("row", { name: /^a1/ }))).toEqual([
+    "a1",
+    "Scored",
+    "2.50",
+    "—",
+  ]);
+  expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
+});
+
 test("the authors download as CSV and Excel", async () => {
   renderPage();
   await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));

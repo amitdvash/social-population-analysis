@@ -172,8 +172,8 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       {tab === "Scores" && (
         <>
           <SectionCard
-            title="Mean score per trait"
-            description={`On a scale from ${lowest} to ${highest}. Each author counts once, and only for the traits they have a score for.`}
+            title="Scores by population"
+            description={`Each bar is the mean score, from ${lowest} to ${highest}, of a population's authors. Each author counts once, and only for the traits they have a score for.`}
           >
             <BarChart
               label="Mean score per trait"
@@ -228,6 +228,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           runId={run.id}
           traits={summary.traits.map(({ name }) => name)}
           authorCount={summary.authors_total}
+          hasPopulations={summary.populations.length > 0}
         />
       )}
       {tab === "Run details" && (
