@@ -25,6 +25,8 @@ ENV_EXAMPLE_LINE = re.compile(r"^#? ?([A-Z][A-Z0-9_]*)=", re.MULTILINE)
 # ${NAME, ${NAME:-...} or ${NAME:?...}, but not $${NAME}, which the container expands.
 COMPOSE_VARIABLE = re.compile(r"(?<!\$)\$\{([A-Z][A-Z0-9_]*)")
 SETUP_WRITES = re.compile(r'say "([A-Z][A-Z0-9_]*)=')
+# write_env's body: from its first line to the first line that closes a function.
+WRITE_ENV = re.compile(r"^write_env\(\) \{\n(.*?)^\}", re.MULTILINE | re.DOTALL)
 
 
 def settings(root: Path) -> set[str]:
@@ -35,7 +37,8 @@ def settings(root: Path) -> set[str]:
 
 
 def unhandled(root: Path) -> list[str]:
-    written = set(SETUP_WRITES.findall((root / "setup.sh").read_text()))
+    write_env = WRITE_ENV.search((root / "setup.sh").read_text())
+    written = set(SETUP_WRITES.findall(write_env[1])) if write_env else set()
     return sorted(settings(root) - written - ALLOWLIST.keys())
 
 

@@ -2,6 +2,10 @@ import { api, unwrap } from "../api/client";
 import type { components } from "../api/schema";
 import { useLoad } from "./useLoad";
 
+// While a feature waits (e.g. its local model downloads), the list is asked again, so a
+// start button enables itself once the feature is ready.
+const NOT_READY_REFRESH_MS = 10_000;
+
 /** An optional feature that is on; a new run of it needs it ready too. */
 export type EnabledFeature = components["schemas"]["EnabledFeatureOut"];
 
@@ -11,7 +15,10 @@ export function listEnabledFeatures(): Promise<EnabledFeature[]> {
 
 /** The features that are on, loaded once and shared by the menu, the routes and the pages. */
 export function useEnabledFeatures() {
-  return useLoad(["enabledFeatures"], listEnabledFeatures);
+  return useLoad(["enabledFeatures"], listEnabledFeatures, {
+    refreshAfter: (features) =>
+      features.some((feature) => !feature.ready) ? NOT_READY_REFRESH_MS : false,
+  });
 }
 
 /**

@@ -130,8 +130,10 @@ runs, then a `6g` limit per heavy worker (what the emotion models and DuckDB nee
 `docs/adr/emotions-module.md`), at most one per 8 cores and at least one, and a light
 worker per 512 MiB of what is left, at most one per core and at least two. The cores minus
 two are shared among the heavy workers. Without the local model our server gets the values
-above; with it (as it runs) the sum says 2 light workers and a `4g` heavy limit, but it
-runs 8 and `6g`, because the limits seldom peak together.
+above; with it (as it runs) the sum says 2 light workers, but it runs 8, because the
+limits seldom peak together. The heavy limit stays `6g` either way: a smaller one would
+fail emotions even when it runs alone. Ollama is suggested from 18 GiB (the reserve, the
+model, one heavy worker and two light ones).
 
 ## Installer
 
