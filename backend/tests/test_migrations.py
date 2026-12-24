@@ -58,6 +58,7 @@ def test_an_installation_with_users_keeps_every_feature_on_and_a_new_one_starts_
             assert rows == [
                 ("emotions", True, EMOTIONS_SETUP_VERSION),
                 ("password_reset_email", True, None),
+                ("questionnaires", True, None),
                 ("topics", True, None),
             ]
         else:

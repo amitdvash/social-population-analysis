@@ -41,6 +41,10 @@ class Feature:
     # Settings fields that must not be empty. They come from .env, so only the operator can
     # fix them; the admin screen names them.
     required_settings: tuple[str, ...] = ()
+    # Import path of a function that says why the feature cannot work now, or returns None,
+    # for what only the module can check (e.g. that a model service answers). A string, so
+    # the registry imports no module and the check runs only when a state is read.
+    ready_check: str | None = None
     setup: FeatureSetup | None = None
 
 
@@ -52,6 +56,14 @@ FEATURES: dict[str, Feature] = {
             name="Emotions and sentiment",
             description="Scores every post for 28 emotions and for sentiment, with local models.",
             job_types=("emotions",),
+        ),
+        # The questionnaire library is part of it: without the feature it has no use.
+        Feature(
+            key="questionnaires",
+            name="Questionnaires",
+            description="Scores authors on a questionnaire, with a language model.",
+            job_types=("questionnaire",),
+            ready_check="src.questionnaires.service.unready_reason",
         ),
         # Its backend module is not on main yet; the entry lets an admin hide its pages.
         Feature(

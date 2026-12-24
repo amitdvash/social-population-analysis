@@ -19,3 +19,9 @@ def preprocess(text: str) -> str:
     Emoji, hashtags, punctuation and letter case carry the emotion, so they stay.
     """
     return _MENTION.sub("@user", _URL.sub("http", text))
+
+
+def count_words(text: str) -> int:
+    """Return how many words the author wrote: not links, mentions, emoji or punctuation."""
+    written = _MENTION.sub(" ", _URL.sub(" ", text))
+    return sum(any(map(str.isalnum, word)) for word in written.split())

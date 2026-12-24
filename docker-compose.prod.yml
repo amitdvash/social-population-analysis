@@ -5,6 +5,10 @@ x-production-environment: &production-environment
   ENVIRONMENT: production
   SESSION_COOKIE_SECURE: "true"
   PUBLIC_BASE_URL: https://social-analysis.cis.bgu.ac.il
+  OLLAMA_URL: http://ollama:11434
+  # The only place that names the server's models: the ollama service downloads the ones
+  # whose provider is ollama. A JSON list on one line.
+  LLM_MODELS: &llm-models '[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
 
 # Docker keeps container logs forever by default, so without a cap they would fill the
 # disk; 5 files of 10 MB per container.
@@ -58,6 +62,32 @@ services:
     mem_limit: 6g
     restart: unless-stopped
 
+  # Runs the questionnaires' local model, so posts never leave the server. It publishes no
+  # port: only the other containers reach it. Production only, because the model is a 5 GB
+  # download; in development OLLAMA_URL points at an Ollama installed on the machine.
+  ollama:
+    <<: *logging
+    image: ollama/ollama:0.40.22
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      LLM_MODELS: *llm-models
+      # Every parallel request needs its own context memory.
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./infra/ollama/start.sh:/start.sh:ro
+    # Passes once every model is there. Failures during start_period do not count, which
+    # leaves time for the first deploy's download.
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f /tmp/models-ready ] && ollama list > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+    # The model must not take memory the database and the API need.
+    mem_limit: 7g
+    restart: unless-stopped
+
   nginx:
     <<: *logging
     # Builds the frontend and serves it; see frontend/Dockerfile.
@@ -77,3 +107,6 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+volumes:
+  ollama_data:

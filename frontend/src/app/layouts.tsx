@@ -16,7 +16,7 @@ import { useCurrentUser, useSession } from "../features/accounts/session";
 import { UploadStatus } from "../features/datasets/components/UploadStatus";
 import { useUsableFeatures } from "../features/features/api";
 import { countActiveRuns } from "../features/jobs/api";
-import { REFRESH_MS } from "../features/jobs/run";
+import { REFRESH_MS } from "../shared/runs";
 import { ApiError } from "../api/client";
 import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";
@@ -60,7 +60,7 @@ function Page() {
   );
 }
 
-/** Pages outside a project: Projects, the questionnaire library, Settings, Admin. */
+/** Pages outside a project: Projects, Settings, Admin. */
 export function GlobalLayout() {
   return (
     <AppShell user={useShellUser()} status={<UploadStatus />}>
@@ -108,7 +108,7 @@ export function ProjectLayout() {
   const allNavItems: ProjectNavItem[] = [
     { label: "Overview", to: base, end: true },
     { label: "Datasets", to: `${base}/datasets` },
-    { label: "Questionnaires", to: `${base}/questionnaires` },
+    { label: "Questionnaires", to: `${base}/questionnaires`, feature: "questionnaires" },
     { label: "Emotions", to: `${base}/emotions`, feature: "emotions" },
     { label: "Topics", to: `${base}/topics`, feature: "topics" },
     {

@@ -23,8 +23,8 @@ if [ -n "$(find data ! -uid 1000 -print -quit)" ]; then
     exit 1
 fi
 if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait; then
-    echo "The deploy failed: see the error above. If a worker is unhealthy, its log says why:" >&2
-    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 worker-light worker-heavy" >&2
+    echo "The deploy failed: see the error above. If a container is unhealthy, its log says why:" >&2
+    echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 api worker-light worker-heavy ollama" >&2
     exit 1
 fi
 # Every build leaves the previous images untagged, and they would fill the disk. Dangling
