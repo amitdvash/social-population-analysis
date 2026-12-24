@@ -281,6 +281,9 @@ test("the header says which authors a run chose, and there is no Run details tab
     ),
   ).toBeTruthy();
   expect(screen.queryByRole("tab", { name: "Run details" })).toBeNull();
+  expect(screen.getByRole("link", { name: "View run" }).getAttribute("href")).toBe(
+    "/projects/1/runs/12",
+  );
 });
 
 test("the Scores tab has no Answers per item preview", async () => {

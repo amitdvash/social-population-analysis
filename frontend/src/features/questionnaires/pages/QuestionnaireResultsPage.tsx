@@ -1,8 +1,9 @@
+import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Link, Navigate, useParams } from "react-router";
 
 import {
   BarChart,
@@ -139,6 +140,11 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           describeChosenAuthors(params.populations, summary.populations.length > 0),
           ...(run.finished_at ? [`finished ${formatDate(run.finished_at)}`] : []),
         ].join(" · ")}
+        action={
+          <Button variant="outlined" component={Link} to={`/projects/${projectId}/runs/${run.id}`}>
+            View run
+          </Button>
+        }
       />
       <Callout>
         Scores are research estimates of traits in the authors&apos; posts, never a diagnosis.
