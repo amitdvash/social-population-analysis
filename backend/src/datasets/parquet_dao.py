@@ -66,11 +66,16 @@ class ParquetDAO:
         """
         return "population" in pq.read_schema(self.authors_path).names
 
-    def num_batches(self) -> int:
-        """Return how many batches cover posts.parquet."""
+    def num_batches(self, author_seqs: Sequence[int] | None = None) -> int:
+        """Return how many batches cover posts.parquet, or the posts of author_seqs only."""
         path = quote_literal(str(self._dataset_dir / "posts.parquet"))
+        query = f"SELECT count(*) FROM read_parquet({path})"
+        params: list[object] = []
+        if author_seqs is not None:
+            query += " WHERE author_seq IN (SELECT unnest(?::BIGINT[]))"
+            params.append(list(author_seqs))
         with duckdb_client.connection() as conn:
-            row = conn.execute(f"SELECT count(*) FROM read_parquet({path})").fetchone()
+            row = conn.execute(query, params).fetchone()
         assert row is not None
         total = int(row[0])
         return math.ceil(total / self._batch_size) if total else 0
@@ -100,7 +105,7 @@ class ParquetDAO:
         query = f"""
             SELECT {_select_list(columns)}
             FROM read_parquet({posts_path})
-            WHERE author_seq IN (SELECT unnest(?))
+            WHERE author_seq IN (SELECT unnest(?::BIGINT[]))
             ORDER BY author_seq, post_seq
         """
         # return, not yield from: a generator would only check columns on the first next().
@@ -154,6 +159,20 @@ class ParquetDAO:
             authors = conn.sql(f"SELECT * FROM read_parquet({authors_path})")
             known = authors.filter("population IS NOT NULL")
             return dict(known.project("author_id, population").fetchall())
+
+    def list_author_populations(self) -> list[tuple[int, str | None]]:
+        """Return (author_seq, population) of every author, by author_seq.
+
+        The population is None for an author without one, and for every author of a
+        dataset uploaded before authors.parquet had a population column.
+        """
+        authors_path = quote_literal(str(self.authors_path))
+        population = "population" if self.has_population_column() else "NULL::VARCHAR"
+        with duckdb_client.connection() as conn:
+            return conn.execute(
+                f"SELECT author_seq, {population} FROM read_parquet({authors_path}) "
+                "ORDER BY author_seq"
+            ).fetchall()
 
     def count_posts_by_month_and_population(self) -> list[tuple[date, str | None, int]]:
         """Return (first day of the month, population, posts) for every month with posts.

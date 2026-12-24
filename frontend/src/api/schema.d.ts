@@ -815,6 +815,10 @@ export interface components {
     EmotionsRunParams: {
       /** Dataset Id */
       dataset_id: number;
+      /** Populations */
+      populations?: components["schemas"]["PopulationChoice"][] | null;
+      /** Sample Seed */
+      sample_seed?: number | null;
     };
     /**
      * ErrorResponse
@@ -1042,6 +1046,16 @@ export interface components {
       posts_by_population: components["schemas"]["PopulationPosts"][];
     };
     /**
+     * PopulationChoice
+     * @description One population a run analyzes, and how many of its authors.
+     */
+    PopulationChoice: {
+      /** Population */
+      population: string | null;
+      /** Authors */
+      authors?: number | null;
+    };
+    /**
      * PopulationPeriodScores
      * @description One population's mean of its authors' scores in one period.
      *
@@ -1234,6 +1248,10 @@ export interface components {
     QuestionnaireRunParams: {
       /** Dataset Id */
       dataset_id: number;
+      /** Populations */
+      populations?: components["schemas"]["PopulationChoice"][] | null;
+      /** Sample Seed */
+      sample_seed?: number | null;
       /** Questionnaire Id */
       questionnaire_id: string;
       /** Provider */
