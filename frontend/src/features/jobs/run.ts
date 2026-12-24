@@ -5,14 +5,14 @@ import type { Run } from "./api";
 const RESUMABLE_QUEUED_AFTER_MS = 3600_000;
 
 /**
- * Failed and interrupted runs continue from their last finished batch, and so does a run
- * that has waited in the queue for over an hour.
+ * Failed, interrupted and stopped runs continue from their last finished batch, and so does
+ * a run that has waited in the queue for over an hour.
  */
 export function canResume(run: Run, now = new Date()): boolean {
   if (run.status === "queued") {
     return now.getTime() - new Date(run.queued_at).getTime() > RESUMABLE_QUEUED_AFTER_MS;
   }
-  return run.status === "failed" || run.status === "interrupted";
+  return run.status === "failed" || run.status === "interrupted" || run.status === "stopped";
 }
 
 /** "emotion_analysis" -> "Emotion analysis". */

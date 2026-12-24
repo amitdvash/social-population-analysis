@@ -37,6 +37,7 @@ room for them; their columns come with #67's migration.
 | Passing `report_progress` to that hook | #13, in `run_analysis` |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 | `cancelled`, `POST .../cancel` | #104 |
+| `stopped`, `POST .../stop` | #222 |
 | `GET .../results`, a finished run's results as CSV or Excel | #121 |
 
 ## User stories
@@ -123,13 +124,28 @@ hour ago
 user's active-job limit. The worker finishes the batch it is on and stops before the
 next one. Batches already finished stay on disk.
 
-**Given** a job is `succeeded`, `failed`, `interrupted` or `cancelled`
+**Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
 **When** I try to cancel it
 **Then** I get `409` `job_not_cancellable`.
 
 **Given** a job is `cancelled`
 **When** I try to resume it
 **Then** I get `409` `job_not_resumable`.
+
+### Stopping a job to resume it later (#222)
+
+**Given** a job is `queued` or `running`
+**When** a project member stops it
+**Then** its status becomes `stopped` and `finished_at` is set, the same as a cancel, and it
+no longer counts toward its user's active-job limit. Batches already finished stay on disk.
+
+**Given** a job is `stopped`
+**When** a project member resumes it
+**Then** it is `queued` at its next attempt, and it continues from the last finished batch.
+
+**Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
+**When** I try to stop it
+**Then** I get `409` `job_not_stoppable`.
 
 ### Downloading a run's results (#121)
 
@@ -160,8 +176,11 @@ stateDiagram-v2
     running --> interrupted: no heartbeat for 15 min
     queued --> cancelled: cancel
     running --> cancelled: cancel
+    queued --> stopped: stop
+    running --> stopped: stop
     interrupted --> queued: resume
     failed --> queued: resume
+    stopped --> queued: resume
     succeeded --> [*]
     cancelled --> [*]
 ```
@@ -228,6 +247,9 @@ queue is not touched.
 - A cancelled `running` job's worker stops at its next `report_progress`: storing the
   progress matches no row, so `report_progress` raises and `run_job` exits without a
   transition. It does not wait for the next heartbeat.
+
+Stop (#222) is the same `UPDATE` with `status = 'stopped'`. The only difference is that
+resume accepts `stopped`, as it accepts `interrupted` and `failed`.
 
 ## Queues
 

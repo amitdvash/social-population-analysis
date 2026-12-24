@@ -46,7 +46,7 @@ function CancelDialogForRun({
   return <CancelRunDialog run={cancellable} onConfirm={onConfirm} onClose={onClose} />;
 }
 
-/** Every run in the project, with its progress; resume a failed or interrupted one, cancel a queued or running one. */
+/** Every run in the project, with its progress; resume a failed, interrupted or stopped one, cancel a queued or running one. */
 export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();

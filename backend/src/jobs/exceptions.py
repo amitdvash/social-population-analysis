@@ -26,15 +26,15 @@ class ActiveJobLimitError(AppError):
 
 
 class JobNotResumableError(AppError):
-    """Only an interrupted or failed job, or one queued for over an hour, can be resumed."""
+    """Only an interrupted, failed or stopped job, or one queued for over an hour, resumes."""
 
     status_code = 409
     code = "job_not_resumable"
 
     def __init__(self) -> None:
         super().__init__(
-            "Only an interrupted or failed job, or one that has waited in the queue for over "
-            "an hour, can be resumed."
+            "Only an interrupted, failed or stopped job, or one that has waited in the queue "
+            "for over an hour, can be resumed."
         )
 
 
@@ -46,6 +46,16 @@ class JobNotCancellableError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Only a queued or running job can be cancelled.")
+
+
+class JobNotStoppableError(AppError):
+    """Only a queued or running job can be stopped."""
+
+    status_code = 409
+    code = "job_not_stoppable"
+
+    def __init__(self) -> None:
+        super().__init__("Only a queued or running job can be stopped.")
 
 
 class JobNotSucceededError(AppError):
