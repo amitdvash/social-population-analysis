@@ -11,6 +11,7 @@ import {
   Callout,
   CardGrid,
   ErrorState,
+  LoadingState,
   PageHeader,
   SectionCard,
   SelectField,
@@ -303,9 +304,14 @@ export function EmotionResultsPage() {
     <Loaded load={run.load} onRetry={run.retry} errorMessage="The run didn't load.">
       {(loadedRun) => {
         if (loadedRun.type !== "emotions") return <RunNotFound runId={runId} />;
-        // Until it succeeds a run has no scores, and its own page shows how it is going.
+        // Until it succeeds a run has no scores, and its own page shows how it is going. A
+        // copy cached while it ran must not send away a run that has since succeeded.
         if (loadedRun.status !== "succeeded") {
-          return <Navigate to={`/projects/${projectId}/runs/${runId}`} replace />;
+          return run.isFetching ? (
+            <LoadingState />
+          ) : (
+            <Navigate to={`/projects/${projectId}/runs/${runId}`} replace />
+          );
         }
         return (
           <Loaded

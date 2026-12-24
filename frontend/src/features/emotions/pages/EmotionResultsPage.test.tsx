@@ -1,7 +1,7 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
@@ -9,6 +9,7 @@ import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { getRun, type Run } from "../../../shared/runs";
+import { useLoad } from "../../../shared/useLoad";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { EmotionResultsPage } from "./EmotionResultsPage";
@@ -347,6 +348,33 @@ test.each(["queued", "running", "failed", "interrupted", "cancelled"] as const)(
     expect(api.getPopulationScores).not.toHaveBeenCalled();
   },
 );
+
+/** A page that loads run 13 as the run page does, then links to its scores. */
+function RunSeenWhileRunning() {
+  const { load } = useLoad(["run", 1, 13], () => getRun(1, 13));
+  return load.state === "done" ? <Link to="/projects/1/emotions/13">Scores</Link> : null;
+}
+
+test("a run cached while it ran opens its scores once it has succeeded", async () => {
+  vi.mocked(getRun).mockResolvedValueOnce(aRun(13, 2, { status: "running", finished_at: null }));
+  render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/runs/13"]}>
+          <Routes>
+            <Route path="projects/:projectId/emotions/:runId" element={<EmotionResultsPage />} />
+            <Route path="projects/:projectId/runs/:runId" element={<RunSeenWhileRunning />} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+
+  await userEvent.click(await screen.findByRole("link", { name: "Scores" }));
+
+  expect(await screen.findByRole("heading", { name: "covid_healthcare_workers" })).toBeTruthy();
+  expect(getRun).toHaveBeenCalledTimes(2);
+});
 
 test("a run of another analysis, or of another project, is not found", async () => {
   vi.mocked(getRun).mockResolvedValue(aRun(14, 2, { type: "questionnaire" }));
