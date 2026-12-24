@@ -2,7 +2,7 @@
 
 This guide takes you from nothing to a working copy of the platform, on your own computer or on a server. You do not need to know the project. You need a terminal, and about half an hour for the first install, most of it spent waiting for downloads and builds.
 
-The platform lets researchers upload social-media datasets (authors and posts as CSV files) and run analyses on them. In this version the analysis that runs from start to finish is emotion and sentiment scoring. The screens for questionnaires and topic modeling exist, but their analysis code is not in this version yet. Every score is a research estimate of what a text expresses. It is never a diagnosis of the person who wrote it.
+The platform lets researchers upload social-media datasets (authors and posts as CSV files) and run analyses on them. In this version they are emotion and sentiment scoring, and questionnaires that a language model answers about each author. Topic modeling has screens, but its analysis code is not in this version yet. Every score is a research estimate of what a text expresses. It is never a diagnosis of the person who wrote it.
 
 Everything is installed by one script, `./setup.sh`, which asks a few questions and does the rest.
 
@@ -18,8 +18,8 @@ If you are not sure, start with local. You can install a server later; each inst
 
 ### What you need before you start
 
-- A computer with enough memory for Docker. The emotion models need about 6 GiB for one heavy worker, and about 4 GiB more are left for everything else. The script reads how much Docker can use (rounded down) and warns you below 10 GiB, so plan for 12 GiB or more if you want to use the emotions feature.
-- Free disk space for the emotion models (about 2.5 GB) and your datasets. Each CSV file you upload can be up to 5 GB.
+- A computer with enough memory for Docker. The emotion models need about 6 GiB for one heavy worker, and about 4 GiB more are left for everything else. The script reads how much Docker can use (rounded down) and warns you below 10 GiB, so plan for 12 GiB or more if you want to use the emotions feature. A local language model for questionnaires adds about 7 GiB: plan for 17 GiB or more if you want both (see [The local language model](#the-local-language-model)).
+- Free disk space for the emotion models (about 2.5 GB) and your datasets. Each CSV file you upload can be up to 5 GB. The local language model also needs room for about 5 GB of model and a 3.5 GB Docker image.
 - Git.
 - Docker with Compose 2.24 or later (the `docker compose` command, not the old `docker-compose`; a recent Docker Desktop or Docker Engine has it):
   - **Windows:** [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) with the WSL 2 backend. Run everything in this guide inside a WSL terminal (for example Ubuntu), not in PowerShell. In Docker Desktop, turn on Settings > Resources > WSL integration for your distribution. Clone the repository inside the WSL file system (your home folder), not under `/mnt/c`, which is slow.
@@ -35,6 +35,7 @@ If you are not sure, start with local. You can install a server later; each inst
 - Checks Docker, Compose and the ports, and changes nothing until every check passes.
 - Writes the settings file `.env`, with a random database password and a random session secret. You never type or remember them.
 - Builds and starts all the services: the site, the API, the database, the job queue and the workers.
+- If you say yes, runs a local language model for questionnaires with Ollama.
 - Offers the optional features and turns on the ones you choose.
 - Creates your first admin account.
 - Makes the site start again by itself when Docker starts, for example after a reboot.
@@ -47,9 +48,9 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For reference, the lab's own server has 8 cores and 15 GiB of memory and runs 8 light workers and 1 heavy worker with a 6 GiB limit. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. Add disk for the emotion models (about 2.5 GB) and for datasets: each CSV file can be up to 5 GB, and the platform also stores a converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For reference, the lab's own server has 8 cores and 15 GiB of memory and runs 8 light workers and 1 heavy worker with a 6 GiB limit. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so plan for 17 GiB or more to run both at full size. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: each CSV file can be up to 5 GB, and the platform also stores a converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
-- **Git** and **openssl** (`sudo apt install git openssl`).
+- **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
 - **A way to get a certificate.** Pick one:
   - **Let's Encrypt (free):** ports 80 and 443 must be open to the internet. Check your firewall and, on a cloud provider, the security group. Let's Encrypt reaches the server on port 80 to check that the domain is yours. If the domain has CAA records, they must allow `letsencrypt.org`.
@@ -64,7 +65,10 @@ These are your part. The script checks them at the start and stops with a messag
 - Builds and starts all the services, set to restart after a reboot.
 - With Let's Encrypt: starts a `certbot` container that requests the certificate, renews it every time it is due, and makes the site switch to HTTPS within a minute. You install nothing on the server for it.
 - With your own certificate: serves the files you point to, and picks up a replaced file within a minute.
-- Offers the optional features, creates your first admin, and waits until HTTPS answers.
+- If you say yes, runs a local language model for questionnaires with Ollama.
+- Offers the optional features and creates your first admin.
+- If you say yes, schedules a nightly backup of the database.
+- Waits until HTTPS is on.
 - Sets the session cookie to `Secure` and production checks on. Plain HTTP is not supported on a server, because nobody could log in.
 
 ## Install
@@ -98,25 +102,28 @@ Here are the questions, in the order they come.
 | 8 | `Directory that holds the certificate files (absolute path)` | server, `own` | For example `/etc/ssl/analysis`. |
 | 9 | `Certificate file with its full chain, inside that directory` `[fullchain.pem]` | server, `own` | The file name. The script checks that it is a PEM file, matches the key, is for your domain and has not expired. |
 | 10 | `Private key file, inside that directory` `[privkey.pem]` | server, `own` | The file name. |
-| 11 | `Use these values? (y/n)` `[y]` | both | The script shows the suggested number of workers, the memory limit of each heavy worker and its inference threads, from the cores and memory Docker can use. Answer `y` unless you know better. If Docker has less than 10 GiB of memory, a warning appears above the values (see [Troubleshooting](#while-installing)). On `n` it asks for each value. |
-| 12 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
+| 11 | `Run a local model with Ollama? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine, so posts never leave it. The default is `y` when Docker has 17 GiB or more. With less, the script says `Suggested: no` and the default is `n`. If you answer `y` anyway, it warns that the model and a heavy job may not fit in memory together. See [The local language model](#the-local-language-model). |
+| 12 | `Use these values? (y/n)` `[y]` | both | The script shows the suggested number of workers, the memory limit of each heavy worker and its inference threads, from the cores and memory Docker can use, minus the local model if you chose it. Answer `y` unless you know better. If there is not 6 GiB left for a heavy worker, a warning appears above the values (see [Troubleshooting](#while-installing)). On `n` it asks for each value. |
+| 13 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
+| 14 | `Turn on the nightly backup? (y/n)` `[y]` | server | Dumps the database every night at 03:00. See [Backups](#backups). |
 
-After question 12 the script writes `.env` and starts the services. This takes several minutes the first time, because it builds the images. Then it asks two more things.
+After these questions the script writes `.env` and starts the services. This takes several minutes the first time, because it builds the images. With a local model it also waits for the model to download. Then it asks two more things.
 
 | # | Question | What to answer |
 | --- | --- | --- |
-| 13 | `Features to turn on, separated by spaces (Enter for none)` | The script lists the optional features with a description. Type the keys you want, for example `emotions`, or press Enter for none. Leave `topics` off: its analysis is not in this version. You can change this later on the site. A feature that needs a setting you did not give (password reset by email needs the SMTP server) is listed as not offered. |
-| 14 | `Admin email`, `Admin full name`, then the password twice | Your first admin account. The password has 10 to 128 characters, English letters, numbers and symbols only, and must differ from the email. It is not shown while you type. If something is wrong, the script says what and asks again. |
+| 15 | `Features to turn on, separated by spaces (Enter for none)` | The script lists the optional features with a description. Type the keys you want, for example `emotions questionnaires`, or press Enter for none. Leave `topics` off: its analysis is not in this version. You can change this later on the site. A feature that needs a setting you did not give (password reset by email needs the SMTP server) is listed as not offered. |
+| 16 | `Admin email`, `Admin full name`, then the password twice | Your first admin account. The password has 10 to 128 characters, English letters, numbers and symbols only, and must differ from the email. It is not shown while you type. If something is wrong, the script says what and asks again. |
 
 ### 3. What happens next
 
 - **Local:** the script prints `Done. The site is at http://localhost:8080`, then how to stop it and start it again, and you can open the site.
+- **Server with the nightly backup:** right after the admin, the script takes a first dump and adds a line to your user's crontab. It prints `Scheduled for 03:00 every night.`
 - **Server with Let's Encrypt:** the script prints `Waiting for HTTPS (up to 3 minutes)...`. The certificate usually arrives within a minute or two, and the script then prints `HTTPS is on.` and `Done. The site is at https://<your domain>`. If it does not arrive in time, see [Troubleshooting](#troubleshooting).
 - **Server with your own certificate:** the script prints the same `Waiting for HTTPS` line and `HTTPS is on.`, usually at once, because nginx turns HTTPS on as soon as it starts and finds the files. The script checks that nginx has turned HTTPS on, not that a browser can reach the site, so also check that port 443 is open to your users.
 
 ### 4. First login
 
-Open the address the script printed, and log in with the admin email and password from question 14. As admin you can:
+Open the address the script printed, and log in with the admin email and password from question 16. As admin you can:
 
 - **Admin > Users:** create accounts for the lab's members. Each new user gets a temporary password that you hand over, and they choose their own at the first login.
 - **Admin > Features:** turn optional features on and off (next section).
@@ -137,10 +144,27 @@ The features are:
 | Feature | What it does | What it needs |
 | --- | --- | --- |
 | Emotions and sentiment | Scores every post for 28 emotions and for sentiment, with models that run on your own machine. Posts do not leave it. | About 2.5 GB of disk. Turning it on starts a setup job that downloads the models from Hugging Face and verifies them. It runs in the background on the heavy worker and can take a while. You can keep using the site. |
+| Questionnaires | A language model reads each author's latest posts and answers a questionnaire about them. Includes a questionnaire library and a short demo questionnaire. | A language model that can answer (below). |
 | Topic modeling | Not available yet. Its pages show when it is on, but its analysis code is not in this version. | Leave it off. |
-| Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 12). |
+| Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 13). |
 
-Accounts, projects, datasets, runs and questionnaires are always on. The questionnaire screens exist, but the code that runs questionnaires is not in this version yet.
+Accounts, projects, datasets and runs are always on.
+
+The menu and pages of a feature show only while it is on and ready. This includes the results of past runs: they are kept, and show again once the feature is ready.
+
+### The local language model
+
+Questionnaires need a language model. The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
+
+The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason.
+
+If you answered `n` and want the model later, change this line in `.env`:
+
+```
+LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
+```
+
+and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have no model. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). The worker values are not recalculated. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
 
 To change a setting in `.env`, for example to add email later, edit the file and run `./setup.sh` again. Then turn the feature on in Admin > Features.
 
@@ -158,7 +182,8 @@ On an existing installation it asks nothing. It:
 - runs `git pull` to get the latest code, and starts again with the new `setup.sh` if that changed it;
 - rebuilds and restarts the services (the database is migrated automatically);
 - starts the setup again for a feature that is on and needs it after the update, such as new model files;
-- asks for the first admin only if the first install stopped before creating one.
+- asks for the first admin only if the first install stopped before creating one;
+- does not change the nightly backup. To turn it on later, follow "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups).
 
 If you changed files in the repository, `git pull` can refuse. Undo your changes or keep them on another branch, and run the script again.
 
@@ -187,26 +212,36 @@ Two installations can run at the same time in these cases:
 
 Two server installations cannot, because both need ports 80, 443, 8000 and 5433.
 
-## Back up
+## Backups
 
-Backup is your responsibility. The platform does not back itself up. A nightly backup is planned (issue #72) and this guide will change when it exists.
+### Server: the nightly backup
 
-Back up these three things, when no job is running if you can:
+If you answered `y` to question 14, `infra/backup-db.sh` runs every night at 03:00 from the crontab of the user who ran `./setup.sh`. It writes `~/backups/postgres/<database>-<date>.dump` in that user's home, keeps 7 days, and logs to `~/backups/postgres/backup.log`. Nothing sends an alert when it fails, so check the log from time to time:
 
-1. **The database.** It holds users, projects, dataset records and run results. A dump from the running database:
+```bash
+tail -n 20 ~/backups/postgres/backup.log
+ls -lh ~/backups/postgres
+```
 
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db \
-       sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backup.dump
-   ```
+It covers **the database only**: users, projects, dataset records and run records. These are still your job:
 
-   For a local install, use `-f docker-compose.local.yml` instead of `-f docker-compose.prod.yml`. The command runs inside the database container as the database's superuser, so it asks for no password.
-2. **`data/`** in the repository folder. It holds the uploaded datasets, converted to Parquet, and the other files the app stores next to them.
-3. **`.env`.** It holds the database password and the secret that signs sessions. Keep it out of git and out of chat.
+- **`data/`** in the repository folder: the uploaded datasets and result files.
+- **`.env`:** the database passwords and the secret that signs sessions. Keep it out of git and out of chat.
 
-You do not need to back up `models/`, because the emotions setup downloads the files again. Copy the backups off the machine. A backup on the same disk does not survive the disk.
+The dumps sit on the same disk as the database. Copy them, `data/` and `.env` to another machine, or use your provider's disk snapshots. A backup on the same disk does not survive the disk. You do not need to back up `models/` or the language model, because they download again.
 
-Restoring is not covered by this guide. A restore onto a running installation can fail or damage it, and the steps have not been tested. They will be written together with the nightly backup (issue #72). Until then, keep the backups safe and ask the maintainers before you restore.
+To restore a dump, follow "Test a restore" and "Restore the database" under Backups in [`infra/README.md`](../infra/README.md#backups). Read it through before you start: a restore replaces the whole database. The parts about BGU IT there apply only to the lab's own server.
+
+### Local: your job
+
+A local installation has no nightly backup. To back it up, keep a copy of `data/`, `.env` and a dump of the database, taken while the site is running:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.local.yml exec -T db \
+    sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backup.dump
+```
+
+The restore guide in `infra/README.md` is written for a server. It has not been tried on a local installation.
 
 ## Stop, start and look at the logs
 
@@ -218,6 +253,8 @@ The commands need the compose files of your mode. Run them in the repository fol
 | Server, Let's Encrypt | `-f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt` |
 | Server, own certificate | `-f docker-compose.yml -f docker-compose.prod.yml` |
 
+With a local language model, add `--profile ollama` as well. Without it, `stop` leaves the model running. A local installation prints its exact `stop` and `up -d` commands at the end of the script.
+
 For example, to stop a local installation:
 
 ```bash
@@ -227,7 +264,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml stop
 - **Stop:** `docker compose <files> stop`. Your data stays.
 - **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code with `git pull` and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
 - **Status:** `docker compose <files> ps`.
-- **Logs:** `docker compose <files> logs -f --tail=100 <service>`. The services are `api`, `worker-light`, `worker-heavy`, `nginx`, `db`, `redis` and, with Let's Encrypt, `certbot`. Leave `<service>` out to see all of them.
+- **Logs:** `docker compose <files> logs -f --tail=100 <service>`. The services are `api`, `worker-light`, `worker-heavy`, `nginx`, `db`, `redis`, with a local model `ollama`, and with Let's Encrypt `certbot`. Leave `<service>` out to see all of them.
 
 Do not run `docker compose down -v`. The `-v` deletes the database. Plain `down` is safe but not needed.
 
@@ -251,11 +288,14 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 | `The A record of <domain> points to ..., but this server's IPv4 addresses are ...` (or `The AAAA record ... IPv6`) | A record points at another machine. Point it at this server. For an AAAA record you do not use, delete it, because visitors and Let's Encrypt use every record. |
 | `Point the DNS record of <domain> at this server's public address.` or `Create a DNS record (A, or AAAA) that points <domain> at this server.` | You answered `n` when the script asked whether the domain's record reaches this server. Create or fix the record, wait until it is visible, and run the script again. |
 | `This folder already holds an earlier installation ..., but no .env` | The folder has a database or `data/` from an earlier installation. Put that installation's `.env` back and run `./setup.sh`, which updates it and keeps the data. For a new installation, use a folder with another name. Do not delete the database to get past this unless you mean to lose the lab's data. |
+| `crontab is missing, so the backup cannot be scheduled` | `sudo apt install cron`, then run the script again, or answer `n` to the backup. |
 | `The certificate file ... does not exist`, `is not the key of the certificate`, `is not for <domain>`, `has expired` | Fix the files, and check the paths you gave. Both files must be PEM, inside the directory you named. |
 
 ### While installing
 
-- **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the workers' logs. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, a worker value), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
+- **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the logs of the API, the workers and Ollama. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, a worker value), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
+- **The language model did not download in time.** The deploy fails if the download does not finish within about 30 minutes, or fails 10 times. The `ollama` container keeps trying. Watch `docker compose <files> --profile ollama logs -f ollama`, and once it says `downloaded`, run `./setup.sh` again. The machine needs to reach `registry.ollama.ai`.
+- **`the first dump failed` while turning on the backup.** The crontab line is added anyway. Run `./infra/backup-db.sh` to see the reason. Your user must be able to run Docker without `sudo`.
 - **The script stopped after the services started, and no admin exists.** Run `./setup.sh` again. It offers the features and asks for the admin.
 - **`Waiting for HTTPS` ends with `Everything else is installed and running, but Let's Encrypt has not issued the certificate yet`.** The platform is installed and answers on port 80 only. Usual causes, as the script lists them: the DNS record does not point at this server yet, port 80 is closed to the internet (a firewall or your cloud's security group), or the domain has CAA records that do not list `letsencrypt.org`. Read the reason:
 
@@ -273,12 +313,13 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 - **`git pull failed`.** You changed files in the repository. Undo the changes, or keep them on another branch.
 - **With your own certificate, `nginx has not turned on HTTPS: it cannot find or read the certificate files`.** Check `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE` in `.env`, run `./setup.sh` again, and read nginx's log: `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh`.
 - **`.env exists but was not written by ./setup.sh`.** The folder has a `.env` from another setup, without `SETUP_MODE`. If this folder already runs the system with it, keep it, add `SETUP_MODE=local` or `SETUP_MODE=server`, and run again. Do not move it away once the folder has a database: a new `.env` would not match it.
-- **The warning about memory.** `Docker has <n> GiB of memory. The emotions feature needs about 6 GiB`. The site works, but emotion runs on large datasets may be stopped for lack of memory. Give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit), or use a bigger server. Later runs of the script do not ask about workers again, so then edit `.env`: set `HEAVY_WORKER_MEM_LIMIT=6g` (and `LIGHT_WORKERS`, `HEAVY_WORKERS` and `OMP_NUM_THREADS` if you want other values), and run `./setup.sh` again.
+- **The warning about memory.** `Docker has <n> GiB of memory. The emotions feature needs about 6 GiB`. The site works, but emotion runs on large datasets may be stopped for lack of memory. With a local model you may instead see `the local model and a heavy job at full size may not fit in memory together`: run them at different times, or lower `OLLAMA_MEM_LIMIT` and the worker values. Give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit), or use a bigger server. Later runs of the script do not ask about workers again, so then edit `.env`: set `HEAVY_WORKER_MEM_LIMIT=6g` (and `LIGHT_WORKERS`, `HEAVY_WORKERS` and `OMP_NUM_THREADS` if you want other values), and run `./setup.sh` again.
 
 ### After installing
 
 - **The site does not open.** Run `docker compose <files> ps`. Every service should be `running` or `healthy`. Look at the log of the one that is not. The `api` runs the database migrations first, and until it is healthy the site is not served.
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
+- **Questionnaires are on, but missing from the menu.** Admin > Features shows why, for example `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
 - **A run is stopped.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above.
 - **A user forgot the password.** If email is not set up, an admin resets it in Admin > Users, and the user gets a temporary password.
 
