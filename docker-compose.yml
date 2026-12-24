@@ -137,10 +137,10 @@ services:
     environment:
       <<: *backend-environment
       MODELS_DIR: /app/models
-    # Outside ./data, which every backend service mounts and the nightly backup (#72)
-    # copies. Only this worker gets the models (infra/README.md). Writable, because the
-    # emotions feature's setup job downloads them here (emotions_setup in JOB_TYPES); the
-    # API and worker-light still have no models folder at all.
+    # Outside ./data, which every backend service mounts. Only this worker gets the models
+    # (infra/README.md). Writable, because the emotions feature's setup job downloads them
+    # here (emotions_setup in JOB_TYPES); the API and worker-light still have no models
+    # folder at all.
     volumes:
       - ./data:/app/data
       - ./models:/app/models

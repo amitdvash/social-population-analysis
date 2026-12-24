@@ -1,3 +1,4 @@
+import { fitsRowsAndCells } from "../../shared/excel";
 import type { DownloadLevel, PopulationScores, Resolution } from "./api";
 
 export const POLARITY_KEY = "polarity";
@@ -78,11 +79,6 @@ export function tableKeys(
     : keys;
 }
 
-// backend/src/shared/export.py: an Excel file holds up to MAX_XLSX_CELLS cells (rows x
-// columns) and, with its header row, MAX_XLSX_ROWS rows.
-export const MAX_XLSX_CELLS = 2_000_000;
-const MAX_XLSX_ROWS = 1_048_576;
-
 // A file's columns are its identifying columns and its scores, as the backend's PostScores,
 // AuthorScores and PopulationScores give them: post_id, author_id and population; author_id,
 // population and post_count; population and author_count. A post's file has the emotion and
@@ -100,9 +96,6 @@ function columnsOf(level: DownloadLevel, keys: string[]): number {
       : keys;
   return IDENTIFYING_COLUMNS[level] + scores.length;
 }
-
-const fitsRowsAndCells = (rows: number, columns: number) =>
-  rows + 1 <= MAX_XLSX_ROWS && rows * columns <= MAX_XLSX_CELLS;
 
 /** Whether the backend can write `rows` rows of this download as an Excel file. */
 export function fitsInExcel(level: DownloadLevel, rows: number, keys: string[]): boolean {

@@ -27,14 +27,22 @@ class JobDAO(BaseDAO[Job]):
         return None if row is None else (row[0], row[1])
 
     def list_in_project(
-        self, project_id: int, statuses: Sequence[JobStatus] | None, page: int, page_size: int
+        self,
+        project_id: int,
+        statuses: Sequence[JobStatus] | None,
+        page: int,
+        page_size: int,
+        job_type: str | None = None,
     ) -> tuple[list[tuple[Job, User]], int]:
         """Return one page of the project's jobs with their requesters, newest first, and the total.
 
         Args:
             statuses: Only jobs in any of these statuses; every status if None.
+            job_type: Only jobs of this type; every type if None.
         """
         conditions = [Job.project_id == project_id]
+        if job_type is not None:
+            conditions.append(Job.type == job_type)
         if statuses is not None:
             conditions.append(Job.status.in_(statuses))
         total = self.session.execute(

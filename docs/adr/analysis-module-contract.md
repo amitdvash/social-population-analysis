@@ -182,7 +182,8 @@
 
 9. **כל מודול הוא פיצ'ר שאפשר לכבות** (#196, נוסף ב-20/12/2026). כל מודול ניתוח, וכל פיצ'ר אופציונלי אחר,
    חייב להירשם ב-`FEATURES` (`features/constants.py`) עם `key`, שם, תיאור, ה-job types שלו ב-`job_types`, ההגדרות
-   שהוא צריך ב-`required_settings`, ושלב הכנה אופציונלי (`FeatureSetup`: job type בלי פרויקט וגרסה). המצב נשמר
+   שהוא צריך ב-`required_settings`, בדיקת מוכנות אופציונלית ב-`ready_check` (נתיב import לפונקציה שמחזירה סיבה או
+   `None`, למשל בשאלונים: האם יש מודל שיכול לענות), ושלב הכנה אופציונלי (`FeatureSetup`: job type בלי פרויקט וגרסה). המצב נשמר
    בטבלת `features`, ואדמין משנה אותו במסך או ב-`python -m src.features.cli`.
    - **ה-router** של המודול מקבל `dependencies=[Depends(require_feature("<key>"))]`: כבוי מחזיר 404
      `feature_disabled`, ודלוק שלא מוכן מחזיר 409 `feature_not_ready`.
@@ -256,23 +257,36 @@ def run(context: JobContext) -> None:
 ```
 
 **השאלון (#16)** הוא `AUTHOR` בתור `light`, עם שורה לכל כותב ופריט שאלון, כך שכל השאלונים חולקים סכמה
-אחת. הספק הוא חיצוני, ולכן:
+אחת:
 
 ```python
 class QuestionnaireRunParams(AnalysisParams):
     questionnaire_id: str
     provider: str
-    model: str                               # as sent: a pinned version, or an alias (decision 5)
+    model: str
+    posts_per_author: int                    # 20 by default, up to 80
 
 RESULT_SCHEMA = pa.schema([
     pa.field("author_id", pa.string(), nullable=False),
     pa.field("item_id", pa.string(), nullable=False),
-    pa.field("score", pa.int8()),            # null when the evidence is insufficient
-    pa.field("model_reported", pa.string()), # what the provider says answered; null if not reported
+    pa.field("status", pa.string(), nullable=False),  # why there is a score, or none
+    pa.field("score", pa.int8()),            # null unless status is "answered"
+    pa.field("post_ids", pa.list_(pa.string()), nullable=False),  # the posts sent to the LLM
 ])
 ```
 
-ה-`provenance` שלו: גרסת הפרומפט וגרסת הגדרת השאלון בלבד.
+ה-`provenance` שלו: השאלון המלא, הגרסה וה-sha256 של הפרומפט, מגבלות הטקסט, ההגדרות שנשלחות לספק
+וה-digest של המודל. הספק הנוכחי, Ollama, מקומי, ולכן ה-digest מזהה את המשקולות ואין עמודת
+`model_reported`. ספק חיצוני (#69) יצטרך אותה (החלטה 5).
+
+השאלון נשמר במלואו כדי שהציונים יחושבו תמיד לפי השאלון שהריצה השתמשה בו, גם אם ההגדרה שלו משתנה אחר כך.
+
+**מגבלה ידועה:** פוסטים הם קלט לא אמין. פוסט שמכתיב תשובות יכול לשנות את הציונים של הכותב שלו, גם כשהפרומפט
+אוסר על כך (#188), אבל לא של כותבים אחרים. לכן ספק LLM לא נותן למודל כלים (tools), והתשובה נקראת רק
+כתוויות מהסולם.
+
+**ההמתנה לתור של Ollama** (נעילה אחת לכל הריצות) לא נכללת ב-10 הדקות של החלטה 3 ואין לה מגבלה. ריצה
+שבוטלה בזמן ההמתנה נעצרת רק אחרי הכותב הנוכחי.
 
 **סנטימנט ורגשות** הם `POST` בתור `heavy`. כל 28 ההסתברויות `emotion_<label>` נשמרות לצד עמודות
 `ekman_<group>` הנגזרות. ה-`provenance` הוא ה-revision של כל מודל.

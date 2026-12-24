@@ -89,14 +89,15 @@ def list_jobs(
     statuses: list[JobStatus] | None,
     page: int,
     page_size: int,
+    job_type: str | None = None,
 ) -> tuple[list[tuple[Job, User]], int]:
     """Return one page of the project's jobs with their requesters, newest first, and the total.
 
     Stale jobs are marked interrupted first. ``statuses`` limits the list to jobs in any of
-    them; None lists every status.
+    them, and ``job_type`` to one type; None lists every one.
     """
     interrupt_stale_jobs(session)
-    return JobDAO(session).list_in_project(project_id, statuses, page, page_size)
+    return JobDAO(session).list_in_project(project_id, statuses, page, page_size, job_type)
 
 
 def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
@@ -177,6 +178,7 @@ def find_finished_run(
     job, _ = get_job(session, project_id, job_id)
     if job_type is not None and job.type != job_type:
         raise JobNotFoundError()
+    feature_status.require_job_type_usable(session, job.type)
     if job.status != JobStatus.SUCCEEDED:
         raise JobNotSucceededError()
     run_dir = run_directory(job.id)
@@ -204,7 +206,6 @@ def export_results(
         NotExportableToExcelError: the results do not fit in an Excel workbook.
     """
     run = find_finished_run(session, project_id, job_id)
-    feature_status.require_job_type_usable(session, run.job.type)
     # The request's session closes only after the whole response is sent. Without this, a
     # slow download would keep a pooled connection for its entire length.
     session.commit()

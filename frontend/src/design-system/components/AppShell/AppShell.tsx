@@ -19,7 +19,6 @@ const AVATAR_SIZE = 28;
 
 const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
-  { label: "Questionnaire library", to: "/questionnaires" },
   { label: "Settings", to: "/settings" },
   { label: "Admin", to: "/admin", adminOnly: true },
 ];

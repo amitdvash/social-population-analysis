@@ -4,6 +4,7 @@ from fastapi import FastAPI, status
 
 from src.accounts.router import admin_router as admin_users_router
 from src.accounts.router import router as auth_router
+from src.clients.llm.registry import check_configured_models
 from src.config import settings
 from src.datasets.router import router as datasets_router
 from src.emotions.router import router as emotions_router
@@ -14,6 +15,8 @@ from src.features.router import router as features_router
 from src.jobs.router import router as jobs_router
 from src.logging_setup import configure_logging
 from src.projects.router import router as projects_router
+from src.questionnaires.router import router as questionnaires_router
+from src.questionnaires.router import runs_router as questionnaire_runs_router
 from src.shared.schemas import ErrorResponse
 
 configure_logging()
@@ -31,6 +34,7 @@ class DiskLowError(AppError):
 
 def create_app() -> FastAPI:
     """Build and return the FastAPI application."""
+    check_configured_models()
     # Every error the API returns is an ErrorResponse (see error_handlers), so the
     # OpenAPI says so, and the frontend's generated types have it.
     app = FastAPI(
@@ -45,6 +49,8 @@ def create_app() -> FastAPI:
     app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)
+    app.include_router(questionnaires_router)
+    app.include_router(questionnaire_runs_router)
     app.include_router(emotions_router)
 
     @app.get("/api/health")
