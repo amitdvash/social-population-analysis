@@ -136,8 +136,8 @@ Some parts of the platform are optional. Open **Admin > Features** (admins only)
 
 - **Off:** hidden from the site, and its runs cannot start. Its data stays, and turning it on again brings everything back.
 - **Setting up:** the feature is preparing the server. A progress bar shows how far it is. The page refreshes by itself.
-- **Needs setup:** the feature is on but something is missing, and the row says what. **Run setup** tries again.
-- **Ready:** it works.
+- **Needs setup:** the feature is on but something is missing, and the row says what. For a feature with a setup job, such as emotions, **Run setup** tries again.
+- **Ready:** it works, and new runs can start.
 
 The features are:
 
@@ -150,13 +150,18 @@ The features are:
 
 Accounts, projects, datasets and runs are always on.
 
-The menu and pages of a feature show only while it is on and ready. This includes the results of past runs: they are kept, and show again once the feature is ready.
+A feature's menu and pages show while it is on, ready or not. A feature that is off is hidden.
+
+While a feature is on but not ready (Setting up or Needs setup), past results stay readable, but no run can be started or resumed. The page where you start a run says `New runs can't start yet.` with the reason, and the start button is disabled. This happens, for example:
+
+- **Questionnaires**, while the language model is still downloading, or while `ollama` is not answering.
+- **Emotions**, while the models are downloading for the first time, and again after an update that changes the model versions. `./setup.sh` starts that setup again by itself, and earlier results stay readable while it runs.
 
 ### The local language model
 
 Questionnaires need a language model. The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
 
-The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason.
+The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason, and no new questionnaire run can start.
 
 If you answered `n` and want the model later, change this line in `.env`:
 
@@ -319,7 +324,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 
 - **The site does not open.** Run `docker compose <files> ps`. Every service should be `running` or `healthy`. Look at the log of the one that is not. The `api` runs the database migrations first, and until it is healthy the site is not served.
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
-- **Questionnaires are on, but missing from the menu.** Admin > Features shows why, for example `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
+- **`New runs can't start yet.` on a run page.** The reason follows the message, and Admin > Features shows it too. For questionnaires it is, for example, `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
 - **A run is stopped.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above.
 - **A user forgot the password.** If email is not set up, an admin resets it in Admin > Users, and the user gets a temporary password.
 
