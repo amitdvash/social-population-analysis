@@ -30,6 +30,7 @@ export const tokens = {
     overlay: "#2b2c2e",
     errorDark: "#b3261e",
     chartAccentLight: "#fbc483",
+    chartGrid: "#eef1f3",
   },
   space: {
     xs: "4px",
