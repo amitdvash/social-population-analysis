@@ -7,10 +7,19 @@ from src.features.types import FeatureState
 from src.jobs.schemas import JobProgress
 
 
-class UsableFeaturesOut(BaseModel):
-    """The features that are on and ready, so the site shows their pages."""
+class EnabledFeatureOut(BaseModel):
+    """A feature that is on, so the site shows its pages; new runs need it ready too."""
 
-    keys: list[str]
+    key: str
+    ready: bool
+    # Why a new run cannot start yet; only when not ready.
+    reason: str | None
+
+    @classmethod
+    def from_state(cls, state: FeatureState) -> Self:
+        ready = state.status is FeatureStatus.READY
+        reason = None if ready else state.reason or "Its setup is still running."
+        return cls(key=state.feature.key, ready=ready, reason=reason)
 
 
 class FeatureOut(BaseModel):

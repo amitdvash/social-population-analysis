@@ -372,10 +372,11 @@ The same from the server, for example from an installer:
     docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
         uv run --no-sync python -m src.features.cli enable emotions
 
-A feature can be on but not ready. Admin › Features (and `list`) says why, for example
-password reset without `SMTP_HOST` (Password reset email, below), emotions before its
-models are downloaded, or questionnaires while no model in `LLM_MODELS` can answer, e.g.
-while Ollama is still downloading (Local LLM, above).
+A feature can be on but not ready. Its pages and past results stay available, but no new
+run of it can start, and Admin › Features (and `list`) says why, for example password reset
+without `SMTP_HOST` (Password reset email, below), emotions before its models are
+downloaded, or questionnaires while no model in `LLM_MODELS` can answer, e.g. while Ollama
+is still downloading (Local LLM, above).
 
 ## Emotion models
 

@@ -14,12 +14,12 @@ import {
 } from "../design-system";
 import { useCurrentUser, useSession } from "../features/accounts/session";
 import { UploadStatus } from "../features/datasets/components/UploadStatus";
-import { useUsableFeatures } from "../features/features/api";
 import { countActiveRuns } from "../features/jobs/api";
 import { REFRESH_MS } from "../shared/runs";
 import { ApiError } from "../api/client";
 import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";
+import { useEnabledFeatures } from "../shared/features";
 import { useLoad } from "../shared/useLoad";
 import { useProjectId } from "../shared/useProjectId";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -91,7 +91,7 @@ export function AdminLayout() {
 }
 
 // A menu item that belongs to an optional feature (backend features/constants.py) shows only
-// while that feature is on and ready.
+// while that feature is on, ready or not.
 type ProjectNavItem = NavItem & { feature?: string };
 
 /** Pages inside a project, `/projects/:projectId/…`, with the project's left menu. */
@@ -103,7 +103,7 @@ export function ProjectLayout() {
   const activeRuns = useLoad(["activeRunCount", projectId], () => countActiveRuns(projectId), {
     refreshAfter: (count) => (count > 0 ? REFRESH_MS : false),
   }).load;
-  const usableFeatures = useUsableFeatures().load;
+  const enabledFeatures = useEnabledFeatures().load;
   const base = `/projects/${projectId}`;
   const allNavItems: ProjectNavItem[] = [
     { label: "Overview", to: base, end: true },
@@ -121,7 +121,8 @@ export function ProjectLayout() {
   const navItems: NavItem[] = allNavItems.filter(
     ({ feature }) =>
       feature === undefined ||
-      (usableFeatures.state === "done" && usableFeatures.data.includes(feature)),
+      (enabledFeatures.state === "done" &&
+        enabledFeatures.data.some((item) => item.key === feature)),
   );
   const project = projectLoad.load.state === "done" ? projectLoad.load.data : undefined;
   const projects = projectList.state === "done" ? projectList.data : [];

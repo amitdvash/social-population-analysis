@@ -4,7 +4,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Respons
 from sqlalchemy.orm import Session
 
 from src.accounts import security, service
-from src.accounts.constants import SESSION_COOKIE_NAME, SESSION_COOKIE_PATH, SESSION_LIFETIME
+from src.accounts.constants import (
+    PASSWORD_RESET_FEATURE,
+    SESSION_COOKIE_NAME,
+    SESSION_COOKIE_PATH,
+    SESSION_LIFETIME,
+)
 from src.accounts.dependencies import get_current_user_allow_password_change, require_admin
 from src.accounts.models import User
 from src.accounts.schemas import (
@@ -27,8 +32,6 @@ from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin/users", tags=["admin"])
-
-PASSWORD_RESET_FEATURE = "password_reset_email"
 
 CurrentUser = Annotated[User, Depends(get_current_user_allow_password_change)]
 Admin = Annotated[User, Depends(require_admin)]

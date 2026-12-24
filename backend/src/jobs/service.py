@@ -172,13 +172,14 @@ def find_finished_run(
     Raises:
         JobNotFoundError: no such job, it belongs to another project, or it is of another
             type than job_type, whatever its status.
+        FeatureDisabledError: the job type's feature is off.
         JobNotSucceededError: the job is in any other status.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     job, _ = get_job(session, project_id, job_id)
     if job_type is not None and job.type != job_type:
         raise JobNotFoundError()
-    feature_status.require_job_type_usable(session, job.type)
+    feature_status.require_job_type_enabled(session, job.type)
     if job.status != JobStatus.SUCCEEDED:
         raise JobNotSucceededError()
     run_dir = run_directory(job.id)
@@ -201,8 +202,7 @@ def export_results(
         JobNotFoundError: no such job, or it belongs to another project.
         JobNotSucceededError: the job has not succeeded.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
-        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
-            ready.
+        FeatureDisabledError: the job type's feature is off.
         NotExportableToExcelError: the results do not fit in an Excel workbook.
     """
     run = find_finished_run(session, project_id, job_id)

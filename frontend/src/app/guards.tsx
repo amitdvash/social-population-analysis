@@ -3,7 +3,7 @@ import { Link, Navigate, Outlet, useLocation } from "react-router";
 
 import { EmptyState, ErrorState, LoadingState } from "../design-system";
 import { returnState, useCurrentUser, useSession } from "../features/accounts/session";
-import { useUsableFeatures } from "../features/features/api";
+import { useEnabledFeatures } from "../shared/features";
 
 /** Routes for a logged-in user; anyone else goes to the login page and comes back after. */
 export function RequireSession() {
@@ -63,9 +63,9 @@ export function RequireAdmin() {
   return <Outlet />;
 }
 
-/** Routes of an optional feature, shown only while it is on and ready. */
+/** Routes of an optional feature, shown only while it is on, ready or not. */
 export function RequireFeature({ feature }: { feature: string }) {
-  const { load, retry } = useUsableFeatures();
+  const { load, retry } = useEnabledFeatures();
 
   if (load.state === "loading") return <LoadingState variant="table" />;
   if (load.state === "error") {
@@ -76,11 +76,11 @@ export function RequireFeature({ feature }: { feature: string }) {
       />
     );
   }
-  if (!load.data.includes(feature)) {
+  if (!load.data.some((item) => item.key === feature)) {
     return (
       <NoAccess
         title="Not available"
-        description="This feature is turned off on this server, or isn't set up yet. Ask the lab admin if you need it."
+        description="This feature is turned off on this server. Ask the lab admin if you need it."
       />
     );
   }

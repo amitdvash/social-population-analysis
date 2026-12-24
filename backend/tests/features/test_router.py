@@ -32,7 +32,7 @@ def user_client(client: TestClient, db_session: Session) -> TestClient:
     return client
 
 
-def test_any_logged_in_user_learns_which_features_are_usable(
+def test_any_logged_in_user_learns_which_features_are_on_and_why_one_is_not_ready(
     user_client: TestClient, db_session: Session
 ) -> None:
     set_toggle(db_session, "topics", True)
@@ -41,7 +41,10 @@ def test_any_logged_in_user_learns_which_features_are_usable(
     response = user_client.get("/api/features")
 
     assert response.status_code == 200
-    assert response.json() == {"keys": ["topics"]}
+    assert sorted(response.json(), key=lambda feature: feature["key"]) == [
+        {"key": "demo", "ready": False, "reason": "Its files are missing."},
+        {"key": "topics", "ready": True, "reason": None},
+    ]
 
 
 def test_the_usable_features_need_a_session(client: TestClient) -> None:
@@ -116,4 +119,4 @@ def test_a_user_who_is_not_an_admin_cannot_see_or_change_features(
 
     assert (listed.status_code, listed.json()["code"]) == (403, "admin_required")
     assert (changed.status_code, changed.json()["code"]) == (403, "admin_required")
-    assert user_client.get("/api/features").json() == {"keys": []}
+    assert user_client.get("/api/features").json() == []

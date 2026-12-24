@@ -78,18 +78,32 @@ def test_while_off_a_run_can_be_neither_resumed_nor_downloaded(
     assert (downloaded.status_code, downloaded.json()["code"]) == (404, "feature_disabled")
 
 
-def test_without_a_model_that_can_answer_it_needs_setup_and_says_why(
-    client: TestClient, db_session: Session, project: Project, provider: FakeProvider
+def test_without_a_model_that_can_answer_its_runs_stay_readable_but_none_resumes(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    dataset: Dataset,
+    provider: FakeProvider,
 ) -> None:
+    job = create_job(
+        db_session, access, MODULE.name, {**PARAMS.model_dump(), "dataset_id": dataset.id}
+    )
+    job.status = JobStatus.FAILED
+    db_session.flush()
     provider.unavailable = "Still downloading."
     log_in(client, OWNER_EMAIL)
 
     state = status.get_state(db_session, "questionnaires")
-    response = client.get(f"/api/projects/{project.id}/questionnaire-runs")
+    listed = client.get(f"/api/projects/{project.id}/questionnaire-runs")
+    resumed = client.post(f"/api/projects/{project.id}/jobs/{job.id}/resume")
 
     assert state.status is FeatureStatus.NEEDS_SETUP
     assert state.reason == "No language model can answer yet. Test: Still downloading."
-    assert (response.status_code, response.json()["code"]) == (409, "feature_not_ready")
+    assert listed.status_code == 200
+    assert [run["id"] for run in listed.json()["items"]] == [job.id]
+    assert (resumed.status_code, resumed.json()["code"]) == (409, "feature_not_ready")
+    assert "Still downloading." in resumed.json()["message"]
 
 
 def test_with_no_model_configured_it_needs_setup(
