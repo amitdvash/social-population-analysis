@@ -81,14 +81,36 @@ test("the app name stays white on the dark top bar, not the grey of titles", () 
   expect(getComputedStyle(name).color).toBe(hexToRgb(tokens.color.surface));
 });
 
-test("the top bar shows the user's name, whose menu has Log out", async () => {
+test("the top bar shows the user's initial and name", () => {
+  renderAt("/", <AppShell user={{ ...ADMIN, name: "omri" }}>Page</AppShell>);
+
+  expect(screen.getByText("O")).toBeTruthy();
+  expect(screen.getByText("omri")).toBeTruthy();
+});
+
+test("the Log out button logs out in one click", async () => {
   const onLogOut = vi.fn();
   renderAt("/", <AppShell user={{ ...ADMIN, onLogOut }}>Page</AppShell>);
 
-  expect(screen.getByText("Omri")).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Omri" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+
   expect(onLogOut).toHaveBeenCalledOnce();
+});
+
+test("the logo links to the home page", async () => {
+  renderAt(
+    "/settings",
+    <AppShell>
+      <Routes>
+        <Route path="/" element="Home page" />
+        <Route path="/settings" element="Settings page" />
+      </Routes>
+    </AppShell>,
+  );
+
+  await userEvent.click(screen.getByRole("link", { name: "Population Analysis" }));
+
+  expect(screen.getByRole("main").textContent).toBe("Home page");
 });
 
 test("a user who is not an admin sees no Admin link", () => {
@@ -113,7 +135,7 @@ describe("on a phone", () => {
     expect(screen.queryByRole("navigation", { name: "Project" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
     expect(screen.getByText("Project: Depression study")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Omri" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
   });
 
   test("the menu button opens a drawer with the project's menu and the global links", async () => {

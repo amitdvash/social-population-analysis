@@ -140,7 +140,8 @@ type AppShellProps = {
 ```
 
 - Top bar: 56 px, background `heading`, white app name, global links (Projects,
-  Settings, Admin), user avatar and name.
+  Settings, Admin), user initial and name, and a Log out icon button. The logo mark is
+  three overlapping circles.
 - Left menu: 232 px, background `surface`. Active item (from the router, not a
   prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
   orange count badge (e.g. Runs · 2).
@@ -289,7 +290,7 @@ by eye.
     iOS doesn't zoom on focus. `CardGrid` stacks its cards in one column. The wizard
     shows only the current step's label. Tabs that don't fit scroll, with arrows.
   - Below `sm` (600 px): `FormDialog` is full screen; the app name and the user's name
-    leave the top bar (the logo and avatar stay).
+    leave the top bar (the logo, avatar and Log out button stay).
   - Tables scroll sideways inside their card; a flexible column keeps at least 160 px on
     a phone. The page itself never scrolls sideways.
   - Full-height layouts use `100dvh` (falling back to `100vh`) and respect the safe-area
