@@ -36,6 +36,13 @@ services:
     # The ML models must not take memory the API and the database need.
     mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
 
+  # Only in the compose profile ollama (docker-compose.yml), which setup.sh turns on when
+  # LLM_MODELS names an ollama model.
+  ollama:
+    <<: *local
+    # The model must not take memory the database and the API need.
+    mem_limit: ${OLLAMA_MEM_LIMIT:?add OLLAMA_MEM_LIMIT to .env, see .env.example}
+
   nginx:
     <<: *local
     # Builds the frontend and serves it; see frontend/Dockerfile.

@@ -44,6 +44,12 @@ case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
         ;;
 esac
 
+# The ollama service runs only when the server's models include a local one (its compose
+# profile), the same test infra/ollama/start.sh uses.
+if grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"'; then
+    profile+=(--profile ollama)
+fi
+
 # ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
 # (a tag, on purpose) has nothing to pull.
 if [ -n "${SKIP_GIT_PULL:-}" ]; then

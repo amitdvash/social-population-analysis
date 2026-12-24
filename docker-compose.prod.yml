@@ -56,28 +56,10 @@ services:
     mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
-  # Runs the questionnaires' local model, so posts never leave the server. It publishes no
-  # port: only the other containers reach it. Production only, because the model is a 5 GB
-  # download; in development OLLAMA_URL points at an Ollama installed on the machine.
   ollama:
     <<: *logging
-    image: ollama/ollama:0.40.22
-    entrypoint: ["sh", "/start.sh"]
     environment:
       LLM_MODELS: *llm-models
-      # Every parallel request needs its own context memory.
-      OLLAMA_NUM_PARALLEL: "1"
-    volumes:
-      - ollama_data:/root/.ollama
-      - ./infra/ollama/start.sh:/start.sh:ro
-    # Passes once every model is there. Failures during start_period do not count, which
-    # leaves time for the first deploy's download.
-    healthcheck:
-      test: ["CMD-SHELL", "[ -f /tmp/models-ready ] && ollama list > /dev/null"]
-      interval: 10s
-      timeout: 10s
-      retries: 3
-      start_period: 30m
     # The model must not take memory the database and the API need.
     mem_limit: ${OLLAMA_MEM_LIMIT:?add OLLAMA_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
@@ -134,6 +116,3 @@ services:
       - /var/www/certbot:/var/www/certbot
       - /etc/letsencrypt:/etc/letsencrypt
     restart: unless-stopped
-
-volumes:
-  ollama_data:

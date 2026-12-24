@@ -58,6 +58,12 @@ you report it; never report a guess. If the user names a PR, review that PR.
 - New configuration is in `.env.example`; compose and nginx changes are explained; the PR
   has a deploy note when the server needs a manual step (migration, nginx restart, new
   environment variable).
+- Setup impact: if the change adds to or changes what an installation depends on (a `.env`
+  variable, a service, volume or port, a host requirement, a one-time server step, a new
+  feature or a feature's setup step), check that the same PR updates `setup.sh`,
+  `.env.example`, `docs/deployment.md` and, if needed, the `install` CI job, and that the
+  description has a "Setup impact" line that matches (`AGENTS.md`). A missing update is
+  blocking: a new lab would get an installation that does not work.
 
 ## How to report
 - Put each finding as an inline review comment on the exact lines it is about (a single

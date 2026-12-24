@@ -122,11 +122,14 @@ a message naming what is missing). `.env.example` describes each variable.
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
 `docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
-suggests the four from the cores and memory Docker can use: a heavy worker per 6 GiB
-beyond 4 GiB and per 8 cores (at least one), a light worker per core but at most one per
-512 MiB left after the heavy workers and 4 GiB (at least two), a `6g` limit (what the
-emotion models and DuckDB need, `docs/adr/emotions-module.md`), and the cores minus two
-shared among the heavy workers. On our server that gives the values above.
+suggests the four from the cores and memory Docker can use. It counts memory by limits:
+4 GiB for the API, Postgres and Redis, then `OLLAMA_MEM_LIMIT` (7 GiB) if the local model
+runs, then a `6g` limit per heavy worker (what the emotion models and DuckDB need,
+`docs/adr/emotions-module.md`), at most one per 8 cores and at least one, and a light
+worker per 512 MiB of what is left, at most one per core and at least two. The cores minus
+two are shared among the heavy workers. Without the local model our server gets the values
+above; with it (as it runs) the sum says 2 light workers and a `4g` heavy limit, but it
+runs 8 and `6g`, because the limits seldom peak together.
 
 ## Installer
 
@@ -144,8 +147,15 @@ put the old `.env` back.
   development override: the built images, with nginx serving the site over plain HTTP at
   `http://localhost:<LOCAL_PORT>` (`infra/nginx/local.conf`), published on `127.0.0.1`
   only; the API and Postgres ports are not published. Like production, containers restart
-  when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env` sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`:
-  without HTTPS a Secure cookie protects nothing, and a plain one works in every browser.
+  when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env`
+  sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`: without HTTPS a Secure
+  cookie protects nothing, and a plain one works in every browser.
+- Both modes ask whether to run the local model (Local LLM, below), suggesting yes when the
+  memory sum above fits. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
+  and questionnaires have no model until one is added there.
+- Server mode offers the nightly backup (Backups, below) and does its "Install, once"
+  steps: a first run of `infra/backup-db.sh`, then the crontab line, unless the line is
+  already there. A later run only reports whether it is scheduled.
 
 It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
 running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
@@ -490,7 +500,9 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
 ## Local LLM (Ollama)
 
 Questionnaires run on a local model, so posts never leave the server. The `ollama`
-container (`docker-compose.prod.yml`) answers the workers at `http://ollama:11434`. It
+container (`docker-compose.yml`) answers the workers at `http://ollama:11434`. It is in
+the compose profile `ollama`, which `deploy.sh` turns on when `LLM_MODELS` names a model
+whose `provider` is `ollama`; a plain `up` without `--profile ollama` leaves it alone (`deploy.sh` and `setup.sh` add the profile). It
 publishes no port, so nothing outside the compose network reaches it, and it needs no API
 key.
 

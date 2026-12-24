@@ -147,6 +147,33 @@ services:
     deploy:
       replicas: ${HEAVY_WORKERS:-1}
 
+  # Runs the questionnaires' local model, so posts never leave the machine. It publishes no
+  # port: only the other containers reach it. Only in the compose profile ollama, which
+  # infra/deploy.sh and setup.sh turn on when LLM_MODELS names an ollama model, because the
+  # model is a 5 GB download; in development OLLAMA_URL points at an Ollama installed on
+  # the machine instead.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.22
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      # It downloads the models of this list whose provider is ollama.
+      LLM_MODELS: ${LLM_MODELS:-}
+      # Every parallel request needs its own context memory.
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./infra/ollama/start.sh:/start.sh:ro
+    # Passes once every model is there. Failures during start_period do not count, which
+    # leaves time for the first download.
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f /tmp/models-ready ] && ollama list > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+
 volumes:
   postgres_data:
   redis_data:
+  ollama_data:

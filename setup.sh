@@ -18,6 +18,12 @@ POSTGRES_PORT=5433
 MIN_COMPOSE_MINOR=24
 # What one heavy worker needs for the emotion models and DuckDB (docs/adr/emotions-module.md).
 HEAVY_WORKER_GIB=6
+# Kept free for the API, Postgres and Redis.
+RESERVED_GIB=4
+# The ollama service's limit for the local model below, as on our server (infra/README.md).
+OLLAMA_GIB=7
+# The default of LLM_MODELS in backend/src/config.py: the model the ollama service downloads.
+LOCAL_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
 GIB=1073741824
 
 problems=()
@@ -82,12 +88,28 @@ env_value() {
     sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'"
 }
 
-compose() {
+# The compose files of the mode, and the profiles .env turns on: the ollama service when
+# LLM_MODELS names a local model (the test infra/deploy.sh makes too), certbot for
+# Let's Encrypt.
+compose_args() {
     if [ "$mode" = local ]; then
-        docker compose "${LOCAL_FILES[@]}" "$@"
+        printf '%s\n' "${LOCAL_FILES[@]}"
     else
-        docker compose "${SERVER_FILES[@]}" "$@"
+        printf '%s\n' "${SERVER_FILES[@]}"
     fi
+    uses_local_llm && printf '%s\n' --profile ollama
+    [ "$(env_value TLS_CERT_MODE)" = letsencrypt ] && printf '%s\n' --profile letsencrypt
+    return 0
+}
+
+uses_local_llm() {
+    grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"'
+}
+
+compose() {
+    local args=() line
+    while IFS= read -r line; do args+=("$line"); done < <(compose_args)
+    docker compose "${args[@]}" "$@"
 }
 
 # Runs a backend command in the api container. No input: it must never read the answers
@@ -383,36 +405,65 @@ ask_certificate() {
     ask TLS_KEY_FILE "Private key file, inside that directory" privkey.pem
 }
 
-# Starting values from the cores and memory Docker can use (on Docker Desktop that is its
-# VM, not the whole computer). Our server, 8 cores and 15 GiB, gets 8, 1, 6g and 6.
+# The cores and memory Docker can use: on Docker Desktop its VM, not the whole computer.
+read_machine_size() {
+    local memory_bytes
+    read -r CORES memory_bytes <<<"$(docker info --format '{{.NCPU}} {{.MemTotal}}')"
+    MEMORY_GIB=$((memory_bytes / GIB))
+}
+
+ask_local_llm() {
+    local needed=$((RESERVED_GIB + OLLAMA_GIB + HEAVY_WORKER_GIB)) suggested=n
+    say "Questionnaires need a language model. A local one runs on this machine with Ollama,"
+    say "so posts never leave it. It takes about $OLLAMA_GIB GiB of memory and downloads about"
+    say "5 GB on its first start. Without it, questionnaires have no model until another one"
+    say "is set in LLM_MODELS in .env (infra/README.md, Local LLM)."
+    if [ "$MEMORY_GIB" -ge "$needed" ]; then
+        suggested=y
+    else
+        say "Suggested: no. Docker has $MEMORY_GIB GiB, and the local model next to a heavy"
+        say "worker and the rest needs about $needed GiB."
+    fi
+    OLLAMA_MEM_LIMIT=${OLLAMA_GIB}g
+    if ask_yes_no "Run a local model with Ollama?" "$suggested"; then
+        LLM_MODELS=$LOCAL_MODELS
+        LOCAL_LLM_GIB=$OLLAMA_GIB
+        [ "$MEMORY_GIB" -ge "$needed" ] ||
+            warn "the local model and a heavy job at full size may not fit in memory together; run them at different times, or lower OLLAMA_MEM_LIMIT and the worker values in .env and run ./setup.sh again."
+    else
+        LLM_MODELS='[]'
+        LOCAL_LLM_GIB=0
+    fi
+}
+
+# Starting values from the machine's size. Memory is counted by limits: the reserve, the
+# local model if any, then the heavy workers, and the light workers get what is left. Our
+# server (8 cores, 15 GiB, Ollama on) would get 2 light workers this way; it runs 8, tuned
+# with docker stats, because the limits seldom peak together.
 ask_worker_sizes() {
-    local cores memory_bytes memory_gib by_memory by_cores heavy_gib left_mib
-    read -r cores memory_bytes <<<"$(docker info --format '{{.NCPU}} {{.MemTotal}}')"
-    memory_gib=$((memory_bytes / GIB))
-    # Each heavy worker gets its memory limit; about 4 GiB stay for the API, Postgres and
-    # Redis.
-    if [ "$memory_gib" -ge $((HEAVY_WORKER_GIB + 4)) ]; then
+    local by_memory by_cores heavy_gib left_mib budget_gib
+    budget_gib=$((MEMORY_GIB - RESERVED_GIB - LOCAL_LLM_GIB))
+    if [ "$budget_gib" -ge "$HEAVY_WORKER_GIB" ]; then
         heavy_gib=$HEAVY_WORKER_GIB
     else
-        heavy_gib=$((memory_gib > 6 ? memory_gib - 4 : 2))
-        warn "Docker has ${memory_gib} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory. Later runs of ./setup.sh do not ask again: to change the worker values, edit HEAVY_WORKER_MEM_LIMIT (and LIGHT_WORKERS, HEAVY_WORKERS, OMP_NUM_THREADS) in .env and run ./setup.sh again."
+        heavy_gib=$((budget_gib > 2 ? budget_gib : 2))
+        warn "Docker has ${MEMORY_GIB} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory. Later runs of ./setup.sh do not ask again: to change the worker values, edit HEAVY_WORKER_MEM_LIMIT (and LIGHT_WORKERS, HEAVY_WORKERS, OMP_NUM_THREADS) in .env and run ./setup.sh again."
     fi
     HEAVY_WORKER_MEM_LIMIT=${heavy_gib}g
-    by_memory=$(((memory_gib - 4) / HEAVY_WORKER_GIB))
-    by_cores=$((cores / 8))
+    by_memory=$((budget_gib / HEAVY_WORKER_GIB))
+    by_cores=$((CORES / 8))
     HEAVY_WORKERS=$((by_memory < by_cores ? by_memory : by_cores))
     [ "$HEAVY_WORKERS" -ge 1 ] || HEAVY_WORKERS=1
     # Light jobs mostly wait for the network (the LLM), so one per core, but each is a
-    # Python process with the app loaded plus the process its job forks. 512 MiB each is a
-    # starting budget for that, taken from what the heavy workers and the 4 GiB leave.
-    left_mib=$(((memory_gib - 4 - HEAVY_WORKERS * heavy_gib) * 1024))
-    LIGHT_WORKERS=$((left_mib / 512 < cores ? left_mib / 512 : cores))
+    # Python process with the app loaded plus the process its job forks: 512 MiB each.
+    left_mib=$(((budget_gib - HEAVY_WORKERS * heavy_gib) * 1024))
+    LIGHT_WORKERS=$((left_mib / 512 < CORES ? left_mib / 512 : CORES))
     [ "$LIGHT_WORKERS" -ge 2 ] || LIGHT_WORKERS=2
     # The heavy workers share the cores, leaving two for the API and the database.
-    OMP_NUM_THREADS=$(((cores - 2) / HEAVY_WORKERS))
+    OMP_NUM_THREADS=$(((CORES - 2) / HEAVY_WORKERS))
     [ "$OMP_NUM_THREADS" -ge 1 ] || OMP_NUM_THREADS=1
 
-    say "Docker can use $cores cores and $memory_gib GiB of memory. Suggested workers:"
+    say "Docker can use $CORES cores and $MEMORY_GIB GiB of memory. Suggested workers:"
     say "  light-queue workers (jobs that run at once): $LIGHT_WORKERS"
     say "  heavy-queue workers (local-model jobs):      $HEAVY_WORKERS"
     say "  memory limit of each heavy worker:           $HEAVY_WORKER_MEM_LIMIT"
@@ -458,6 +509,52 @@ ask_smtp() {
     done
 }
 
+BACKUP_SCRIPT="$REPO_ROOT/infra/backup-db.sh"
+
+ask_backup() {
+    say "The nightly backup dumps the database at 03:00 into ~/backups/postgres in your home"
+    say "and keeps 7 days (infra/README.md, Backups). It runs from your user's crontab, so it"
+    say "needs no sudo."
+    if ask_yes_no "Turn on the nightly backup?" y; then
+        BACKUP=yes
+        command -v crontab >/dev/null ||
+            problem "crontab is missing, so the backup cannot be scheduled. On Ubuntu: sudo apt install cron."
+    else
+        BACKUP=no
+    fi
+}
+
+backup_scheduled() {
+    (crontab -l 2>/dev/null || true) | grep -Fq "$BACKUP_SCRIPT"
+}
+
+# What infra/README.md (Backups, Install once) says: one run by hand, which also creates
+# the log's folder, then the crontab line.
+turn_on_backup() {
+    say ""
+    say "Turning on the nightly backup: a first dump now, then the crontab line."
+    "$BACKUP_SCRIPT" </dev/null ||
+        warn "the first dump failed (reason above); the crontab line is added anyway, so check its log tomorrow."
+    if backup_scheduled; then
+        say "The backup is already in your crontab."
+        return 0
+    fi
+    # shellcheck disable=SC2016 # cron expands $HOME when it runs the line
+    { crontab -l 2>/dev/null || true
+      printf '0 3 * * * %s >> $HOME/backups/postgres/backup.log 2>&1\n' "$BACKUP_SCRIPT"; } | crontab -
+    say "Scheduled for 03:00 every night. Its log: ~/backups/postgres/backup.log"
+}
+
+report_backup() {
+    if [ "$mode" = local ]; then
+        say "Backups of a local installation are your job: see Backups in docs/deployment.md."
+    elif command -v crontab >/dev/null && backup_scheduled; then
+        say "Nightly backup: scheduled in your crontab (log: ~/backups/postgres/backup.log)."
+    else
+        say "Nightly backup: not scheduled. To turn it on, see Backups in infra/README.md."
+    fi
+}
+
 # --- Changes ------------------------------------------------------------------------------
 
 random_secret() {
@@ -484,6 +581,10 @@ write_env() {
             say "HEAVY_WORKERS=$HEAVY_WORKERS"
             say "HEAVY_WORKER_MEM_LIMIT=$HEAVY_WORKER_MEM_LIMIT"
             say "OMP_NUM_THREADS=$OMP_NUM_THREADS"
+            # A JSON list: in single quotes, which keep its double quotes.
+            say "LLM_MODELS='$LLM_MODELS'"
+            # Used only when LLM_MODELS names an ollama model.
+            say "OLLAMA_MEM_LIMIT=$OLLAMA_MEM_LIMIT"
             say "SMTP_HOST=$SMTP_HOST"
             say "SMTP_PORT=$SMTP_PORT"
             say "SMTP_USER='$SMTP_USER'"
@@ -495,6 +596,8 @@ write_env() {
                 say "ENVIRONMENT=development"
                 say "SESSION_COOKIE_SECURE=false"
                 say "PUBLIC_BASE_URL=http://localhost:$LOCAL_PORT"
+                # The ollama service; docker-compose.prod.yml sets it on a server.
+                say "OLLAMA_URL=http://ollama:11434"
             else
                 say "SITE_DOMAIN=$SITE_DOMAIN"
                 say "TLS_CERT_MODE=$TLS_CERT_MODE"
@@ -524,6 +627,8 @@ prepare_data_dirs() {
 
 start_stack() {
     say "Building and starting the services. The first time this takes several minutes."
+    uses_local_llm &&
+        say "It also waits for the local model, which downloads (about 5 GB) on the first start."
     if [ "$mode" = server ]; then
         # The same deploy as our own server, with its checks of .env. pull_latest already
         # pulled (or the checkout tracks no branch), so deploy.sh must not pull again.
@@ -663,11 +768,14 @@ finish() {
     say "Done. The site is at $address"
     [ -n "${admin_email:-}" ] && say "Log in as $admin_email."
     say "Features: Admin > Features. To update later: ./setup.sh (it asks nothing again)."
+    report_backup
     if [ "$mode" = local ]; then
+        local args
+        args=$(compose_args | xargs)
         say "It starts again by itself when Docker starts. To stop it:"
-        say "    docker compose ${LOCAL_FILES[*]} stop"
+        say "    docker compose $args stop"
         say "and to start it again without updating:"
-        say "    docker compose ${LOCAL_FILES[*]} up -d"
+        say "    docker compose $args up -d"
     fi
 }
 
@@ -704,10 +812,18 @@ install() {
         [ "$TLS_CERT_MODE" = own ] && check_own_certificate
         stop_if_problems
     fi
+    read_machine_size
+    say ""
+    ask_local_llm
     say ""
     ask_worker_sizes
     say ""
     ask_smtp
+    if [ "$mode" = server ]; then
+        say ""
+        ask_backup
+        stop_if_problems
+    fi
 
     say ""
     write_env
@@ -715,6 +831,7 @@ install() {
     start_stack
     choose_features
     create_first_admin
+    [ "${BACKUP:-no}" = yes ] && turn_on_backup
     [ "$mode" = server ] && wait_for_https
     finish
 }

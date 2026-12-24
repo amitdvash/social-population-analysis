@@ -29,3 +29,9 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
   PR.
 - The server steps a change needs (new env var, nginx restart, volume change) go in the
   PR's "Deploy" line and in `infra/README.md`.
+- A change to what an installation depends on (a `.env` variable, a service, volume or port, a host requirement, a one-time server step
+  beyond the automatic migrations, a new feature or a feature's setup step, or anything
+  else the deployment guide describes) also updates `setup.sh`, `.env.example`,
+  `docs/deployment.md` and, if needed, the `install` workflow, and says so in the PR's
+  "Setup impact" line (`AGENTS.md`). A new variable that an installation does not need
+  goes in the allowlist of `infra/check-setup-variables.py`, with the reason.
