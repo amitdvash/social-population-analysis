@@ -27,6 +27,8 @@ const wildfire = {
   my_role: "owner",
 };
 
+const noDatasets = { status: 200, body: { items: [], total: 0, page: 1, page_size: 100 } };
+
 const loggedIn: FakeRoutes = {
   "GET /api/auth/me": { status: 200, body: aProfile() },
   "GET /api/projects": {
@@ -39,6 +41,8 @@ const loggedIn: FakeRoutes = {
     status: 200,
     body: { items: [], total: 2, page: 1, page_size: 1 },
   },
+  "GET /api/projects/1/datasets": noDatasets,
+  "GET /api/projects/3/datasets": noDatasets,
   "GET /api/projects/98": {
     status: 403,
     body: { code: "project_access_denied", message: "You do not have access to this project." },
@@ -98,12 +102,12 @@ test("the home page is the projects list, with no project menu", async () => {
   expect(await screen.findByText("Omri")).toBeTruthy();
 });
 
-test("a project's address opens its Overview, with the project in the top bar", async () => {
+test("a project's address opens its Statistics, with the project in the top bar", async () => {
   renderAt("/projects/1");
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Statistics");
   expect(screen.getByRole("button", { name: /Project: Depression study/ })).toBeTruthy();
-  expect(currentMenuItem()).toBe("Overview");
+  expect(currentMenuItem()).toBe("Statistics");
 });
 
 test("a project page marks only its own menu item as current", async () => {
@@ -119,10 +123,10 @@ test("the project switcher lists the user's projects and opens the one chosen", 
   await userEvent.click(await screen.findByRole("button", { name: /Project: Depression study/ }));
   await userEvent.click(screen.getByRole("menuitem", { name: "Wildfire firefighters" }));
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(
-    "Wildfire firefighters",
-  );
-  expect(screen.getByText(/Your role: Owner/)).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: /Project: Wildfire firefighters/ }),
+  ).toBeTruthy();
+  expect(await heading()).toBe("Statistics");
 });
 
 test("a project that doesn't exist says so, with a way back and no project data", async () => {
@@ -155,7 +159,7 @@ test("a project that fails to load for another reason offers Try again", async (
 
   await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
 
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Depression study");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Statistics");
 });
 
 test("/login shows the login page without the app shell", async () => {
@@ -328,8 +332,7 @@ test("Log out ends the session and opens the login page", async () => {
   const requests = fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 204 } });
   renderAt("/settings");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
   expect(await heading()).toBe("Log in");
   expect(requests.map((request) => request.url)).toContainEqual(
@@ -376,8 +379,7 @@ test("Log out forgets everything loaded for the user, so the next one never sees
   // The heading renders before the projects request has resolved.
   await waitFor(() => expect(queryClient.getQueryData(["projects"])).toBeDefined());
 
-  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
   expect(await heading()).toBe("Log in");
   // The login page loads its own public options again; nothing of the user's is left.
@@ -418,8 +420,7 @@ test("a failed Log out says so and keeps the user logged in", async () => {
   fakeApi({ ...loggedIn, "POST /api/auth/logout": { status: 502 } });
   renderAt("/settings");
 
-  await userEvent.click(await screen.findByRole("button", { name: "Omri" }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
 
   expect(
     await screen.findByText("Couldn't log out. Check your connection and try again."),

@@ -15,6 +15,7 @@ import {
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { DatasetPicker } from "../../../shared/DatasetPicker";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
@@ -140,17 +141,7 @@ export function TopicsPage() {
           ) : (
             <>
               <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.md }}>
-                <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
-                  <SelectField
-                    label="Dataset"
-                    value={String(dataset.id)}
-                    onChange={(value) => setChosenId(Number(value))}
-                    options={datasetList.map((candidate) => ({
-                      value: String(candidate.id),
-                      label: candidate.name,
-                    }))}
-                  />
-                </Box>
+                <DatasetPicker datasets={datasetList} value={dataset.id} onChange={setChosenId} />
                 <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
                   <SelectField
                     label="Compare"

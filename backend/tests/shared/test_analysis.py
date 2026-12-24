@@ -20,7 +20,7 @@ from src.shared.analysis import (
     run_analysis,
     with_sample_seed,
 )
-from src.shared.exceptions import RunConfigChangedError
+from src.shared.exceptions import PopulationWithoutAuthorsError, RunConfigChangedError
 from src.shared.pipeline import Processor
 from src.shared.result_store import RunMetadataMismatchError
 from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
@@ -514,6 +514,13 @@ def test_a_sample_as_large_as_its_population_takes_all_of_it_without_a_seed() ->
     assert choose_authors(AUTHORS, [_choice("nurses", 5)], seed=None) == [1, 5]
 
 
+def test_choosing_the_authors_without_a_population_when_every_author_has_one_fails() -> None:
+    with_population = [(seq, population) for seq, population in AUTHORS if population]
+
+    with pytest.raises(PopulationWithoutAuthorsError, match="without a population"):
+        choose_authors(with_population, [_choice("doctors"), _choice(None)], seed=None)
+
+
 def test_a_sample_without_a_seed_fails() -> None:
     with pytest.raises(ValueError, match="sample_seed"):
         choose_authors(AUTHORS, [_choice("doctors", 1)], seed=None)
@@ -592,12 +599,15 @@ def test_a_post_module_counts_its_total_over_the_chosen_authors(run_with_populat
     assert [row["post_id"] for row in _rows(run_with_populations)] == ["p1", "p2"]
 
 
-def test_a_population_with_no_authors_runs_no_batch(run_with_populations: Run) -> None:
-    params = ThresholdParams(dataset_id=7, populations=[_choice("FR")])
+def test_a_population_with_no_authors_fails_before_the_processor_is_built(
+    run_with_populations: Run,
+) -> None:
+    params = ThresholdParams(dataset_id=7, populations=[_choice("IL"), _choice("FR")])
 
-    summary = run_with_populations(params=params)
+    with pytest.raises(PopulationWithoutAuthorsError, match="FR"):
+        run_with_populations(params=params)
 
-    assert summary == RunSummary(processed=0, skipped=0)
+    assert run_with_populations.built == []
     assert run_with_populations.progress == []
 
 

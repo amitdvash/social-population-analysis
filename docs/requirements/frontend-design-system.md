@@ -71,6 +71,7 @@ name as `tokens.space["2xl"]`.
 | color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
 | color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
 | chart/accent-light | `chartAccentLight` | `#fbc483` | third of `POPULATION_COLORS`: `accent`, `heading`, `chartAccentLight`, `border` |
+| chart/grid | `chartGrid` | `#eef1f3` | guide lines behind `BarChart`'s bars |
 
 `primary.contrastText` is `color/text`, never white: text on orange is always dark.
 
@@ -140,7 +141,10 @@ type AppShellProps = {
 ```
 
 - Top bar: 56 px, background `heading`, white app name, global links (Projects,
-  Settings, Admin), user avatar and name.
+  Settings, Admin), user initial and name, and a Log out icon button. The logo mark is
+  two linked groups of people (two triangles of nodes joined by a curve).
+- Avatar: orange circle with a dark initial, the user's identity mark. With the logo's
+  square, it is where orange is used for something other than a highlight.
 - Left menu: 232 px, background `surface`. Active item (from the router, not a
   prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
   orange count badge (e.g. Runs · 2).
@@ -289,7 +293,7 @@ by eye.
     iOS doesn't zoom on focus. `CardGrid` stacks its cards in one column. The wizard
     shows only the current step's label. Tabs that don't fit scroll, with arrows.
   - Below `sm` (600 px): `FormDialog` is full screen; the app name and the user's name
-    leave the top bar (the logo and avatar stay).
+    leave the top bar (the logo, avatar and Log out button stay).
   - Tables scroll sideways inside their card; a flexible column keeps at least 160 px on
     a phone. The page itself never scrolls sideways.
   - Full-height layouts use `100dvh` (falling back to `100vh`) and respect the safe-area
