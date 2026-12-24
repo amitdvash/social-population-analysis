@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import {
+  Callout,
   CheckboxField,
   KeyValueList,
   PageHeader,
@@ -13,6 +14,7 @@ import {
   TextInputField,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { useNotReadyReason } from "../../../shared/features";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
@@ -46,6 +48,7 @@ export function RunTopicModelingPage() {
   const [seed, setSeed] = useState("42");
   const [removeStopWords, setRemoveStopWords] = useState(true);
   const [isStarting, setIsStarting] = useState(false);
+  const notReady = useNotReadyReason("topics");
 
   const sizeError =
     minTopicSize !== "" && !isWholeNumber(minTopicSize, 2)
@@ -78,6 +81,11 @@ export function RunTopicModelingPage() {
         title="Run topic modeling"
         description="Finds the topics in all posts of a dataset with BERTopic. The model runs on the university server."
       />
+      {notReady && (
+        <Box sx={{ mb: tokens.space.md }}>
+          <Callout tone="warning">New runs can't start yet. {notReady}</Callout>
+        </Box>
+      )}
       <Loaded load={load} onRetry={retry} errorMessage="The datasets didn't load.">
         {(datasets) => {
           const dataset = datasets.find((candidate) => String(candidate.id) === datasetId);
@@ -144,7 +152,11 @@ export function RunTopicModelingPage() {
                   <Button variant="outlined" component={Link} to={topicsPath}>
                     Cancel
                   </Button>
-                  <Button variant="contained" disabled={!canStart || isStarting} onClick={start}>
+                  <Button
+                    variant="contained"
+                    disabled={!canStart || isStarting || notReady !== null}
+                    onClick={start}
+                  >
                     Start run
                   </Button>
                 </Box>

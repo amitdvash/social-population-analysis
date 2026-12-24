@@ -19,6 +19,7 @@ from src.accounts.constants import (
     PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
+    PASSWORD_RESET_FEATURE,
     RESET_EMAIL_BODY,
     RESET_EMAIL_SUBJECT,
     RESET_LINK_LIFETIME,
@@ -39,6 +40,7 @@ from src.accounts.models import PasswordResetToken, User
 from src.accounts.types import PasswordResetEmail, SessionClaims
 from src.clients import smtp
 from src.config import settings
+from src.features import status as feature_status
 
 logger = logging.getLogger(__name__)
 
@@ -112,9 +114,12 @@ def request_password_reset(
     """Create a reset link for the active account with this email, and return it to send.
 
     Returns None, and the caller answers the same, when the email is unknown or the
-    account is deactivated. A new link makes the user's older unused ones expire. The
-    router lets the request in only while the password_reset_email feature is usable.
+    account is deactivated. A new link makes the user's older unused ones expire.
+
+    Raises:
+        FeatureNotReadyError: email cannot go out (no ``SMTP_HOST``).
     """
+    feature_status.require_usable(session, PASSWORD_RESET_FEATURE)
     users = UserDAO(session)
     user = users.get_by_email(normalize_email(email))
     if user is None or not user.is_active:

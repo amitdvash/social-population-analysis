@@ -1,5 +1,10 @@
 """Each registered feature's state: off, ready, or on but waiting for the server's setup.
 
+The rule for every feature: its routes, pages and results need it on; starting or
+resuming a run of its job types, or another action that uses what it needs, needs it on
+and ready. So results stay readable while the feature waits, e.g. after a model revision
+changes.
+
 Apart from service.py, which changes the state, because the jobs module imports this file to
 refuse a feature's jobs, and service.py imports the jobs module to queue setup jobs.
 """
@@ -58,14 +63,26 @@ def get_state(session: Session, key: str) -> FeatureState:
     return _state(session, get_feature(key), FeatureToggleDAO(session).get(key))
 
 
-def list_usable(session: Session) -> list[str]:
-    """Return the keys of the features that are on and ready."""
-    return [state.feature.key for state in list_states(session) if _is_ready(state)]
+def list_enabled(session: Session) -> list[FeatureState]:
+    """Return the state of every feature that is on, ready or not."""
+    return [state for state in list_states(session) if state.status is not FeatureStatus.OFF]
 
 
 def is_usable(session: Session, key: str) -> bool:
     """Whether the feature is on and ready."""
     return _is_ready(get_state(session, key))
+
+
+def require_enabled(session: Session, key: str) -> None:
+    """Raise unless the feature is on.
+
+    Raises:
+        FeatureDisabledError: the feature is off.
+    """
+    feature = get_feature(key)
+    toggle = FeatureToggleDAO(session).get(key)
+    if toggle is None or not toggle.enabled:
+        raise FeatureDisabledError(feature.name)
 
 
 def require_usable(session: Session, key: str) -> None:
@@ -79,7 +96,18 @@ def require_usable(session: Session, key: str) -> None:
     if state.status is FeatureStatus.OFF:
         raise FeatureDisabledError(state.feature.name)
     if not _is_ready(state):
-        raise FeatureNotReadyError(state.feature.name)
+        raise FeatureNotReadyError(state.feature.name, state.reason)
+
+
+def require_job_type_enabled(session: Session, job_type: str) -> None:
+    """Raise unless the feature the job type belongs to is on; core types pass.
+
+    Raises:
+        FeatureDisabledError: the feature is off.
+    """
+    for feature in FEATURES.values():
+        if job_type in feature.job_types:
+            require_enabled(session, feature.key)
 
 
 def require_job_type_usable(session: Session, job_type: str) -> None:
