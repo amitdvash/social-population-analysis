@@ -55,6 +55,9 @@ services:
 
   worker-heavy:
     <<: *logging
+    # The same 6 cores as ollama: one of them alone uses all 6, together they share them.
+    # Either way 2 of the server's 8 cores stay free for the API and the database.
+    cpuset: "0-5"
     environment: *production-environment
     deploy:
       replicas: 1
@@ -67,6 +70,8 @@ services:
   # download; in development OLLAMA_URL points at an Ollama installed on the machine.
   ollama:
     <<: *logging
+    # The same cores as worker-heavy, for the reason given there.
+    cpuset: "0-5"
     image: ollama/ollama:0.40.22
     entrypoint: ["sh", "/start.sh"]
     environment:

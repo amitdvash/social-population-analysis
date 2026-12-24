@@ -451,8 +451,10 @@ An old model stays in the volume until `ollama rm <model>` is run in the contain
 model is downloaded the site shows it as not ready, and no run can start on it.
 
 The container is limited to 7 GB of memory and answers one request at a time, so
-questionnaire runs that overlap wait for each other. Both are starting values, to tune on
-the server with `docker stats`.
+questionnaire runs that overlap wait for each other. It runs on the same 6 cores as
+`worker-heavy` (`cpuset` in `docker-compose.prod.yml`), so 2 of the server's 8 stay free for
+the API and the database. These are starting values, to tune on the server with
+`docker stats`.
 
 ## First admin
 
