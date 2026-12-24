@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { authorGroups, chooseAuthors, isValidChoice } from "./authorsToScore";
+import {
+  authorGroups,
+  chooseAuthors,
+  describeChosenAuthors,
+  isValidChoice,
+} from "./authorsToScore";
 import { dataset } from "./testData";
 
 const withPopulations = (
@@ -71,4 +76,23 @@ test("a sample of a dataset without populations needs no population name", () =>
 
   expect(choice.populations).toEqual([{ population: null, authors: 50 }]);
   expect(choice.description).toBe("50 of 4,120");
+});
+
+test("a run's details name each chosen population and how many of it", () => {
+  const populations = [
+    { population: "Doctors", authors: 20 },
+    { population: null, authors: null },
+  ];
+
+  expect(describeChosenAuthors(populations, true)).toBe(
+    "Doctors: a random sample of 20 · No population: all",
+  );
+  expect(describeChosenAuthors(undefined, true)).toBe("All authors");
+});
+
+test("a run on a dataset without populations names no population", () => {
+  expect(describeChosenAuthors([{ population: null, authors: 1500 }], false)).toBe(
+    "A random sample of 1,500 authors",
+  );
+  expect(describeChosenAuthors([{ population: null, authors: null }], false)).toBe("All authors");
 });

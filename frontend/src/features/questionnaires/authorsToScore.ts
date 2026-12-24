@@ -85,14 +85,27 @@ export function chooseAuthors(
   return { populations, authors, errors, description: parts.join(" · ") };
 }
 
-/** The authors a run scored, as its details say: "Doctors: a random sample of 20 · Nurses: all". */
-export function describeChosenAuthors(populations: PopulationChoice[] | null | undefined): string {
+/**
+ * The authors a run scored, as its details say: "Doctors: a random sample of 20 · Nurses: all".
+ * In a dataset without populations, "All authors" or "A random sample of 20 authors".
+ */
+export function describeChosenAuthors(
+  populations: PopulationChoice[] | null | undefined,
+  datasetHasPopulations: boolean,
+): string {
   if (!populations) return "All authors";
+  if (!datasetHasPopulations) {
+    const sample = populations[0]?.authors;
+    return typeof sample === "number"
+      ? `A random sample of ${formatCount(sample)} authors`
+      : "All authors";
+  }
   return populations
-    .map(
-      ({ population, authors }) =>
-        `${population ?? NO_POPULATION}: ${authors === null || authors === undefined ? "all" : `a random sample of ${formatCount(authors)}`}`,
-    )
+    .map(({ population, authors }) => {
+      const how =
+        typeof authors === "number" ? `a random sample of ${formatCount(authors)}` : "all";
+      return `${population ?? NO_POPULATION}: ${how}`;
+    })
     .join(" · ");
 }
 

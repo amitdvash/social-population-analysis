@@ -41,7 +41,7 @@ export function AuthorsToScoreField({
         helperText={
           everyone
             ? "Or some of the populations, or a random sample of authors."
-            : "Leave a field empty to score all of its authors. A number scores a random sample, saved with the run, so a resume or a repeat scores the same authors."
+            : "Leave a field empty to score all of its authors. A number scores a random sample, saved with the run, so a resume scores the same authors."
         }
         options={[
           {
