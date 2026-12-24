@@ -142,6 +142,8 @@ type AppShellProps = {
 - Top bar: 56 px, background `heading`, white app name, global links (Projects,
   Settings, Admin), user initial and name, and a Log out icon button. The logo mark is
   three overlapping circles.
+- Avatar: orange circle with a dark initial, the user's identity mark. With the logo's
+  square, it is where orange is used for something other than a highlight.
 - Left menu: 232 px, background `surface`. Active item (from the router, not a
   prop): `accentTint` background, 3 px `accent` left border, Body strong. Optional
   orange count badge (e.g. Runs · 2).
