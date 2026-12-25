@@ -48,7 +48,7 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For reference, the lab's own server has 8 cores and 15 GiB of memory and runs 8 light workers and 1 heavy worker with a 6 GiB limit. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so Docker needs 18 GiB or more to run both at the same time. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: each CSV file can be up to 5 GB, and the platform also stores a converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For reference, the lab's own server has 8 cores and 15 GiB of memory and runs 8 light workers and 1 heavy worker with a 6 GiB limit. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so Docker needs 18 GiB or more to run both at the same time. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
 - **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
@@ -152,7 +152,7 @@ Accounts, projects, datasets and runs are always on.
 
 A feature's menu and pages show while it is on, ready or not. A feature that is off is hidden.
 
-While a feature is on but not ready (Setting up or Needs setup), past results stay readable, but no run can be started or resumed. The page where you start a run says `New runs can't start yet.` with the reason, and the start button is disabled. This happens, for example:
+While a feature is on but not ready (Setting up or Needs setup), past results stay readable, but no run can be started or resumed. The page where you start a run says `New runs can't start yet.` with the reason, and the start button is disabled. Stopping or cancelling a run that is already queued or running still works. This happens, for example:
 
 - **Questionnaires**, while the language model is still downloading, or while `ollama` is not answering.
 - **Emotions**, while the models are downloading for the first time, and again after an update that changes the model versions. `./setup.sh` starts that setup again by itself, and earlier results stay readable while it runs.
@@ -326,7 +326,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 - **The site does not open.** Run `docker compose <files> ps`. Every service should be `running` or `healthy`. Look at the log of the one that is not. The `api` runs the database migrations first, and until it is healthy the site is not served.
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
 - **`New runs can't start yet.` on a run page.** The reason follows the message, and Admin > Features shows it too. For questionnaires it is, for example, `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
-- **A run is stopped.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above.
+- **A run failed or was interrupted.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above. After you fix the cause, open the run and press Resume run, so it continues where it stopped.
 - **A user forgot the password.** If email is not set up, an admin resets it in Admin > Users, and the user gets a temporary password.
 
 ## More
