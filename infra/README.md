@@ -547,6 +547,13 @@ The container is limited to `OLLAMA_MEM_LIMIT` of memory (7g on our server) and 
 request at a time, so questionnaire runs that overlap wait for each other. Both are starting
 values, to tune on the server with `docker stats`.
 
+It and `worker-heavy` have a low CPU weight (`cpu_shares: 256`; the other services keep the
+default 1024). This reserves no cores: when the CPU is busy, the API, the database and nginx
+get it first, so the site stays responsive during a long run, and when it is idle the models
+use every core. To see the weight in effect, during a run:
+
+    docker stats --no-stream
+
 ## First admin
 
 On a fresh database, create the first admin. The command prompts for the password
