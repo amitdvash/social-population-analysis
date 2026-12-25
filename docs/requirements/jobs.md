@@ -308,9 +308,10 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   entry.
 - A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
   refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
-  or not ready (409 `feature_not_ready`, with the reason), and by `export_results`,
-  `stop_job` and `cancel_job` only while it is off: they start nothing, so a run can be
-  stopped and its results read while its feature waits for setup.
+  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only
+  while it is off, so its results stay readable while it waits for setup. `stop_job` and
+  `cancel_job` ignore the feature: they only reduce work and show no results, so a run can
+  be stopped even after its feature was turned off.
 
 A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
 records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts
