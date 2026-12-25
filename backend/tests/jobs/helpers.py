@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.jobs import runner
-from src.jobs.constants import JobQueue
+from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
@@ -52,3 +52,17 @@ def run_module(
 def db_now(session: Session) -> datetime:
     """The database's now(): the test's transaction start, so it is the same all test long."""
     return session.execute(select(func.now())).scalar_one()
+
+
+def set_state(session: Session, job: Job, status: JobStatus, **values: object) -> Job:
+    job.status = status
+    for name, value in values.items():
+        setattr(job, name, value)
+    session.commit()
+    return job
+
+
+def running_job(session: Session, access: ProjectAccess) -> Job:
+    return set_state(
+        session, enqueue(session, access), JobStatus.RUNNING, heartbeat_at=db_now(session)
+    )

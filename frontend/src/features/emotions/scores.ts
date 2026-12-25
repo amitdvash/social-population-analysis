@@ -6,10 +6,26 @@ const NEUTRAL_KEY = "emotion_neutral";
 
 export type ScoreView = "emotions" | "ekman" | "sentiment";
 
-export const SCORE_VIEWS: { value: ScoreView; label: string }[] = [
-  { value: "emotions", label: "Emotions" },
-  { value: "ekman", label: "Ekman groups" },
-  { value: "sentiment", label: "Sentiment" },
+/** The views of the scores, each with what its scores are, in one line. */
+export const SCORE_VIEWS: { value: ScoreView; label: string; description: string }[] = [
+  {
+    value: "emotions",
+    label: "Emotions",
+    description:
+      "The model's emotions, each 0 to 1: how strongly it reads each one in a post. A post can show several.",
+  },
+  {
+    value: "ekman",
+    label: "Ekman groups",
+    description:
+      "The emotions grouped into Ekman's six basic emotions, and neutral; a group's score in a post is its strongest emotion.",
+  },
+  {
+    value: "sentiment",
+    label: "Sentiment",
+    description:
+      "Negative, neutral and positive; in each post they add up to 1. Polarity is positive minus negative.",
+  },
 ];
 
 /** How many emotions show before the researcher chooses. */
@@ -52,7 +68,7 @@ export function defaultEmotions(populations: PopulationScores[]): string[] {
   return sortByHighestMean(emotionKeys(populations), populations).slice(0, DEFAULT_EMOTION_COUNT);
 }
 
-/** The scores the chart draws, as bars from 0 to 1. */
+/** The scores the chart draws, one bar for each. */
 export function chartKeys(
   view: ScoreView,
   chosenEmotions: string[],

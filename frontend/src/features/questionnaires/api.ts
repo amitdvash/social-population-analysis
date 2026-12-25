@@ -6,6 +6,8 @@ type Run = components["schemas"]["JobOut"];
 
 export type RunParams = components["schemas"]["QuestionnaireRunParams"];
 
+export type PopulationChoice = components["schemas"]["PopulationChoice"];
+
 /** One background run of a questionnaire, as the API's job with its own parameters. */
 export type QuestionnaireRun = Omit<Run, "params"> & { params: RunParams };
 

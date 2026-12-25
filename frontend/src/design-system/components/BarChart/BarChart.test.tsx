@@ -1,5 +1,6 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 
 import { mockElementWidths } from "../../../shared/mockElementWidths";
@@ -68,6 +69,92 @@ test("the axis rounds up from the tallest bar to a round number", () => {
   expect(screen.getByText("700")).toBeTruthy();
 });
 
+test("an axis of counts has whole numbers, so 7 authors give 8 / 4 / 0", () => {
+  renderChart({
+    categories: ["employees", "students"],
+    series: [{ label: "Authors", color: "grey", values: [6, 7] }],
+  });
+
+  expect(screen.getByText("8")).toBeTruthy();
+  expect(screen.getByText("4")).toBeTruthy();
+  expect(screen.queryByText("3.5")).toBeNull();
+});
+
+test("an axis of fractions keeps its decimals", () => {
+  renderChart({
+    categories: ["Openness", "Neuroticism"],
+    series: [{ label: "All authors", color: "grey", values: [1.5, 3.42] }],
+  });
+
+  expect(screen.getByText("3.6")).toBeTruthy();
+  expect(screen.getByText("1.8")).toBeTruthy();
+  // A score's value stays in the tooltip, not on its bar.
+  expect(screen.queryByText("3.42")).toBeNull();
+});
+
+test.each([
+  [0.13, ["0.14", "0.07", "0"]],
+  [0.013, ["0.014", "0.007", "0"]],
+  [0.05, ["0.05", "0.025", "0"]],
+])("an axis of small scores, the highest %s, writes each tick exactly", (highest, ticks) => {
+  renderChart({
+    categories: ["Joy", "Fear"],
+    series: [{ label: "All authors", color: "grey", values: [highest, highest / 3] }],
+  });
+
+  for (const tick of ticks) expect(screen.getByText(tick)).toBeTruthy();
+});
+
+test("a chart with a few bars writes each value on its bar", () => {
+  renderChart({
+    categories: ["1–10", "11–50"],
+    series: [{ label: "Authors", color: "grey", values: [620, 1310] }],
+  });
+
+  expect(screen.getByText("620")).toBeTruthy();
+  expect(screen.getByText("1,310")).toBeTruthy();
+});
+
+test("a chart with more than 12 bars leaves the values to the tooltip", () => {
+  const categories = Array.from({ length: 13 }, (_, index) => `Month ${index + 1}`);
+  renderChart({
+    categories,
+    series: [{ label: "Posts", color: "grey", values: categories.map((_, index) => index + 1) }],
+  });
+
+  expect(screen.queryByText("13")).toBeNull();
+});
+
+const populations = {
+  categories: ["Mar", "Apr"],
+  series: [
+    { label: "employees", color: "orange", values: [31, 23] },
+    { label: "students", color: "grey", values: [33, 24] },
+  ],
+  layout: "stacked" as const,
+};
+
+test("unticking a population hides its bars and fits the axis to the rest", async () => {
+  renderChart(populations);
+  expect(bars()).toEqual(["Mar: employees 31, students 33", "Apr: employees 23, students 24"]);
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "employees" }));
+
+  expect(bars()).toEqual(["Mar: students 33", "Apr: students 24"]);
+  expect(screen.getByText("34")).toBeTruthy();
+});
+
+test("the last population shown can't be unticked, so the chart is never empty", async () => {
+  renderChart(populations);
+  const students = screen.getByRole<HTMLInputElement>("checkbox", { name: "students" });
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "employees" }));
+  expect(students.disabled).toBe(true);
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "employees" }));
+  expect(students.disabled).toBe(false);
+});
+
 test("bars start at min, so a 1–5 scale draws 3 at half height", () => {
   renderChart({
     categories: ["Openness"],
@@ -123,6 +210,14 @@ test("labels too wide for their columns go under every few columns, so they don'
   expect(shownLabels()).toEqual(["Jan", "Apr"]);
 });
 
+test("columns too narrow for their labels leave the values to the tooltip", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 50 : 120));
+  renderChart(months);
+
+  // 5 is a bar's value; the axis reads 6 / 3 / 0.
+  expect(screen.queryByText("5")).toBeNull();
+});
+
 test("labels that fit their columns all show", () => {
   mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 15 : 120));
   renderChart(months);
@@ -148,4 +243,30 @@ test("a missing value is read out as missing, not as the lowest value", () => {
   });
 
   expect(bars()).toEqual(["Openness: Doctors no value, Nurses 3"]);
+});
+
+test("a missing count has no value on its bar, and the axis keeps whole numbers", () => {
+  renderChart({
+    categories: ["employees", "students"],
+    series: [{ label: "Authors", color: "grey", values: [null, 7] }],
+  });
+
+  expect(screen.getByText("7")).toBeTruthy();
+  expect(screen.queryByText("3.5")).toBeNull();
+  // The only 0 is the axis, not a bar.
+  expect(screen.getAllByText("0")).toHaveLength(1);
+});
+
+test("a stacked bar adds up the values it has, and shows none if all are missing", () => {
+  renderChart({
+    categories: ["Mar", "Apr"],
+    series: [
+      { label: "employees", color: "orange", values: [null, null] },
+      { label: "students", color: "grey", values: [33, null] },
+    ],
+    layout: "stacked",
+  });
+
+  expect(screen.getByText("33")).toBeTruthy();
+  expect(screen.getAllByText("0")).toHaveLength(1);
 });
