@@ -81,6 +81,32 @@ def test_a_run_identical_to_an_active_one_is_refused_and_names_it(
     assert len(queued_jobs(redis_server, JobQueue.HEAVY)) == 1
 
 
+@pytest.mark.parametrize(
+    ("second_seed", "expected_status"),
+    [
+        pytest.param(7, 409, id="the same seed"),
+        pytest.param(None, 409, id="no seed"),
+        pytest.param(8, 201, id="another seed"),
+    ],
+)
+def test_a_sample_with_its_own_seed_repeats_only_the_same_seed(
+    client: TestClient,
+    project: Project,
+    dataset: Dataset,
+    second_seed: int | None,
+    expected_status: int,
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    sample = {"dataset_id": dataset.id, "populations": SAMPLE}
+    status, _ = start(client, project, {**sample, "sample_seed": 7})
+    assert status == 201
+
+    second = sample if second_seed is None else {**sample, "sample_seed": second_seed}
+    status, _ = start(client, project, second)
+
+    assert status == expected_status
+
+
 def test_a_run_of_another_dataset_starts(
     client: TestClient, project: Project, dataset: Dataset, other_dataset: Dataset
 ) -> None:

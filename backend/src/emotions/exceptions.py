@@ -9,8 +9,9 @@ class SameRunActiveError(AppError):
 
     def __init__(self, run_id: int) -> None:
         super().__init__(
-            f"An identical emotion run is already active: run #{run_id}. Open it to follow its "
-            "progress, or change the dataset or the authors to start another.",
+            f"An identical emotion run is already queued or running: run #{run_id}. Open it to "
+            "follow it, or cancel it to start again; another dataset or other authors start a "
+            "new run.",
             details={"run_id": run_id},
         )
 

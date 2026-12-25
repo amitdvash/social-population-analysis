@@ -90,8 +90,8 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
       />
       {sameRunId !== null && (
         <Callout tone="warning">
-          The same emotion analysis is already running on this dataset. Wait for it to finish, or
-          cancel it to start again.{" "}
+          The same emotion analysis is already queued or running on this dataset. Open it to follow
+          it, or cancel it to start again.{" "}
           <MuiLink component={Link} to={`/projects/${projectId}/runs/${sameRunId}`} color="inherit">
             Open run #{sameRunId}
           </MuiLink>

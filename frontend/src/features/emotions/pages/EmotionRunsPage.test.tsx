@@ -103,6 +103,7 @@ function renderPage() {
               path="projects/:projectId/runs/:runId"
               element={<OpenedPage name="Progress of run" />}
             />
+            <Route path="projects/:projectId/datasets/upload" element={<h1>Upload a dataset</h1>} />
           </Routes>
         </MemoryRouter>
       </TestQueryProvider>
@@ -314,6 +315,19 @@ test("with no runs it offers to run the analysis", async () => {
   expect(screen.getByRole("dialog", { name: "Run emotion analysis" })).toBeTruthy();
 });
 
+test("with no datasets it points to uploading one, and cannot start a run", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([]);
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([]);
+  renderPage();
+
+  expect(await screen.findByText("No datasets yet")).toBeTruthy();
+  expect(screen.queryByText("No emotion runs yet")).toBeNull();
+  const runButton = screen.getByRole("button", { name: "Run emotion analysis" });
+  expect(runButton.hasAttribute("disabled")).toBe(true);
+  await userEvent.click(screen.getByRole("link", { name: "Upload dataset" }));
+  expect(await screen.findByRole("heading", { name: "Upload a dataset" })).toBeTruthy();
+});
+
 test("a failed load says what failed and offers to retry", async () => {
   vi.mocked(api.listEmotionRuns).mockRejectedValue(new Error("down"));
   renderPage();
@@ -361,7 +375,7 @@ test("a run identical to an active one links to that run instead", async () => {
   vi.mocked(api.startEmotionRun).mockRejectedValue(
     new ApiError(409, {
       code: "same_run_active",
-      message: "An identical emotion run is already active: run #14.",
+      message: "An identical emotion run is already queued or running: run #14.",
       details: { run_id: 14 },
     }),
   );
@@ -374,7 +388,7 @@ test("a run identical to an active one links to that run instead", async () => {
   await userEvent.click(screen.getByRole("option", { name: /^covid_healthcare_workers/ }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
 
-  expect(await within(dialog).findByText(/already running on this dataset/)).toBeTruthy();
+  expect(await within(dialog).findByText(/already queued or running on this dataset/)).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("link", { name: "Open run #14" }));
   expect(await screen.findByRole("heading", { name: "Progress of run 14" })).toBeTruthy();
 });

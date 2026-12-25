@@ -75,13 +75,18 @@ def _active_run_with_params(
 ) -> Job | None:
     """The project's queued or running emotions run with these params, if any.
 
-    The seed of a sample is left out: enqueue draws it, so the request has none to compare.
+    A request without a sample seed leaves the seed out of the comparison: enqueue draws one,
+    so any active run of the same sample would repeat it. A request with a seed asks for that
+    exact sample, so the seed must match too.
     """
+    compare_seed = params.sample_seed is not None
 
-    def without_seed(raw: dict[str, Any]) -> dict[str, Any]:
+    def comparable(raw: dict[str, Any]) -> dict[str, Any]:
+        if compare_seed:
+            return raw
         return {name: value for name, value in raw.items() if name != "sample_seed"}
 
-    wanted = without_seed(params.model_dump(mode="json"))
+    wanted = comparable(params.model_dump(mode="json"))
     dao = JobDAO(session)
     page = 1
     while True:
@@ -89,7 +94,7 @@ def _active_run_with_params(
             project_id, ACTIVE_JOB_STATUSES, page, MAX_PAGE_SIZE, job_type=MODULE.name
         )
         for job, _ in rows:
-            if without_seed(job.params) == wanted:
+            if comparable(job.params) == wanted:
                 return job
         if page * MAX_PAGE_SIZE >= total:
             return None

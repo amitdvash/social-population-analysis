@@ -2,7 +2,7 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 
 import {
   Callout,
@@ -168,8 +168,13 @@ export function EmotionRunsPage() {
     },
   ];
 
+  // Disabled until the datasets load, and while the project has none to run on.
   const runButton = (
-    <Button variant="contained" onClick={() => setIsRunDialogOpen(true)}>
+    <Button
+      variant="contained"
+      disabled={datasetList.length === 0}
+      onClick={() => setIsRunDialogOpen(true)}
+    >
       Run emotion analysis
     </Button>
   );
@@ -188,11 +193,35 @@ export function EmotionRunsPage() {
       <Loaded load={runs.load} onRetry={runs.retry} errorMessage="The emotion runs didn't load.">
         {(loadedRuns) =>
           loadedRuns.length === 0 ? (
-            <EmptyState
-              title="No emotion runs yet"
-              description="Run emotion analysis on one of this project's datasets. It runs in the background on the server."
-              action={runButton}
-            />
+            <Loaded
+              load={datasets.load}
+              onRetry={datasets.retry}
+              errorMessage="The datasets didn't load."
+            >
+              {(loadedDatasets) =>
+                loadedDatasets.length === 0 ? (
+                  <EmptyState
+                    title="No datasets yet"
+                    description="Upload a dataset to this project, then run emotion analysis on it."
+                    action={
+                      <Button
+                        variant="contained"
+                        component={Link}
+                        to={`/projects/${projectId}/datasets/upload`}
+                      >
+                        Upload dataset
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title="No emotion runs yet"
+                    description="Run emotion analysis on one of this project's datasets. It runs in the background on the server."
+                    action={runButton}
+                  />
+                )
+              }
+            </Loaded>
           ) : (
             <Loaded
               load={datasets.load}
