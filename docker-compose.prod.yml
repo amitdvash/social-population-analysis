@@ -1,14 +1,15 @@
 # Set on every service that loads the backend settings, so the production checks run in
 # each, and each one passes them: Secure cookies and reset links that point at the real
 # site. Here, not in .env, so a server .env copied from .env.example cannot turn them off.
+# Only the domain comes from .env, and there is no http:// form of it.
 x-production-environment: &production-environment
   ENVIRONMENT: production
   SESSION_COOKIE_SECURE: "true"
-  PUBLIC_BASE_URL: https://social-analysis.cis.bgu.ac.il
+  PUBLIC_BASE_URL: https://${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
   OLLAMA_URL: http://ollama:11434
-  # The only place that names the server's models: the ollama service downloads the ones
-  # whose provider is ollama. A JSON list on one line.
-  LLM_MODELS: &llm-models '[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
+  # The server's models, from .env: the ollama service downloads the ones whose provider is
+  # ollama. Set here too, so the app and the ollama service always read the same list.
+  LLM_MODELS: &llm-models ${LLM_MODELS:?add LLM_MODELS to .env, see .env.example}
 
 # Docker keeps container logs forever by default, so without a cap they would fill the
 # disk; 5 files of 10 MB per container.
@@ -32,7 +33,7 @@ services:
     # --proxy-headers: every request arrives from nginx, so take the client IP from
     # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
     # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
-    # client address (infra/nginx/default.conf).
+    # client address (infra/nginx/templates/https/site.conf.template).
     environment: *production-environment
     command: >
       sh -c "uv run --no-sync alembic upgrade head
@@ -44,22 +45,23 @@ services:
     <<: *logging
     restart: unless-stopped
 
-  # Starting values for the BGU server (8 cores, 15 GiB), to tune with `docker stats`.
-  # Set here, not from .env, so a server .env copied from .env.example keeps them.
+  # Sized for the machine, in .env (infra/README.md). Required here, and .env.example leaves
+  # them unset, so a server .env without them stops the deploy instead of running the
+  # development defaults of docker-compose.yml.
   worker-light:
     <<: *logging
     environment: *production-environment
     deploy:
-      replicas: 8
+      replicas: ${LIGHT_WORKERS:?add LIGHT_WORKERS to .env, see .env.example}
     restart: unless-stopped
 
   worker-heavy:
     <<: *logging
     environment: *production-environment
     deploy:
-      replicas: 1
+      replicas: ${HEAVY_WORKERS:?add HEAVY_WORKERS to .env, see .env.example}
     # The ML models must not take memory the API and the database need.
-    mem_limit: 6g
+    mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
   # Runs the questionnaires' local model, so posts never leave the server. It publishes no
@@ -67,6 +69,8 @@ services:
   # download; in development OLLAMA_URL points at an Ollama installed on the machine.
   ollama:
     <<: *logging
+    # The same low CPU weight as worker-heavy (docker-compose.yml), for the same reason.
+    cpu_shares: 256
     image: ollama/ollama:0.40.22
     entrypoint: ["sh", "/start.sh"]
     environment:
@@ -85,7 +89,7 @@ services:
       retries: 3
       start_period: 30m
     # The model must not take memory the database and the API need.
-    mem_limit: 7g
+    mem_limit: ${OLLAMA_MEM_LIMIT:?add OLLAMA_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
   nginx:
@@ -95,17 +99,48 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
+      TLS_CERT_MODE: ${TLS_CERT_MODE:?add TLS_CERT_MODE to .env, see .env.example}
+      TLS_CERT_FILE: ${TLS_CERT_FILE:-}
+      TLS_KEY_FILE: ${TLS_KEY_FILE:-}
+      # The image renders templates/ with envsubst. Only this variable is substituted, so
+      # nginx's own $variables ($host, $request_uri) are left alone.
+      NGINX_ENVSUBST_FILTER: ^SITE_DOMAIN$$
     volumes:
-      - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infra/nginx/templates:/etc/nginx/templates:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
+      - ./infra/nginx/tls.sh:/docker-entrypoint.d/40-tls.sh:ro
+      # The ACME challenge, served on port 80 for the certbot service, or in own mode for a
+      # certbot on the host (our server until it moves, infra/README.md).
       - /var/www/certbot:/var/www/certbot:ro
-      # The whole directory, because live/ holds symlinks into archive/.
-      - /etc/letsencrypt:/etc/letsencrypt:ro
+      # The certificate directory: the owner's TLS_CERT_DIR in own mode, the certbot
+      # service's /etc/letsencrypt in letsencrypt mode. Whole, because Let's Encrypt's live/
+      # holds symlinks into archive/.
+      - ${TLS_CERT_DIR:-/etc/letsencrypt}:/etc/nginx/certs:ro
     # Waits for the api healthcheck (docker-compose.yml), which passes only after the
     # migrations, so nginx does not answer 502 while the api starts.
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Issues and renews the Let's Encrypt certificate. Only in letsencrypt mode, where
+  # infra/deploy.sh adds --profile letsencrypt: in own mode no container holds a writable
+  # mount of the certificate directory. The host paths are those of the certbot docs, so
+  # certificates from a certbot installed on the host carry over (infra/README.md).
+  certbot:
+    <<: *logging
+    profiles: [letsencrypt]
+    image: certbot/certbot:v5.12.1
+    entrypoint: ["/bin/sh", "/usr/local/bin/certbot.sh"]
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?add SITE_DOMAIN to .env, see .env.example}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-}
+    volumes:
+      - ./infra/certbot/certbot.sh:/usr/local/bin/certbot.sh:ro
+      - /var/www/certbot:/var/www/certbot
+      - /etc/letsencrypt:/etc/letsencrypt
     restart: unless-stopped
 
 volumes:

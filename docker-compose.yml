@@ -109,7 +109,8 @@ services:
       retries: 5
       start_period: 180s
 
-  # The replica defaults keep an .env from before the job queues working.
+  # The replica defaults are for local development: .env.example leaves the counts unset.
+  # docker-compose.prod.yml requires them.
   worker-light:
     <<: *worker
     command: ["sh", "-c", *worker-command, "sh", "light"]
@@ -119,6 +120,10 @@ services:
   worker-heavy:
     <<: *worker
     command: ["sh", "-c", *worker-command, "sh", "heavy"]
+    # A quarter of the default weight (1024): when the CPU is busy the API, the database and
+    # nginx get it first, and when it is idle the models still use every core. A weight, not
+    # named cores, so it fits any machine.
+    cpu_shares: 256
     environment:
       <<: *backend-environment
       # Leaves cores for the API, the database and the light workers.

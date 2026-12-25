@@ -24,6 +24,7 @@ deploy, the server's `.env` needs:
   `\password` prompts for the new password, so it stays out of shell history.
 - `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD`: the role api and the workers connect
   as (below). Generate the password with `openssl rand -hex 32`.
+- The settings in Server settings, below.
 
 The backend containers (`api` and the workers) run as the unprivileged user `app`
 (uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
@@ -96,6 +97,33 @@ To recover, read the reason, fix it and deploy again:
 To bring the page back meanwhile, start nginx without waiting for the `api`:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
+
+## Server settings
+
+Everything that differs from one server to another is in `.env`, and
+`docker-compose.prod.yml` refuses to start without it (`deploy.sh` checks it first, with
+a message naming what is missing). `.env.example` describes each variable.
+
+| Variable | What | Our server |
+| --- | --- | --- |
+| `SITE_DOMAIN` | The site's domain: nginx's server name and redirect, and `PUBLIC_BASE_URL` (`https://` + it) | `social-analysis.cis.bgu.ac.il` |
+| `TLS_CERT_MODE` | `letsencrypt` or `own` (HTTPS certificate, below) | `own` |
+| `LETSENCRYPT_EMAIL` | `letsencrypt` only: the contact address of the Let's Encrypt account | (not set) |
+| `TLS_CERT_DIR` | `own` only (`deploy.sh` refuses it with `letsencrypt`): the host directory with the certificate, mounted whole | `/etc/letsencrypt` |
+| `TLS_CERT_FILE` | `own` only: the full chain, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/fullchain.pem` |
+| `TLS_KEY_FILE` | `own` only: the private key, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/privkey.pem` |
+| `LIGHT_WORKERS` | Light-queue workers | `8` |
+| `HEAVY_WORKERS` | Heavy-queue workers | `1` |
+| `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
+| `LLM_MODELS` | The models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
+
+Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
+`docker stats`. A changed value applies on the next `./infra/deploy.sh`.
+
+Every `docker compose` command with `docker-compose.prod.yml` reads them, including the
+nightly backup (`infra/backup-db.sh`, Backups below): with one missing, the backup fails
+with the same message as the deploy, and its log says which.
 
 ## Local development
 
@@ -444,15 +472,26 @@ To check that a worker gets an answer, and how long one takes:
     print(f"{time.monotonic() - start:.1f}s")
     PY
 
-The models are named in one place, `LLM_MODELS` in `docker-compose.prod.yml`: the API and the
-workers offer them, and the `ollama` container downloads those whose `provider` is `ollama`. To
-change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+The models are named in one place, `LLM_MODELS` in the server's `.env` (Server settings,
+above): the API and the workers offer them, and the `ollama` container downloads those whose
+`provider` is `ollama`. To change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
-The container is limited to 7 GB of memory and answers one request at a time, so
-questionnaire runs that overlap wait for each other. Both are starting values, to tune on
-the server with `docker stats`.
+The container is limited to `OLLAMA_MEM_LIMIT` of memory (7g on our server) and answers one
+request at a time, so questionnaire runs that overlap wait for each other. Both are starting
+values, to tune on the server with `docker stats`.
+
+It and `worker-heavy` have a low CPU weight (`cpu_shares: 256`; the other services keep the
+default 1024). This reserves no cores: when the CPU is busy, the API, the database and nginx
+get it first, so the site stays responsive during a long run, and when it is idle the models
+use every core. To check the weight of a container (`256` for these two, `0` means the
+default 1024):
+
+    docker inspect -f '{{.HostConfig.CpuShares}}' <container>
+
+`docker stats --no-stream` shows how much CPU each container uses, for example during a
+run.
 
 ## First admin
 
@@ -502,49 +541,103 @@ app passwords page; sending stops at once, until a new one is set. Changing the
 account's Google password also revokes every app password.
 
 Reset links point at `PUBLIC_BASE_URL`, which `docker-compose.prod.yml` sets to
-`https://social-analysis.cis.bgu.ac.il`. They work once, for 1 hour.
+`https://` + `SITE_DOMAIN`. They work once, for 1 hour.
 
-## HTTPS certificate (Let's Encrypt)
+## HTTPS certificate
 
-The certificate is issued and renewed by certbot installed on the host. `bgu.ac.il`
-lists `letsencrypt.org` in its CAA records, so Let's Encrypt is an authorized issuer
-for the university's domains.
+A server always serves HTTPS: the session cookie is `Secure`, so over plain HTTP nobody
+could log in. `TLS_CERT_MODE` in `.env` picks where the certificate comes from.
 
-### First issue
+Either way, nginx (`infra/nginx/tls.sh`, run when the container starts) points at the
+certificate, enables the HTTPS server only once the certificate exists, and then checks
+the files every minute and reloads itself when they change. So a renewed certificate is
+in use within a minute, and no container needs the Docker socket. Its log says so:
 
-nginx must already serve `/.well-known/acme-challenge/` on port 80, but cannot
-start with the HTTPS server block before the certificate exists. So the first issue
-is done in order:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh
 
-1. Check out commit `3ddec10` (from PR #42), which serves the ACME challenge on
-   port 80 but has no HTTPS server block yet, and start the stack.
-2. Install certbot and issue the certificate into the directory nginx serves:
+### Let's Encrypt (`TLS_CERT_MODE=letsencrypt`)
 
-       sudo apt install certbot
-       sudo mkdir -p /var/www/certbot
-       sudo certbot certonly --webroot -w /var/www/certbot \
-           -d social-analysis.cis.bgu.ac.il --email <maintainer email> --no-eff-email
+For a server reachable from the internet. Before the first deploy, the domain's DNS must
+point at the server and port 80 must be open to the internet; Let's Encrypt checks both.
+Choosing this mode accepts the Let's Encrypt Subscriber Agreement. If the domain has CAA
+records, they must list `letsencrypt.org`.
 
-3. Install the hook that reloads nginx after every renewal:
+Nothing is installed on the host. The `certbot` container keeps its certificates in
+`/etc/letsencrypt` on the host and answers the challenge through `/var/www/certbot`,
+which nginx serves on port 80 (the paths the certbot docs use). It runs only in this mode:
+it is in the compose profile `letsencrypt`, which `deploy.sh` turns on, so commands that
+name it need `--profile letsencrypt`.
 
-       sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+1. On the first deploy nginx finds no certificate and serves port 80 only.
+2. `certbot` waits until nginx serves the challenge directory, then asks for the
+   certificate. If that fails (usually DNS or port 80), it logs why and tries again an
+   hour later, so it never runs into Let's Encrypt's limit on failed attempts.
+3. Within a minute nginx sees the certificate, enables HTTPS and reloads.
+4. `certbot` then runs `certbot renew` every 12 hours; it renews 30 days before expiry.
 
-4. Check out `main` again (HTTPS server block, redirect from port 80) and run the
-   usual `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
-   Restarting the old container would not do: it lacks port 443 and the new mounts.
+To follow it, or to check renewal:
 
-### Renewal
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt logs -f certbot
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
 
-The Ubuntu certbot package runs `certbot renew` twice a day from a systemd timer, and
-renews certificates within 30 days of expiry. After a renewal the hook reloads nginx.
-To check that renewal works:
+Let's Encrypt no longer emails before a certificate expires, and a renewal that keeps
+failing shows only in that log. So check now and then, for example with the uptime
+monitor (Monitoring, above) if it can alert on certificate expiry, or by hand: the log
+should show no `Renewal failed`, and the expiry date should be more than 30 days away
+(certbot renews at 30):
+
+    echo | openssl s_client -connect <SITE_DOMAIN>:443 -servername <SITE_DOMAIN> 2>/dev/null \
+        | openssl x509 -noout -enddate
+
+### Own certificate (`TLS_CERT_MODE=own`)
+
+For a server reachable only inside a network or VPN, where Let's Encrypt cannot reach
+port 80, with a certificate from the organization's IT. Put the full chain (certificate
+and intermediates) and the key in one directory on the host, and set `TLS_CERT_DIR`,
+`TLS_CERT_FILE` and `TLS_KEY_FILE`. The directory is mounted whole and read-only, so
+symlinks inside it work. nginx does not start if a file is missing, and its log says so.
+To replace the certificate, replace the files; nginx reloads within a minute. Renewing
+it is the owner's job; this mode runs no `certbot` container.
+
+### Our server
+
+Our server's certificate was issued by certbot installed on the host, in
+`/etc/letsencrypt`, renewed by the Ubuntu package's systemd timer through
+`/var/www/certbot`. Until the move below it runs in own mode with those files (Server
+settings, above). nginx reloads itself after each renewal, so the old deploy hook is no
+longer needed; remove it:
+
+    sudo rm /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+To check that renewal works (`--dry-run` touches nothing):
 
     sudo certbot renew --dry-run
     systemctl list-timers certbot.timer
 
-`--dry-run` does not run deploy hooks, so check the reload hook on its own:
+### Moving our server to Let's Encrypt in a container
 
-    sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+Planned after the hackathon (24/12), not before. The container uses the same host paths
+as the host's certbot, so the existing certificate, account and renewal settings carry
+over and nothing is issued again:
+
+1. Check that no renewal is due in the next hour (`sudo certbot certificates`), then stop
+   the host's certbot from renewing, and remove it:
+
+       sudo systemctl disable --now certbot.timer
+       sudo apt remove certbot
+
+2. In `.env`, set `TLS_CERT_MODE=letsencrypt` and `LETSENCRYPT_EMAIL=<maintainer
+   email>`, and delete `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE`.
+3. `./infra/deploy.sh`. It sees the mode and starts the `certbot` container too. The
+   certificate exists, so nginx serves HTTPS at once.
+4. Check: the `certbot` log ends with a `certbot renew` that found nothing due, and
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
+
+   passes. To go back, reverse steps 2 and 1, deploy, and remove the container that
+   `deploy.sh` no longer manages:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt rm -sf certbot
 
 ## Outbound access
 
