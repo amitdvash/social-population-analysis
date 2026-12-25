@@ -235,7 +235,14 @@ export function BarChart({
             }),
           }}
         >
-          <Box sx={{ position: "relative" }}>
+          {/* The grid lines and the columns share one width, so a scrolled plot keeps its lines. */}
+          <Box
+            data-plot-area
+            sx={{
+              position: "relative",
+              minWidth: scrolling ? categories.length * MIN_UPRIGHT_PITCH : undefined,
+            }}
+          >
             {/* Faint lines at the ticks, and one axis line under every column. */}
             {ticks.map((tick) => (
               <Box
@@ -255,12 +262,7 @@ export function BarChart({
             <Box
               role="list"
               aria-label={label}
-              sx={{
-                position: "relative",
-                display: "flex",
-                gap: BAR_GAP,
-                minWidth: scrolling ? categories.length * MIN_UPRIGHT_PITCH : undefined,
-              }}
+              sx={{ position: "relative", display: "flex", gap: BAR_GAP }}
             >
               {categories.map((category, index) => (
                 <Tooltip key={category} title={describe(index)}>

@@ -196,6 +196,10 @@ const months = {
   series: [{ label: "Posts", color: "grey", values: [1, 2, 3, 4, 5, 6] }],
 };
 
+/** The least width of the box that holds the columns and the grid lines behind them. */
+const plotAreaMinWidth = () =>
+  getComputedStyle(document.querySelector("[data-plot-area]") as HTMLElement).minWidth;
+
 /** How far each turned label under the axis is turned, in degrees. */
 const angles = () =>
   Array.from(document.querySelectorAll("[data-rotated]")).map((axisLabel) =>
@@ -355,7 +359,7 @@ test("27 labels in a 768 px window stand upright, every one shown", () => {
   expect(shownLabels()).toEqual(emotions.categories);
   expect(new Set(angles())).toEqual(new Set(["90"]));
   // Room enough, so nothing scrolls, and nothing clips a label.
-  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("auto");
+  expect(plotAreaMinWidth()).toBe("auto");
 });
 
 test("columns too narrow even for upright labels make room by scrolling sideways", () => {
@@ -366,11 +370,15 @@ test("columns too narrow even for upright labels make room by scrolling sideways
   expect(shownLabels()).toEqual(emotions.categories);
   expect(new Set(angles())).toEqual(new Set(["90"]));
   // A 16 px line and a 4 px gap per column.
-  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("540px");
+  expect(plotAreaMinWidth()).toBe("540px");
+  // The grid lines are in that box with the columns, so they run under every column.
+  const area = document.querySelector("[data-plot-area]") as HTMLElement;
+  expect(area.lastElementChild).toBe(screen.getByRole("list", { name: "Chart" }));
+  expect(area.childElementCount).toBeGreaterThan(1);
 });
 
 test("without rotating labels the columns share the width, however narrow", () => {
   renderChart(emotions);
 
-  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("auto");
+  expect(plotAreaMinWidth()).toBe("auto");
 });
