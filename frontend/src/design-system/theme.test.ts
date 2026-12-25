@@ -5,7 +5,7 @@ import { render } from "@testing-library/react";
 import { createElement } from "react";
 import { expect, test } from "vitest";
 
-import { theme, tokens } from "./theme";
+import { POPULATION_COLORS, theme, tokens } from "./theme";
 
 // Checked in on purpose: a changed value fails here, so a typo in a hex is a visible
 // diff in review. After a deliberate change in Figma, update it with `npm test -- -u`.
@@ -64,4 +64,31 @@ test("below the md breakpoint, buttons are touch-sized and inputs too large for 
   const phone = String.raw`@media \(max-width:899.95px\)\{[^}]*`;
   expect(css).toMatch(new RegExp(`${phone}min-height:44px`));
   expect(css).toMatch(new RegExp(`${phone}font-size:16px`));
+});
+
+/** WCAG 2 relative luminance of a #rrggbb colour. */
+function luminance(hex: string): number {
+  const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16) / 255);
+  const [red, green, blue] = channels.map((value) =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
+  );
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+const contrastOnWhite = (hex: string) => 1.05 / (luminance(hex) + 0.05);
+
+test("every population colour, and the unassigned one, has at least 3:1 contrast on white", () => {
+  for (const color of [...POPULATION_COLORS, tokens.color.unassignedPopulation]) {
+    expect(contrastOnWhite(color), color).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test("the population colours differ in lightness, so they stay apart in grayscale", () => {
+  const lightness = [...POPULATION_COLORS, tokens.color.unassignedPopulation]
+    .map(luminance)
+    .sort((first, second) => first - second);
+  for (let index = 1; index < lightness.length; index += 1) {
+    // About 9 L* apart; in luminance at least 0.03 in this range.
+    expect(lightness[index] - lightness[index - 1]).toBeGreaterThanOrEqual(0.03);
+  }
 });
