@@ -1,5 +1,6 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
+import type { DatasetOut } from "../../shared/datasets";
 import { listRuns, type Run } from "../../shared/runs";
 
 export type PopulationScores = components["schemas"]["PopulationScores"];
@@ -8,6 +9,7 @@ export type AuthorScoresPage = components["schemas"]["AuthorScoresPage"];
 export type PopulationScoresOverTime = components["schemas"]["PopulationScoresOverTime"];
 export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScores"];
 export type Resolution = components["schemas"]["Resolution"];
+type PopulationChoice = components["schemas"]["PopulationChoice"];
 
 /** Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC). */
 export type OverTimeQuery = { resolution: Resolution; from?: string; to?: string };
@@ -25,9 +27,36 @@ export function runDatasetId(run: Run): number | null {
   return typeof run.params.dataset_id === "number" ? run.params.dataset_id : null;
 }
 
+const isPopulationChoice = (value: unknown): value is PopulationChoice =>
+  typeof value === "object" &&
+  value !== null &&
+  "population" in value &&
+  (typeof value.population === "string" || value.population === null);
+
+/**
+ * How many authors a run analyzes: every author of its dataset, or the populations its params
+ * chose, each in full or as a sample of at most its size.
+ */
+export function runAuthorCount(run: Run, report: DatasetOut["report"]): number {
+  const { populations } = run.params;
+  if (!Array.isArray(populations)) return report.authors_kept;
+  return populations.filter(isPopulationChoice).reduce((total, choice) => {
+    const groupSize =
+      choice.population === null
+        ? // In a dataset without populations, its authors are one group without a name.
+          report.population_counts === null
+          ? report.authors_kept
+          : (report.authors_without_population ?? 0)
+        : (report.population_counts?.[choice.population] ?? 0);
+    const sample = typeof choice.authors === "number" ? choice.authors : groupSize;
+    return total + Math.min(sample, groupSize);
+  }, 0);
+}
+
 /**
  * Starts the run in the background. A 404 `dataset_not_found`, a 409
- * `active_job_limit_reached` or a 503 `queue_unavailable`.
+ * `active_job_limit_reached`, a 409 `same_run_active` naming the identical run still active
+ * in `details.run_id`, or a 503 `queue_unavailable`.
  */
 export function startEmotionRun(projectId: number, datasetId: number): Promise<Run> {
   return unwrap(

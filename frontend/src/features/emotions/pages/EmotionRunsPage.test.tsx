@@ -1,0 +1,409 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useParams } from "react-router";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import { ApiError } from "../../../api/client";
+import { theme } from "../../../design-system/theme";
+import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
+import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import * as api from "../api";
+import { EmotionRunsPage } from "./EmotionRunsPage";
+
+vi.mock("../../../shared/datasets", () => ({ listDatasets: vi.fn() }));
+vi.mock("../../../shared/runs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../shared/runs")>()),
+  // So the test of the automatic refresh doesn't wait 5 s.
+  REFRESH_MS: 20,
+  resumeRun: vi.fn(),
+  cancelRun: vi.fn(),
+  stopRun: vi.fn(),
+}));
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof api>()),
+  listEmotionRuns: vi.fn(),
+  startEmotionRun: vi.fn(),
+}));
+
+const covid: DatasetOut = {
+  id: 2,
+  project_id: 1,
+  name: "covid_healthcare_workers",
+  uploaded_by: { user_id: 1, full_name: "Omri" },
+  created_at: "2026-12-05T10:00:00Z",
+  report: {
+    authors_read: 4200,
+    authors_kept: 4125,
+    posts_read: 812430,
+    posts_kept: 812430,
+    rejected_authors: {},
+    rejected_posts: {},
+    population_counts: { Doctors: 2310, Nurses: 1810 },
+    authors_without_population: 5,
+  },
+};
+const unnamed: DatasetOut = {
+  ...covid,
+  id: 3,
+  name: "pandora_v1",
+  report: {
+    ...covid.report,
+    authors_kept: 905,
+    population_counts: null,
+    authors_without_population: null,
+  },
+};
+
+const aRun = (id: number, overrides: Partial<Run> = {}): Run => ({
+  id,
+  project_id: 1,
+  type: "emotions",
+  params: { dataset_id: 2 },
+  status: "succeeded",
+  progress: { done: 10, total: 10 },
+  error: null,
+  requested_by: { user_id: 1, full_name: "Noa Tal" },
+  attempt: 1,
+  created_at: "2026-12-01T09:00:00Z",
+  queued_at: "2026-12-01T09:00:00Z",
+  started_at: "2026-12-01T09:01:00Z",
+  finished_at: "2026-12-01T12:00:00Z",
+  ...overrides,
+});
+const succeeded = aRun(13);
+const running = aRun(14, {
+  status: "running",
+  progress: { done: 12, total: 40 },
+  finished_at: null,
+});
+const failed = aRun(12, { status: "failed", progress: { done: 3, total: 40 } });
+
+function OpenedPage({ name }: { name: string }) {
+  return (
+    <h1>
+      {name} {useParams().runId}
+    </h1>
+  );
+}
+
+function renderPage() {
+  return render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <MemoryRouter initialEntries={["/projects/1/emotions"]}>
+          <Routes>
+            <Route path="projects/:projectId/emotions" element={<EmotionRunsPage />} />
+            <Route
+              path="projects/:projectId/emotions/:runId"
+              element={<OpenedPage name="Scores of run" />}
+            />
+            <Route
+              path="projects/:projectId/runs/:runId"
+              element={<OpenedPage name="Progress of run" />}
+            />
+            <Route path="projects/:projectId/datasets/upload" element={<h1>Upload a dataset</h1>} />
+          </Routes>
+        </MemoryRouter>
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+}
+
+const rowOf = async (id: number) =>
+  (await screen.findByRole("gridcell", { name: `#${id}` })).closest("[role=row]") as HTMLElement;
+
+beforeEach(() => {
+  vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, unnamed]);
+  vi.mocked(api.listEmotionRuns).mockReset().mockResolvedValue([running, succeeded, failed]);
+  vi.mocked(api.startEmotionRun).mockReset();
+  vi.mocked(resumeRun).mockReset();
+  vi.mocked(cancelRun).mockReset();
+  vi.mocked(stopRun).mockReset();
+});
+
+test("lists each run with its dataset, authors, status, progress and start", async () => {
+  renderPage();
+
+  expect(await screen.findByRole("heading", { name: "Emotions" })).toBeTruthy();
+  expect(screen.getByText(/never a diagnosis/)).toBeTruthy();
+  const row = await rowOf(14);
+  expect(within(row).getByText("covid_healthcare_workers")).toBeTruthy();
+  expect(within(row).getByText("4,125")).toBeTruthy();
+  expect(within(row).getByText("Running")).toBeTruthy();
+  expect(within(row).getByText("12 / 40 batches")).toBeTruthy();
+  expect(within(row).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
+  expect(within(row).getByText("1 Dec 2026")).toBeTruthy();
+  expect(within(await rowOf(13)).getByText("Done")).toBeTruthy();
+});
+
+test("a run of chosen populations counts only their authors, a sample at most its group", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    aRun(20, {
+      params: {
+        dataset_id: 2,
+        populations: [
+          { population: "Doctors", authors: 20 },
+          { population: "Nurses", authors: null },
+          { population: null, authors: 50 },
+        ],
+        sample_seed: 7,
+      },
+    }),
+    aRun(21, { params: { dataset_id: 3, populations: [{ population: null, authors: 40 }] } }),
+    aRun(22, { params: { dataset_id: 3 } }),
+  ]);
+  renderPage();
+
+  // 20 Doctors, every Nurse, and the 5 authors without a population.
+  expect(within(await rowOf(20)).getByText("1,835")).toBeTruthy();
+  expect(within(await rowOf(21)).getByText("40")).toBeTruthy();
+  expect(within(await rowOf(22)).getByText("905")).toBeTruthy();
+});
+
+test("a run whose dataset was deleted shows its id, and no author count", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([aRun(15, { params: { dataset_id: 7 } })]);
+  renderPage();
+
+  const row = await rowOf(15);
+  expect(within(row).getByText("Dataset #7")).toBeTruthy();
+  expect(within(row).getByText("—")).toBeTruthy();
+});
+
+test("a queued run has not started", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    aRun(16, {
+      status: "queued",
+      progress: { done: 0, total: null },
+      queued_at: new Date().toISOString(),
+      started_at: null,
+      finished_at: null,
+    }),
+  ]);
+  renderPage();
+
+  const row = await rowOf(16);
+  expect(within(row).getByText("Queued")).toBeTruthy();
+  expect(within(row).getByText("0 batches")).toBeTruthy();
+  expect(within(row).getByText("—")).toBeTruthy();
+});
+
+test("a finished run opens its scores", async () => {
+  renderPage();
+
+  await userEvent.click(await rowOf(13));
+
+  expect(await screen.findByRole("heading", { name: "Scores of run 13" })).toBeTruthy();
+});
+
+test.each([
+  ["running", running],
+  ["failed", failed],
+  ["stopped", aRun(11, { status: "stopped" })],
+  ["cancelled", aRun(10, { status: "cancelled" })],
+])("a %s run opens its progress", async (_status, run) => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([run]);
+  renderPage();
+
+  await userEvent.click(await rowOf(run.id));
+
+  expect(await screen.findByRole("heading", { name: `Progress of run ${run.id}` })).toBeTruthy();
+});
+
+test("Resume, Stop and Cancel show only where they apply", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    running,
+    succeeded,
+    failed,
+    aRun(11, { status: "stopped", progress: { done: 7, total: 40 } }),
+    aRun(10, { status: "cancelled" }),
+  ]);
+  renderPage();
+
+  const runningRow = await rowOf(14);
+  expect(within(runningRow).getByRole("button", { name: "Stop" })).toBeTruthy();
+  expect(within(runningRow).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  expect(within(runningRow).queryByRole("button", { name: "Resume" })).toBeNull();
+  const stoppedRow = await rowOf(11);
+  expect(within(stoppedRow).getByText("Stopped")).toBeTruthy();
+  expect(within(stoppedRow).getByText("7 / 40 batches")).toBeTruthy();
+  expect(within(stoppedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(stoppedRow).queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(within(stoppedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(within(await rowOf(10)).queryByRole("button")).toBeNull();
+  const failedRow = await rowOf(12);
+  expect(within(failedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(failedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(within(failedRow).queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(within(await rowOf(13)).queryByRole("button")).toBeNull();
+});
+
+test("Resume resumes the run and stays on the list", async () => {
+  vi.mocked(resumeRun).mockResolvedValue({ ...failed, status: "queued" });
+  renderPage();
+
+  await userEvent.click(within(await rowOf(12)).getByRole("button", { name: "Resume" }));
+
+  expect(resumeRun).toHaveBeenCalledWith(1, 12);
+  expect(screen.getByRole("heading", { name: "Emotions" })).toBeTruthy();
+});
+
+test("Stop stops the run, to resume later, and stays on the list", async () => {
+  vi.mocked(stopRun).mockResolvedValue({ ...running, status: "stopped" });
+  renderPage();
+
+  await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Stop" }));
+
+  expect(stopRun).toHaveBeenCalledWith(1, 14);
+  expect(cancelRun).not.toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: /Progress of run/ })).toBeNull();
+});
+
+test("a refused stop says why", async () => {
+  vi.mocked(stopRun).mockRejectedValue(
+    new ApiError(409, { code: "job_not_stoppable", message: "This run already finished." }),
+  );
+  renderPage();
+
+  await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Stop" }));
+
+  expect(await screen.findByText("This run already finished.")).toBeTruthy();
+});
+
+test("a refused resume says why", async () => {
+  vi.mocked(resumeRun).mockRejectedValue(
+    new ApiError(409, { code: "active_job_limit_reached", message: "You have 2 active runs." }),
+  );
+  renderPage();
+
+  await userEvent.click(within(await rowOf(12)).getByRole("button", { name: "Resume" }));
+
+  expect(await screen.findByText("You have 2 active runs.")).toBeTruthy();
+});
+
+test("Cancel asks first, then cancels the run", async () => {
+  vi.mocked(cancelRun).mockResolvedValue({ ...running, status: "cancelled" });
+  renderPage();
+
+  await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Cancel" }));
+  const dialog = screen.getByRole("dialog", { name: "Cancel Emotions · run #14?" });
+  expect(cancelRun).not.toHaveBeenCalled();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+  expect(cancelRun).toHaveBeenCalledWith(1, 14);
+  expect(screen.queryByRole("heading", { name: /Progress of run/ })).toBeNull();
+});
+
+test("while a run is active the list reloads, and shows it finished", async () => {
+  vi.mocked(api.listEmotionRuns)
+    .mockResolvedValueOnce([running])
+    .mockResolvedValue([{ ...running, status: "succeeded", progress: { done: 40, total: 40 } }]);
+  renderPage();
+  expect(within(await rowOf(14)).getByText("Running")).toBeTruthy();
+
+  expect(await screen.findByText("Done")).toBeTruthy();
+});
+
+test("with no runs it offers to run the analysis", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([]);
+  renderPage();
+
+  expect(await screen.findByText("No emotion runs yet")).toBeTruthy();
+  const status = screen.getByRole("status");
+  await userEvent.click(within(status).getByRole("button", { name: "Run emotion analysis" }));
+  expect(screen.getByRole("dialog", { name: "Run emotion analysis" })).toBeTruthy();
+});
+
+test("with no datasets it points to uploading one, and cannot start a run", async () => {
+  vi.mocked(listDatasets).mockResolvedValue([]);
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([]);
+  renderPage();
+
+  expect(await screen.findByText("No datasets yet")).toBeTruthy();
+  expect(screen.queryByText("No emotion runs yet")).toBeNull();
+  const runButton = screen.getByRole("button", { name: "Run emotion analysis" });
+  expect(runButton.hasAttribute("disabled")).toBe(true);
+  await userEvent.click(screen.getByRole("link", { name: "Upload dataset" }));
+  expect(await screen.findByRole("heading", { name: "Upload a dataset" })).toBeTruthy();
+});
+
+test("a failed load says what failed and offers to retry", async () => {
+  vi.mocked(api.listEmotionRuns).mockRejectedValue(new Error("down"));
+  renderPage();
+
+  expect(await screen.findByText(/The emotion runs didn't load/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("when the datasets don't load, the runs still show and the datasets can be retried", async () => {
+  vi.mocked(listDatasets).mockRejectedValueOnce(new Error("down"));
+  renderPage();
+
+  const row = await rowOf(13);
+  expect(within(row).getByText("Dataset #2")).toBeTruthy();
+  expect(await screen.findByText(/The datasets didn't load/)).toBeTruthy();
+  expect(screen.queryByText(/The emotion runs didn't load/)).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await within(row).findByText("covid_healthcare_workers")).toBeTruthy();
+  expect(screen.queryByText(/The datasets didn't load/)).toBeNull();
+});
+
+test("Run emotion analysis starts a run on the chosen dataset and opens it", async () => {
+  vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, { status: "queued" }));
+  renderPage();
+  await rowOf(13);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
+  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
+  expect(within(dialog).getByText(/Posts do not leave the server/)).toBeTruthy();
+  expect(within(dialog).queryByRole("combobox", { name: "Model" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
+  await userEvent.click(
+    screen.getByRole("option", { name: "covid_healthcare_workers · 812,430 posts" }),
+  );
+  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+
+  expect(api.startEmotionRun).toHaveBeenCalledWith(1, 2);
+  expect(await screen.findByRole("heading", { name: "Progress of run 15" })).toBeTruthy();
+});
+
+test("a run refused because too many are active says so in the dialog", async () => {
+  vi.mocked(api.startEmotionRun).mockRejectedValue(
+    new ApiError(409, { code: "active_job_limit_reached", message: "Too many." }),
+  );
+  renderPage();
+  await rowOf(13);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
+  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
+  await userEvent.click(screen.getByRole("option", { name: /^pandora_v1/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+
+  expect(await within(dialog).findByText(/Too many runs are active/)).toBeTruthy();
+});
+
+test("a run identical to an active one links to that run instead", async () => {
+  vi.mocked(api.startEmotionRun).mockRejectedValue(
+    new ApiError(409, {
+      code: "same_run_active",
+      message: "An identical emotion run is already queued or running: run #14.",
+      details: { run_id: 14 },
+    }),
+  );
+  renderPage();
+  await rowOf(13);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
+  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
+  await userEvent.click(screen.getByRole("option", { name: /^covid_healthcare_workers/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+
+  expect(await within(dialog).findByText(/already queued or running on this dataset/)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("link", { name: "Open run #14" }));
+  expect(await screen.findByRole("heading", { name: "Progress of run 14" })).toBeTruthy();
+});

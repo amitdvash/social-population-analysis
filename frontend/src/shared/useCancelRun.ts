@@ -1,4 +1,4 @@
-import { cancelRun } from "./api";
+import { cancelRun } from "./runs";
 import { useRunAction } from "./useRunAction";
 
 /** Cancels a queued or running run and reloads what is on screen; see `useRunAction`. */

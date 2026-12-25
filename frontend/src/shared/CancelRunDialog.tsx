@@ -1,6 +1,7 @@
-import { FormDialog } from "../../../design-system";
-import type { Run } from "../api";
-import { runTitle } from "../run";
+import { useEffect } from "react";
+
+import { FormDialog } from "../design-system";
+import { isActive, runTitle, type Run } from "./runs";
 
 type CancelRunDialogProps = {
   /** The run to cancel, or null when the dialog is closed. */
@@ -32,4 +33,24 @@ export function CancelRunDialog({ run, onConfirm, onClose }: CancelRunDialogProp
       onCancel={onClose}
     />
   );
+}
+
+/**
+ * The dialog follows the run as the list refreshes: its wording tracks the run's status, and
+ * it closes once the run is no longer queued or running, since there is nothing left to cancel.
+ */
+export function CancelDialogForRun({
+  run,
+  onConfirm,
+  onClose,
+}: {
+  run: Run | undefined;
+  onConfirm: (run: Run) => Promise<void>;
+  onClose: () => void;
+}) {
+  const cancellable = run && isActive(run) ? run : null;
+  useEffect(() => {
+    if (run && !cancellable) onClose();
+  }, [run, cancellable, onClose]);
+  return <CancelRunDialog run={cancellable} onConfirm={onConfirm} onClose={onClose} />;
 }

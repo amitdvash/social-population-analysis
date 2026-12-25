@@ -21,6 +21,7 @@ type LoadOptions<T> = {
  * again whenever `key` changes. Pages that use the same key share one result, so a key
  * names one piece of data. `retry` runs it again after an error. With `refreshAfter`, the
  * data also reloads by itself while that function returns a number, e.g. while a run is active.
+ * `isFetching` is true while a request is out, also when cached data is already on screen.
  */
 export function useLoad<T>(key: QueryKey, fetch: () => Promise<T>, options: LoadOptions<T> = {}) {
   const { refreshAfter } = options;
@@ -30,7 +31,7 @@ export function useLoad<T>(key: QueryKey, fetch: () => Promise<T>, options: Load
     refetchInterval: ({ state }) =>
       refreshAfter && state.data !== undefined ? refreshAfter(state.data) : false,
   });
-  return { load: toLoad(query), retry: () => void query.refetch() };
+  return { load: toLoad(query), retry: () => void query.refetch(), isFetching: query.isFetching };
 }
 
 /**

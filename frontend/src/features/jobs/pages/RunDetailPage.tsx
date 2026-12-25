@@ -15,28 +15,27 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { formatStarted } from "../../../shared/format";
+import { CancelRunDialog } from "../../../shared/CancelRunDialog";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS } from "../../../shared/runs";
-import { RunStatusBadge } from "../../../shared/RunStatusBadge";
-import { useLoad } from "../../../shared/useLoad";
-import { useNow } from "../../../shared/useNow";
-import { useProjectId } from "../../../shared/useProjectId";
-import { getRun, type Run } from "../api";
-import { CancelRunDialog } from "../components/CancelRunDialog";
 import {
   canResume,
   describeProgress,
-  formatMinutes,
-  formatParam,
+  getRun,
   humanize,
+  isActive,
   percentDone,
-  runningFor,
+  REFRESH_MS,
   runTitle,
-  timeLeft,
-} from "../run";
-import { useCancelRun } from "../useCancelRun";
-import { useResumeRun } from "../useResumeRun";
-import { useStopRun } from "../useStopRun";
+  type Run,
+} from "../../../shared/runs";
+import { RunStatusBadge } from "../../../shared/RunStatusBadge";
+import { useCancelRun } from "../../../shared/useCancelRun";
+import { useLoad } from "../../../shared/useLoad";
+import { useNow } from "../../../shared/useNow";
+import { useProjectId } from "../../../shared/useProjectId";
+import { useResumeRun } from "../../../shared/useResumeRun";
+import { useStopRun } from "../../../shared/useStopRun";
+import { formatMinutes, formatParam, runningFor, timeLeft } from "../run";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
