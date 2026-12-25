@@ -61,7 +61,7 @@ export function EmotionRunsPage() {
       field: "dataset",
       headerName: "Dataset",
       flex: 1,
-      minWidth: 160,
+      minWidth: 124,
       // A run keeps only the dataset's id, and the dataset may be gone by now.
       valueGetter: (_value, row) => datasetOf(row)?.name ?? `Dataset #${runDatasetId(row)}`,
     },
@@ -88,7 +88,7 @@ export function EmotionRunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 150,
+      width: 180,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -103,7 +103,7 @@ export function EmotionRunsPage() {
     {
       field: "started_at",
       headerName: "Started",
-      width: 120,
+      width: 114,
       valueFormatter: (value: Run["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {
