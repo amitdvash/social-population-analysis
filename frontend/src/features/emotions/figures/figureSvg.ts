@@ -225,7 +225,7 @@ function drawChart(
             }),
       );
     });
-    if (longest + 2 > band) labelsHeight = longest * Math.SQRT1_2 + size;
+    if (longest + 2 > band) labelsHeight = longest * Math.SQRT1_2 + size / 2;
   }
   return { svg: parts.join(""), height: plotTop - top + plotHeight + labelsHeight + 2 };
 }
@@ -273,7 +273,7 @@ export function renderFigureSvg(
   const height = Math.ceil(y + MARGIN);
 
   const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${widthInches}in" height="${height / POINTS_PER_INCH}in" viewBox="0 0 ${width} ${height}" font-family="${FONT_FAMILY}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${widthInches}in" height="${Number((height / POINTS_PER_INCH).toFixed(4))}in" viewBox="0 0 ${width} ${height}" font-family="${FONT_FAMILY}">`,
     `<rect width="${width}" height="${height}" fill="${tokens.color.surface}"/>`,
     ...parts,
     "</svg>",

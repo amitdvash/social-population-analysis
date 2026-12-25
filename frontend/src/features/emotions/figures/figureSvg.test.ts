@@ -56,7 +56,7 @@ test("the figure is as wide as a column, in inches, drawn in points, with its te
 
   expect(widthPoints).toBe(252);
   expect(root.getAttribute("width")).toBe("3.5in");
-  expect(Number.parseFloat(root.getAttribute("height") ?? "")).toBeCloseTo(heightPoints / 72, 9);
+  expect(Number.parseFloat(root.getAttribute("height") ?? "")).toBeCloseTo(heightPoints / 72, 4);
   expect(root.getAttribute("viewBox")).toBe(`0 0 252 ${heightPoints}`);
   expect(root.getAttribute("font-family")).toBe("Arial, Helvetica, sans-serif");
   expect(root.querySelectorAll("image")).toHaveLength(0);
