@@ -116,7 +116,8 @@ export function BarChart({
     for (const element of [list, ...labels]) observer.observe(element);
     return () => observer.disconnect();
   }, [categories, rotateLabels]);
-  const rotated = rotateLabels && labelStep > 1;
+  // Only when turning them shows more labels: short labels in narrow columns stay level.
+  const rotated = rotateLabels && rotatedStep < labelStep;
 
   const shown = shownSeries(series, hidden);
   const bars: Bar[][] = categories.map((_, index) =>

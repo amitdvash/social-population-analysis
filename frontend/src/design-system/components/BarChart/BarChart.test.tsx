@@ -343,3 +343,12 @@ test("rotated labels too close to read leave out every few, so the rest don't ov
 
   expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
 });
+
+test("short labels in narrow columns stay level when turning them would show fewer", () => {
+  // 20 px apart: 20 px labels need every 2nd column level, every 2nd turned too.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 20 : 120));
+  renderChart({ ...months, rotateLabels: true });
+
+  expect(document.querySelector("[data-rotated]")).toBeNull();
+  expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
+});
