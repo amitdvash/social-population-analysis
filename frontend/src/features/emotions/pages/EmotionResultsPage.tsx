@@ -154,7 +154,7 @@ function Results({
   };
   const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
     charts,
-    legend: bars.map(({ label, color }) => ({ label, color })),
+    legend: bars.map(({ label, color, pattern }) => ({ label, color, pattern })),
     subtitle: weightingSubtitle(scores.weighting),
     notes: [
       ...(postDays

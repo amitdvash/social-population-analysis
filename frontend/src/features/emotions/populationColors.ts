@@ -1,3 +1,4 @@
+import type { BarPattern, LineDash } from "../../design-system";
 import { POPULATION_COLORS } from "../../design-system/theme";
 import type { DatasetOut } from "../../shared/datasets";
 import { populationSeries } from "../../shared/populations";
@@ -9,16 +10,39 @@ export function datasetPopulations(report: DatasetOut["report"]): string[] {
   );
 }
 
+export type PopulationStyle = {
+  label: string;
+  color: string;
+  dash: LineDash;
+  pattern: BarPattern;
+};
+
+const DASHES: LineDash[] = ["solid", "dashed", "dotted", "dashdot"];
+const PATTERNS: BarPattern[] = ["solid", "stripes", "dots", "crosshatch"];
+// Styles no named population has, so the authors without one stand apart.
+const UNASSIGNED_STYLE = { dash: "longdash", pattern: "horizontal" } as const;
+
 /**
- * A population's label and colour on a chart. The colour follows the population's place among
- * the dataset's, not the run's, so it is the same in every run of the dataset and on both tabs.
- * Past the last colour they start again, so no series is ever without one.
+ * A population's label, colour, line dash and bar pattern on a chart. They follow the
+ * population's place among the dataset's, not the run's, so they are the same in every run of
+ * the dataset, on both tabs and in figures. Past the last colour the colours start again with
+ * the next dash and pattern, so no two populations look alike and none is without a style.
  */
 export function stablePopulationSeries(
   population: string | null,
   datasetOrder: string[],
   hasPopulations: boolean,
-): { label: string; color: string } {
-  const index = population === null ? 0 : datasetOrder.indexOf(population);
-  return populationSeries(population, index % POPULATION_COLORS.length, hasPopulations);
+): PopulationStyle {
+  if (!hasPopulations) {
+    return { ...populationSeries(null, 0, false), dash: "solid", pattern: "solid" };
+  }
+  if (population === null) return { ...populationSeries(null, 0, true), ...UNASSIGNED_STYLE };
+  const index = Math.max(0, datasetOrder.indexOf(population));
+  const colors = POPULATION_COLORS.length;
+  const style = (index + Math.floor(index / colors)) % DASHES.length;
+  return {
+    ...populationSeries(population, index % colors, true),
+    dash: DASHES[style],
+    pattern: PATTERNS[style],
+  };
 }

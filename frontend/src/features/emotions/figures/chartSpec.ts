@@ -1,9 +1,10 @@
-import { barAxisTop, tickFormatFor } from "../../../design-system";
+import { barAxisTop, tickFormatFor, type BarPattern, type LineDash } from "../../../design-system";
+
+/** How a population looks on a chart: its colour, and its dash or pattern, as on screen. */
+export type SeriesLook = { label: string; color: string; dash?: LineDash; pattern?: BarPattern };
 
 /** One line or one group of bars of a chart: a population, with a value per category. */
-export type SpecSeries = {
-  label: string;
-  color: string;
+export type SpecSeries = SeriesLook & {
   /** One per category; null is a gap in a line, or no bar. */
   values: (number | null)[];
   /** One per category, said after the value in a tooltip, e.g. "412 authors". */
@@ -33,7 +34,7 @@ export type ChartSpec = {
 export type Figure = {
   charts: ChartSpec[];
   /** One entry per population, for the whole figure. */
-  legend: { label: string; color: string }[];
+  legend: SeriesLook[];
   /** Under the legend, e.g. that each post counts once; null for none. */
   subtitle: string;
   /** Small print under the charts, e.g. which periods are partial. */

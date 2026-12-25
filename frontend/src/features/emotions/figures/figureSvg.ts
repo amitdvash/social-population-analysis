@@ -1,4 +1,11 @@
-import { linePath, lonePoints } from "../../../design-system";
+import {
+  DASH_ARRAYS,
+  linePath,
+  lonePoints,
+  PATTERN_INK_OPACITY,
+  type BarPattern,
+  type LineDash,
+} from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { chartTicks, type ChartSpec, type Figure } from "./chartSpec";
 
@@ -80,7 +87,58 @@ export function panelLetter(index: number): string {
 
 type Drawn = { svg: string; height: number };
 
-function drawLegend(figure: Figure, width: number, size: number, y: number): Drawn {
+/** The dash of a line `width` points wide; the screen's are for lines 2 px wide. */
+function dashArray(dash: LineDash | undefined, width: number): string {
+  const array = dash ? DASH_ARRAYS[dash] : undefined;
+  if (!array) return "";
+  const scaled = array
+    .split(" ")
+    .map((length) => pt((Number(length) * width) / 2))
+    .join(" ");
+  return ` stroke-dasharray="${scaled}"`;
+}
+
+// A pattern's cell, in points, and its white ink over the series colour, as on screen.
+const PATTERN_CELL = 3;
+const PATTERN_INK = `stroke="${tokens.color.surface}" stroke-opacity="${PATTERN_INK_OPACITY}"`;
+
+/** The figure's fills that have a pattern, each an SVG <pattern> by colour and pattern. */
+class PatternFills {
+  private readonly defs = new Map<string, string>();
+
+  /** The fill attribute value of `color` with `pattern`: the colour itself when solid. */
+  fill(color: string, pattern: BarPattern | undefined): string {
+    if (!pattern || pattern === "solid") return color;
+    const id = `pattern-${pattern}-${color.replace("#", "")}`;
+    if (!this.defs.has(id)) this.defs.set(id, patternDef(id, color, pattern));
+    return `url(#${id})`;
+  }
+
+  svg(): string {
+    return this.defs.size ? `<defs>${[...this.defs.values()].join("")}</defs>` : "";
+  }
+}
+
+function patternDef(id: string, color: string, pattern: Exclude<BarPattern, "solid">): string {
+  const cell = PATTERN_CELL;
+  const line = (x1: number, y1: number, x2: number, y2: number) =>
+    `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${PATTERN_INK} stroke-width="0.9"/>`;
+  const marks = {
+    stripes: line(0, cell, cell, 0),
+    crosshatch: line(0, cell, cell, 0) + line(0, 0, cell, cell),
+    horizontal: line(0, cell / 2, cell, cell / 2),
+    dots: `<circle cx="${cell / 2}" cy="${cell / 2}" r="0.6" fill="${tokens.color.surface}" fill-opacity="${PATTERN_INK_OPACITY}"/>`,
+  }[pattern];
+  return `<pattern id="${id}" width="${cell}" height="${cell}" patternUnits="userSpaceOnUse"><rect width="${cell}" height="${cell}" fill="${color}"/>${marks}</pattern>`;
+}
+
+function drawLegend(
+  figure: Figure,
+  width: number,
+  size: number,
+  y: number,
+  fills: PatternFills,
+): Drawn {
   const kind = figure.charts[0]?.kind ?? "line";
   const swatchWidth = kind === "line" ? LINE_SWATCH : SWATCH;
   const parts: string[] = [];
@@ -96,8 +154,8 @@ function drawLegend(figure: Figure, width: number, size: number, y: number): Dra
     const middle = y + row * rowHeight + rowHeight / 2;
     parts.push(
       kind === "line"
-        ? `<line x1="${pt(x)}" x2="${pt(x + LINE_SWATCH)}" y1="${pt(middle)}" y2="${pt(middle)}" stroke="${item.color}" stroke-width="${LINE_WIDTH * 1.5}"/>`
-        : `<rect x="${pt(x)}" y="${pt(middle - SWATCH / 2)}" width="${SWATCH}" height="${SWATCH}" fill="${item.color}"/>`,
+        ? `<line x1="${pt(x)}" x2="${pt(x + LINE_SWATCH)}" y1="${pt(middle)}" y2="${pt(middle)}" stroke="${item.color}" stroke-width="${LINE_WIDTH * 1.5}" stroke-linecap="round"${dashArray(item.dash, LINE_WIDTH * 1.5)}/>`
+        : `<rect x="${pt(x)}" y="${pt(middle - SWATCH / 2)}" width="${SWATCH}" height="${SWATCH}" fill="${fills.fill(item.color, item.pattern)}"/>`,
       text(x + swatchWidth + 3, middle + size * 0.35, item.label, { size }),
     );
     x += itemWidth;
@@ -111,6 +169,7 @@ function drawChart(
   width: number,
   sizes: { font: number; plotHeight: number },
   top: number,
+  fills: PatternFills,
 ): Drawn {
   const size = sizes.font;
   const parts: string[] = [
@@ -156,7 +215,7 @@ function drawChart(
           item.values,
           (index) => Number(pt(xOf(index))),
           (value) => Number(pt(yOf(value))),
-        )}" fill="none" stroke="${item.color}" stroke-width="${LINE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"/>`,
+        )}" fill="none" stroke="${item.color}" stroke-width="${LINE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"${dashArray(item.dash, LINE_WIDTH)}/>`,
         ...lonePoints(item.values).map(
           (index) =>
             `<circle cx="${pt(xOf(index))}" cy="${pt(yOf(item.values[index] ?? spec.min))}" r="${POINT_RADIUS}" fill="${item.color}"/>`,
@@ -187,7 +246,7 @@ function drawChart(
         if (value === null) return;
         const y = yOf(value);
         parts.push(
-          `<rect x="${pt(groupLeft + position * barWidth)}" y="${pt(y)}" width="${pt(barWidth)}" height="${pt(yOf(spec.min) - y)}" fill="${item.color}"/>`,
+          `<rect x="${pt(groupLeft + position * barWidth)}" y="${pt(y)}" width="${pt(barWidth)}" height="${pt(yOf(spec.min) - y)}" fill="${fills.fill(item.color, item.pattern)}"/>`,
         );
       });
       const middle = plotLeft + (index + 0.5) * band;
@@ -234,12 +293,13 @@ export function renderFigureSvg(
     y += lineHeight(size);
   }
   y += GAP / 2;
-  const legend = drawLegend(figure, width, size, y);
+  const fills = new PatternFills();
+  const legend = drawLegend(figure, width, size, y, fills);
   parts.push(legend.svg);
   y += legend.height + GAP;
 
   figure.charts.forEach((spec, index) => {
-    const chart = drawChart(spec, panelLetter(index), width, sizes, y);
+    const chart = drawChart(spec, panelLetter(index), width, sizes, y, fills);
     parts.push(chart.svg);
     y += chart.height + GAP;
   });
@@ -254,6 +314,7 @@ export function renderFigureSvg(
 
   const svg = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${widthInches}in" height="${Number((height / POINTS_PER_INCH).toFixed(4))}in" viewBox="0 0 ${width} ${height}" font-family="${FONT_FAMILY}">`,
+    fills.svg(),
     `<rect width="${width}" height="${height}" fill="${tokens.color.surface}"/>`,
     ...parts,
     "</svg>",

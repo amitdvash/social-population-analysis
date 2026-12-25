@@ -159,3 +159,55 @@ test("text is escaped", () => {
 test("27 charts each have their own letter", () => {
   expect([0, 1, 25, 26, 27].map(panelLetter)).toEqual(["a", "b", "z", "aa", "ab"]);
 });
+
+test("lines keep their dash and bars their pattern, in the charts and in the legend", () => {
+  const dashed = figure({
+    charts: [
+      {
+        ...line("Joy", [
+          [0.1, 0.2, 0.3, 0.2, 0.1],
+          [0.2, 0.2, 0.2, 0.2, 0.2],
+        ]),
+        series: [
+          { label: "Doctors", color: DOCTORS, dash: "solid", values: [0.1, 0.2, 0.3, 0.2, 0.1] },
+          { label: "Nurses", color: NURSES, dash: "dashed", values: [0.2, 0.2, 0.2, 0.2, 0.2] },
+        ],
+      },
+    ],
+    legend: [
+      { label: "Doctors", color: DOCTORS, dash: "solid" },
+      { label: "Nurses", color: NURSES, dash: "dashed" },
+    ],
+  });
+  const lines = parse(renderFigureSvg(dashed, 3.5).svg);
+  // The Nurses line and its legend swatch; Doctors' are solid.
+  expect(lines.querySelectorAll("[stroke-dasharray]")).toHaveLength(2);
+
+  const patterned = figure({
+    charts: [
+      {
+        kind: "bar",
+        key: "overall",
+        title: "Emotions",
+        categories: ["Joy"],
+        categoryTitles: ["Joy"],
+        series: [
+          { label: "Doctors", color: DOCTORS, pattern: "solid", values: [0.2] },
+          { label: "Nurses", color: NURSES, pattern: "stripes", values: [0.3] },
+        ],
+        min: 0,
+        max: 0.4,
+      },
+    ],
+    legend: [
+      { label: "Doctors", color: DOCTORS, pattern: "solid" },
+      { label: "Nurses", color: NURSES, pattern: "stripes" },
+    ],
+  });
+  const bars = parse(renderFigureSvg(patterned, 3.5).svg);
+  const id = bars.querySelector("pattern")?.getAttribute("id");
+  expect(bars.querySelectorAll("pattern")).toHaveLength(1);
+  // The Nurses bar and its swatch use the stripes; Doctors' are plain.
+  expect(bars.querySelectorAll(`[fill="url(#${id})"]`)).toHaveLength(2);
+  expect(bars.querySelectorAll(`rect[fill="${DOCTORS}"]`)).toHaveLength(2);
+});
