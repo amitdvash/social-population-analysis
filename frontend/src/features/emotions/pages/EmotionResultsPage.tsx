@@ -119,6 +119,9 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
     [view, chosenEmotions, populations],
   );
   const models = modelNames(scores.provenance);
+  const { first_post_day: first, last_post_day: last } = scores;
+  // Whatever the weighting, so a new one keeps the same days.
+  const postDays = useMemo(() => (first && last ? { first, last } : null), [first, last]);
 
   return (
     <>
@@ -170,6 +173,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           datasetOrder={datasetOrder}
           hasPopulations={hasPopulations}
           weighting={scores.weighting}
+          postDays={postDays}
         />
       </TabPanel>
       {overallOpened && (

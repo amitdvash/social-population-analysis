@@ -95,8 +95,50 @@ function emptyTitle({ from, to }: OverTimeQuery): string {
   return "No posts in this run";
 }
 
-/** Whether both dates are set, YYYY-MM-DD, and `first` is the earlier. */
-const isBefore = (first: string, second: string) => first !== "" && second !== "" && first < second;
+/** The UTC days of the run's first and last post, YYYY-MM-DD. */
+export type PostDays = { first: string; last: string };
+
+/** Whether `text` is a real day written YYYY-MM-DD, e.g. not 2026-02-30. */
+function isIsoDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const day = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === text;
+}
+
+/** What is wrong with each date field, if anything: its form, the run's days, or the order. */
+function dateErrors(from: string, to: string, days: PostDays): { from?: string; to?: string } {
+  const errorOf = (text: string) => {
+    if (!isIsoDay(text)) return "Enter a date as YYYY-MM-DD, e.g. 2026-03-01.";
+    if (text < days.first || text > days.last) {
+      return `Choose a date from ${formatDay(days.first)} to ${formatDay(days.last)}.`;
+    }
+    return undefined;
+  };
+  const errors = { from: errorOf(from), to: errorOf(to) };
+  if (!errors.from && !errors.to && to < from) errors.to = "Choose a date on or after From.";
+  return errors;
+}
+
+/**
+ * The query of these dates, without a date that is the run's own first or last day, so the
+ * whole run reads as it always has; null while a date is wrong.
+ */
+function queryOf(
+  resolution: Resolution,
+  weighting: Weighting,
+  dates: { from: string; to: string },
+  days: PostDays | null,
+): OverTimeQuery | null {
+  if (days === null) return { resolution, weighting };
+  const errors = dateErrors(dates.from, dates.to, days);
+  if (errors.from || errors.to) return null;
+  return {
+    resolution,
+    from: dates.from === days.first ? undefined : dates.from,
+    to: dates.to === days.last ? undefined : dates.to,
+    weighting,
+  };
+}
 
 function lastDayOf(start: string, resolution: Resolution): string {
   const next = new Date(nextPeriodStart(start, resolution));
@@ -318,30 +360,32 @@ function OverTimeCharts({
   );
 }
 
-type ScoresOverTimeProps = Omit<ChartsProps, "shown" | "isLoading">;
+type ScoresOverTimeProps = Omit<ChartsProps, "shown" | "isLoading"> & {
+  /** The run's first and last post day, which bound the dates; null for a run without posts. */
+  postDays: PostDays | null;
+};
 
 /**
  * Each population's scores per day, week, month or year, one chart per score. Only the
  * resolution and dates load data; the scores, emotions and populations shown filter it here.
  */
-export function ScoresOverTime(props: ScoresOverTimeProps) {
+export function ScoresOverTime({ postDays, ...props }: ScoresOverTimeProps) {
   const { projectId, runId, weighting } = props;
   const [resolution, setResolution] = useState<Resolution>(DEFAULT_RESOLUTION);
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // The whole run by default.
+  const [from, setFrom] = useState(postDays?.first ?? "");
+  const [to, setTo] = useState(postDays?.last ?? "");
   // The dates the charts load with: the fields', once they stop changing.
-  const [dates, setDates] = useState({ from: "", to: "" });
+  const [dates, setDates] = useState({ from, to });
   useEffect(() => {
     const timer = setTimeout(() => setDates({ from, to }), DATE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [from, to]);
-  const datesInvalid = isBefore(to, from);
-  const query = useMemo<OverTimeQuery | null>(
-    () =>
-      isBefore(dates.to, dates.from)
-        ? null
-        : { resolution, from: dates.from || undefined, to: dates.to || undefined, weighting },
-    [resolution, dates.from, dates.to, weighting],
+  const errors = postDays ? dateErrors(from, to, postDays) : {};
+  const datesInvalid = Boolean(errors.from || errors.to);
+  const query = useMemo(
+    () => queryOf(resolution, weighting, dates, postDays),
+    [resolution, weighting, dates, postDays],
   );
 
   const { load, retry } = useLoad(["emotionPopulationsOverTime", projectId, runId, query], () =>
@@ -357,14 +401,15 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
     setShown({ query, data: answer });
   }
 
-  function clearDates() {
-    setFrom("");
-    setTo("");
-    setDates({ from: "", to: "" });
+  const allDates = { from: postDays?.first ?? "", to: postDays?.last ?? "" };
+  function resetDates() {
+    setFrom(allDates.from);
+    setTo(allDates.to);
+    setDates(allDates);
   }
-  const clearDatesButton = (
-    <Button variant="text" onClick={clearDates}>
-      Clear dates
+  const resetDatesButton = (
+    <Button variant="text" onClick={resetDates}>
+      Reset to all dates
     </Button>
   );
 
@@ -377,8 +422,8 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
       return (
         <EmptyState
           title={emptyTitle(shown.query)}
-          description="Choose other dates, or clear them to see every period of the run."
-          action={shown.query.from || shown.query.to ? clearDatesButton : undefined}
+          description="Choose other dates, or reset them to see every period of the run."
+          action={shown.query.from || shown.query.to ? resetDatesButton : undefined}
         />
       );
     }
@@ -398,23 +443,37 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
             options={RESOLUTIONS}
           />
         </Box>
+        {/* Text, not the browser's date input, so dates read the same in any system language. */}
         <Box sx={{ width: CONTROL_WIDTH, maxWidth: "100%" }}>
-          <TextInputField label="From" type="date" value={from} onChange={setFrom} />
+          <TextInputField
+            label="From"
+            value={from}
+            onChange={setFrom}
+            placeholder="YYYY-MM-DD"
+            error={errors.from}
+            disabled={postDays === null}
+          />
         </Box>
         <Box sx={{ width: CONTROL_WIDTH, maxWidth: "100%" }}>
           <TextInputField
             label="To"
-            type="date"
             value={to}
             onChange={setTo}
-            error={datesInvalid ? "Choose a date on or after From." : undefined}
+            placeholder="YYYY-MM-DD"
+            error={errors.to}
+            disabled={postDays === null}
           />
         </Box>
-        {(from || to) && (
+        {(from !== allDates.from || to !== allDates.to) && (
           // Level with the fields, below their labels: a label's line and its xs gap.
-          <Box sx={{ mt: tokens.space.lg }}>{clearDatesButton}</Box>
+          <Box sx={{ mt: tokens.space.lg }}>{resetDatesButton}</Box>
         )}
       </Box>
+      {postDays && (
+        <Typography variant="small" sx={{ color: "text.secondary" }}>
+          Run data: {formatDay(postDays.first)} – {formatDay(postDays.last)} (UTC)
+        </Typography>
+      )}
       {!datesInvalid && content()}
     </>
   );
