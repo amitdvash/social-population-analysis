@@ -278,7 +278,11 @@ There are two queues, each with its own workers:
   for the provider, so eight of them barely use the CPU. A heavy job uses every core it
   is given, so one runs at a time.
 - **The heavy worker cannot starve the API and the database:** it has a memory limit in
-  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses.
+  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses. It and
+  `ollama`, the local LLM, also have a low CPU weight (`cpu_shares: 256` against the
+  default 1024): when the CPU is busy the API, the database and nginx get it first, and
+  when it is idle the models use every core. A weight, not named cores, so it works on any
+  machine.
 - **Light workers never load ML libraries.** The registry holds each handler as an import
   path, and `run_job` imports it only when it runs that job, so the modules of a heavy
   job type are imported only by the heavy worker.
