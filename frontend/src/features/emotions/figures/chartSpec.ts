@@ -1,3 +1,5 @@
+import { barAxisTop, tickFormatFor } from "../../../design-system";
+
 /** One line or one group of bars of a chart: a population, with a value per category. */
 export type SpecSeries = {
   label: string;
@@ -46,38 +48,18 @@ const twoDecimals = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-// Copies of BarChart's private roundAxisMax and tickFormatFor, for scores: the figure's bar axis
-// must be the screen's. They go once the design system exports those two, an export still
-// waiting for approval.
-const MAX_TICK_DECIMALS = 6;
-
-/** The top of the axis from 0 that BarChart draws for these series, all of them shown. */
-export function barAxisTop(series: SpecSeries[]): number {
-  const tallest = highestValue(series, 0);
+/** The top of the axis from 0 that BarChart draws for these series. */
+export function seriesAxisTop(series: SpecSeries[]): number {
   const wholeNumbers = series.every((item) =>
     item.values.every((value) => value === null || Number.isInteger(value)),
   );
-  const unit = tallest > 0 ? 10 ** Math.floor(Math.log10(tallest)) / 10 : 0.5;
-  const step = 2 * (wholeNumbers ? Math.max(1, unit) : unit);
-  return Math.max(step, Math.ceil(tallest / step) * step);
-}
-
-function barTickFormat(ticks: number[]): Intl.NumberFormat {
-  const isWritten = (tick: number, decimals: number) => {
-    const scaled = tick * 10 ** decimals;
-    return Math.abs(scaled - Math.round(scaled)) < 1e-6;
-  };
-  let decimals = 1;
-  while (decimals < MAX_TICK_DECIMALS && !ticks.every((tick) => isWritten(tick, decimals))) {
-    decimals += 1;
-  }
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: decimals });
+  return barAxisTop(highestValue(series, 0), 0, wholeNumbers);
 }
 
 /** The chart's three ticks, top to bottom, written as the chart on screen writes them. */
 export function chartTicks(spec: ChartSpec): { value: number; label: string }[] {
   const values = [spec.max, (spec.max + spec.min) / 2, spec.min];
-  const format = spec.kind === "line" ? twoDecimals : barTickFormat(values);
+  const format = spec.kind === "line" ? twoDecimals : tickFormatFor(values);
   return values.map((value) => ({ value, label: format.format(value) }));
 }
 

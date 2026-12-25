@@ -1,3 +1,4 @@
+import { linePath, lonePoints } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { chartTicks, type ChartSpec, type Figure } from "./chartSpec";
 
@@ -70,29 +71,6 @@ function text(x: number, y: number, content: string, options: TextOptions): stri
     bold ? ' font-weight="bold"' : ""
   } text-anchor="${anchor}" fill="${color}"${transform}>${escapeXml(content)}</text>`;
 }
-
-/** The SVG path of a line through `values`, broken wherever a value is null. */
-export function linePath(
-  values: (number | null)[],
-  xOf: (index: number) => number,
-  yOf: (value: number) => number,
-): string {
-  return values
-    .map((value, index) => {
-      if (value === null) return "";
-      const command = (values[index - 1] ?? null) === null ? "M" : "L";
-      return `${command}${pt(xOf(index))} ${pt(yOf(value))}`;
-    })
-    .join("");
-}
-
-/** The values with no neighbour, which a line can't draw, so they are dots. */
-const lonePoints = (values: (number | null)[]) =>
-  values.flatMap((value, index) =>
-    value !== null && (values[index - 1] ?? null) === null && (values[index + 1] ?? null) === null
-      ? [index]
-      : [],
-  );
 
 /** A chart's label, "(a)" to "(z)" and then "(aa)", so 27 charts each have their own. */
 export function panelLetter(index: number): string {
@@ -174,7 +152,11 @@ function drawChart(
       count > 1 ? plotLeft + PLOT_INSET + index * pitch : plotLeft + plotWidth / 2;
     for (const item of spec.series) {
       parts.push(
-        `<path d="${linePath(item.values, xOf, yOf)}" fill="none" stroke="${item.color}" stroke-width="${LINE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"/>`,
+        `<path d="${linePath(
+          item.values,
+          (index) => Number(pt(xOf(index))),
+          (value) => Number(pt(yOf(value))),
+        )}" fill="none" stroke="${item.color}" stroke-width="${LINE_WIDTH}" stroke-linejoin="round" stroke-linecap="round"/>`,
         ...lonePoints(item.values).map(
           (index) =>
             `<circle cx="${pt(xOf(index))}" cy="${pt(yOf(item.values[index] ?? spec.min))}" r="${POINT_RADIUS}" fill="${item.color}"/>`,

@@ -3,6 +3,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useEffect, useRef, useState } from "react";
 
+import { linePath, lonePoints } from "../../chartScale";
 import { tokens } from "../../theme";
 
 const PLOT_HEIGHT = 180;
@@ -46,29 +47,6 @@ export type LineChartProps = {
   /** Highest value on the axis; by default the highest value. Pass one to share an axis. */
   max?: number;
 };
-
-/** The SVG path of a line through `values`, broken wherever a value is null. */
-function linePath(
-  values: (number | null)[],
-  xOf: (index: number) => number,
-  yOf: (value: number) => number,
-): string {
-  return values
-    .map((value, index) => {
-      if (value === null) return "";
-      const command = (values[index - 1] ?? null) === null ? "M" : "L";
-      return `${command}${xOf(index)} ${yOf(value)}`;
-    })
-    .join("");
-}
-
-/** The points with no value on either side, which a line can't show, so they are dots. */
-const lonePoints = (values: (number | null)[]) =>
-  values.flatMap((value, index) =>
-    value !== null && (values[index - 1] ?? null) === null && (values[index + 1] ?? null) === null
-      ? [index]
-      : [],
-  );
 
 function pointText(item: LineSeries, index: number): string {
   const value = item.values[index];

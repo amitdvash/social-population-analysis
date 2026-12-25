@@ -37,7 +37,7 @@ import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
 import { DownloadFigure } from "../components/DownloadFigureDialog";
 import { ScoresOverTime, type PostDays } from "../components/ScoresOverTime";
-import { barAxisTop, type ChartSpec, type Figure, type SpecSeries } from "../figures/chartSpec";
+import { seriesAxisTop, type ChartSpec, type Figure, type SpecSeries } from "../figures/chartSpec";
 import { detailsLine, ESTIMATES_NOTE, weightingSubtitle } from "../figures/figureText";
 import { datasetPopulations, stablePopulationSeries } from "../populationColors";
 import {
@@ -150,7 +150,7 @@ function Results({
     categoryTitles: chartScoreKeys.map(scoreLabel),
     series: bars,
     min: 0,
-    max: barAxisTop(bars),
+    max: seriesAxisTop(bars),
   };
   const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
     charts,

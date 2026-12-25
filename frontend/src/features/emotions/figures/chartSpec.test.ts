@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { tokens } from "../../../design-system/theme";
-import { barAxisTop, chartTicks, type ChartSpec, type SpecSeries } from "./chartSpec";
+import { seriesAxisTop, chartTicks, type ChartSpec, type SpecSeries } from "./chartSpec";
 
 const series = (...values: (number | null)[]): SpecSeries => ({
   label: "A",
@@ -16,7 +16,7 @@ test.each([
   [[0.0123], 0.014],
   [[3, 7], 8],
 ])("bars of %j end the axis at %d, as BarChart does", (values, top) => {
-  expect(barAxisTop([series(...values)])).toBeCloseTo(top, 12);
+  expect(seriesAxisTop([series(...values)])).toBeCloseTo(top, 12);
 });
 
 const spec = (kind: ChartSpec["kind"], max: number): ChartSpec => ({
