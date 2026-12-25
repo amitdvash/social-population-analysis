@@ -150,8 +150,9 @@ and `ollama pull llama3.1:8b`.
 
 ## 8. Run the checks
 
-CI runs these on every pull request (`.github/workflows/backend.yml` and
-`frontend.yml`). Run them before you push.
+These are the steps CI runs on every pull request (`.github/workflows/backend.yml` and
+`frontend.yml`), and the one list of checks: the AGENTS.md files point here. When a
+workflow changes, change this list in the same pull request. Run them before you push.
 
 Backend, from `backend/`, with `db` running (the tests create and drop their own
 database in it):
