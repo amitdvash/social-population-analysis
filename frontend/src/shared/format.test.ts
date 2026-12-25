@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   formatCount,
   formatDate,
+  formatDateTime,
   formatPeriod,
   formatPeriodShort,
   formatSince,
@@ -18,6 +19,10 @@ test("formatCount groups thousands", () => {
 
 test("formatDate shows the day in the user's timezone", () => {
   expect(formatDate("2026-11-13T04:30:00Z")).toBe("12 Nov 2026");
+});
+
+test("formatDateTime shows the day and time in the user's timezone", () => {
+  expect(formatDateTime("2026-11-13T04:30:00Z")).toBe("12 Nov 2026, 23:30");
 });
 
 test("formatSince says hours today, Yesterday, then the date", () => {

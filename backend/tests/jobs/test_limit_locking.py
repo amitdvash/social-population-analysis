@@ -16,7 +16,7 @@ from src.accounts.models import User
 from src.config import settings
 from src.jobs import service
 from src.jobs.exceptions import ActiveJobLimitError
-from src.jobs.models import Job
+from src.jobs.models import Job, JobAttempt
 from src.projects import service as projects_service
 from src.projects.constants import ProjectRole
 from src.projects.models import Project, ProjectMember
@@ -41,6 +41,8 @@ def one_job_below_the_limit(
         yield access
     finally:
         with Session(migrated_engine) as session:
+            job_ids = select(Job.id).where(Job.project_id == project.id)
+            session.execute(delete(JobAttempt).where(JobAttempt.job_id.in_(job_ids)))
             session.execute(delete(Job).where(Job.project_id == project.id))
             session.execute(delete(ProjectMember).where(ProjectMember.project_id == project.id))
             session.execute(delete(Project).where(Project.id == project.id))

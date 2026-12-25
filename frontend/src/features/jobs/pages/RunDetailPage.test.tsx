@@ -7,12 +7,22 @@ import { afterEach, expect, test, vi } from "vitest";
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import type { Run } from "../api";
+import type { RunDetail } from "../../../shared/runs";
 import { RunDetailPage } from "./RunDetailPage";
 
 const NOW = new Date("2026-12-05T11:00:00Z");
 
-const run: Run = {
+const firstAttempt: RunDetail["attempts"][number] = {
+  attempt: 1,
+  queued_at: "2026-12-05T09:00:00Z",
+  started_at: "2026-12-05T10:00:00Z",
+  ended_at: null,
+  outcome: null,
+  batches_at_start: 0,
+  running_seconds: 3600,
+};
+
+const run: RunDetail = {
   id: 14,
   project_id: 1,
   type: "questionnaire",
@@ -26,7 +36,42 @@ const run: Run = {
   queued_at: "2026-12-05T09:00:00Z",
   started_at: "2026-12-05T10:00:00Z",
   finished_at: null,
+  attempts: [firstAttempt],
+  running_seconds: 3600,
 };
+
+// Stopped after an hour with 10 batches done, resumed the next day, running for 30 minutes.
+const resumedRun: RunDetail = {
+  ...run,
+  attempt: 2,
+  started_at: "2026-12-04T10:00:00Z",
+  attempts: [
+    {
+      ...firstAttempt,
+      started_at: "2026-12-04T10:00:00Z",
+      ended_at: "2026-12-04T11:00:00Z",
+      outcome: "stopped",
+    },
+    {
+      ...firstAttempt,
+      attempt: 2,
+      started_at: "2026-12-05T10:30:00Z",
+      batches_at_start: 10,
+      running_seconds: 1800,
+    },
+  ],
+  running_seconds: 5400,
+};
+
+const historyOf = (card: HTMLElement) =>
+  within(card)
+    .queryAllByRole("definition")
+    .map((event) => [event.previousElementSibling?.textContent, event.textContent]);
+
+async function findHistory() {
+  const title = await screen.findByRole("heading", { level: 2, name: "History" });
+  return historyOf(title.closest("section") as HTMLElement);
+}
 
 function renderPage(routes: FakeRoutes) {
   const requests = fakeApi(routes);
@@ -44,7 +89,7 @@ function renderPage(routes: FakeRoutes) {
   return requests;
 }
 
-const answer = (body: Run) => ({ "GET /api/projects/1/jobs/14": { status: 200, body } });
+const answer = (body: RunDetail) => ({ "GET /api/projects/1/jobs/14": { status: 200, body } });
 
 afterEach(() => vi.useRealTimers());
 
@@ -90,12 +135,73 @@ test("a queued run can be cancelled", async () => {
   expect(await screen.findByRole("button", { name: "Cancel run" })).toBeTruthy();
 });
 
-test("a resumed run has no time estimate, since its batches include earlier attempts", async () => {
+test("a resumed run shows its total time, first start and the time left at its current rate", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
-  renderPage(answer({ ...run, attempt: 2, progress: { done: 30, total: 40 } }));
+  renderPage(answer({ ...resumedRun, progress: { done: 16, total: 40 } }));
 
-  expect(await screen.findByText("Since it was resumed")).toBeTruthy();
-  expect(screen.queryByText(/left/)).toBeNull();
+  expect(await screen.findByText("1 h 30 min")).toBeTruthy();
+  expect(screen.getByText(/started yesterday by Noa Tal/)).toBeTruthy();
+  // 6 batches in the 30 minutes since it was resumed, 24 left: 2 hours.
+  expect(screen.getByText("About 2 h 0 min left")).toBeTruthy();
+});
+
+test.each([
+  ["has not finished a new batch", { ...resumedRun, progress: { done: 10, total: 40 } }],
+  [
+    "started before its batches were recorded",
+    {
+      ...resumedRun,
+      progress: { done: 16, total: 40 },
+      attempts: [{ ...firstAttempt, attempt: 2, batches_at_start: null }],
+    },
+  ],
+])("no time estimate while the resumed attempt %s", async (_, resumed) => {
+  renderPage(answer(resumed));
+
+  expect(await screen.findByText("1 h 30 min")).toBeTruthy();
+  expect(screen.queryByText(/ left$/)).toBeNull();
+});
+
+test("the history lists every start, end and resume in order, with its date and time", async () => {
+  renderPage(
+    answer({
+      ...resumedRun,
+      status: "succeeded",
+      attempts: [
+        { ...firstAttempt, ended_at: "2026-12-05T10:00:30Z", outcome: "interrupted" },
+        {
+          ...firstAttempt,
+          attempt: 2,
+          started_at: "2026-12-05T10:00:40Z",
+          ended_at: "2026-12-06T12:00:00Z",
+          outcome: "succeeded",
+        },
+      ],
+    }),
+  );
+
+  // The tests run in America/New_York.
+  expect(await findHistory()).toEqual([
+    ["5 Dec 2026, 05:00", "Started"],
+    ["5 Dec 2026, 05:00", "Interrupted"],
+    ["5 Dec 2026, 05:00", "Resumed"],
+    ["6 Dec 2026, 07:00", "Finished"],
+  ]);
+});
+
+test.each([
+  ["interrupted", "Did not start"],
+  ["cancelled", "Cancelled"],
+  ["failed", "Failed"],
+] as const)("the history of an attempt that ended %s in the queue", async (outcome, event) => {
+  renderPage(
+    answer({
+      ...run,
+      attempts: [{ ...firstAttempt, started_at: null, ended_at: "2026-12-05T10:00:00Z", outcome }],
+    }),
+  );
+
+  expect(await findHistory()).toEqual([["5 Dec 2026, 05:00", event]]);
 });
 
 test("a run queued for over an hour can be resumed", async () => {
@@ -134,21 +240,30 @@ test("a double click on Resume sends one request, and a refused one reloads the 
 
 test("a queued run has no time estimate, and a run with no finished batch has none either", async () => {
   renderPage(
-    answer({ ...run, status: "queued", started_at: null, progress: { done: 0, total: null } }),
+    answer({
+      ...run,
+      status: "queued",
+      started_at: null,
+      progress: { done: 0, total: null },
+      attempts: [{ ...firstAttempt, started_at: null, batches_at_start: null, running_seconds: 0 }],
+      running_seconds: 0,
+    }),
   );
 
   expect(await screen.findByText("Not started")).toBeTruthy();
   expect(screen.getByText("0%")).toBeTruthy();
+  expect(screen.getByText("Nothing recorded yet.")).toBeTruthy();
   expect(screen.queryByText(/left/)).toBeNull();
 });
 
-test("a failed run shows the error and can be resumed; the time it ran is fixed", async () => {
+test("a failed run shows the error and can be resumed", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
   renderPage(
     answer({
       ...run,
       status: "failed",
       finished_at: "2026-12-05T10:30:00Z",
+      running_seconds: 1800,
       error: { code: "provider_down", message: "The model provider did not answer." },
     }),
   );
@@ -385,12 +500,14 @@ test("refreshes every 5 seconds while the run is active, and stops when it ends"
   expect(requests).toHaveLength(3);
 });
 
-test("the time the run has been running grows while it runs", async () => {
+test("the time the run has been running comes from the server at every refresh", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
-  renderPage(answer(run));
+  let current = run;
+  renderPage({ "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }) });
   await screen.findByText("1 h 0 min");
 
-  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  current = { ...run, running_seconds: 3900 };
+  await act(() => vi.advanceTimersByTimeAsync(5000));
 
-  expect(screen.getByText("1 h 5 min")).toBeTruthy();
+  expect(await screen.findByText("1 h 5 min")).toBeTruthy();
 });

@@ -6,6 +6,13 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   month: "short",
   year: "numeric",
 });
+const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 const HOUR_MS = 3600_000;
@@ -31,6 +38,9 @@ function daysBefore(date: Date, now: Date): number {
   const startOfDay = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate());
   return Math.round((startOfDay(now).getTime() - startOfDay(date).getTime()) / (24 * HOUR_MS));
 }
+
+/** "12 Nov 2026, 09:12". */
+export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
 
 /** How long ago, as the lists say it: "2 hours ago", "Yesterday", or the date. */
 export function formatSince(iso: string, now = new Date()): string {

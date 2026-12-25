@@ -17,6 +17,7 @@ class JobStatus(StrEnum):
 
 
 ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
+ENDED_JOB_STATUSES = tuple(status for status in JobStatus if status not in ACTIVE_JOB_STATUSES)
 
 HEARTBEAT_INTERVAL = timedelta(seconds=30)
 # A running job with no heartbeat for this long has lost its worker and is interrupted.

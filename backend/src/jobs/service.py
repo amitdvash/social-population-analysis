@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -24,7 +25,7 @@ from src.jobs.exceptions import (
     JobNotSucceededError,
     JobStillStoppingError,
 )
-from src.jobs.models import Job
+from src.jobs.models import Job, JobAttempt
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
@@ -83,6 +84,11 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     """
     interrupt_stale_jobs(session)
     return _find_job(session, project_id, job_id)
+
+
+def list_attempts(session: Session, job_id: int) -> list[tuple[JobAttempt, timedelta]]:
+    """Return the job's attempts in order, each with how long it ran so far."""
+    return JobDAO(session).list_attempts(job_id)
 
 
 def list_jobs(
@@ -292,13 +298,20 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
     None is what a duplicate delivery from Redis gets, since the first copy already moved
     the job on.
     """
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         JobStatus.QUEUED,
-        # The first heartbeat, so a worker that dies before its thread writes one is caught.
-        {"status": JobStatus.RUNNING, "started_at": func.now(), "heartbeat_at": func.now()},
+        {
+            "status": JobStatus.RUNNING,
+            "started_at": func.coalesce(Job.started_at, func.now()),
+            # The first heartbeat, so a worker that dies before its thread writes one is caught.
+            "heartbeat_at": func.now(),
+        },
     )
+    if job is not None:
+        jobs.start_attempt(job)
     session.commit()
     if job is not None:
         log_transition(job, "started")
@@ -307,12 +320,15 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
 
 def mark_succeeded(session: Session, job_id: int, attempt: int) -> None:
     """Move a running job to succeeded, if it is still running at this attempt."""
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         JobStatus.RUNNING,
         {"status": JobStatus.SUCCEEDED, "finished_at": func.now()},
     )
+    if job is not None:
+        jobs.end_attempts(job.id)
     session.commit()
     if job is not None:
         log_transition(job, "succeeded")
@@ -327,7 +343,8 @@ def mark_failed(
     error_message: str,
 ) -> None:
     """Move a job to failed with an error safe to show users, if it is still at from_status."""
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         from_status,
@@ -338,6 +355,8 @@ def mark_failed(
             "finished_at": func.now(),
         },
     )
+    if job is not None:
+        jobs.end_attempts(job.id)
     session.commit()
     if job is not None:
         log_transition(job, f"failed with {error_code}")
@@ -348,11 +367,15 @@ def record_progress(
 ) -> bool:
     """Store the job's progress, in its own short transaction; False if it is no longer running.
 
-    False means the job was cancelled or interrupted, or a newer attempt owns it, and the
-    worker must stop.
+    A resumed run also reports the batches it skips, counting from 1, so the progress keeps the
+    greater number. False means the job was cancelled or interrupted, or a newer attempt owns
+    it, and the worker must stop.
     """
     job = JobDAO(session).update_if(
-        job_id, attempt, JobStatus.RUNNING, {"progress_done": done, "progress_total": total}
+        job_id,
+        attempt,
+        JobStatus.RUNNING,
+        {"progress_done": func.greatest(Job.progress_done, done), "progress_total": total},
     )
     session.commit()
     return job is not None

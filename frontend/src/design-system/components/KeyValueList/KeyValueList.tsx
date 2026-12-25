@@ -24,8 +24,9 @@ export function KeyValueList({ items }: KeyValueListProps) {
         columnGap: tokens.space.md,
       }}
     >
-      {items.map((item) => (
-        <Box key={item.label} sx={{ display: "contents" }}>
+      {items.map((item, index) => (
+        // Labels can repeat, e.g. two events in a run's history in the same minute.
+        <Box key={index} sx={{ display: "contents" }}>
           <Typography variant="body" component="dt" sx={{ color: "text.secondary" }}>
             {item.label}
           </Typography>

@@ -1,4 +1,4 @@
-import type { Run } from "../../shared/runs";
+import { humanize, type RunDetail } from "../../shared/runs";
 
 /** "1 h 48 min", "25 min". */
 export function formatMinutes(ms: number): string {
@@ -7,31 +7,35 @@ export function formatMinutes(ms: number): string {
   return hours === 0 ? `${minutes} min` : `${hours} h ${minutes % 60} min`;
 }
 
-/** From the start to the finish, or to `now` for a run still going; null before it starts. */
-export function runningFor(run: Run, now: Date): number | null {
-  if (run.started_at === null) return null;
-  const end = run.finished_at === null ? now.getTime() : new Date(run.finished_at).getTime();
-  return Math.max(0, end - new Date(run.started_at).getTime());
+/**
+ * Time left, if every remaining batch takes as long as the current attempt's batches did on
+ * average. Null while that rate is unknown: the run is not running, its attempt has not
+ * finished a batch of its own yet, or the total or the batches at its start are not known.
+ */
+export function timeLeft(run: RunDetail): number | null {
+  const { done, total } = run.progress;
+  const attempt = run.attempts.at(-1);
+  if (run.status !== "running" || total === null || !attempt || attempt.batches_at_start === null)
+    return null;
+  const doneInAttempt = done - attempt.batches_at_start;
+  if (doneInAttempt < 1) return null;
+  return Math.max(0, ((attempt.running_seconds * 1000) / doneInAttempt) * (total - done));
 }
 
-/**
- * Time left, if every remaining batch takes as long as the finished ones did on average.
- * Only for a running run on its first attempt with a finished batch and a known total;
- * otherwise null. After a resume, `done` includes batches of earlier attempts that
- * `started_at` does not cover, so the rate would be wrong.
- */
-export function timeLeft(run: Run, now: Date): number | null {
-  const { done, total } = run.progress;
-  const elapsed = runningFor(run, now);
-  if (
-    run.status !== "running" ||
-    run.attempt !== 1 ||
-    elapsed === null ||
-    done < 1 ||
-    total === null
-  )
-    return null;
-  return Math.max(0, (elapsed / done) * (total - done));
+/** Every start, resume and end of the run, oldest first. */
+export function runHistory(run: RunDetail): { at: string; event: string }[] {
+  return run.attempts.flatMap(({ attempt, started_at, ended_at, outcome }) => {
+    const events = [];
+    if (started_at !== null)
+      events.push({ at: started_at, event: attempt === 1 ? "Started" : "Resumed" });
+    if (ended_at !== null && outcome !== null) {
+      let event = outcome === "succeeded" ? "Finished" : humanize(outcome);
+      // Resumed after waiting in the queue for over an hour, so nothing was interrupted.
+      if (started_at === null && outcome === "interrupted") event = "Did not start";
+      events.push({ at: ended_at, event });
+    }
+    return events;
+  });
 }
 
 /** A value of the run's parameters as the page shows it. */
