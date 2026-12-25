@@ -50,5 +50,5 @@ Test what the user sees and does (text, roles, clicks), not implementation detai
 
 ## Checks before finishing
 
-Run from `frontend/`:
-npm run lint && npm run format:check && npm run typecheck && npm test && npm run build
+Run the frontend checks listed in "Run the checks" in `docs/development.md`, the same steps
+CI runs. All must pass.

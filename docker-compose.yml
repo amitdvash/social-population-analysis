@@ -154,8 +154,8 @@ services:
   # Runs the questionnaires' local model, so posts never leave the machine. It publishes no
   # port: only the other containers reach it. Only in the compose profile ollama, which
   # infra/deploy.sh and setup.sh turn on when LLM_MODELS names an ollama model, because the
-  # model is a 5 GB download; in development OLLAMA_URL points at an Ollama installed on
-  # the machine instead.
+  # model is a 5 GB download. Development turns it on with COMPOSE_PROFILES=ollama in .env
+  # (docs/development.md).
   ollama:
     profiles: [ollama]
     # The same low CPU weight as worker-heavy, for the same reason.

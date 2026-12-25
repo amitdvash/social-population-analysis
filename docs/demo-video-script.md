@@ -109,4 +109,4 @@ Durations add up to 7:00. Waits (the build and the language model download in sc
 - Cut the waits (scenes 7, 9, 11, 14 and 17) and add a caption with the real time they took.
 - Check that no real password, token or personal email is visible in any frame, including the terminal history and the browser's address bar.
 - Delete the VM and the DNS record when you are done.
-- Put the video's link in the README Install section next to the guide link.
+- Put the video's link in the README "Use it" section next to the guide link.

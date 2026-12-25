@@ -2,7 +2,7 @@
 # Installs the whole system on this machine, or updates an installation made by it.
 # The first run asks a few questions, checks the machine and changes nothing until every
 # check passes. Later runs ask nothing: they keep .env, update the code and restart.
-# README.md ("Install") says what each mode needs; infra/README.md explains the settings.
+# docs/deployment.md says what each mode needs; infra/README.md explains the settings.
 #
 # Written for bash 3.2 too (macOS), so no associative arrays or mapfile.
 set -euo pipefail
