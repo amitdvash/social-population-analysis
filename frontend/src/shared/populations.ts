@@ -10,7 +10,7 @@ export const ALL_AUTHORS = "All authors";
  * order, so each keeps its colour; null, the authors without a population, is neutral.
  */
 export function populationColor(population: string | null, index: number): string {
-  return population === null ? tokens.color.surfaceSecondary : POPULATION_COLORS[index];
+  return population === null ? tokens.color.unassignedPopulation : POPULATION_COLORS[index];
 }
 
 /**
