@@ -150,26 +150,27 @@ and `ollama pull llama3.1:8b`.
 
 ## 8. Run the checks
 
-These are the steps CI runs on every pull request (`.github/workflows/backend.yml` and
-`frontend.yml`), and the one list of checks: the AGENTS.md files point here. When a
-workflow changes, change this list in the same pull request. Run them before you push.
+These are the backend and frontend checks, the steps CI runs on every pull request
+(`.github/workflows/backend.yml` and `frontend.yml`). This is their one list: the
+AGENTS.md files point here. When one of those workflows changes, change this list in the
+same pull request. Run them before you push. Infra changes have their own checks, in
+[`infra/AGENTS.md`](../infra/AGENTS.md).
 
 Backend, from `backend/`, with `db` running (the tests create and drop their own
 database in it):
 
 ```bash
 uv sync --locked
-uv run pre-commit run --all-files
+uv export --frozen --no-emit-project --no-hashes --output-file /tmp/requirements.txt
+uvx pip-audit@2.10.1 --requirement /tmp/requirements.txt --no-deps --disable-pip
+SKIP=eslint,prettier uv run pre-commit run --all-files
 uv run mypy src
 uv run pytest
 ```
 
-CI also audits the locked dependencies:
-
-```bash
-uv export --frozen --no-emit-project --no-hashes --output-file /tmp/requirements.txt
-uvx pip-audit@2.10.1 --requirement /tmp/requirements.txt --no-deps --disable-pip
-```
+The audit is required: CI fails on a known vulnerability in a locked package. `SKIP`
+leaves eslint and prettier to the frontend checks, so the backend checks need no
+`frontend/node_modules`.
 
 Frontend, from `frontend/`:
 
@@ -182,7 +183,11 @@ npm run format:check
 npm run typecheck
 npm test
 npm run build
+test -d dist && ! grep -rq 'Every component, in every state' dist
 ```
+
+The last line checks that the `/kit` gallery, a development tool, is not in the
+production build.
 
 ### When you change the API
 
