@@ -29,6 +29,8 @@ const SWATCH = 7;
 const LINE_SWATCH = 20;
 const MAX_BAR_SHARE = 0.8;
 const MAX_BAR_WIDTH = 14;
+// How far apart, as a share of their size, turned labels must be not to touch: a line's height.
+const LABEL_SPACING = 1.1;
 
 /** Type and plot sizes, in points, for each width. */
 const SIZES: Record<FigureWidth, { font: number; plotHeight: number }> = {
@@ -238,6 +240,10 @@ function drawChart(
     }
   } else {
     const band = count > 0 ? plotWidth / count : plotWidth;
+    // Every label shows, as on screen: level when they fit side by side, else turned 45° when
+    // they sit far enough apart across the slant, else upright, smaller if upright lines touch.
+    const angle = longest + 2 <= band ? 0 : band * Math.SQRT1_2 >= size * LABEL_SPACING ? 45 : 90;
+    const labelSize = angle === 90 ? Math.min(size, band / LABEL_SPACING) : size;
     const groupWidth = Math.min(band * MAX_BAR_SHARE, spec.series.length * MAX_BAR_WIDTH);
     const barWidth = spec.series.length ? groupWidth / spec.series.length : 0;
     spec.categories.forEach((category, index) => {
@@ -251,23 +257,25 @@ function drawChart(
         );
       });
       const middle = plotLeft + (index + 0.5) * band;
-      // Every label shows: turned when they don't fit side by side.
       parts.push(
-        longest + 2 <= band
+        angle === 0
           ? text(middle, labelTop, category, {
               size,
               anchor: "middle",
               color: tokens.color.textSecondary,
             })
-          : text(middle, labelTop - size / 2, category, {
-              size,
+          : // Upright text sits left of its baseline, so the baseline moves right to centre it.
+            text(middle + (angle === 90 ? labelSize * 0.35 : 0), labelTop - size / 2, category, {
+              size: labelSize,
               anchor: "end",
               color: tokens.color.textSecondary,
-              rotate: -45,
+              rotate: -angle,
             }),
       );
     });
-    if (longest + 2 > band) labelsHeight = longest * Math.SQRT1_2 + size / 2;
+    if (angle > 0) {
+      labelsHeight = ((longest * labelSize) / size) * Math.sin((angle * Math.PI) / 180) + size / 2;
+    }
   }
   return { svg: parts.join(""), height: plotTop - top + plotHeight + labelsHeight + 2 };
 }

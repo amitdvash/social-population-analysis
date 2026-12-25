@@ -146,6 +146,37 @@ test("bars draw each value and leave out a missing one, every label shown", () =
   }
 });
 
+test("27 emotions in a single column stand upright, each label a font size from the next", () => {
+  const emotions = Array.from({ length: 27 }, (_, index) => `Emotion ${index + 1}`);
+  const bars: ChartSpec = {
+    kind: "bar",
+    key: "overall",
+    title: "Emotions",
+    categories: emotions,
+    categoryTitles: emotions,
+    series: [{ label: "Doctors", color: DOCTORS, values: emotions.map(() => 0.2) }],
+    min: 0,
+    max: 0.4,
+  };
+  const { svg, heightPoints } = renderFigureSvg(figure({ charts: [bars] }), 3.5);
+
+  const labels = Array.from(parse(svg).querySelectorAll("text")).filter((text) =>
+    emotions.includes(text.textContent ?? ""),
+  );
+  expect(labels.map((label) => label.textContent)).toEqual(emotions);
+  expect(labels.every((label) => label.getAttribute("transform")?.startsWith("rotate(-90 "))).toBe(
+    true,
+  );
+  const xs = labels.map((label) => Number(label.getAttribute("x")));
+  const size = Number(labels[0].getAttribute("font-size"));
+  for (let index = 1; index < xs.length; index++) {
+    expect(xs[index] - xs[index - 1]).toBeGreaterThanOrEqual(size);
+  }
+  // The figure is tall enough for the longest label standing upright under the plot.
+  const bottom = Math.max(...labels.map((label) => Number(label.getAttribute("y"))));
+  expect(heightPoints).toBeGreaterThan(bottom + "Emotion 27".length * size * 0.56);
+});
+
 test("text is escaped", () => {
   const svg = renderFigureSvg(
     figure({ legend: [{ label: "A & <B>", color: tokens.color.text }] }),
