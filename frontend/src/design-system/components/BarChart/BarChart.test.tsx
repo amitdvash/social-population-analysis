@@ -196,6 +196,12 @@ const months = {
   series: [{ label: "Posts", color: "grey", values: [1, 2, 3, 4, 5, 6] }],
 };
 
+/** How far each turned label under the axis is turned, in degrees. */
+const angles = () =>
+  Array.from(document.querySelectorAll("[data-rotated]")).map((axisLabel) =>
+    axisLabel.getAttribute("data-rotated"),
+  );
+
 /** The labels under the axis that can be seen; the others are hidden so they don't collide. */
 const shownLabels = () =>
   Array.from(document.querySelectorAll("[data-axis-label]"))
@@ -303,9 +309,8 @@ test("rotating labels turns all of them 45° when they don't fit, instead of lea
   mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 300));
   renderChart({ ...months, rotateLabels: true });
 
-  const labels = Array.from(document.querySelectorAll<HTMLElement>("[data-axis-label]"));
   expect(shownLabels()).toEqual(months.categories);
-  expect(labels.every((label) => label.hasAttribute("data-rotated"))).toBe(true);
+  expect(angles()).toEqual(["45", "45", "45", "45", "45", "45"]);
 });
 
 test("rotating labels leaves labels that fit level", () => {
@@ -336,19 +341,36 @@ test("a page can hold the hidden series: the chart shows what it is given and re
   expect(bars()).toEqual(["Mar: students 33", "Apr: students 24"]);
 });
 
-test("rotated labels too close to read leave out every few, so the rest don't overlap", () => {
-  // Columns 20 px apart put rotated labels 14 px apart, less than a 16 px line and its gap.
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 120));
-  renderChart({ ...months, rotateLabels: true });
+const emotions = {
+  categories: Array.from({ length: 27 }, (_, index) => `Emotion ${index + 1}`),
+  series: [{ label: "Score", color: "grey", values: Array.from({ length: 27 }, () => 0.5) }],
+};
 
-  expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
+test("27 labels in a 768 px window stand upright, every one shown", () => {
+  // About 600 px of plot: columns 22 px apart put labels turned 45° 16 px apart, too close
+  // for a 16 px line and its gap, but upright they are the full 22 px apart.
+  mockElementWidths((element) =>
+    element.hasAttribute("data-axis-probe")
+      ? 60
+      : element.getAttribute("role") === "list"
+        ? 594
+        : 0,
+  );
+  renderChart({ ...emotions, rotateLabels: true });
+
+  expect(shownLabels()).toEqual(emotions.categories);
+  expect(new Set(angles())).toEqual(new Set(["90"]));
 });
 
-test("short labels in narrow columns stay level when turning them would show fewer", () => {
-  // 20 px apart: 20 px labels need every 2nd column level, every 2nd turned too.
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 20 : 120));
-  renderChart({ ...months, rotateLabels: true });
+test("columns too narrow even for upright labels make room by scrolling sideways", () => {
+  renderChart({ ...emotions, rotateLabels: true });
 
-  expect(document.querySelector("[data-rotated]")).toBeNull();
-  expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
+  // A 16 px line and a 4 px gap per column.
+  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("540px");
+});
+
+test("without rotating labels the columns share the width, however narrow", () => {
+  renderChart(emotions);
+
+  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("auto");
 });

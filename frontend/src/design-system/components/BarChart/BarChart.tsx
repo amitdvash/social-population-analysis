@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatCount } from "../../../shared/format";
 import { barAxisTop, shownSeries, tickFormatFor } from "../../chartScale";
 import { barPatternStyle, type BarPattern } from "../../chartStyles";
-import { tokens } from "../../theme";
+import { theme, tokens } from "../../theme";
 import { ChartLegend } from "../ChartLegend/ChartLegend";
 
 const PLOT_HEIGHT = 180;
@@ -19,10 +19,10 @@ const BAR_GAP = "2px";
 const LABEL_GAP = 4;
 // Up to this many bars each shows its value on top; more would crowd the chart.
 const MAX_VALUE_LABELS = 12;
-// A rotated label's height above its text's width: its own line height, turned 45°.
-const ROTATED_LABEL_EXTRA = 12;
-// The line height of the labels' text style, `small`.
-const LABEL_LINE_HEIGHT = 16;
+// The line height of the labels' text style, `small`: how far apart turned labels must be.
+const LABEL_LINE_HEIGHT = parseFloat(String(theme.typography.small.lineHeight));
+// Upright labels need columns at least a line and a gap apart; narrower ones scroll.
+const MIN_UPRIGHT_PITCH = LABEL_LINE_HEIGHT + LABEL_GAP;
 
 export type BarSeries = {
   label: string;
@@ -49,8 +49,9 @@ export type BarChartProps = {
   /** Writes a value in the tooltip, e.g. a score with two decimals; counts by default. */
   valueFormat?: (value: number) => string;
   /**
-   * When the labels don't fit side by side, turns them 45°, so far more fit, e.g. when each
-   * label names a different score. Only labels that would still overlap are left out.
+   * Shows every label, e.g. when each names a different score: when they don't fit side by
+   * side they turn 45°, or upright when 45° is still too tight, and columns too narrow even
+   * for upright labels scroll sideways.
    */
   rotateLabels?: boolean;
   /**
@@ -86,8 +87,8 @@ export function BarChart({
   // A label goes under every labelStep-th column: as often as labels fit side by side.
   const [labelStep, setLabelStep] = useState(1);
   const [widestLabel, setWidestLabel] = useState(0);
-  // The same for rotated labels, which sit pitch × √½ apart across their slant.
-  const [rotatedStep, setRotatedStep] = useState(1);
+  // Whether labels turned 45° sit far enough apart across their slant, pitch × √½.
+  const [fitsAt45, setFitsAt45] = useState(true);
   const [ownHidden, setOwnHidden] = useState<ReadonlySet<string>>(new Set());
   const hidden = controlledHidden ?? ownHidden;
   useEffect(() => {
@@ -107,17 +108,14 @@ export function BarChart({
       if (pitch > 0) {
         setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
         setWidestLabel(widest);
-        setRotatedStep(
-          Math.max(1, Math.ceil((LABEL_LINE_HEIGHT + LABEL_GAP) / (pitch * Math.SQRT1_2))),
-        );
+        setFitsAt45(pitch * Math.SQRT1_2 >= MIN_UPRIGHT_PITCH);
       }
     });
     // The labels too, since they widen when the web font arrives.
     for (const element of [list, ...labels]) observer.observe(element);
     return () => observer.disconnect();
   }, [categories, rotateLabels]);
-  // Only when turning them shows more labels: short labels in narrow columns stay level.
-  const rotated = rotateLabels && rotatedStep < labelStep;
+  const angle = !rotateLabels || labelStep === 1 ? 0 : fitsAt45 ? 45 : 90;
 
   const shown = shownSeries(series, hidden);
   const bars: Bar[][] = categories.map((_, index) =>
@@ -216,158 +214,183 @@ export function BarChart({
             </Typography>
           ))}
         </Box>
-        <Box sx={{ position: "relative", flex: 1, minWidth: 0 }}>
-          {/* Faint lines at the ticks, and one axis line under every column. */}
-          {ticks.map((tick) => (
+        <Box
+          sx={{
+            flex: 1,
+            minWidth: 0,
+            ...(rotateLabels && {
+              // A scrolling box clips, so it takes in the room above the bars for their values.
+              overflowX: "auto",
+              overflowY: "hidden",
+              pt: tokens.space.lg,
+              mt: `-${tokens.space.lg}`,
+            }),
+          }}
+        >
+          <Box sx={{ position: "relative" }}>
+            {/* Faint lines at the ticks, and one axis line under every column. */}
+            {ticks.map((tick) => (
+              <Box
+                key={tick}
+                aria-hidden
+                sx={{
+                  position: "absolute",
+                  left: 0,
+                  right: 0,
+                  top: tickY(tick),
+                  borderTop: 1,
+                  borderColor:
+                    tick === min ? tokens.color.surfaceSecondary : tokens.color.chartGrid,
+                }}
+              />
+            ))}
             <Box
-              key={tick}
-              aria-hidden
+              ref={listRef}
+              role="list"
+              aria-label={label}
               sx={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                top: tickY(tick),
-                borderTop: 1,
-                borderColor: tick === min ? tokens.color.surfaceSecondary : tokens.color.chartGrid,
+                position: "relative",
+                display: "flex",
+                gap: BAR_GAP,
+                minWidth: rotateLabels ? categories.length * MIN_UPRIGHT_PITCH : undefined,
               }}
-            />
-          ))}
-          <Box
-            ref={listRef}
-            role="list"
-            aria-label={label}
-            sx={{ position: "relative", display: "flex", gap: BAR_GAP }}
-          >
-            {categories.map((category, index) => (
-              <Tooltip key={category} title={describe(index)}>
-                <Box
-                  role="listitem"
-                  aria-label={describe(index)}
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 0.75,
-                  }}
-                >
+            >
+              {categories.map((category, index) => (
+                <Tooltip key={category} title={describe(index)}>
                   <Box
+                    role="listitem"
+                    aria-label={describe(index)}
                     sx={{
-                      height: PLOT_HEIGHT,
+                      flex: 1,
+                      minWidth: 0,
                       display: "flex",
-                      justifyContent: "center",
-                      alignItems: "flex-end",
-                      gap: BAR_GAP,
+                      flexDirection: "column",
+                      gap: 0.75,
                     }}
                   >
-                    {bars[index].map((bar) => (
-                      <Box
-                        key={bar.key}
-                        sx={{
-                          position: "relative",
-                          flex: `0 1 ${MAX_BAR_WIDTH}px`,
-                          height: heightOf(bar.value ?? min),
-                          display: "flex",
-                          // The first series sits on the axis.
-                          flexDirection: "column-reverse",
-                          gap: BAR_GAP,
-                          "& > :last-child": { borderRadius: "2px 2px 0 0" },
-                        }}
-                      >
-                        {showValues && bar.value !== null && (
-                          <Typography
-                            aria-hidden
-                            variant="small"
-                            sx={{
-                              position: "absolute",
-                              bottom: "100%",
-                              left: "50%",
-                              transform: "translateX(-50%)",
-                              mb: tokens.space.xs,
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {formatCount(bar.value)}
-                          </Typography>
-                        )}
-                        {bar.segments.map((segment) => (
-                          <Box
-                            key={segment.key}
-                            data-pattern={segment.pattern}
-                            sx={{
-                              flex: `${segment.weight} 1 0`,
-                              ...(segment.pattern
-                                ? barPatternStyle(segment.pattern, segment.color)
-                                : { bgcolor: segment.color }),
-                            }}
-                          />
-                        ))}
-                      </Box>
-                    ))}
-                  </Box>
-                  {rotated ? (
-                    // The label ends under its column's middle and runs down to the left.
                     <Box
-                      aria-hidden
                       sx={{
-                        position: "relative",
-                        height: widestLabel * Math.SQRT1_2 + ROTATED_LABEL_EXTRA,
+                        height: PLOT_HEIGHT,
+                        display: "flex",
+                        justifyContent: "center",
+                        alignItems: "flex-end",
+                        gap: BAR_GAP,
                       }}
                     >
-                      <Typography
-                        data-axis-label
-                        data-rotated
-                        variant="small"
+                      {bars[index].map((bar) => (
+                        <Box
+                          key={bar.key}
+                          sx={{
+                            position: "relative",
+                            flex: `0 1 ${MAX_BAR_WIDTH}px`,
+                            height: heightOf(bar.value ?? min),
+                            display: "flex",
+                            // The first series sits on the axis.
+                            flexDirection: "column-reverse",
+                            gap: BAR_GAP,
+                            "& > :last-child": { borderRadius: "2px 2px 0 0" },
+                          }}
+                        >
+                          {showValues && bar.value !== null && (
+                            <Typography
+                              aria-hidden
+                              variant="small"
+                              sx={{
+                                position: "absolute",
+                                bottom: "100%",
+                                left: "50%",
+                                transform: "translateX(-50%)",
+                                mb: tokens.space.xs,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {formatCount(bar.value)}
+                            </Typography>
+                          )}
+                          {bar.segments.map((segment) => (
+                            <Box
+                              key={segment.key}
+                              data-pattern={segment.pattern}
+                              sx={{
+                                flex: `${segment.weight} 1 0`,
+                                ...(segment.pattern
+                                  ? barPatternStyle(segment.pattern, segment.color)
+                                  : { bgcolor: segment.color }),
+                              }}
+                            />
+                          ))}
+                        </Box>
+                      ))}
+                    </Box>
+                    {angle > 0 ? (
+                      // The label ends under its column's middle and runs down to the left.
+                      <Box
+                        aria-hidden
                         sx={{
-                          position: "absolute",
-                          right: "50%",
-                          top: 0,
-                          color: "text.secondary",
-                          whiteSpace: "nowrap",
-                          transform: "rotate(-45deg)",
-                          transformOrigin: "100% 50%",
-                          visibility: index % rotatedStep === 0 ? "visible" : "hidden",
+                          position: "relative",
+                          // The slant's height, and a line for the text's own height across it.
+                          height:
+                            widestLabel * Math.sin((angle * Math.PI) / 180) + LABEL_LINE_HEIGHT,
                         }}
                       >
-                        {category}
-                      </Typography>
-                    </Box>
-                  ) : (
-                    // A flex row centres a label wider than its column over its hidden
-                    // neighbours, instead of cutting it off.
-                    <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
-                      <Typography
-                        data-axis-label
-                        variant="small"
-                        sx={{
-                          color: "text.secondary",
-                          whiteSpace: "nowrap",
-                          // Hidden, not left out: every column keeps its height, every label its width.
-                          visibility: index % labelStep === 0 ? "visible" : "hidden",
-                        }}
+                        <Typography
+                          data-axis-label
+                          data-rotated={angle}
+                          variant="small"
+                          sx={{
+                            position: "absolute",
+                            right: "50%",
+                            top: 0,
+                            color: "text.secondary",
+                            whiteSpace: "nowrap",
+                            transform: `rotate(-${angle}deg)`,
+                            transformOrigin: "100% 50%",
+                          }}
+                        >
+                          {category}
+                        </Typography>
+                      </Box>
+                    ) : (
+                      // A flex row centres a label wider than its column over its hidden
+                      // neighbours, instead of cutting it off.
+                      <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
+                        <Typography
+                          data-axis-label
+                          variant="small"
+                          sx={{
+                            color: "text.secondary",
+                            whiteSpace: "nowrap",
+                            // Hidden, not left out: every column keeps its height, every label its width.
+                            visibility: index % labelStep === 0 ? "visible" : "hidden",
+                          }}
+                        >
+                          {category}
+                        </Typography>
+                      </Box>
+                    )}
+                    {rotateLabels && (
+                      // In a box of no size, so it takes no room and adds no scrolling.
+                      <Box
+                        aria-hidden
+                        sx={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
                       >
-                        {category}
-                      </Typography>
-                    </Box>
-                  )}
-                  {rotateLabels && (
-                    // In a box of no size, so it takes no room and adds no scrolling.
-                    <Box
-                      aria-hidden
-                      sx={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
-                    >
-                      <Typography
-                        data-axis-probe
-                        variant="small"
-                        sx={{ display: "inline-block", whiteSpace: "nowrap", visibility: "hidden" }}
-                      >
-                        {category}
-                      </Typography>
-                    </Box>
-                  )}
-                </Box>
-              </Tooltip>
-            ))}
+                        <Typography
+                          data-axis-probe
+                          variant="small"
+                          sx={{
+                            display: "inline-block",
+                            whiteSpace: "nowrap",
+                            visibility: "hidden",
+                          }}
+                        >
+                          {category}
+                        </Typography>
+                      </Box>
+                    )}
+                  </Box>
+                </Tooltip>
+              ))}
+            </Box>
           </Box>
         </Box>
       </Box>
