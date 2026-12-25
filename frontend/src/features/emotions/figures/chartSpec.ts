@@ -52,12 +52,15 @@ const twoDecimals = new Intl.NumberFormat("en-US", {
 /** A score as the charts write it in a tooltip: two decimals. */
 export const formatScore = (value: number) => twoDecimals.format(value);
 
-/** The top of the axis from 0 that BarChart draws for these series. */
-export function seriesAxisTop(series: SpecSeries[]): number {
-  const wholeNumbers = series.every((item) =>
+/**
+ * The top of the axis from 0 that BarChart draws for the `shown` of `all` its series: like
+ * BarChart, it rounds to whole numbers only when every series, hidden ones too, is whole.
+ */
+export function seriesAxisTop(shown: SpecSeries[], all: SpecSeries[] = shown): number {
+  const wholeNumbers = all.every((item) =>
     item.values.every((value) => value === null || Number.isInteger(value)),
   );
-  return barAxisTop(highestValue(series, 0), 0, wholeNumbers);
+  return barAxisTop(highestValue(shown, 0), 0, wholeNumbers);
 }
 
 /** The chart's three ticks, top to bottom, written as the chart on screen writes them. */

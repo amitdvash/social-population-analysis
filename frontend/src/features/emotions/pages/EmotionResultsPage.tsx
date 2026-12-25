@@ -159,7 +159,7 @@ function Results({
     categoryTitles: chartScoreKeys.map(scoreLabel),
     series: shownBars,
     min: 0,
-    max: seriesAxisTop(shownBars),
+    max: seriesAxisTop(shownBars, bars),
   };
   const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
     charts,

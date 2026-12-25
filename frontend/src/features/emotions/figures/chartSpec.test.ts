@@ -38,3 +38,12 @@ test("a bar chart's ticks have as few decimals as they need, as BarChart writes 
   expect(chartTicks(spec("bar", 0.4)).map((tick) => tick.label)).toEqual(["0.4", "0.2", "0"]);
   expect(chartTicks(spec("bar", 0.014)).map((tick) => tick.label)).toEqual(["0.014", "0.007", "0"]);
 });
+
+test("hidden series still decide whether the axis is of whole numbers, as on screen", () => {
+  const zeros = series(0, null);
+  const scores = series(0.23);
+
+  // On screen the shown zeros keep the fractional axis of all the series: 1, not 2.
+  expect(seriesAxisTop([zeros], [zeros, scores])).toBeCloseTo(1, 12);
+  expect(seriesAxisTop([zeros])).toBe(2);
+});
