@@ -299,7 +299,8 @@ test("a value format writes the tooltip's values, e.g. scores with two decimals"
 });
 
 test("rotating labels turns all of them 45° when they don't fit, instead of leaving some out", () => {
-  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 120));
+  // Columns 50 px apart: too close for 50 px labels side by side, far enough when rotated.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 300));
   renderChart({ ...months, rotateLabels: true });
 
   const labels = Array.from(document.querySelectorAll<HTMLElement>("[data-axis-label]"));
@@ -333,4 +334,12 @@ test("a page can hold the hidden series: the chart shows what it is given and re
   expect(onHiddenChange).toHaveBeenCalledWith(new Set());
   // The page didn't change the set, so the chart still hides employees.
   expect(bars()).toEqual(["Mar: students 33", "Apr: students 24"]);
+});
+
+test("rotated labels too close to read leave out every few, so the rest don't overlap", () => {
+  // Columns 20 px apart put rotated labels 14 px apart, less than a 16 px line and its gap.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 120));
+  renderChart({ ...months, rotateLabels: true });
+
+  expect(shownLabels()).toEqual(["Jan", "Mar", "May"]);
 });

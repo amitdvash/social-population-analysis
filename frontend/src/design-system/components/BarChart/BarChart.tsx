@@ -21,6 +21,8 @@ const LABEL_GAP = 4;
 const MAX_VALUE_LABELS = 12;
 // A rotated label's height above its text's width: its own line height, turned 45°.
 const ROTATED_LABEL_EXTRA = 12;
+// The line height of the labels' text style, `small`.
+const LABEL_LINE_HEIGHT = 16;
 
 export type BarSeries = {
   label: string;
@@ -47,8 +49,8 @@ export type BarChartProps = {
   /** Writes a value in the tooltip, e.g. a score with two decimals; counts by default. */
   valueFormat?: (value: number) => string;
   /**
-   * When the labels don't fit side by side, turns every one 45° instead of leaving some
-   * out, e.g. when each label names a different score.
+   * When the labels don't fit side by side, turns them 45°, so far more fit, e.g. when each
+   * label names a different score. Only labels that would still overlap are left out.
    */
   rotateLabels?: boolean;
   /**
@@ -84,6 +86,8 @@ export function BarChart({
   // A label goes under every labelStep-th column: as often as labels fit side by side.
   const [labelStep, setLabelStep] = useState(1);
   const [widestLabel, setWidestLabel] = useState(0);
+  // The same for rotated labels, which sit pitch × √½ apart across their slant.
+  const [rotatedStep, setRotatedStep] = useState(1);
   const [ownHidden, setOwnHidden] = useState<ReadonlySet<string>>(new Set());
   const hidden = controlledHidden ?? ownHidden;
   useEffect(() => {
@@ -103,6 +107,9 @@ export function BarChart({
       if (pitch > 0) {
         setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
         setWidestLabel(widest);
+        setRotatedStep(
+          Math.max(1, Math.ceil((LABEL_LINE_HEIGHT + LABEL_GAP) / (pitch * Math.SQRT1_2))),
+        );
       }
     });
     // The labels too, since they widen when the web font arrives.
@@ -318,6 +325,7 @@ export function BarChart({
                           whiteSpace: "nowrap",
                           transform: "rotate(-45deg)",
                           transformOrigin: "100% 50%",
+                          visibility: index % rotatedStep === 0 ? "visible" : "hidden",
                         }}
                       >
                         {category}
