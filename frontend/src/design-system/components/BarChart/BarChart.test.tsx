@@ -349,22 +349,22 @@ const emotions = {
 test("27 labels in a 768 px window stand upright, every one shown", () => {
   // About 600 px of plot: columns 22 px apart put labels turned 45° 16 px apart, too close
   // for a 16 px line and its gap, but upright they are the full 22 px apart.
-  mockElementWidths((element) =>
-    element.hasAttribute("data-axis-probe")
-      ? 60
-      : element.getAttribute("role") === "list"
-        ? 594
-        : 0,
-  );
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 60 : 594));
   renderChart({ ...emotions, rotateLabels: true });
 
   expect(shownLabels()).toEqual(emotions.categories);
   expect(new Set(angles())).toEqual(new Set(["90"]));
+  // Room enough, so nothing scrolls, and nothing clips a label.
+  expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("auto");
 });
 
 test("columns too narrow even for upright labels make room by scrolling sideways", () => {
+  // 10 px apart, half what an upright line and its gap need.
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 60 : 270));
   renderChart({ ...emotions, rotateLabels: true });
 
+  expect(shownLabels()).toEqual(emotions.categories);
+  expect(new Set(angles())).toEqual(new Set(["90"]));
   // A 16 px line and a 4 px gap per column.
   expect(getComputedStyle(screen.getByRole("list", { name: "Chart" })).minWidth).toBe("540px");
 });

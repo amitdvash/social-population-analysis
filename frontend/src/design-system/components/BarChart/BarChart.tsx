@@ -83,24 +83,27 @@ export function BarChart({
   hidden: controlledHidden,
   onHiddenChange,
 }: BarChartProps) {
-  const listRef = useRef<HTMLDivElement>(null);
+  const plotRef = useRef<HTMLDivElement>(null);
   // A label goes under every labelStep-th column: as often as labels fit side by side.
   const [labelStep, setLabelStep] = useState(1);
   const [widestLabel, setWidestLabel] = useState(0);
   // Whether labels turned 45° sit far enough apart across their slant, pitch × √½.
   const [fitsAt45, setFitsAt45] = useState(true);
+  // Whether the columns are too narrow even for upright labels, so the plot scrolls sideways.
+  const [scrolls, setScrolls] = useState(false);
   const [ownHidden, setOwnHidden] = useState<ReadonlySet<string>>(new Set());
   const hidden = controlledHidden ?? ownHidden;
   useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
+    const plot = plotRef.current;
+    if (!plot) return;
     // A rotated label's box is its rotated outline, so rotating labels are measured by an
     // unrotated copy of each.
     const labels = Array.from(
-      list.querySelectorAll(rotateLabels ? "[data-axis-probe]" : "[data-axis-label]"),
+      plot.querySelectorAll(rotateLabels ? "[data-axis-probe]" : "[data-axis-label]"),
     );
     const observer = new ResizeObserver(() => {
-      const pitch = list.getBoundingClientRect().width / labels.length;
+      // The plot's own width, which a scrolling list's columns don't widen.
+      const pitch = plot.getBoundingClientRect().width / labels.length;
       const widest = Math.max(
         ...labels.map((axisLabel) => axisLabel.getBoundingClientRect().width),
       );
@@ -109,13 +112,15 @@ export function BarChart({
         setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
         setWidestLabel(widest);
         setFitsAt45(pitch * Math.SQRT1_2 >= MIN_UPRIGHT_PITCH);
+        setScrolls(pitch < MIN_UPRIGHT_PITCH);
       }
     });
     // The labels too, since they widen when the web font arrives.
-    for (const element of [list, ...labels]) observer.observe(element);
+    for (const element of [plot, ...labels]) observer.observe(element);
     return () => observer.disconnect();
   }, [categories, rotateLabels]);
   const angle = !rotateLabels || labelStep === 1 ? 0 : fitsAt45 ? 45 : 90;
+  const scrolling = rotateLabels && scrolls;
 
   const shown = shownSeries(series, hidden);
   const bars: Bar[][] = categories.map((_, index) =>
@@ -215,11 +220,14 @@ export function BarChart({
           ))}
         </Box>
         <Box
+          ref={plotRef}
           sx={{
             flex: 1,
             minWidth: 0,
-            ...(rotateLabels && {
-              // A scrolling box clips, so it takes in the room above the bars for their values.
+            // Only when it scrolls: a clipping box would cut off a 45° label running past the
+            // first column, and upright labels stay over their own columns.
+            ...(scrolling && {
+              // It takes in the room above the bars, so their values aren't clipped.
               overflowX: "auto",
               overflowY: "hidden",
               pt: tokens.space.lg,
@@ -245,14 +253,13 @@ export function BarChart({
               />
             ))}
             <Box
-              ref={listRef}
               role="list"
               aria-label={label}
               sx={{
                 position: "relative",
                 display: "flex",
                 gap: BAR_GAP,
-                minWidth: rotateLabels ? categories.length * MIN_UPRIGHT_PITCH : undefined,
+                minWidth: scrolling ? categories.length * MIN_UPRIGHT_PITCH : undefined,
               }}
             >
               {categories.map((category, index) => (
