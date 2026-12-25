@@ -5,7 +5,7 @@ import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
-import { theme } from "../../../design-system/theme";
+import { POPULATION_COLORS, theme, tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { getRun, type Run } from "../../../shared/runs";
@@ -1423,3 +1423,92 @@ test("with no chart ticked there is nothing to download", async () => {
     (within(dialog).getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled,
   ).toBe(true);
 });
+
+async function chooseScores(name: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name }));
+}
+
+/** The figure's drawn rectangles, without the background and the patterns' own tiles. */
+const drawnRects = (root: Document) =>
+  Array.from(root.querySelectorAll("rect"))
+    .filter((rect) => !rect.closest("defs"))
+    .slice(1);
+
+test.each(["Emotions", "Ekman groups", "Sentiment"])(
+  "the %s Overall figure draws the screen's bars, ticks, labels and population styles",
+  async (scores) => {
+    const saved = captureDownloads();
+    await openOverall();
+    await chooseScores(scores);
+    const list = await within(overallPanel()).findByRole("list", {
+      name: "Mean scores by population",
+    });
+    const categories = within(list)
+      .getAllByRole("listitem")
+      .map((bar) => bar.getAttribute("aria-label")?.split(":")[0] ?? "");
+    const ticks = Array.from(
+      list.parentElement?.previousElementSibling?.children ?? [],
+      (tick) => tick.textContent,
+    );
+
+    await downloadFigure(overallPanel(), "SVG");
+    await userEvent.click(screen.getByRole("button", { name: "Download SVG" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    const svg = await saved[0].blob.text();
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const { lines } = await svgText(saved[0].blob);
+    expect(ticks).toHaveLength(3);
+    for (const text of [...categories, ...ticks, "Doctors", "Nurses", "No population"]) {
+      expect(lines).toContain(text);
+    }
+    // Three legend swatches, then a bar per population per category: every score has a value.
+    const rects = drawnRects(root);
+    expect(rects).toHaveLength(3 + categories.length * 3);
+    const fills = new Set(rects.map((rect) => rect.getAttribute("fill")));
+    expect(fills).toEqual(
+      new Set([
+        POPULATION_COLORS[0],
+        `url(#pattern-stripes-${POPULATION_COLORS[1].slice(1)})`,
+        `url(#pattern-horizontal-${tokens.color.unassignedPopulation.slice(1)})`,
+      ]),
+    );
+  },
+);
+
+test.each(["Emotions", "Ekman groups", "Sentiment"])(
+  "the %s Over time figure draws the screen's charts with each population's dash",
+  async (scores) => {
+    const saved = captureDownloads();
+    await openOverTime();
+    await fearChart();
+    await chooseScores(scores);
+    const titles = within(overTimePanel())
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+
+    await downloadFigure(overTimePanel(), "SVG");
+    await userEvent.click(screen.getByRole("button", { name: "Download SVG" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    const svg = await saved[0].blob.text();
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const { lines } = await svgText(saved[0].blob);
+    const figureTitles = lines
+      .filter((line) => /^\([a-z]+\) /.test(line))
+      .map((line) => line.replace(/^\([a-z]+\) /, ""));
+    expect(figureTitles).toEqual(titles);
+    // On screen and in the figure, Doctors' line is solid, Nurses' dashed, No population's long.
+    const screenDashes = Array.from(
+      overTimePanel().querySelectorAll('[data-series] path[stroke-dasharray="6 4"]'),
+    );
+    expect(screenDashes.length).toBeGreaterThan(0);
+    const dashes = new Set(
+      Array.from(root.querySelectorAll("[stroke-dasharray]"), (path) =>
+        path.getAttribute("stroke"),
+      ),
+    );
+    expect(dashes).toEqual(new Set([POPULATION_COLORS[1], tokens.color.unassignedPopulation]));
+  },
+);
