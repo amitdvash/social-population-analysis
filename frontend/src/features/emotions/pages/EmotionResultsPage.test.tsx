@@ -1448,7 +1448,8 @@ test.each(["Emotions", "Ekman groups", "Sentiment"])(
       .getAllByRole("listitem")
       .map((bar) => bar.getAttribute("aria-label")?.split(":")[0] ?? "");
     const ticks = Array.from(
-      list.parentElement?.previousElementSibling?.children ?? [],
+      // The axis is beside the plot, which holds the list in a box that can scroll.
+      list.parentElement?.parentElement?.previousElementSibling?.children ?? [],
       (tick) => tick.textContent,
     );
 
