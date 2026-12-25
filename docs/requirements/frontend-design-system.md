@@ -70,10 +70,17 @@ name as `tokens.space["2xl"]`.
 | color/error, -tint | `error`, `errorTint` | `#d32f2f`, `#fdecea` | `palette.error.main / light` |
 | color/error-dark | `errorDark` | `#b3261e` | `palette.error.dark` (Danger button hover) |
 | color/info, -tint | `info`, `infoTint` | `#0277bd`, `#e5f6fd` | `palette.info.main / light` |
-| chart/accent-light | `chartAccentLight` | `#fbc483` | third of `POPULATION_COLORS`: `accent`, `heading`, `chartAccentLight`, `border` |
+| chart/accent-light | `chartAccentLight` | `#fbc483` | |
+| chart/population-1 … 4 | `chartPopulation1` … `chartPopulation4` | `#c05800`, `#15325f`, `#2a6b45`, `#702c7e` | `POPULATION_COLORS`, in this order (#234) |
+| chart/unassigned-population | `unassignedPopulation` | `#8c8c8c` | authors without a population, "No population" (#234) |
 | chart/grid | `chartGrid` | `#eef1f3` | guide lines behind `BarChart`'s bars |
 
 `primary.contrastText` is `color/text`, never white: text on orange is always dark.
+
+The population colours (#234, approved by Omri) each have at least 3:1 contrast on white,
+stay apart under protanopia, deuteranopia and tritanopia, and are at least 0.03 apart in
+luminance (about 9 L*), so they stay apart in grayscale; `theme.test.ts` checks the contrast
+and the spread. A chart not split by population keeps `accent` ("All authors").
 
 ### Spacing, radius, shadow
 
@@ -323,7 +330,9 @@ the screen that uses it:
 | Dialog · Confirm / Destructive | delete dataset, stop run | Done: `FormDialog` with no fields; `destructive` makes the action red, Cancel is always left (#158) |
 | Nav item count badge | Runs in the left menu | `badgeCount` on `NavItem` (included above) |
 | Line chart (not in the kit) | Emotions › Over time | `LineChart`, on `/kit`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
-| Text input · Type=Date (not in the kit) | Emotions › Over time (From, To) | `type="date"` on `TextInputField`. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
+| Text input · Type=Date (not in the kit) | Emotions › Over time (From, To) | `type="date"` on `TextInputField` stays for other callers. Emotions uses its own `DateField` since #234: the MUI X `DatePicker` (`@mui/x-date-pickers`, with `dayjs`), in English (en-GB, "01 Mar 2026") on any system language, its calendar bounded by the run's first and last post day. Approved by Omri (relayed by Ran, 25/12/2026); pending a Figma frame |
+| Chart dashes and patterns (not in the kit) | Emotions charts and figures | Optional `LineSeries.dash` (solid, dashed, dotted, dash-dot, long dash) and `BarSeries.pattern` (solid, stripes, dots, cross-hatch, horizontal); `ChartLegend` draws a matching line or patterned swatch. Without them every chart is as before (`chartStyles.ts`, #234). Approved by Omri (relayed by Ran); pending a Figma frame |
+| `BarChart` options (not in the kit) | Emotions › Overall | Optional `valueFormat` (tooltip values; counts by default), `rotateLabels` (45° when labels don't fit, instead of leaving some out) and `hidden` + `onHiddenChange` (a page holds the legend's unticked series). `roundAxisMax`, `barAxisTop`, `tickFormatFor`, `linePath`, `lonePoints` and `shownSeries` are exported (`chartScale.ts`), so a figure draws the screen's axis (#234). Approved by Omri (relayed by Ran) |
 | Emotions · Over time frame (not in the kit) | Emotions, tab Over time | Tabs Over time / Overall under the stat cards, Over time first since #225; one `LineChart` per score. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
 | Emotions · Runs list (no Figma frame) | Emotions | Laid out like the Questionnaires list, from kit parts only: `DataTable` with Run, Dataset, Authors, Status, Progress, Started, Resume, Stop and Cancel; follows the Runs frame (#225). The Runs list has Stop too, from the same shared actions; pending Omri's frame |
 | Row actions: compact buttons (not in the kit) | Emotions and Runs lists | Resume, Stop and Cancel with 8 px side padding and no minimum width, so all three fit a row at 1280 px (`useRunActions`, #225); pending Omri |
