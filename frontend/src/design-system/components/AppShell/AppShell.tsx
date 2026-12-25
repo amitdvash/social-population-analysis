@@ -5,17 +5,29 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import { useTheme } from "@mui/material/styles";
 import SvgIcon from "@mui/material/SvgIcon";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useState } from "react";
 import { Link, NavLink } from "react-router";
 
 import { FULL_VIEWPORT_HEIGHT, TOUCH_TARGET_SIZE, tokens } from "../../theme";
+import { LinkedGroupsMark } from "../LinkedGroupsMark/LinkedGroupsMark";
 
 // Layout sizes from the Figma kit's app shell (page "2 · Page templates").
 const TOP_BAR_HEIGHT = 56;
 const MENU_WIDTH = 232;
 const AVATAR_SIZE = 28;
+
+// Out of sight on the narrowest screens, but still read by screen readers.
+const HIDDEN_BELOW_SM = {
+  position: { xs: "absolute", sm: "static" },
+  width: { xs: "1px", sm: "auto" },
+  height: { xs: "1px", sm: "auto" },
+  overflow: { xs: "hidden", sm: "visible" },
+  clipPath: { xs: "inset(50%)", sm: "none" },
+  whiteSpace: "nowrap",
+} as const;
 
 const GLOBAL_LINKS = [
   { label: "Projects", to: "/" },
@@ -49,13 +61,15 @@ const SAFE_AREA = {
 };
 
 const MENU_ICON_PATH = "M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z";
+const LOG_OUT_ICON_PATH =
+  "m17 7-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4z";
 
 export type AppShellProps = {
   /** Shown as "Project: …" in the top bar; omit outside a project. */
   projectName?: string;
   /** The projects the switcher next to the project name opens, e.g. the user's projects. */
   projectLinks?: { label: string; to: string }[];
-  /** The logged-in user, shown at the right of the top bar; clicking it opens Log out. */
+  /** The logged-in user, shown with a Log out button at the right of the top bar. */
   user?: AppShellUser;
   /** The left menu; omit outside a project. The active item follows the URL. */
   navItems?: NavItem[];
@@ -145,7 +159,6 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [switcherAnchor, setSwitcherAnchor] = useState<HTMLElement | null>(null);
-  const [userMenuAnchor, setUserMenuAnchor] = useState<HTMLElement | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   // noSsr: decide on the first render, so a phone never flashes the desktop menu.
   const isPhone = useMediaQuery(useTheme().breakpoints.down("md"), { noSsr: true });
@@ -217,8 +230,14 @@ export function AppShell({
               height: tokens.space.lg,
               borderRadius: tokens.radius.sm,
               bgcolor: "primary.main",
+              color: "common.white",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
-          />
+          >
+            <LinkedGroupsMark sx={{ fontSize: tokens.space.lg }} />
+          </Box>
           <Typography
             variant="sectionTitle"
             component="span"
@@ -303,51 +322,47 @@ export function AppShell({
 
         {user && (
           <>
-            <ButtonBase
-              aria-label={user.name}
-              aria-haspopup="menu"
-              aria-expanded={userMenuAnchor !== null}
-              onClick={(event) => setUserMenuAnchor(event.currentTarget)}
-              sx={{
-                flexShrink: 0,
-                minWidth: { xs: TOUCH_TARGET_SIZE, md: "auto" },
-                minHeight: { xs: TOUCH_TARGET_SIZE, md: "auto" },
-                gap: tokens.space.sm,
-                borderRadius: tokens.radius.sm,
-                "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
-              }}
+            <Box
+              sx={{ display: "flex", alignItems: "center", flexShrink: 0, gap: tokens.space.sm }}
             >
-              <Box
+              <Typography
                 aria-hidden
+                variant="bodyStrong"
+                component="span"
                 sx={{
                   width: AVATAR_SIZE,
                   height: AVATAR_SIZE,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                   borderRadius: "50%",
-                  bgcolor: tokens.color.surfaceSecondary,
+                  bgcolor: "primary.main",
+                  color: "primary.contrastText",
                 }}
-              />
-              <Typography
-                variant="bodyStrong"
-                component="span"
-                sx={{ display: { xs: "none", sm: "inline" } }}
               >
+                {user.name.charAt(0).toUpperCase()}
+              </Typography>
+              <Typography variant="bodyStrong" component="span" sx={HIDDEN_BELOW_SM}>
                 {user.name}
               </Typography>
-            </ButtonBase>
-            <Menu
-              anchorEl={userMenuAnchor}
-              open={userMenuAnchor !== null}
-              onClose={() => setUserMenuAnchor(null)}
-            >
-              <MenuItem
-                onClick={() => {
-                  setUserMenuAnchor(null);
-                  user.onLogOut();
+            </Box>
+            <Tooltip title="Log out">
+              <ButtonBase
+                aria-label="Log out"
+                onClick={user.onLogOut}
+                sx={{
+                  width: { xs: TOUCH_TARGET_SIZE, md: AVATAR_SIZE },
+                  height: { xs: TOUCH_TARGET_SIZE, md: AVATAR_SIZE },
+                  flexShrink: 0,
+                  borderRadius: tokens.radius.sm,
+                  "&:focus-visible": { outline: `2px solid ${tokens.color.accent}` },
                 }}
               >
-                Log out
-              </MenuItem>
-            </Menu>
+                <SvgIcon aria-hidden fontSize="small">
+                  <path d={LOG_OUT_ICON_PATH} />
+                </SvgIcon>
+              </ButtonBase>
+            </Tooltip>
           </>
         )}
       </Box>

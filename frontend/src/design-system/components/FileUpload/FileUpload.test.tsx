@@ -26,7 +26,7 @@ test("an empty upload says how to add a file and what is accepted", () => {
   renderUpload();
 
   expect(screen.getByText("Drag a CSV file here, or browse")).toBeTruthy();
-  expect(screen.getByText("CSV, up to 5 GB")).toBeTruthy();
+  expect(screen.getByText("CSV, up to 10 GB")).toBeTruthy();
 });
 
 test("browsing for a CSV passes it to onFileChange", async () => {
@@ -48,13 +48,13 @@ test("dropping a file that isn't a CSV shows an error and passes nothing on", ()
   expect(onFileChange).not.toHaveBeenCalled();
 });
 
-test("a CSV larger than 5 GB shows an error and passes nothing on", () => {
+test("a CSV larger than 10 GB shows an error and passes nothing on", () => {
   const { onFileChange, input } = renderUpload();
 
-  fireEvent.change(input, { target: { files: [csv("posts.csv", 6 * 1000 ** 3)] } });
+  fireEvent.change(input, { target: { files: [csv("posts.csv", 11 * 1000 ** 3)] } });
 
   expect(screen.getByRole("alert").textContent).toBe(
-    "This file is larger than 5 GB. Choose a smaller file.",
+    "This file is larger than 10 GB. Choose a smaller file.",
   );
   expect(onFileChange).not.toHaveBeenCalled();
 });

@@ -49,6 +49,8 @@ class AuthorScoresPage(Page[AuthorScores], ScoresSource):
 class PopulationScoresList(ScoresSource):
     """Every population of an emotions run, by name, the authors without one last."""
 
+    # Every post the run scored: of the populations its params chose, or of the whole dataset.
+    post_count: int
     items: list[PopulationScores]
 
 

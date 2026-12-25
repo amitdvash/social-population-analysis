@@ -72,7 +72,7 @@ def test_a_run_is_saved_and_resumes_without_new_calls(
         ["Second post", "Hello world"],
         ["Valid text"],
     ]
-    assert progress == [(1, None), (2, None)] * 2
+    assert progress == [(1, 2), (2, 2)] * 2
     parts = sorted(context.run_dir.glob("part-*.parquet"))
     rows = pa.concat_tables(pq.read_table(part) for part in parts).to_pylist()
     assert [(row["author_id"], row["item_id"]) for row in rows] == [

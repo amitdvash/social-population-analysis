@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select, update
 
@@ -93,8 +93,10 @@ class JobDAO(BaseDAO[Job]):
             .returning(Job)
         )
 
-    def cancel_if_active(self, job_id: int) -> Job | None:
-        """Mark the job cancelled if it is queued or running, at whatever attempt.
+    def end_if_active(
+        self, job_id: int, status: Literal[JobStatus.CANCELLED, JobStatus.STOPPED]
+    ) -> Job | None:
+        """Mark the job cancelled or stopped if it is queued or running, at whatever attempt.
 
         Returns the updated job, or None if it is in any other state or another request
         moved it first.
@@ -102,7 +104,7 @@ class JobDAO(BaseDAO[Job]):
         return self.session.scalar(
             update(Job)
             .where(Job.id == job_id, Job.status.in_(ACTIVE_JOB_STATUSES))
-            .values(status=JobStatus.CANCELLED, finished_at=func.now())
+            .values(status=status, finished_at=func.now())
             .returning(Job)
         )
 
@@ -125,7 +127,8 @@ class JobDAO(BaseDAO[Job]):
     def requeue_if_resumable(self, job_id: int, attempt: int) -> Job | None:
         """Move the job back to queued at the next attempt, if it is resumable at this attempt.
 
-        Resumable: interrupted, failed, or queued for over RESUMABLE_QUEUED_AFTER. Returns
+        Resumable: interrupted, failed, queued for over RESUMABLE_QUEUED_AFTER, or stopped once
+        its worker has exited (no heartbeat), or has had none for STALE_AFTER (it died). Returns
         the updated job, or None if it is not resumable or another request moved it first.
         """
         return self.session.scalar(
@@ -135,6 +138,15 @@ class JobDAO(BaseDAO[Job]):
                 Job.attempt == attempt,
                 or_(
                     Job.status.in_([JobStatus.INTERRUPTED, JobStatus.FAILED]),
+                    # One writer per run directory (ADR 0003): not while the stopped
+                    # attempt's worker may still be finishing its batch.
+                    and_(
+                        Job.status == JobStatus.STOPPED,
+                        or_(
+                            Job.heartbeat_at.is_(None),
+                            Job.heartbeat_at < func.now() - STALE_AFTER,
+                        ),
+                    ),
                     and_(
                         Job.status == JobStatus.QUEUED,
                         Job.queued_at < func.now() - RESUMABLE_QUEUED_AFTER,
@@ -148,6 +160,9 @@ class JobDAO(BaseDAO[Job]):
                 error_message=None,
                 finished_at=None,
                 queued_at=func.now(),
+                # The next attempt's worker writes its own; an old one would make a stop of
+                # the queued attempt look like a worker still running.
+                heartbeat_at=None,
             )
             .returning(Job)
         )

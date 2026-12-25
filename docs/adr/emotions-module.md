@@ -245,7 +245,8 @@ What the cards do not cover:
     - **Authors without a population** form a group of their own, computed like a population.
     - **No minimum number of posts:** every author with a post is included.
     - **Counts:** each author's row has `post_count`, and each population's row has `author_count`. A
-      researcher can use them to leave out authors with few posts.
+      researcher can use them to leave out authors with few posts. The list of populations also gives the
+      run's `post_count`, every post it scored, which a run limited to some populations (#185) needs (#225).
     - **No presence:** no view says whether an emotion is "present", and #125 does not use `EMOTION_THRESHOLDS`.
       This is deferred ("Open research decisions", item 4).
     - **Aggregation version:** #125 gives these rules a short identifier, starting at `"1"`, and raises it
@@ -502,6 +503,11 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
   Presence is not part of it.
 - **#174:** the addendum's read endpoint and downloads, and aggregation version `"2"`. It stays open until Noa
   approves the addendum (item 7). #175 shows the scores over time on the screen.
+- **#225:** the screen opens on a list of the project's emotions runs; a finished run's scores have a page of
+  their own, Over time first, then Overall. A run with the same params as a queued or running one is refused
+  (`409 same_run_active`), under a Postgres advisory lock per dataset so that two requests at once cannot both
+  start. A sample's seed counts only when the request sets one; otherwise the server draws it. Resume is not
+  checked.
 - **#128:** sets the batch size and timeout from the server's own numbers. Ollama shares the CPU, so the server
   may be slower than this laptop while a questionnaire runs.
 - **Out of date** (listed for Amit, not edited here):

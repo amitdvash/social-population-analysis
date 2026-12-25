@@ -2,7 +2,7 @@ import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -20,7 +20,9 @@ from src.jobs.exceptions import (
     JobNotCancellableError,
     JobNotFoundError,
     JobNotResumableError,
+    JobNotStoppableError,
     JobNotSucceededError,
+    JobStillStoppingError,
 )
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun
@@ -103,9 +105,9 @@ def list_jobs(
 def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
     """Move a job back to queued at its next attempt, commit, and return it and its requester.
 
-    Resumable: interrupted, failed, or queued for over ``RESUMABLE_QUEUED_AFTER`` (never put
-    on the queue). Stale jobs are marked interrupted first, so a job whose worker died is
-    resumable. ``requested_by`` stays the user who started the job.
+    Resumable: interrupted, failed, stopped, or queued for over ``RESUMABLE_QUEUED_AFTER``
+    (never put on the queue). Stale jobs are marked interrupted first, so a job whose worker
+    died is resumable. ``requested_by`` stays the user who started the job.
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
@@ -113,6 +115,7 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
             ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
+        JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
         JobNotResumableError: the job is in any other state.
     """
     interrupt_stale_jobs(session)
@@ -125,6 +128,8 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     if job.status not in ACTIVE_JOB_STATUSES:
         _check_active_job_limit(session, requester.id)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
+    if resumed is None and job.status == JobStatus.STOPPED:
+        raise JobStillStoppingError()
     if resumed is None:
         raise JobNotResumableError()
     session.commit()
@@ -140,20 +145,59 @@ def cancel_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError: the job type's feature is off.
         JobNotCancellableError: the job is not queued or running.
     """
-    # A running job whose worker died is interrupted, not cancelled.
-    interrupt_stale_jobs(session)
-    job, requester = _find_job(session, access.project_id, job_id)
-    # No attempt condition: cancelling targets the job, and a resume between the read and
-    # this update must not turn the cancel into a 409. Status alone fences every worker.
-    cancelled = JobDAO(session).cancel_if_active(job.id)
+    cancelled = _end_active_job(session, access, job_id, JobStatus.CANCELLED)
     if cancelled is None:
         raise JobNotCancellableError()
+    return cancelled
+
+
+def stop_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+    """Mark a queued or running job stopped, commit, and return it and its requester.
+
+    Like cancel, except that a stopped job can be resumed: its finished batches stay, and
+    resume continues from the last one.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError: the job type's feature is off.
+        JobNotStoppableError: the job is not queued or running.
+    """
+    stopped = _end_active_job(session, access, job_id, JobStatus.STOPPED)
+    if stopped is None:
+        raise JobNotStoppableError()
+    return stopped
+
+
+def _end_active_job(
+    session: Session,
+    access: ProjectAccess,
+    job_id: int,
+    status: Literal[JobStatus.CANCELLED, JobStatus.STOPPED],
+) -> tuple[Job, User] | None:
+    """Move a queued or running job to status and commit; None if it is in another state.
+
+    Ending starts nothing, so the job type's feature need only be on, ready or not.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError: the job type's feature is off.
+    """
+    # A running job whose worker died is interrupted, not cancelled or stopped.
+    interrupt_stale_jobs(session)
+    job, requester = _find_job(session, access.project_id, job_id)
+    feature_status.require_job_type_enabled(session, job.type)
+    # No attempt condition: this targets the job, and a resume between the read and this
+    # update must not turn it into a 409. Status alone fences every worker.
+    ended = JobDAO(session).end_if_active(job.id, status)
+    if ended is None:
+        return None
     session.commit()
-    # Any member can cancel another member's run, so the log says who did.
-    log_transition(cancelled, f"cancelled by user {access.user.id}")
-    return cancelled, requester
+    # Any member can end another member's run, so the log says who did.
+    log_transition(ended, f"{status.value} by user {access.user.id}")
+    return ended, requester
 
 
 def run_directory(job_id: int) -> Path:
@@ -315,6 +359,16 @@ def record_progress(
     )
     session.commit()
     return job is not None
+
+
+def record_stopped_worker_exit(session: Session, job_id: int, attempt: int) -> None:
+    """Clear the heartbeat of a job stopped at this attempt, so it can be resumed.
+
+    Its worker calls this once it has stopped writing to the run directory. Does nothing
+    for a job in any other state, or at another attempt.
+    """
+    JobDAO(session).update_if(job_id, attempt, JobStatus.STOPPED, {"heartbeat_at": None})
+    session.commit()
 
 
 def record_heartbeat(session: Session, job_id: int, attempt: int) -> bool:

@@ -17,9 +17,9 @@ DATASET_NAME_MAX_LENGTH = 100
 # FR-6: a study compares two to four groups, e.g. doctors and nurses.
 MAX_POPULATIONS = 4
 
-# Per file, as the upload screen promises ("CSV, up to 5 GB"). nginx allows twice this
-# per request, for the two files (infra/nginx/default.conf).
-MAX_UPLOAD_FILE_BYTES = 5 * 1024**3
+# Per file, as the upload screen promises ("CSV, up to 10 GB"). nginx allows the same
+# for the whole request, both files together (infra/nginx/default.conf).
+MAX_UPLOAD_FILE_BYTES = 10 * 1024**3
 
 # Fixed, as in the Figma "Dataset details" frame, so two datasets can be compared. The
 # last bucket has no upper end.

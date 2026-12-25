@@ -1,42 +1,4 @@
-import type { Run } from "./api";
-
-// The backend's RESUMABLE_QUEUED_AFTER (jobs/constants.py): a run queued this long was most
-// likely never put on the queue.
-const RESUMABLE_QUEUED_AFTER_MS = 3600_000;
-
-/**
- * Failed and interrupted runs continue from their last finished batch, and so does a run
- * that has waited in the queue for over an hour.
- */
-export function canResume(run: Run, now = new Date()): boolean {
-  if (run.status === "queued") {
-    return now.getTime() - new Date(run.queued_at).getTime() > RESUMABLE_QUEUED_AFTER_MS;
-  }
-  return run.status === "failed" || run.status === "interrupted";
-}
-
-/** "emotion_analysis" -> "Emotion analysis". */
-export function humanize(name: string): string {
-  const words = name.replace(/[_-]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** "Questionnaire · run #14"; the API has no run name, so any job type reads the same way. */
-export const runTitle = (run: Run) => `${humanize(run.type)} · run #${run.id}`;
-
-/** Whole percent of the run's batches finished; 0 while the total is not known. */
-export function percentDone(run: Run): number {
-  if (run.status === "succeeded") return 100;
-  const { done, total } = run.progress;
-  if (total === null || total === 0) return 0;
-  return Math.min(100, Math.floor((done / total) * 100));
-}
-
-/** "12 / 42 batches", or "12 batches" while the total is not known. */
-export function describeProgress(run: Run): string {
-  const { done, total } = run.progress;
-  return total === null ? `${done} batches` : `${done} / ${total} batches`;
-}
+import type { Run } from "../../shared/runs";
 
 /** "1 h 48 min", "25 min". */
 export function formatMinutes(ms: number): string {

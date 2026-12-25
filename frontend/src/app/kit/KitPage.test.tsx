@@ -28,6 +28,7 @@ test("renders every component under its Figma name", () => {
     "Checkbox (CheckboxField)",
     "File upload (FileUpload)",
     "Card · Type=Stat (StatCard)",
+    "Bar chart (BarChart) · not in the kit yet",
     "Line chart (LineChart) · not in the kit yet",
     "Dialog (FormDialog)",
     "Toast (useToast)",

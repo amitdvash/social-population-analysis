@@ -141,6 +141,59 @@ test("a run that has waited in the queue for over an hour can be resumed", async
   expect(within(row).getByRole("button", { name: "Cancel" })).toBeTruthy();
 });
 
+test("Stop shows on a queued or running run, and a stopped run offers only Resume", async () => {
+  const stopped: Run = { ...failed, id: 17, status: "stopped", error: null };
+  renderPage({ "GET /api/projects/1/jobs": runsPage([running, waiting, stopped]) });
+
+  for (const name of ["Questionnaire · run #14", "Questionnaire · run #15"]) {
+    const row = await rowOf(name);
+    expect(within(row).getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  }
+  const stoppedRow = await rowOf("Emotion analysis · run #17");
+  expect(within(stoppedRow).getByText("Stopped")).toBeTruthy();
+  expect(within(stoppedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
+  expect(within(stoppedRow).queryByRole("button", { name: "Stop" })).toBeNull();
+  expect(within(stoppedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
+test("Stop stops a run without opening it or asking, then shows it stopped", async () => {
+  let isStopped = false;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs": () =>
+      runsPage([isStopped ? { ...running, status: "stopped" } : running]),
+    "POST /api/projects/1/jobs/14/stop": () => {
+      isStopped = true;
+      return { status: 200, body: { ...running, status: "stopped" } };
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Stop" }),
+  );
+
+  expect(await screen.findByText("Stopped")).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: "Run 14" })).toBeNull();
+});
+
+test("when Stop is refused, shows the backend's message", async () => {
+  renderPage({
+    "GET /api/projects/1/jobs": runsPage([running]),
+    "POST /api/projects/1/jobs/14/stop": {
+      status: 409,
+      body: { code: "job_not_stoppable", message: "Only a queued or running job can be stopped." },
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Stop" }),
+  );
+
+  expect(await screen.findByText("Only a queued or running job can be stopped.")).toBeTruthy();
+});
+
 test("asks for every page of runs", async () => {
   const second = { ...running, id: 1 };
   const requests = renderPage({
