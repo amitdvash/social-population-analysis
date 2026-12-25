@@ -550,9 +550,13 @@ values, to tune on the server with `docker stats`.
 It and `worker-heavy` have a low CPU weight (`cpu_shares: 256`; the other services keep the
 default 1024). This reserves no cores: when the CPU is busy, the API, the database and nginx
 get it first, so the site stays responsive during a long run, and when it is idle the models
-use every core. To see the weight in effect, during a run:
+use every core. To check the weight of a container (`256` for these two, `0` means the
+default 1024):
 
-    docker stats --no-stream
+    docker inspect -f '{{.HostConfig.CpuShares}}' <container>
+
+`docker stats --no-stream` shows how much CPU each container uses, for example during a
+run.
 
 ## First admin
 
