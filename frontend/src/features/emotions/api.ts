@@ -9,10 +9,19 @@ export type AuthorScoresPage = components["schemas"]["AuthorScoresPage"];
 export type PopulationScoresOverTime = components["schemas"]["PopulationScoresOverTime"];
 export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScores"];
 export type Resolution = components["schemas"]["Resolution"];
+export type Weighting = components["schemas"]["Weighting"];
 type PopulationChoice = components["schemas"]["PopulationChoice"];
 
-/** Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC). */
-export type OverTimeQuery = { resolution: Resolution; from?: string; to?: string };
+/**
+ * Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC), and how
+ * a population's score weighs its posts.
+ */
+export type OverTimeQuery = {
+  resolution: Resolution;
+  from?: string;
+  to?: string;
+  weighting: Weighting;
+};
 
 /** What a download holds: each post, each author or each population. */
 export type DownloadLevel = "posts" | "authors" | "populations";
@@ -67,14 +76,18 @@ export function startEmotionRun(projectId: number, datasetId: number): Promise<R
   );
 }
 
-/** Every population's mean scores for a succeeded run, the authors without one last. */
+/**
+ * Every population's mean scores for a succeeded run, the authors without one last, each
+ * author or each post counting once.
+ */
 export function getPopulationScores(
   projectId: number,
   runId: number,
+  weighting: Weighting,
 ): Promise<PopulationScoresList> {
   return unwrap(
     api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/populations", {
-      params: { path: { project_id: projectId, job_id: runId } },
+      params: { path: { project_id: projectId, job_id: runId }, query: { weighting } },
     }),
   );
 }
@@ -96,18 +109,23 @@ export function getAuthorScores(
   );
 }
 
-/** A link the browser opens as a download; it sends the session cookie, as the page's origin. */
+/**
+ * A link the browser opens as a download; it sends the session cookie, as the page's origin.
+ * Only the populations' file is weighted.
+ */
 export function downloadUrl(
   projectId: number,
   runId: number,
   level: DownloadLevel,
   format: "csv" | "xlsx",
+  weighting: Weighting,
 ): string {
   const path =
     level === "posts"
       ? `/api/projects/${projectId}/jobs/${runId}/results`
       : `/api/projects/${projectId}/emotions/runs/${runId}/${level}/download`;
-  return `${API_BASE_URL}${path}?format=${format}`;
+  const weighted = level === "populations" ? `&weighting=${weighting}` : "";
+  return `${API_BASE_URL}${path}?format=${format}${weighted}`;
 }
 
 /**
@@ -137,5 +155,6 @@ export function overTimeDownloadUrl(
   const params = new URLSearchParams({ format, resolution: query.resolution });
   if (query.from) params.set("from", query.from);
   if (query.to) params.set("to", query.to);
+  params.set("weighting", query.weighting);
   return `${API_BASE_URL}/api/projects/${projectId}/emotions/runs/${runId}/populations/over-time/download?${params}`;
 }

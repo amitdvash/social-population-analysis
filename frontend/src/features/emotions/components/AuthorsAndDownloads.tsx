@@ -6,7 +6,7 @@ import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationColumns } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
-import { getAuthorScores, type AuthorScoresPage } from "../api";
+import { getAuthorScores, type AuthorScoresPage, type Weighting } from "../api";
 import { POLARITY_KEY, scoreLabel } from "../scores";
 import { DownloadResults } from "./DownloadResults";
 
@@ -65,6 +65,8 @@ type AuthorsAndDownloadsProps = {
   postCount: number;
   populationCount: number;
   hasPopulations: boolean;
+  /** The populations' file's weighting; the authors' and posts' have none. */
+  weighting: Weighting;
 };
 
 /** One run's authors, 25 to a page, and the links to download its scores. */
@@ -76,6 +78,7 @@ export function AuthorsAndDownloads({
   postCount,
   populationCount,
   hasPopulations,
+  weighting,
 }: AuthorsAndDownloadsProps) {
   const [page, setPage] = useState(0);
   const { load, retry } = useLoad(["emotionAuthors", projectId, runId, page], () =>
@@ -116,6 +119,7 @@ export function AuthorsAndDownloads({
           runId={runId}
           rows={{ posts: postCount, authors: shown.total, populations: populationCount }}
           scoreKeys={scoreKeys}
+          weighting={weighting}
         />
       )}
     </>

@@ -21,7 +21,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { DownloadFile } from "../../../shared/DownloadFile";
 import { formatCount, formatPeriod, formatPeriodShort } from "../../../shared/format";
-import { populationLabel, populationSeries } from "../../../shared/populations";
+import { populationLabel } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import {
   getPopulationScoresOverTime,
@@ -30,7 +30,9 @@ import {
   type PopulationPeriodScores,
   type PopulationScoresOverTime,
   type Resolution,
+  type Weighting,
 } from "../api";
+import { stablePopulationSeries } from "../populationColors";
 import {
   nextPeriodStart,
   overTimeFitsInExcel,
@@ -119,9 +121,12 @@ type ChartsProps = {
   view: ScoreView;
   /** The scores to chart, in the Overall bar chart's order; polarity is never charted. */
   keys: string[];
-  /** The run's populations, in the order that gives each its colour. */
+  /** The run's populations, in the order of their checkboxes. */
   populations: (string | null)[];
+  /** The dataset's named populations, in the order that gives each its colour. */
+  datasetOrder: string[];
   hasPopulations: boolean;
+  weighting: Weighting;
   isLoading: boolean;
 };
 
@@ -132,6 +137,7 @@ function OverTimeCharts({
   view,
   keys,
   populations,
+  datasetOrder,
   hasPopulations,
   isLoading,
 }: ChartsProps) {
@@ -163,7 +169,7 @@ function OverTimeCharts({
       byPeriod.set(item.period_start, item);
       rows.set(item.population, byPeriod);
     }
-    // In the run's order, so the checkboxes and colours match the Overall chart.
+    // In the run's order, so the checkboxes match the Overall chart.
     const inData = populations.filter((population) => rows.has(population));
     const firstIsPartial = query.from !== undefined && query.from > periods[0];
     const lastIsPartial =
@@ -196,9 +202,8 @@ function OverTimeCharts({
     };
   }, [items, populations, query, resolution]);
 
-  const named = populations.filter((population) => population !== null);
   const seriesOf = (population: string | null) =>
-    populationSeries(population, named.indexOf(population ?? ""), hasPopulations);
+    stablePopulationSeries(population, datasetOrder, hasPopulations);
   const visible = chart.inData.filter((population) => !hidden.includes(population));
   // A loop, not Math.max(...scores): years of days can hold more scores than a call takes.
   const highest = items
@@ -248,7 +253,11 @@ function OverTimeCharts({
       </Box>
       <SectionCard
         title="Scores over time"
-        description={`Each point is the mean score, from 0 to 1, of a population's authors who posted in that period. Each author counts once. Periods are in UTC, and weeks start on Monday. A gap means no posts. All charts share one scale.${
+        description={`${
+          data.weighting === "post"
+            ? "Each point is the mean score, from 0 to 1, of a population's posts in that period. Each post counts once, so authors with more posts weigh more."
+            : "Each point is the mean score, from 0 to 1, of a population's authors who posted in that period. Each author counts once."
+        } Periods are in UTC, and weeks start on Monday. A gap means no posts. All charts share one scale.${
           view === "ekman"
             ? " Compare a group between populations, not one group with another."
             : ""
@@ -316,7 +325,7 @@ type ScoresOverTimeProps = Omit<ChartsProps, "shown" | "isLoading">;
  * resolution and dates load data; the scores, emotions and populations shown filter it here.
  */
 export function ScoresOverTime(props: ScoresOverTimeProps) {
-  const { projectId, runId } = props;
+  const { projectId, runId, weighting } = props;
   const [resolution, setResolution] = useState<Resolution>(DEFAULT_RESOLUTION);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -331,8 +340,8 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
     () =>
       isBefore(dates.to, dates.from)
         ? null
-        : { resolution, from: dates.from || undefined, to: dates.to || undefined },
-    [resolution, dates.from, dates.to],
+        : { resolution, from: dates.from || undefined, to: dates.to || undefined, weighting },
+    [resolution, dates.from, dates.to, weighting],
   );
 
   const { load, retry } = useLoad(["emotionPopulationsOverTime", projectId, runId, query], () =>
