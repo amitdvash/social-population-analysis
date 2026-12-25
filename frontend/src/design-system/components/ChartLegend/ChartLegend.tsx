@@ -6,7 +6,8 @@ import { tokens } from "../../theme";
 import { CheckboxField } from "../CheckboxField/CheckboxField";
 
 const SWATCH_SIZE = 12;
-const LINE_SWATCH_WIDTH = 20;
+// Long enough to show a whole long dash and its gap.
+const LINE_SWATCH_WIDTH = 28;
 
 export type ChartSeries = {
   label: string;

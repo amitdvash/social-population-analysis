@@ -25,7 +25,8 @@ const PLOT_INSET = 4;
 const LINE_WIDTH = 1.25;
 const POINT_RADIUS = 1.6;
 const SWATCH = 7;
-const LINE_SWATCH = 12;
+// Long enough to show a whole long dash and its gap, as on screen.
+const LINE_SWATCH = 20;
 const MAX_BAR_SHARE = 0.8;
 const MAX_BAR_WIDTH = 14;
 
