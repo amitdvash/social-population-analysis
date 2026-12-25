@@ -145,7 +145,6 @@ def cancel_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
-        FeatureDisabledError: the job type's feature is off.
         JobNotCancellableError: the job is not queued or running.
     """
     cancelled = _end_active_job(session, access, job_id, JobStatus.CANCELLED)
@@ -162,7 +161,6 @@ def stop_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job,
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
-        FeatureDisabledError: the job type's feature is off.
         JobNotStoppableError: the job is not queued or running.
     """
     stopped = _end_active_job(session, access, job_id, JobStatus.STOPPED)
@@ -179,16 +177,15 @@ def _end_active_job(
 ) -> tuple[Job, User] | None:
     """Move a queued or running job to status and commit; None if it is in another state.
 
-    Ending starts nothing, so the job type's feature need only be on, ready or not.
+    Ending only reduces work and shows no results, so it needs nothing from the job type's
+    feature: an admin who turns a feature off mid-run can still stop the run.
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
-        FeatureDisabledError: the job type's feature is off.
     """
     # A running job whose worker died is interrupted, not cancelled or stopped.
     interrupt_stale_jobs(session)
     job, requester = _find_job(session, access.project_id, job_id)
-    feature_status.require_job_type_enabled(session, job.type)
     # No attempt condition: this targets the job, and a resume between the read and this
     # update must not turn it into a 409. Status alone fences every worker.
     ended = JobDAO(session).end_if_active(job.id, status)

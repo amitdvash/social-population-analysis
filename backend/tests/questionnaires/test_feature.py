@@ -165,14 +165,15 @@ def test_without_a_model_that_can_answer_a_run_can_be_stopped_but_not_resumed(
     assert "Still downloading." in resumed.json()["message"]
 
 
-@pytest.mark.parametrize("action", ["stop", "cancel"])
-def test_while_off_a_run_can_be_neither_stopped_nor_cancelled(
+@pytest.mark.parametrize(("action", "status"), [("stop", "stopped"), ("cancel", "cancelled")])
+def test_while_off_a_run_can_still_be_stopped_or_cancelled(
     client: TestClient,
     db_session: Session,
     access: ProjectAccess,
     project: Project,
     dataset: Dataset,
     action: str,
+    status: str,
 ) -> None:
     job = running_run(db_session, access, dataset)
     turn_off(db_session)
@@ -180,6 +181,4 @@ def test_while_off_a_run_can_be_neither_stopped_nor_cancelled(
 
     response = client.post(f"/api/projects/{project.id}/jobs/{job.id}/{action}")
 
-    assert (response.status_code, response.json()["code"]) == (404, "feature_disabled")
-    db_session.refresh(job)
-    assert job.status == JobStatus.RUNNING
+    assert (response.status_code, response.json()["status"]) == (200, status)
