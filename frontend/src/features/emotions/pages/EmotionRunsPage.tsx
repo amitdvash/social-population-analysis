@@ -1,3 +1,4 @@
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
@@ -11,7 +12,9 @@ import {
   PageHeader,
   ProgressBar,
   StrongCell,
+  TextInputField,
 } from "../../../design-system";
+import { tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
@@ -31,6 +34,21 @@ import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 
 // Fits the progress bar and the Resume button, as on Runs.
 const ROW_HEIGHT = 53;
+// As wide as the results page's filters.
+const SEARCH_WIDTH = 320;
+
+/**
+ * The runs a search finds: by number, "12" or "#12", only that run; otherwise each run
+ * whose dataset's name holds the text, in any case.
+ */
+function findRuns(runs: Run[], search: string, datasetName: (run: Run) => string): Run[] {
+  const text = search.trim();
+  if (text === "") return runs;
+  const number = /^#?(\d+)$/.exec(text);
+  if (number) return runs.filter((run) => run.id === Number(number[1]));
+  const lower = text.toLowerCase();
+  return runs.filter((run) => datasetName(run).toLowerCase().includes(lower));
+}
 
 /**
  * The project's emotions runs; a finished one opens its scores, any other its progress. Stop
@@ -46,9 +64,18 @@ export function EmotionRunsPage() {
   const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
   const { buttonsFor, feedback } = useRunActions(projectId);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
+  const [search, setSearch] = useState("");
 
   const datasetOf = (run: Run): DatasetOut | undefined =>
     datasetList.find((candidate) => candidate.id === runDatasetId(run));
+  // A run keeps only the dataset's id, and the dataset may be gone by now.
+  const datasetName = (run: Run) => datasetOf(run)?.name ?? `Dataset #${runDatasetId(run)}`;
+  const openRun = (run: Run) =>
+    navigate(
+      run.status === "succeeded"
+        ? `/projects/${projectId}/emotions/${run.id}`
+        : `/projects/${projectId}/runs/${run.id}`,
+    );
 
   const columns: GridColDef<Run>[] = [
     {
@@ -62,8 +89,7 @@ export function EmotionRunsPage() {
       headerName: "Dataset",
       flex: 1,
       minWidth: 124,
-      // A run keeps only the dataset's id, and the dataset may be gone by now.
-      valueGetter: (_value, row) => datasetOf(row)?.name ?? `Dataset #${runDatasetId(row)}`,
+      valueGetter: (_value, row) => datasetName(row),
     },
     {
       field: "authors",
@@ -169,6 +195,25 @@ export function EmotionRunsPage() {
             </Loaded>
           ) : (
             <>
+              <Box
+                component="form"
+                role="search"
+                aria-label="Runs"
+                sx={{ width: SEARCH_WIDTH, maxWidth: "100%" }}
+                onSubmit={(event: React.FormEvent) => {
+                  event.preventDefault();
+                  const found = findRuns(loadedRuns, search, datasetName);
+                  if (found.length === 1) openRun(found[0]);
+                }}
+              >
+                <TextInputField
+                  label="Find a run"
+                  value={search}
+                  onChange={setSearch}
+                  placeholder="Run number or dataset"
+                  helperText="Enter opens the run when only one matches."
+                />
+              </Box>
               {datasets.load.state === "error" && (
                 <Callout tone="warning">
                   The datasets didn't load, so the runs show no dataset names or author counts.{" "}
@@ -178,18 +223,24 @@ export function EmotionRunsPage() {
                 </Callout>
               )}
               {feedback(loadedRuns)}
-              <DataTable
-                rows={loadedRuns}
-                columns={columns}
-                rowHeight={ROW_HEIGHT}
-                onRowClick={({ row }) =>
-                  navigate(
-                    row.status === "succeeded"
-                      ? `/projects/${projectId}/emotions/${row.id}`
-                      : `/projects/${projectId}/runs/${row.id}`,
-                  )
-                }
-              />
+              {findRuns(loadedRuns, search, datasetName).length === 0 ? (
+                <EmptyState
+                  title={`No run matches "${search.trim()}"`}
+                  description="Search by run number, like 12 or #12, or by part of a dataset's name."
+                  action={
+                    <Button variant="outlined" onClick={() => setSearch("")}>
+                      Clear search
+                    </Button>
+                  }
+                />
+              ) : (
+                <DataTable
+                  rows={findRuns(loadedRuns, search, datasetName)}
+                  columns={columns}
+                  rowHeight={ROW_HEIGHT}
+                  onRowClick={({ row }) => openRun(row)}
+                />
+              )}
             </>
           )
         }
