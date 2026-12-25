@@ -64,7 +64,8 @@ What the cards do not cover:
    `build_processor` loads both models once per attempt, and checks each `config.json` `id2label` against the
    labels in `constants.py`, so a model with other labels fails before any batch. The researcher gets sentiment
    and emotions from one run over the dataset.
-   Both models run inside `worker-heavy`, from the cache #124 fills at deploy time. A run makes no network call
+   Both models run inside `worker-heavy`, from the cache the emotions feature's setup job fills (#196; #124
+   filled it at deploy time). A run makes no network call
    and uses no external AI service, so the posts never leave the server.
 
 2. **Runtime: ONNX Runtime on CPU, fp32, with each repository's `onnx/model.onnx`.** Tokenization uses the
@@ -204,7 +205,8 @@ What the cards do not cover:
 
    A code change that alters the output without changing these values needs a new `version`, or a new
    `preprocessing` for a change in `shared/text.py`. The SHA256 of the files is checked once, when
-   #124 puts them in the worker's model cache, not on every load (hashing 2.5 GB takes seconds).
+   the feature's setup job (#196) puts them in the worker's model cache, not on every load (hashing 2.5 GB
+   takes seconds).
 
 10. **What #125 derives when results are read.**
 
@@ -532,9 +534,21 @@ and pinned models as above, synthetic posts only. Read them as indications, not 
 `MODELS_DIR`, and defaults to `<repo root>/models` (ignored by git). The layout is
 `<models_dir>/<org>/<name>/<revision>/<file>`, for example
 `models/Horizon-Labs/multilingual-sentiment-base/527798bd…/onnx/model.onnx`, with the files listed under
-"#124" below, each at its own path inside the revision folder. The code only opens files, so it has no way to reach
-the network, and it needs no Hugging Face library or environment variable. #124 fills this layout, for example
-with a download into `--local-dir`, and mounts `MODELS_DIR` read-only into `worker-heavy`.
+"#124" below, each at its own path inside the revision folder. The processor only opens files, so a run has no way
+to reach the network, and it needs no Hugging Face library or environment variable. #124 filled this layout with a
+download script, and mounted `MODELS_DIR` read-only into `worker-heavy`.
+
+**Changed in #196: the feature's setup job fills the folder.** Turning emotions on runs `emotions_setup` on the heavy
+queue, which downloads the pinned files over HTTPS and checks them against each repository's `SHA256SUMS`
+(`emotions/model_download.py`). So the mount is now read-write, and `worker-heavy` reaches Hugging Face, but only
+from the setup job; a run still opens files only. The trade-off: a bug in a run could now change the model files,
+where the read-only mount made that impossible. It is accepted because `worker-heavy` already writes all lab data in
+`./data`, and the API and `worker-light` still have no models folder. A changed file is caught only by the next setup,
+which finds that it does not match and downloads it again; while the feature is ready, nothing checks the files
+again until a pinned revision changes. A run with a damaged file fails as `emotions_model_unavailable` or gives
+other scores, and the screen offers no way to check a ready feature again, so damaged files are replaced by
+hand, as when Hugging Face is blocked (`infra/README.md`). The other option, a separate setup worker with the only writable mount, costs a container that idles almost
+always.
 
 The Hugging Face hub layout, resolved with `huggingface_hub`, was rejected: the library would have to be forced
 offline, and it reads its own environment variables (`HF_HOME`, `HF_HUB_OFFLINE`).

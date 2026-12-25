@@ -81,7 +81,8 @@ function StatusCell({ feature }: { feature: Feature }) {
             label={`Setting up ${feature.name}`}
             caption="Setup"
             value={progress.total ? Math.round((100 * progress.done) / progress.total) : 0}
-            detail={progress.total ? `${progress.done} / ${progress.total}` : "Starting"}
+            // The unit is the feature's own (e.g. megabytes), so only the share is shown.
+            detail={progress.total ? undefined : "Starting"}
           />
         )}
       </Box>

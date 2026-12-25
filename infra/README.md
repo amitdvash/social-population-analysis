@@ -28,17 +28,18 @@ deploy, the server's `.env` needs:
 
 The backend containers (`api` and the workers) run as the unprivileged user `app`
 (uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
-change the container's own files. They write only to `data/`, which is a bind mount from
-the repository directory. Once, before the first deploy of this version, and again if
-`data/` is ever created by root (Docker creates a missing mount directory as root), make
-it theirs:
+change the container's own files. They write only to `data/` and, from `worker-heavy`,
+`models/`, which are bind mounts from the repository directory. Once, before the first
+deploy of this version, and again if `data/` is ever created by root (Docker creates a
+missing mount directory as root), make it theirs:
 
     sudo chown -R 1000:1000 data
 
-`deploy.sh` checks the owner of `data/` and of everything inside it, and stops before
-starting anything if one is wrong. Run the `chown` before the first deploy of this
-version: that deploy still runs the old `deploy.sh` (bash keeps reading the file it
-loaded before `git pull` replaced it), so the check applies only from the next one.
+`deploy.sh` checks the owner of `data/` and `models/` (Emotion models, below) and of
+everything inside them, and stops before starting anything if one is wrong. Run the
+`chown` before the first deploy of this version: that deploy still runs the old
+`deploy.sh` (bash keeps reading the file it loaded before `git pull` replaced it), so the
+check applies only from the next one.
 
 Then deploy with the script, which runs from any directory:
 
@@ -401,35 +402,36 @@ The same from the server, for example from an installer:
 
 A feature can be on but not ready. Its pages and past results stay available, but no new
 run of it can start, and Admin › Features (and `list`) says why, for example password reset
-without `SMTP_HOST` (Password reset email, below), or questionnaires while no model in
-`LLM_MODELS` can answer, e.g. while Ollama is still downloading (Local LLM, above).
+without `SMTP_HOST` (Password reset email, below), emotions before its models are
+downloaded, or questionnaires while no model in `LLM_MODELS` can answer, e.g. while Ollama
+is still downloading (Local LLM, above).
 
 ## Emotion models
 
 The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
 `multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
-folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it read-only
-at `/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU
-IT's snapshots include it, but the nightly database dump does not (Backups, above): the files
-can always be downloaded again. The worker
-never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
+folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it at
+`/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU IT's
+snapshots include it, but the nightly database dump does not (Backups, above): the files
+can always be downloaded again.
 
-Install them once, and again only when a pull request changes a pinned revision (its
-Deploy line says so). In this order: `git pull`, then the script, then the deploy:
+Turning emotions on runs its setup job on the heavy queue: it downloads each missing or
+changed file from Hugging Face, checks it against the repository's `SHA256SUMS`, and keeps
+files that already match without any network call. Admin › Features shows its progress,
+and the feature is ready once it succeeds. When a pull request changes a pinned revision,
+the feature needs setup again after the deploy: Run setup in Admin › Features (or
+`enable emotions` above) downloads the new files. If the job fails, the screen shows why,
+and Run setup tries again. The setup waits behind an emotions run
+that is already on the heavy worker.
 
-    git pull
-    ./infra/download-models.sh
-    ./infra/deploy.sh
+`models/` must be owned by uid 1000, the user the backend image runs as, and `deploy.sh`
+stops until it is. Files downloaded by hand before #196 belong to whoever ran the old
+script, so once:
 
-The deploy recreates the worker, which kills a job that is running, so check that none is.
-If `models/` already exists owned by root (Docker creates a missing
-bind-mount folder as root, for example when a deploy ran first), run
-`sudo chown -R "$(id -u):$(id -g)" models` and run the script again.
+    sudo chown -R 1000:1000 models
 
-The script downloads each missing or changed file from Hugging Face, checks it against
-the repository's `SHA256SUMS`, and keeps files that already match without any network
-call. If Hugging Face is blocked, copy the files into `models/` (same layout) from another
-machine and run the script to verify them.
+If Hugging Face is blocked, copy the files into `models/` (same layout) from another
+machine and turn the feature on: the job verifies them without downloading.
 A revision that is no longer pinned stays on disk; delete its folder to free the space.
 
 To check:
@@ -439,7 +441,7 @@ To check:
     docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api ls /app/models
 
 The last one must fail: the API has no models. `git clean -x` deletes `models/` (it is
-ignored by git); run the script again.
+ignored by git); turn emotions on again to download them.
 
 ## Dataset upload and the session check
 
@@ -665,7 +667,7 @@ over and nothing is issued again:
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
 (topic model weights) and, in Extension 2, OpenRouter (#69), through each
 user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
-Emotion model weights are downloaded by `infra/download-models.sh` on the server (Emotion models, above), not by jobs.
+Emotion model weights are downloaded by the emotions feature's setup job, from `worker-heavy` (Emotion models, above).
 
 Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
 reachable over HTTPS.

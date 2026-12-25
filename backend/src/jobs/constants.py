@@ -61,4 +61,8 @@ JOB_TYPES: dict[str, JobTypeConfig] = {
     "emotions": JobTypeConfig(
         handler="src.emotions.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=48 * 3600
     ),
+    # On the heavy queue because only worker-heavy mounts the models folder, read-write.
+    "emotions_setup": JobTypeConfig(
+        handler="src.emotions.tasks.set_up", queue=JobQueue.HEAVY, timeout_seconds=2 * 3600
+    ),
 }

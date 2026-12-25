@@ -56,7 +56,7 @@ test("each feature shows its status, why it needs setup, and the setup's progres
 
   const emotionsRow = within(await rowOf("Emotions and sentiment"));
   expect(emotionsRow.getByText("Setting up")).toBeTruthy();
-  expect(emotionsRow.getByText("3 / 6")).toBeTruthy();
+  expect(emotionsRow.getByText("50%")).toBeTruthy();
   expect(
     emotionsRow.getByRole("progressbar", { name: "Setting up Emotions and sentiment" }),
   ).toBeTruthy();
