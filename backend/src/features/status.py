@@ -122,6 +122,11 @@ def require_job_type_usable(session: Session, job_type: str) -> None:
             require_usable(session, feature.key)
 
 
+def missing_settings(feature: Feature) -> list[str]:
+    """The .env names of the required settings that are empty."""
+    return [name.upper() for name in feature.required_settings if not getattr(settings, name)]
+
+
 def is_setup_running(job: Job | None) -> bool:
     """Whether a setup job is running, or queued recently enough that a worker may still take it.
 
@@ -148,7 +153,7 @@ def _is_ready(state: FeatureState) -> bool:
 def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> FeatureState:
     if toggle is None or not toggle.enabled:
         return FeatureState(feature=feature, status=FeatureStatus.OFF)
-    missing = [name.upper() for name in feature.required_settings if not getattr(settings, name)]
+    missing = missing_settings(feature)
     if missing:
         return FeatureState(
             feature=feature,

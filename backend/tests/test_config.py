@@ -171,7 +171,11 @@ def test_production_compose_environment_passes_the_production_checks(
     compose = yaml.safe_load((REPO_ROOT / "docker-compose.prod.yml").read_text())
     # Interpolates ${NAME...} from the server's .env, as docker compose does.
     llm_models = '[{"provider": "ollama", "model": "qwen3:4b", "label": "Qwen"}]'
-    server_env = {"SITE_DOMAIN": "analysis.example.org", "LLM_MODELS": llm_models}
+    server_env = {
+        "SITE_DOMAIN": "analysis.example.org",
+        "LLM_MODELS": llm_models,
+        "OMP_NUM_THREADS": "6",
+    }
     service_environment = {
         name: re.sub(r"\$\{(\w+)[^}]*\}", lambda match: server_env[match[1]], str(value))
         for name, value in compose["services"][service]["environment"].items()

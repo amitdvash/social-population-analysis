@@ -45,7 +45,7 @@ Then deploy with the script, which runs from any directory:
 
     ./infra/deploy.sh
 
-It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
+It runs `git pull` (skipped on a checkout that tracks no branch), then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
 up -d --build --wait`, then `docker image prune -f`, which removes the untagged images each build
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
@@ -116,11 +116,51 @@ a message naming what is missing). `.env.example` describes each variable.
 | `LIGHT_WORKERS` | Light-queue workers | `8` |
 | `HEAVY_WORKERS` | Heavy-queue workers | `1` |
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
+| `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
 | `LLM_MODELS` | The models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
-`docker stats`. A changed value applies on the next `./infra/deploy.sh`.
+`docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
+suggests the four from the cores and memory Docker can use. It counts memory by limits:
+4 GiB for the API, Postgres and Redis, then `OLLAMA_MEM_LIMIT` (7 GiB) if the local model
+runs, then a `6g` limit per heavy worker (what the emotion models and DuckDB need,
+`docs/adr/emotions-module.md`), at most one per 8 cores and at least one, and a light
+worker per 512 MiB of what is left, at most one per core and at least two. The cores minus
+two are shared among the heavy workers. Without the local model our server gets the values
+above; with it (as it runs) the sum says 2 light workers, but it runs 8, because the
+limits seldom peak together. The heavy limit stays `6g` either way: a smaller one would
+fail emotions even when it runs alone. Ollama is suggested from 18 GiB (the reserve, the
+model, one heavy worker and two light ones).
+
+## Installer
+
+`./setup.sh` at the repository root installs the whole system on a new machine and
+updates it later (#198). Its first run asks the mode, the owner's settings and the first
+admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
+everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
+It refuses a first run in a folder that already has a database volume or files in
+`data/`: a new `.env` would hold new passwords, which that database refuses. The fix is to
+put the old `.env` back.
+
+- Server mode writes the settings above and deploys with `infra/deploy.sh`, telling it
+  not to pull again (`SKIP_GIT_PULL=1`).
+- Local mode runs `docker-compose.yml` with `docker-compose.local.yml`, not the
+  development override: the built images, with nginx serving the site over plain HTTP at
+  `http://localhost:<LOCAL_PORT>` (`infra/nginx/local.conf`), published on `127.0.0.1`
+  only; the API and Postgres ports are not published. Like production, containers restart
+  when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env`
+  sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`: without HTTPS a Secure
+  cookie protects nothing, and a plain one works in every browser.
+- Both modes ask whether to run the local model (Local LLM, below), suggesting yes when the
+  memory sum above fits. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
+  and questionnaires have no model until one is added there.
+- Server mode offers the nightly backup (Backups, below) and does its "Install, once"
+  steps: a first run of `infra/backup-db.sh`, then the crontab line, unless the line is
+  already there. A later run only reports whether it is scheduled.
+
+It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
+running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
 
 Every `docker compose` command with `docker-compose.prod.yml` reads them, including the
 nightly backup (`infra/backup-db.sh`, Backups below): with one missing, the backup fails
@@ -463,7 +503,9 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
 ## Local LLM (Ollama)
 
 Questionnaires run on a local model, so posts never leave the server. The `ollama`
-container (`docker-compose.prod.yml`) answers the workers at `http://ollama:11434`. It
+container (`docker-compose.yml`) answers the workers at `http://ollama:11434`. It is in
+the compose profile `ollama`, which `deploy.sh` turns on when `LLM_MODELS` names a model
+whose `provider` is `ollama`; a plain `up` without `--profile ollama` leaves it alone (`deploy.sh` and `setup.sh` add the profile). It
 publishes no port, so nothing outside the compose network reaches it, and it needs no API
 key.
 

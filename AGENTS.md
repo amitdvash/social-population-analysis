@@ -81,6 +81,14 @@ as a source to copy.
   environment variables; add new ones to `.env.example`. Real secrets never go in
   `.env.example`; local-development defaults are fine.
 - Every behavior change comes with tests.
+- A change that adds to or changes what an installation depends on (a `.env` variable, a
+  service, volume or port, a host requirement, a one-time server step beyond the automatic
+  migrations, a new feature or a feature's setup step, or anything else the deployment
+  guide describes) checks each of `setup.sh`, `.env.example`, `docs/deployment.md` and
+  the `install` CI job, updates the ones it affects in the same PR, and names them in the
+  PR's "Setup impact" line. Why: a new lab installs only through `./setup.sh` and the
+  guide. `infra/check-setup-variables.py` (run by the backend tests) fails on a variable
+  that `setup.sh` does not write and that its allowlist does not name.
 
 ## Workflow
 - Branch: `feature/{issue}-short-desc`, `fix/...`, `chore/...`.
@@ -96,6 +104,8 @@ as a source to copy.
   - Decisions for the reviewer: only the non-obvious ones, one line each.
   - Tested: what you ran and any manual check, in one or two lines.
   - Deploy: the steps the server needs (migration, new env var, nginx restart), or "none".
+  - Setup impact: "none", or which of `setup.sh`, `.env.example`, `docs/deployment.md`
+    and the `install` CI job were updated (How to write code, above).
 - A requested review of someone's PR follows `.claude/skills/review-code` (code) or
   `.claude/skills/review-requirements` (requirements and ADRs).
 - An AI agent that posts a PR comment or review reply starts it with its role, for

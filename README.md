@@ -5,7 +5,25 @@ run LLM questionnaires, emotion analysis and topic modeling on them.
 
 Plan, architecture and team workflow: [`docs/team-guide.md`](docs/team-guide.md) (Hebrew).
 
-## Setup
+## Install
+
+To run the platform for a lab, on a server or on one computer, clone the repository and
+run the installer from its folder:
+
+```bash
+git clone https://github.com/amitdvash/social-population-analysis.git
+cd social-population-analysis
+./setup.sh
+```
+
+It asks for a mode. Local runs the site at `http://localhost:8080` on this computer.
+Server runs it on your domain over HTTPS, and needs Ubuntu LTS with sudo, a DNS record
+pointing the domain at the server, and ports 80 and 443 open. Both need Docker with
+Compose 2.24 or later ([install](https://docs.docker.com/get-started/get-docker/)); on Windows, run it
+inside WSL with Docker Desktop. To update later, run `./setup.sh` again: it keeps your
+settings and data and asks nothing.
+
+## Development setup
 
 Requires Git, Docker, [uv](https://docs.astral.sh/uv/getting-started/installation/)
 and Node.js.

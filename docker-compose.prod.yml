@@ -27,18 +27,7 @@ services:
 
   api:
     <<: *logging
-    # Only the api service runs migrations, once, before uvicorn starts its workers.
-    # Other services built from this image (e.g. the worker, #39) must not run them, so
-    # two processes never migrate the same database at once.
-    # --proxy-headers: every request arrives from nginx, so take the client IP from
-    # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
-    # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
-    # client address (infra/nginx/templates/https/site.conf.template).
     environment: *production-environment
-    command: >
-      sh -c "uv run --no-sync alembic upgrade head
-      && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
-      --proxy-headers --forwarded-allow-ips='*'"
     restart: unless-stopped
 
   redis:
@@ -57,37 +46,20 @@ services:
 
   worker-heavy:
     <<: *logging
-    environment: *production-environment
+    environment:
+      <<: *production-environment
+      # Inference threads, so the heavy workers leave cores for the API and the database.
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:?add OMP_NUM_THREADS to .env, see .env.example}
     deploy:
       replicas: ${HEAVY_WORKERS:?add HEAVY_WORKERS to .env, see .env.example}
     # The ML models must not take memory the API and the database need.
     mem_limit: ${HEAVY_WORKER_MEM_LIMIT:?add HEAVY_WORKER_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
 
-  # Runs the questionnaires' local model, so posts never leave the server. It publishes no
-  # port: only the other containers reach it. Production only, because the model is a 5 GB
-  # download; in development OLLAMA_URL points at an Ollama installed on the machine.
   ollama:
     <<: *logging
-    # The same low CPU weight as worker-heavy (docker-compose.yml), for the same reason.
-    cpu_shares: 256
-    image: ollama/ollama:0.40.22
-    entrypoint: ["sh", "/start.sh"]
     environment:
       LLM_MODELS: *llm-models
-      # Every parallel request needs its own context memory.
-      OLLAMA_NUM_PARALLEL: "1"
-    volumes:
-      - ollama_data:/root/.ollama
-      - ./infra/ollama/start.sh:/start.sh:ro
-    # Passes once every model is there. Failures during start_period do not count, which
-    # leaves time for the first deploy's download.
-    healthcheck:
-      test: ["CMD-SHELL", "[ -f /tmp/models-ready ] && ollama list > /dev/null"]
-      interval: 10s
-      timeout: 10s
-      retries: 3
-      start_period: 30m
     # The model must not take memory the database and the API need.
     mem_limit: ${OLLAMA_MEM_LIMIT:?add OLLAMA_MEM_LIMIT to .env, see .env.example}
     restart: unless-stopped
@@ -109,6 +81,8 @@ services:
       NGINX_ENVSUBST_FILTER: ^SITE_DOMAIN$$
     volumes:
       - ./infra/nginx/templates:/etc/nginx/templates:ro
+      - ./infra/nginx/http.conf:/etc/nginx/http.conf:ro
+      - ./infra/nginx/site.conf:/etc/nginx/site.conf:ro
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/nginx/tls.sh:/docker-entrypoint.d/40-tls.sh:ro
       # The ACME challenge, served on port 80 for the certbot service, or in own mode for a
@@ -142,6 +116,3 @@ services:
       - /var/www/certbot:/var/www/certbot
       - /etc/letsencrypt:/etc/letsencrypt
     restart: unless-stopped
-
-volumes:
-  ollama_data:

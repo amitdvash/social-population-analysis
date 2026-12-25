@@ -1,10 +1,4 @@
-# Password guesses per client IP, per auth.md. No account lockout, because lockout would
-# let anyone lock out a known researcher.
-limit_req_zone $binary_remote_addr zone=password_attempts:10m rate=5r/m;
-
-# No nginx version in the Server header or on error pages. Set here, for both servers,
-# so the port-80 redirect does not reveal it either.
-server_tokens off;
+include /etc/nginx/http.conf;
 
 server {
     listen 80;

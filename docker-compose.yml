@@ -92,6 +92,18 @@ services:
 
   api:
     <<: *backend
+    # Only the api service runs migrations, once, before uvicorn starts its workers.
+    # Other services built from this image (the workers) must not run them, so two
+    # processes never migrate the same database at once. docker-compose.override.yml
+    # replaces this for development.
+    # --proxy-headers: every request arrives from nginx, so take the client IP from
+    # X-Forwarded-For. Trusting any forwarder is safe because the API port is bound to
+    # 127.0.0.1, only nginx can reach it, and nginx overwrites the header with the real
+    # client address (infra/nginx/site.conf).
+    command: >
+      sh -c "uv run --no-sync alembic upgrade head
+      && exec uv run --no-sync uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers 2
+      --proxy-headers --forwarded-allow-ips='*'"
     ports:
       - "127.0.0.1:8000:8000"
     # Passes once uvicorn answers, which is after the migrations it runs first. A fresh
@@ -124,10 +136,10 @@ services:
     # nginx get it first, and when it is idle the models still use every core. A weight, not
     # named cores, so it fits any machine.
     cpu_shares: 256
+    # OMP_NUM_THREADS comes from .env, sized for the machine (infra/README.md); unset,
+    # as in development, onnxruntime uses every core.
     environment:
       <<: *backend-environment
-      # Leaves cores for the API, the database and the light workers.
-      OMP_NUM_THREADS: "6"
       MODELS_DIR: /app/models
     # Outside ./data, which every backend service mounts. Only this worker gets the models
     # (infra/README.md). Writable, because the emotions feature's setup job downloads them
@@ -139,6 +151,35 @@ services:
     deploy:
       replicas: ${HEAVY_WORKERS:-1}
 
+  # Runs the questionnaires' local model, so posts never leave the machine. It publishes no
+  # port: only the other containers reach it. Only in the compose profile ollama, which
+  # infra/deploy.sh and setup.sh turn on when LLM_MODELS names an ollama model, because the
+  # model is a 5 GB download; in development OLLAMA_URL points at an Ollama installed on
+  # the machine instead.
+  ollama:
+    profiles: [ollama]
+    # The same low CPU weight as worker-heavy, for the same reason.
+    cpu_shares: 256
+    image: ollama/ollama:0.40.22
+    entrypoint: ["sh", "/start.sh"]
+    environment:
+      # It downloads the models of this list whose provider is ollama.
+      LLM_MODELS: ${LLM_MODELS:-}
+      # Every parallel request needs its own context memory.
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./infra/ollama/start.sh:/start.sh:ro
+    # Passes once every model is there. Failures during start_period do not count, which
+    # leaves time for the first download.
+    healthcheck:
+      test: ["CMD-SHELL", "[ -f /tmp/models-ready ] && ollama list > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+
 volumes:
   postgres_data:
   redis_data:
+  ollama_data:
