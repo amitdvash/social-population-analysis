@@ -73,13 +73,14 @@ test("shows the run's title, progress, time and parameters, with a way back to R
   expect(screen.getByRole("button", { name: "Cancel run" })).toBeTruthy();
 });
 
-test.each(["succeeded", "failed", "interrupted", "cancelled"] as const)(
-  "a %s run has no Cancel button",
+test.each(["succeeded", "failed", "interrupted", "cancelled", "stopped"] as const)(
+  "a %s run has no Cancel or Stop button",
   async (status) => {
     renderPage(answer({ ...run, status }));
 
     await screen.findByRole("heading", { level: 1, name: "Questionnaire · run #14" });
     expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
   },
 );
 
@@ -196,6 +197,43 @@ test.each([
   });
 
   await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
+
+  expect(await screen.findByText(message)).toBeTruthy();
+});
+
+test("Stop run stops the run at once, and a stopped run can be resumed", async () => {
+  let isStopped = false;
+  const requests = renderPage({
+    "GET /api/projects/1/jobs/14": () => ({
+      status: 200,
+      body: isStopped ? { ...run, status: "stopped" } : run,
+    }),
+    "POST /api/projects/1/jobs/14/stop": () => {
+      isStopped = true;
+      return { status: 200, body: { ...run, status: "stopped" } };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+
+  expect(await screen.findAllByText("Stopped")).not.toHaveLength(0);
+  expect(screen.getByText(/This run was stopped. It saves the batch it was on first/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
+  expect(requests.filter((request) => request.method === "POST")).toHaveLength(1);
+});
+
+test("when Stop fails, shows the backend's message", async () => {
+  const message = "Only a queued or running job can be stopped.";
+  renderPage({
+    ...answer(run),
+    "POST /api/projects/1/jobs/14/stop": {
+      status: 409,
+      body: { code: "job_not_stoppable", message },
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
 
   expect(await screen.findByText(message)).toBeTruthy();
 });

@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { messageOf } from "../../shared/apiErrors";
-import { useReloadAfterChange } from "../../shared/useLoad";
-import type { Run } from "./api";
+import { messageOf } from "./apiErrors";
+import type { Run } from "./runs";
+import { useReloadAfterChange } from "./useLoad";
 
 /**
  * Runs a request that changes a run, then reloads what is on screen. `error` says in words

@@ -18,6 +18,7 @@ from src.jobs import tasks as jobs_tasks
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
+from src.shared.analysis import PopulationChoice
 from tests.conftest import TurnOnFeatures
 from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV
 from tests.emotions.fake_models import FakeModel, write_fake_models
@@ -74,14 +75,20 @@ def run_scored(
 ) -> RunScored:
     """Upload authors (author_id,camp) and posts, and run emotions storing the given scores.
 
-    A post not in created_at is given a time in 2001, in the order of posts.
+    A post not in created_at is given a time in 2001, in the order of posts. populations
+    limits the run to them, as its params.
 
     Two posts per batch, so a run has several part files.
     """
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(emotions_tasks, "MODULE", dataclasses.replace(MODULE, batch_size=2))
 
-    def run(authors_csv: bytes, posts: ScoredPosts, created_at: PostTimes | None = None) -> Job:
+    def run(
+        authors_csv: bytes,
+        posts: ScoredPosts,
+        created_at: PostTimes | None = None,
+        populations: list[PopulationChoice] | None = None,
+    ) -> Job:
         uploaded, _ = datasets_service.upload_dataset(
             db_session,
             access,
@@ -92,7 +99,10 @@ def run_scored(
         )
         monkeypatch.setattr(emotions_tasks, "build_processor", storing(posts))
         job = runner.enqueue(
-            db_session, access, MODULE.name, EmotionsRunParams(dataset_id=uploaded.id)
+            db_session,
+            access,
+            MODULE.name,
+            EmotionsRunParams(dataset_id=uploaded.id, populations=populations),
         )
         jobs_tasks.run_job(job.id, 1)
         db_session.refresh(job)

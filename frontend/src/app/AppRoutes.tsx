@@ -74,9 +74,13 @@ const AddQuestionnairePage = lazyPage(
   "AddQuestionnairePage",
 );
 
-const EmotionsPage = lazyPage(
-  () => import("../features/emotions/pages/EmotionsPage"),
-  "EmotionsPage",
+const EmotionRunsPage = lazyPage(
+  () => import("../features/emotions/pages/EmotionRunsPage"),
+  "EmotionRunsPage",
+);
+const EmotionResultsPage = lazyPage(
+  () => import("../features/emotions/pages/EmotionResultsPage"),
+  "EmotionResultsPage",
 );
 const TopicsPage = lazyPage(() => import("../features/topics/pages/TopicsPage"), "TopicsPage");
 const RunTopicModelingPage = lazyPage(
@@ -150,7 +154,8 @@ export function AppRoutes() {
                 <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
               </Route>
               <Route element={<RequireFeature feature="emotions" />}>
-                <Route path="emotions" element={<EmotionsPage />} />
+                <Route path="emotions" element={<EmotionRunsPage />} />
+                <Route path="emotions/:runId" element={<EmotionResultsPage />} />
               </Route>
               <Route element={<RequireFeature feature="topics" />}>
                 <Route path="topics" element={<TopicsPage />} />

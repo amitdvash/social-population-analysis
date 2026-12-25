@@ -1,4 +1,4 @@
-import { resumeRun } from "./api";
+import { resumeRun } from "./runs";
 import { useRunAction } from "./useRunAction";
 
 /** Resumes a run and reloads what is on screen; see `useRunAction`. */

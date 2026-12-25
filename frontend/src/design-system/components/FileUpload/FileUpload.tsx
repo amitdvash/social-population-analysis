@@ -7,10 +7,10 @@ import { useId, useState } from "react";
 
 import { tokens } from "../../theme";
 
-// The kit says "CSV, up to 5 GB".
-const MAX_FILE_BYTES = 5 * 1000 ** 3;
+// The kit says "CSV, up to 10 GB".
+const MAX_FILE_BYTES = 10 * 1000 ** 3;
 const NOT_CSV = "This file isn't a CSV. Choose a .csv file.";
-const TOO_LARGE = "This file is larger than 5 GB. Choose a smaller file.";
+const TOO_LARGE = "This file is larger than 10 GB. Choose a smaller file.";
 
 const LARGE_ICON_SIZE = 32;
 const SMALL_ICON_SIZE = 20;
@@ -30,7 +30,7 @@ export type FileUploadProps = {
   label: string;
   /** The chosen file, or null before one is chosen. */
   file: File | null;
-  /** Called with a .csv file of at most 5 GB; other files show an error instead. */
+  /** Called with a .csv file of at most 10 GB; other files show an error instead. */
   onFileChange: (file: File) => void;
   /** Bytes of `file` sent so far; shows the progress bar while it is set. */
   uploadedBytes?: number;
@@ -230,7 +230,7 @@ export function FileUpload({ label, file, onFileChange, uploadedBytes, error }: 
                   : "Drag a CSV file here, or browse"}
             </Typography>
             <Typography variant="small" sx={{ color: "text.secondary" }}>
-              CSV, up to 5 GB
+              CSV, up to 10 GB
             </Typography>
           </>
         )}
