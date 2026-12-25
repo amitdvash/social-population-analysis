@@ -77,6 +77,7 @@ def test_a_member_reads_every_population(
         ("beta", 2),
         (None, 2),
     ]
+    assert body["post_count"] == 8
     assert body["aggregation_version"] == "2"
     assert "models" in body["provenance"]
     assert body["note"].startswith("The scores are research estimates")

@@ -32,11 +32,11 @@ const ProjectsPage = lazyPage(
   () => import("../features/projects/pages/ProjectsPage"),
   "ProjectsPage",
 );
-const ProjectOverviewPage = lazyPage(
-  () => import("../features/projects/pages/ProjectOverviewPage"),
-  "ProjectOverviewPage",
-);
 const MembersPage = lazyPage(() => import("../features/projects/pages/MembersPage"), "MembersPage");
+const StatisticsPage = lazyPage(
+  () => import("../features/datasets/pages/StatisticsPage"),
+  "StatisticsPage",
+);
 const DatasetsPage = lazyPage(
   () => import("../features/datasets/pages/DatasetsPage"),
   "DatasetsPage",
@@ -74,9 +74,13 @@ const AddQuestionnairePage = lazyPage(
   "AddQuestionnairePage",
 );
 
-const EmotionsPage = lazyPage(
-  () => import("../features/emotions/pages/EmotionsPage"),
-  "EmotionsPage",
+const EmotionRunsPage = lazyPage(
+  () => import("../features/emotions/pages/EmotionRunsPage"),
+  "EmotionRunsPage",
+);
+const EmotionResultsPage = lazyPage(
+  () => import("../features/emotions/pages/EmotionResultsPage"),
+  "EmotionResultsPage",
 );
 const TopicsPage = lazyPage(() => import("../features/topics/pages/TopicsPage"), "TopicsPage");
 const RunTopicModelingPage = lazyPage(
@@ -134,7 +138,7 @@ export function AppRoutes() {
         <Route element={<RequirePasswordChanged />}>
           <Route element={<WithUploads />}>
             <Route path="projects/:projectId" element={<ProjectLayout />}>
-              <Route index element={<ProjectOverviewPage />} />
+              <Route index element={<StatisticsPage />} />
               <Route path="datasets" element={<DatasetsPage />} />
               <Route path="datasets/upload" element={<UploadDatasetPage />} />
               <Route path="datasets/:datasetId" element={<DatasetPage />} />
@@ -143,7 +147,8 @@ export function AppRoutes() {
               <Route path="questionnaires/library" element={<QuestionnaireLibraryPage />} />
               <Route path="questionnaires/library/new" element={<AddQuestionnairePage />} />
               <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
-              <Route path="emotions" element={<EmotionsPage />} />
+              <Route path="emotions" element={<EmotionRunsPage />} />
+              <Route path="emotions/:runId" element={<EmotionResultsPage />} />
               <Route path="topics" element={<TopicsPage />} />
               <Route path="topics/new" element={<RunTopicModelingPage />} />
               <Route path="runs" element={<RunsPage />} />

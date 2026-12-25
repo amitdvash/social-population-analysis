@@ -61,9 +61,10 @@ def run_job(job_id: int, attempt: int) -> None:
             try:
                 load_handler(job.type)(context)
             except JobSupersededError:
-                # No transition: the job was cancelled, or the newer attempt or the stale check
-                # owns it now.
+                # No transition: the job was cancelled or stopped, or the newer attempt or the
+                # stale check owns it now.
                 logger.warning("Job %s attempt %s stopped before its next batch", job_id, attempt)
+                service.record_stopped_worker_exit(session, job_id, attempt)
                 return
             except Exception as exc:
                 # The traceback goes only to the worker log; users see the safe error.

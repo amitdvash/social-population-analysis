@@ -8,6 +8,8 @@ from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
+from src.shared.analysis import PopulationChoice
+from tests.jobs.analysis_example import ExampleRunParams
 from tests.jobs.helpers import PARAMS, PARAMS_JSON, queued_jobs
 
 pytestmark = pytest.mark.usefixtures("job_types")
@@ -35,6 +37,22 @@ def test_enqueue_records_a_queued_job_and_puts_run_job_on_its_queue(
     assert queued.func_name == "src.jobs.tasks.run_job"
     assert queued.args == (job.id, 1)
     assert queued.timeout == 60
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_enqueue_stores_a_sample_seed_with_an_analysis_that_samples_authors(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    sampled = ExampleRunParams(
+        dataset_id=7, populations=[PopulationChoice(population="IL", authors=1)]
+    )
+    in_full = ExampleRunParams(dataset_id=7, populations=[PopulationChoice(population="IL")])
+
+    sampled_job = runner.enqueue(db_session, access, "record", sampled)
+    in_full_job = runner.enqueue(db_session, access, "record", in_full)
+
+    assert isinstance(sampled_job.params["sample_seed"], int)
+    assert "sample_seed" not in in_full_job.params
 
 
 def test_enqueue_puts_a_job_on_its_type_s_queue(

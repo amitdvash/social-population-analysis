@@ -2,7 +2,7 @@
 
 The rules are ADR 0006's decision 10 and its addendum on periods, applied on read. DuckDB
 reads the part files and the dataset's authors and posts itself, so no query loads a whole run
-into Python.
+into Python. Also the Postgres lock that lets one emotions run start on a dataset at a time.
 """
 
 from collections.abc import Generator, Iterator, Sequence
@@ -12,6 +12,9 @@ from pathlib import Path
 
 import duckdb
 import pyarrow as pa
+import pyarrow.compute as pc
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
@@ -26,6 +29,16 @@ from src.emotions.constants import (
     SENTIMENT_COLUMNS,
 )
 from src.emotions.schemas import Resolution
+
+# The first key of the two-key advisory lock on starting emotions runs, the second being the
+# dataset's id. No other code takes a two-key advisory lock, so it cannot collide.
+_START_RUN_LOCK = 0x456D6F74  # "Emot"
+
+
+def lock_run_start(session: Session, dataset_id: int) -> None:
+    """Wait for, then hold until the transaction ends, the lock on starting a run on the dataset."""
+    session.execute(select(func.pg_advisory_xact_lock(_START_RUN_LOCK, dataset_id)))
+
 
 _SCORE_FIELDS = [pa.field(name, pa.float64()) for name in SCORE_COLUMNS]
 AUTHOR_SCHEMA = pa.schema(
@@ -136,21 +149,24 @@ class EmotionScoresDAO:
             for batch in reader:
                 yield pa.Table.from_batches([batch]).cast(AUTHOR_SCHEMA)
 
-    def read_population_scores(self) -> pa.Table:
-        """Return every population with its authors' mean scores, by population, None last."""
+    def read_population_scores(self) -> tuple[pa.Table, int]:
+        """Return every population with its authors' mean scores, and the run's post count.
+
+        By population, None last. The post count is every post the run scored, from the same
+        read of the part files.
+        """
         with self._connect() as conn:
-            return (
-                conn.sql(
-                    f"""
-                    SELECT population, count(*) AS author_count, {_MEANS}
-                    FROM author_scores
-                    GROUP BY population
-                    ORDER BY population NULLS LAST
-                    """
-                )
-                .to_arrow_table()
-                .cast(POPULATION_SCHEMA)
-            )
+            table = conn.sql(
+                f"""
+                SELECT population, count(*) AS author_count, sum(post_count) AS post_count,
+                    {_MEANS}
+                FROM author_scores
+                GROUP BY population
+                ORDER BY population NULLS LAST
+                """
+            ).to_arrow_table()
+        post_count = int(pc.sum(table["post_count"]).as_py() or 0)
+        return table.drop_columns("post_count").cast(POPULATION_SCHEMA), post_count
 
     def read_population_scores_over_time(
         self, resolution: Resolution, first_day: date | None, last_day: date | None

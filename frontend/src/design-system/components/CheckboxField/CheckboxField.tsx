@@ -10,9 +10,10 @@ const CHECK_SIZE = 14;
 
 export type CheckboxFieldProps = {
   /** Says what is chosen, e.g. a column name. */
-  label: string;
+  label: React.ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 };
 
 function CheckboxSquare({ checked }: { checked: boolean }) {
@@ -42,10 +43,11 @@ function CheckboxSquare({ checked }: { checked: boolean }) {
 }
 
 /** The kit's Checkbox: one option in a list; use several together to choose more than one. */
-export function CheckboxField({ label, checked, onChange }: CheckboxFieldProps) {
+export function CheckboxField({ label, checked, onChange, disabled }: CheckboxFieldProps) {
   return (
     <FormControlLabel
       label={label}
+      disabled={disabled}
       control={
         <Checkbox
           checked={checked}
@@ -57,6 +59,7 @@ export function CheckboxField({ label, checked, onChange }: CheckboxFieldProps) 
               outline: `2px solid ${tokens.color.accent}`,
               outlineOffset: 2,
             },
+            "&.Mui-disabled > div": { opacity: 0.5 },
           }}
         />
       }
