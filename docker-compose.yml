@@ -132,6 +132,10 @@ services:
   worker-heavy:
     <<: *worker
     command: ["sh", "-c", *worker-command, "sh", "heavy"]
+    # A quarter of the default weight (1024): when the CPU is busy the API, the database and
+    # nginx get it first, and when it is idle the models still use every core. A weight, not
+    # named cores, so it fits any machine.
+    cpu_shares: 256
     # OMP_NUM_THREADS comes from .env, sized for the machine (infra/README.md); unset,
     # as in development, onnxruntime uses every core.
     environment:
@@ -154,6 +158,8 @@ services:
   # the machine instead.
   ollama:
     profiles: [ollama]
+    # The same low CPU weight as worker-heavy, for the same reason.
+    cpu_shares: 256
     image: ollama/ollama:0.40.22
     entrypoint: ["sh", "/start.sh"]
     environment:

@@ -99,6 +99,56 @@ test("Start run sends the chosen settings, and the new run is in the list as que
   ]);
 });
 
+test("a run can score a sample of one population and skip another", async () => {
+  const bodies: unknown[] = [];
+  const requests = renderPage({ [START]: { status: 201, body: succeeded } });
+  await fillForm();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+
+  await choose("Authors to score", "Choose per population");
+  await userEvent.type(screen.getByLabelText("How many of Doctors"), "20");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+
+  expect(screen.queryByLabelText("How many of Nurses")).toBeNull();
+  expect(summaryValue("Authors")).toBe("20 (Doctors 20 of 2,310)");
+  expect(summaryValue("Posts")).toBe("Up to 400");
+  await userEvent.click(startButton());
+  await waitFor(() => expect(requests.some(({ method }) => method === "POST")).toBe(true));
+  for (const request of requests) if (request.method === "POST") bodies.push(await request.json());
+  expect(bodies).toMatchObject([{ populations: [{ population: "Doctors", authors: 20 }] }]);
+});
+
+test("a sample larger than its population can't start", async () => {
+  renderPage();
+  await fillForm();
+  await choose("Authors to score", "Choose per population");
+
+  await userEvent.type(screen.getByLabelText("How many of Nurses"), "5000");
+
+  expect(screen.getByText("Enter a whole number from 1 to 1,810.")).toBeTruthy();
+  expect(summaryValue("Authors")).toBe("—");
+  expect(startButton().disabled).toBe(true);
+});
+
+test("choosing another dataset scores every author again", async () => {
+  const other = { ...dataset, id: 3, name: "firefighters" };
+  renderPage({
+    "GET /api/projects/1/datasets": {
+      status: 200,
+      body: { items: [dataset, other], total: 2, page: 1, page_size: 100 },
+    },
+  });
+  await fillForm();
+  await choose("Authors to score", "Choose per population");
+
+  await choose("Dataset", "firefighters · 4,120 authors");
+
+  expect(screen.getByRole("combobox", { name: "Authors to score" }).textContent).toBe(
+    "All authors (4,120)",
+  );
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
 test("a dataset uploaded while the form is open doesn't change the chosen one", async () => {
   const bodies: unknown[] = [];
   const newer = { ...dataset, id: 3, name: "newer" };

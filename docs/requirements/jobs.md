@@ -37,6 +37,7 @@ room for them; their columns come with #67's migration.
 | Passing `report_progress` to that hook | #13, in `run_analysis` |
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 | `cancelled`, `POST .../cancel` | #104 |
+| `stopped`, `POST .../stop` | #222 |
 | `GET .../results`, a finished run's results as CSV or Excel | #121 |
 
 ## User stories
@@ -123,13 +124,32 @@ hour ago
 user's active-job limit. The worker finishes the batch it is on and stops before the
 next one. Batches already finished stay on disk.
 
-**Given** a job is `succeeded`, `failed`, `interrupted` or `cancelled`
+**Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
 **When** I try to cancel it
 **Then** I get `409` `job_not_cancellable`.
 
 **Given** a job is `cancelled`
 **When** I try to resume it
 **Then** I get `409` `job_not_resumable`.
+
+### Stopping a job to resume it later (#222)
+
+**Given** a job is `queued` or `running`
+**When** a project member stops it
+**Then** its status becomes `stopped` and `finished_at` is set, the same as a cancel, and it
+no longer counts toward its user's active-job limit. Batches already finished stay on disk.
+
+**Given** a job is `stopped`, and its worker has saved the batch it was on and exited
+**When** a project member resumes it
+**Then** it is `queued` at its next attempt, and it continues from the last finished batch.
+
+**Given** a job is `stopped`, but its worker is still finishing its batch
+**When** I try to resume it
+**Then** I get `409` `job_still_stopping`, and I can resume it once the batch is saved.
+
+**Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
+**When** I try to stop it
+**Then** I get `409` `job_not_stoppable`.
 
 ### Downloading a run's results (#121)
 
@@ -160,8 +180,11 @@ stateDiagram-v2
     running --> interrupted: no heartbeat for 15 min
     queued --> cancelled: cancel
     running --> cancelled: cancel
+    queued --> stopped: stop
+    running --> stopped: stop
     interrupted --> queued: resume
     failed --> queued: resume
+    stopped --> queued: resume
     succeeded --> [*]
     cancelled --> [*]
 ```
@@ -229,6 +252,13 @@ queue is not touched.
   progress matches no row, so `report_progress` raises and `run_job` exits without a
   transition. It does not wait for the next heartbeat.
 
+Stop (#222) is the same `UPDATE` with `status = 'stopped'`, but a stopped job can be
+resumed. Its worker may still be in its batch, so resume waits for it, to keep one writer
+per run directory (ADR 0003): when `run_job` stops for a superseded job, it clears
+`heartbeat_at` of a job stopped at its attempt, and resume accepts `stopped` only with no
+heartbeat, or one older than 15 minutes (the worker died). Resume clears `heartbeat_at`,
+so an old one never blocks a stop of the queued attempt.
+
 ## Queues
 
 **A new job starts right away, and under load it runs slower instead of waiting behind
@@ -248,7 +278,11 @@ There are two queues, each with its own workers:
   for the provider, so eight of them barely use the CPU. A heavy job uses every core it
   is given, so one runs at a time.
 - **The heavy worker cannot starve the API and the database:** it has a memory limit in
-  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses.
+  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses. It and
+  `ollama`, the local LLM, also have a low CPU weight (`cpu_shares: 256` against the
+  default 1024): when the CPU is busy the API, the database and nginx get it first, and
+  when it is idle the models use every core. A weight, not named cores, so it works on any
+  machine.
 - **Light workers never load ML libraries.** The registry holds each handler as an import
   path, and `run_job` imports it only when it runs that job, so the modules of a heavy
   job type are imported only by the heavy worker.
@@ -278,8 +312,10 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   entry.
 - A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
   refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
-  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only while
-  it is off: a finished run's results stay readable while its feature waits for setup.
+  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only
+  while it is off, so its results stay readable while it waits for setup. `stop_job` and
+  `cancel_job` ignore the feature: they only reduce work and show no results, so a run can
+  be stopped even after its feature was turned off.
 
 A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
 records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts
@@ -317,8 +353,8 @@ check runs first, as for a single job.
 `requested_by` (`user_id`, `full_name`), `created_at`, `started_at`, `finished_at`.
 
 - `progress` is `{done, total}`. `done` counts finished batches, including ones skipped
-  on resume. `total` is `null` until the handler knows it: an AUTHOR-batched run cannot
-  know in advance how many batches have posts.
+  on resume. `total` is `null` until the handler knows it. An analysis run
+  reports it from its first batch, AUTHOR-batched runs included (#221).
 - `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
   `code` and `message`. For anything else they are `internal_error` and "The job failed
   unexpectedly.", the same rule as the API's error handler.

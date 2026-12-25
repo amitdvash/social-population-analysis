@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { DATA_TABLE_PAGE_SIZE, DataTable, SectionCard, StrongCell } from "../../../design-system";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION } from "../../../shared/populations";
+import { populationColumns } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { getAuthorScores, type AuthorScoresPage } from "../api";
 import { POLARITY_KEY, scoreLabel } from "../scores";
@@ -23,7 +23,7 @@ const signedTwoDecimals = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero",
 });
 
-function columnsFor(keys: string[]): GridColDef<AuthorScores>[] {
+function columnsFor(keys: string[], hasPopulations: boolean): GridColDef<AuthorScores>[] {
   return [
     {
       field: "author_id",
@@ -33,12 +33,7 @@ function columnsFor(keys: string[]): GridColDef<AuthorScores>[] {
       minWidth: 140,
       renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
     },
-    {
-      field: "population",
-      headerName: "Population",
-      width: 140,
-      valueGetter: (population: string | null) => population ?? NO_POPULATION,
-    },
+    ...populationColumns<AuthorScores>(hasPopulations),
     {
       field: "post_count",
       headerName: "Posts",
@@ -69,6 +64,7 @@ type AuthorsAndDownloadsProps = {
   scoreKeys: string[];
   postCount: number;
   populationCount: number;
+  hasPopulations: boolean;
 };
 
 /** One run's authors, 25 to a page, and the links to download its scores. */
@@ -79,6 +75,7 @@ export function AuthorsAndDownloads({
   scoreKeys,
   postCount,
   populationCount,
+  hasPopulations,
 }: AuthorsAndDownloadsProps) {
   const [page, setPage] = useState(0);
   const { load, retry } = useLoad(["emotionAuthors", projectId, runId, page], () =>
@@ -87,7 +84,7 @@ export function AuthorsAndDownloads({
   // The page on screen stays until the next one arrives, instead of a loading state.
   const [shown, setShown] = useState<AuthorScoresPage | null>(null);
   if (load.state === "done" && load.data !== shown) setShown(load.data);
-  const columns = useMemo(() => columnsFor(keys), [keys]);
+  const columns = useMemo(() => columnsFor(keys, hasPopulations), [keys, hasPopulations]);
 
   return (
     <>

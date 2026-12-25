@@ -31,8 +31,15 @@ from src.jobs.exceptions import JobNotFoundError, JobNotSucceededError
 from src.jobs.models import Job
 from src.projects import service as projects_service
 from src.projects.types import ProjectAccess
+from src.shared.analysis import PopulationChoice
 from src.shared.export import ExportFormat
-from tests.emotions.helpers import MISSING_JOB_ID, RunScored, ScoredPosts
+from tests.emotions.helpers import (
+    CAMP_AUTHORS,
+    CAMP_POSTS,
+    MISSING_JOB_ID,
+    RunScored,
+    ScoredPosts,
+)
 from tests.emotions.test_run import EXPECTED_PROVENANCE
 
 # Stored scores are float32, so a mean of them is exact to about 1e-7.
@@ -184,6 +191,24 @@ def test_two_populations_and_the_authors_without_one(db_session: Session, camp_r
     ]
 
 
+def test_the_post_count_is_every_post_the_run_scored(db_session: Session, camp_run: Job) -> None:
+    listed = service.read_population_scores(db_session, camp_run.project_id, camp_run.id)
+
+    assert listed.post_count == len(CAMP_POSTS)
+
+
+def test_a_run_of_some_populations_counts_only_their_posts(
+    db_session: Session, run_scored: RunScored
+) -> None:
+    # beta's a1 has three posts and a2 one; alpha's z1 and the others are not scored.
+    job = run_scored(CAMP_AUTHORS, CAMP_POSTS, populations=[PopulationChoice(population="beta")])
+
+    listed = service.read_population_scores(db_session, job.project_id, job.id)
+
+    assert [(row.population, row.author_count) for row in listed.items] == [("beta", 2)]
+    assert listed.post_count == 4
+
+
 def test_authors_come_by_population_with_the_ones_without_last_then_by_id(
     db_session: Session, camp_run: Job
 ) -> None:
@@ -287,7 +312,8 @@ def test_a_run_without_scored_posts_gives_empty_tables(
     page = service.read_author_scores(db_session, camp_run.project_id, camp_run.id, 1, 20)
 
     assert (page.items, page.total) == ([], 0)
-    assert populations(db_session, camp_run) == []
+    listed = service.read_population_scores(db_session, camp_run.project_id, camp_run.id)
+    assert (listed.items, listed.post_count) == ([], 0)
     for table, header in HEADERS.items():
         assert csv_rows(download(db_session, camp_run, table, ExportFormat.CSV)) == [header]
         assert xlsx_rows(download(db_session, camp_run, table, ExportFormat.XLSX)) == [

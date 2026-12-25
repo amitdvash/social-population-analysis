@@ -1,9 +1,30 @@
 name: install
 
 # Runs ./setup.sh in local mode on a clean runner, as a new lab would, so a change that
-# breaks the installation fails here. Every change can, so there is no paths filter.
+# breaks the installation fails here. A run costs about 3 Actions minutes, so a pull
+# request runs it only when it changes what the installation is built from; every push to
+# main runs it, which catches whatever the list misses.
 on:
+  push:
+    branches: [main]
   pull_request:
+    paths:
+      - "setup.sh"
+      - "docker-compose*.yml"
+      - "**/Dockerfile"
+      - "infra/**"
+      - ".env.example"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "backend/alembic/versions/**"
+      - ".github/workflows/install.yml"
+
+# A new push to a pull request cancels the run it replaces; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

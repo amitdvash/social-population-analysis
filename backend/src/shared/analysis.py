@@ -1,14 +1,26 @@
-from collections.abc import Callable
+import random
+import secrets
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import pyarrow as pa
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
-from src.shared.exceptions import RunConfigChangedError
+from src.shared.exceptions import PopulationWithoutAuthorsError, RunConfigChangedError
 from src.shared.pipeline import Processor, run_pipeline
 from src.shared.result_store import (
     ParquetResultStore,
@@ -20,12 +32,91 @@ from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
 _IDENTITY_COLUMNS = ("author_id", "post_id")
 
 
+class PopulationChoice(BaseModel):
+    """One population a run analyzes, and how many of its authors."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    # None: the authors without a population.
+    population: str | None
+    # None: all of them; otherwise a random sample of this many.
+    authors: int | None = Field(default=None, ge=1)
+
+
 class AnalysisParams(BaseModel):
     """Parameters every analysis run takes; a module's run parameters subclass it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     dataset_id: int
+    # None: every author. Otherwise only these populations, each in full or as a sample.
+    populations: list[PopulationChoice] | None = Field(default=None, min_length=1)
+    # Draws the samples. Set when the run is queued, so a resume draws the same authors.
+    sample_seed: int | None = None
+
+    @model_validator(mode="after")
+    def _populations_are_unique(self) -> Self:
+        if self.populations is not None:
+            names = [choice.population for choice in self.populations]
+            if len(set(names)) != len(names):
+                raise ValueError("each population may be chosen only once")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_unused_choice(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Runs queued before these fields existed stored their params without them. Leaving
+        # them out when unused keeps those params, which a resume compares, the same.
+        data: dict[str, Any] = handler(self)
+        for name in ("populations", "sample_seed"):
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
+
+    @property
+    def samples_authors(self) -> bool:
+        """Whether some population is analyzed as a random sample."""
+        return any(choice.authors is not None for choice in self.populations or [])
+
+
+def with_sample_seed[P: AnalysisParams](params: P) -> P:
+    """Return params with a seed for its samples: its own, or one drawn now."""
+    if not params.samples_authors or params.sample_seed is not None:
+        return params
+    return params.model_copy(update={"sample_seed": secrets.randbelow(2**31)})
+
+
+def choose_authors(
+    authors: Iterable[tuple[int, str | None]],
+    populations: Sequence[PopulationChoice],
+    seed: int | None,
+) -> list[int]:
+    """Return the author_seqs a run analyzes, in order.
+
+    Args:
+        authors: (author_seq, population) of every author who kept a post.
+        populations: what the run's params chose.
+        seed: draws each sample; the same seed and authors give the same sample.
+
+    Raises:
+        PopulationWithoutAuthorsError: a chosen population has no author in authors.
+        ValueError: a population is sampled without a seed.
+    """
+    by_population: dict[str | None, list[int]] = defaultdict(list)
+    for author_seq, population in authors:
+        by_population[population].append(author_seq)
+    chosen: list[int] = []
+    for choice in populations:
+        candidates = sorted(by_population.get(choice.population, []))
+        if not candidates:
+            raise PopulationWithoutAuthorsError(choice.population)
+        if choice.authors is not None and choice.authors < len(candidates):
+            if seed is None:
+                raise ValueError("a sample of authors needs a sample_seed")
+            # Seeded per population, so one population's sample does not depend on the others.
+            rng = random.Random(f"{seed}:{choice.population}")
+            candidates = rng.sample(candidates, choice.authors)
+        chosen.extend(candidates)
+    return sorted(chosen)
 
 
 @dataclass(frozen=True)
@@ -99,14 +190,17 @@ def run_analysis[P: AnalysisParams](
 ) -> RunSummary:
     """Run a module's processor over a dataset and save each batch's result in run_dir.
 
+    Reads only the posts of the authors params.populations chooses, when it chooses.
     Resumes the run already in run_dir, skipping the batches it saved. Calls
-    build_processor once, only after run_dir accepted the run's metadata, so a run that
-    cannot resume fails before any model or provider is loaded. Calls
-    report_progress(done, total) after every batch; total is None for AUTHOR. An
-    exception it raises stops the run before the next batch.
+    build_processor once, only after run_dir accepted the run's metadata and the chosen
+    populations have authors, so a run that cannot resume, or has no one to analyze in a
+    chosen population, fails before any model or provider is loaded. Calls
+    report_progress(done, total) after every batch. An exception it raises stops the run
+    before the next batch.
 
     Raises:
         RunConfigChangedError: run_dir holds a run with other metadata.
+        PopulationWithoutAuthorsError: params chose a population with no author with posts.
         ValueError: The processor returned a table that does not match module.result_schema.
     """
     metadata = RunMetadata(
@@ -121,15 +215,20 @@ def run_analysis[P: AnalysisParams](
         store = ParquetResultStore(run_dir, metadata)
     except RunMetadataMismatchError as exc:
         raise RunConfigChangedError() from exc
-    process = build_processor(params)
     dao = ParquetDAO(dataset_dir, module.batch_size)
+    author_seqs = (
+        None
+        if params.populations is None
+        else choose_authors(dao.list_author_populations(), params.populations, params.sample_seed)
+    )
+    process = build_processor(params)
     source: PostBatchSource | AuthorBatchSource
-    total: int | None
     if module.batch_unit == "POST":
-        source, total = PostBatchSource(dao), dao.num_batches()
+        source, total = PostBatchSource(dao, author_seqs), dao.num_batches(author_seqs)
     else:
         assert module.authors_per_batch is not None
-        source, total = AuthorBatchSource(dao, module.authors_per_batch), None
+        source = AuthorBatchSource(dao, module.authors_per_batch, author_seqs)
+        total = source.num_batches()
 
     def process_and_check(batch: Batch) -> BatchResult:
         result = process(batch)

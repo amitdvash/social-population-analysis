@@ -75,7 +75,7 @@ def test_a_file_over_the_size_limit_is_refused(
     with pytest.raises(FileTooLargeError) as raised:
         upload(db_session, access)
 
-    assert raised.value.message == "The posts file is larger than 5 GB."
+    assert raised.value.message == "The posts file is larger than 10 GB."
     assert dataset_count(db_session) == 0
     assert saved_files(data_dir) == []
 

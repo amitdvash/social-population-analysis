@@ -1,7 +1,7 @@
 """add features table and system jobs
 
 Revision ID: 21fbba9da664
-Revises: 79fdd82c4261
+Revises: a5c2e8f1d3b7
 Create Date: 2026-12-20 00:14:24.045477
 
 """
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "21fbba9da664"
-down_revision: str | Sequence[str] | None = "79fdd82c4261"
+down_revision: str | Sequence[str] | None = "a5c2e8f1d3b7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -12,12 +12,16 @@ from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
+from src.shared.analysis import AnalysisParams, with_sample_seed
 
 logger = logging.getLogger(__name__)
 
 
 def enqueue(session: Session, access: ProjectAccess, job_type: str, params: BaseModel) -> Job:
     """Record a job as queued and put it on its type's queue, for a worker to run.
+
+    An analysis that samples authors gets its sample_seed here, so every attempt draws the
+    same authors.
 
     Commits the session, so anything the caller added before is committed with the job.
 
@@ -34,6 +38,8 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
     config = JOB_TYPES.get(job_type)
     if config is None:
         raise ValueError(f"Unknown job type {job_type!r}; add it to JOB_TYPES")
+    if isinstance(params, AnalysisParams):
+        params = with_sample_seed(params)
     # Committed before enqueueing, so a worker that picks the job up at once finds the row.
     job = service.create_job(session, access, job_type, params.model_dump(mode="json"))
     _put_on_queue(session, job, config)
@@ -60,7 +66,8 @@ def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, U
             ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
-        JobNotResumableError: the job is not interrupted, failed or long queued.
+        JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
+        JobNotResumableError: the job is not interrupted, failed, stopped or long queued.
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
     """
     job, requester = service.resume_job(session, access, job_id)

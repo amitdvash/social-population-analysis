@@ -1,6 +1,21 @@
 from src.exceptions import AppError
 
 
+class SameRunActiveError(AppError):
+    """An emotions run with the same params is queued or running, so a new one would repeat it."""
+
+    status_code = 409
+    code = "same_run_active"
+
+    def __init__(self, run_id: int) -> None:
+        super().__init__(
+            f"An identical emotion run is already queued or running: run #{run_id}. Open it to "
+            "follow it, or cancel it to start again; another dataset or other authors start a "
+            "new run.",
+            details={"run_id": run_id},
+        )
+
+
 class ModelUnavailableError(AppError):
     """A model's files are missing, or the model is not the one this code was written for.
 

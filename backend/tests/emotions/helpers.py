@@ -8,6 +8,7 @@ from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMap
 from src.emotions.constants import EMOTION_COLUMNS, RESULT_SCHEMA, SENTIMENT_COLUMNS
 from src.emotions.schemas import EmotionsRunParams
 from src.jobs.models import Job
+from src.shared.analysis import PopulationChoice
 from src.shared.pipeline import Processor
 from src.shared.types import Batch, BatchResult
 
@@ -40,7 +41,11 @@ class RunScored(Protocol):
     """The run_scored fixture: upload authors and posts, and run emotions storing their scores."""
 
     def __call__(
-        self, authors_csv: bytes, posts: ScoredPosts, created_at: PostTimes | None = None
+        self,
+        authors_csv: bytes,
+        posts: ScoredPosts,
+        created_at: PostTimes | None = None,
+        populations: list[PopulationChoice] | None = None,
     ) -> Job: ...
 
 

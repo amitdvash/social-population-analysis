@@ -1,4 +1,3 @@
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
@@ -12,17 +11,15 @@ import {
   CardGrid,
   DataTable,
   ErrorState,
-  KeyValueList,
   PageHeader,
   SectionCard,
   StatCard,
   StrongCell,
 } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
 import { ApiError } from "../../../api/client";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { NO_POPULATION, populationColor } from "../../../shared/populations";
+import { populationSeries } from "../../../shared/populations";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -31,14 +28,13 @@ import {
   type RunChoices,
   type RunSummary,
 } from "../api";
+import { describeChosenAuthors } from "../authorsToScore";
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { capitalize, formatScore } from "../scores";
 
-const TABS = ["Scores", "Per item", "Authors", "Run details"] as const;
+const TABS = ["Scores", "Per item", "Authors"] as const;
 type ResultsTab = (typeof TABS)[number];
-// The Scores tab previews the first items; Per item shows them all.
-const PREVIEW_ITEMS = 3;
 
 type AuthorsSummary = Pick<RunSummary, "authors_total" | "authors_by_outcome" | "traits" | "items">;
 
@@ -47,13 +43,12 @@ type Group = AuthorsSummary & { label: string; color: string };
 
 function groupsOf(summary: RunSummary): Group[] {
   if (summary.populations.length === 0) {
-    return [{ ...summary, label: "All authors", color: tokens.color.accent }];
+    return [{ ...summary, ...populationSeries(null, 0, false) }];
   }
   // The API puts the authors without a population last, so the others keep their colours.
   return summary.populations.map((population, index) => ({
     ...population,
-    label: population.name ?? NO_POPULATION,
-    color: populationColor(population.name, index),
+    ...populationSeries(population.name, index, true),
   }));
 }
 
@@ -118,7 +113,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
   const [tab, setTab] = useState<ResultsTab>("Scores");
   const { params } = run;
   // As it was when the run started, so a later change to it does not show here.
-  const { questionnaire, provenance } = summary;
+  const { questionnaire } = summary;
   const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
   const model = choices.models.find(
     (candidate) => candidate.provider === params.provider && candidate.model === params.model,
@@ -142,8 +137,14 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         description={[
           `Run #${run.id}`,
           modelName,
+          describeChosenAuthors(params.populations, summary.populations.length > 0),
           ...(run.finished_at ? [`finished ${formatDate(run.finished_at)}`] : []),
         ].join(" · ")}
+        action={
+          <Button variant="outlined" component={Link} to={`/projects/${projectId}/runs/${run.id}`}>
+            View run
+          </Button>
+        }
       />
       <Callout>
         Scores are research estimates of traits in the authors&apos; posts, never a diagnosis.
@@ -172,8 +173,8 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       {tab === "Scores" && (
         <>
           <SectionCard
-            title="Mean score per trait"
-            description={`On a scale from ${lowest} to ${highest}. Each author counts once, and only for the traits they have a score for.`}
+            title="Scores by population"
+            description={`Each bar is the mean score, from ${lowest} to ${highest}, of a population's authors. Each author counts once, and only for the traits they have a score for.`}
           >
             <BarChart
               label="Mean score per trait"
@@ -200,18 +201,6 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
               columns={traitColumns}
             />
           </SectionCard>
-          <SectionCard
-            title="Answers per item"
-            description={`How the LLM answered each item, for the authors it gave a valid reply, before reverse scoring. First ${Math.min(PREVIEW_ITEMS, summary.items.length)} of ${summary.items.length} items.`}
-          >
-            <AnswersPerItemChart
-              scale={scale}
-              groups={groups.map(({ label, items }) => ({
-                label,
-                items: items.slice(0, PREVIEW_ITEMS),
-              }))}
-            />
-          </SectionCard>
         </>
       )}
       {tab === "Per item" && (
@@ -228,36 +217,8 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           runId={run.id}
           traits={summary.traits.map(({ name }) => name)}
           authorCount={summary.authors_total}
+          hasPopulations={summary.populations.length > 0}
         />
-      )}
-      {tab === "Run details" && (
-        <SectionCard
-          title="Parameters"
-          description="Saved with the run so the scores can be reproduced."
-        >
-          <KeyValueList
-            items={[
-              {
-                label: "Questionnaire",
-                value: `${questionnaire.title} · version ${questionnaire.version}`,
-              },
-              { label: "Dataset", value: datasetName },
-              { label: "Posts per author", value: `The latest ${params.posts_per_author} at most` },
-              { label: "LLM", value: modelName },
-              { label: "Model revision", value: String(provenance.model_revision) },
-              { label: "Prompt version", value: String(provenance.prompt_version) },
-            ]}
-          />
-          <Box>
-            <Button
-              variant="outlined"
-              component={Link}
-              to={`/projects/${projectId}/runs/${run.id}`}
-            >
-              Open the run&apos;s page
-            </Button>
-          </Box>
-        </SectionCard>
       )}
     </>
   );

@@ -381,6 +381,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs/{job_id}/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop Job */
+    post: operations["stop_job_api_projects__project_id__jobs__job_id__stop_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/datasets": {
     parameters: {
       query?: never;
@@ -866,6 +883,10 @@ export interface components {
     EmotionsRunParams: {
       /** Dataset Id */
       dataset_id: number;
+      /** Populations */
+      populations?: components["schemas"]["PopulationChoice"][] | null;
+      /** Sample Seed */
+      sample_seed?: number | null;
     };
     /**
      * EnabledFeatureOut
@@ -1024,7 +1045,8 @@ export interface components {
      * JobStatus
      * @enum {string}
      */
-    JobStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled";
+    JobStatus:
+      "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled" | "stopped";
     JsonValue: unknown;
     /** LoginIn */
     LoginIn: {
@@ -1132,6 +1154,16 @@ export interface components {
       posts_by_population: components["schemas"]["PopulationPosts"][];
     };
     /**
+     * PopulationChoice
+     * @description One population a run analyzes, and how many of its authors.
+     */
+    PopulationChoice: {
+      /** Population */
+      population: string | null;
+      /** Authors */
+      authors?: number | null;
+    };
+    /**
      * PopulationPeriodScores
      * @description One population's mean of its authors' scores in one period.
      *
@@ -1186,6 +1218,8 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      /** Post Count */
+      post_count: number;
       /** Items */
       items: components["schemas"]["PopulationScores"][];
     };
@@ -1324,6 +1358,10 @@ export interface components {
     QuestionnaireRunParams: {
       /** Dataset Id */
       dataset_id: number;
+      /** Populations */
+      populations?: components["schemas"]["PopulationChoice"][] | null;
+      /** Sample Seed */
+      sample_seed?: number | null;
       /** Questionnaire Id */
       questionnaire_id: string;
       /** Provider */
@@ -2279,6 +2317,40 @@ export interface operations {
     };
   };
   cancel_job_api_projects__project_id__jobs__job_id__cancel_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JobOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  stop_job_api_projects__project_id__jobs__job_id__stop_post: {
     parameters: {
       query?: never;
       header?: never;
