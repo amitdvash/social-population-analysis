@@ -49,6 +49,9 @@ const twoDecimals = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
+/** A score as the charts write it in a tooltip: two decimals. */
+export const formatScore = (value: number) => twoDecimals.format(value);
+
 /** The top of the axis from 0 that BarChart draws for these series. */
 export function seriesAxisTop(series: SpecSeries[]): number {
   const wholeNumbers = series.every((item) =>

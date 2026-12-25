@@ -16,6 +16,7 @@ import {
   PageHeader,
   SectionCard,
   SelectField,
+  shownSeries,
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
@@ -37,7 +38,13 @@ import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
 import { DownloadFigure } from "../components/DownloadFigureDialog";
 import { ScoresOverTime, type PostDays } from "../components/ScoresOverTime";
-import { seriesAxisTop, type ChartSpec, type Figure, type SpecSeries } from "../figures/chartSpec";
+import {
+  formatScore,
+  seriesAxisTop,
+  type ChartSpec,
+  type Figure,
+  type SpecSeries,
+} from "../figures/chartSpec";
 import { detailsLine, ESTIMATES_NOTE, weightingSubtitle } from "../figures/figureText";
 import { datasetPopulations, stablePopulationSeries } from "../populationColors";
 import {
@@ -112,6 +119,8 @@ function Results({
   const [tab, setTab] = useState<ResultsTab>("Over time");
   // Overall loads its authors the first time it opens, not with the page.
   const [overallOpened, setOverallOpened] = useState(false);
+  // The populations unticked in the Overall chart's legend, which its figure leaves out too.
+  const [hiddenPopulations, setHiddenPopulations] = useState<ReadonlySet<string>>(new Set());
   const tabsId = useId();
   const tabId = (label: ResultsTab) => `${tabsId}-tab-${TABS.indexOf(label)}`;
   const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
@@ -140,21 +149,21 @@ function Results({
     // A missing score is no bar, not a bar at 0.
     values: chartScoreKeys.map((key) => population.scores[key] ?? null),
   }));
-  // The figure's chart; on screen BarChart finds the same top itself, and lowers it when a
-  // population is hidden in its legend.
+  const shownBars = shownSeries(bars, hiddenPopulations);
+  // The figure's chart: the populations the screen shows, on the axis BarChart finds for them.
   const overall: ChartSpec = {
     kind: "bar",
     key: "overall",
     title: viewLabel,
     categories: chartScoreKeys.map(scoreLabel),
     categoryTitles: chartScoreKeys.map(scoreLabel),
-    series: bars,
+    series: shownBars,
     min: 0,
-    max: seriesAxisTop(bars),
+    max: seriesAxisTop(shownBars),
   };
   const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
     charts,
-    legend: bars.map(({ label, color, pattern }) => ({ label, color, pattern })),
+    legend: shownBars.map(({ label, color, pattern }) => ({ label, color, pattern })),
     subtitle: weightingSubtitle(scores.weighting),
     notes: [
       ...(postDays
@@ -244,14 +253,17 @@ function Results({
             <BarChart
               label="Mean scores by population"
               categories={overall.categories}
-              series={overall.series}
+              series={bars}
               min={overall.min}
+              valueFormat={formatScore}
+              rotateLabels
+              hidden={hiddenPopulations}
+              onHiddenChange={setHiddenPopulations}
             />
             <DownloadFigure
               charts={[overall]}
               figureOf={overallFigure}
-              // The figure can't know which populations the chart's legend hides.
-              description="Every population, including any hidden in the chart's legend, in one file."
+              description="The chart as it is on screen, in one file."
               fileName={`job-${run.id}-emotions-overall-${scores.weighting}-weighted`}
             />
           </SectionCard>

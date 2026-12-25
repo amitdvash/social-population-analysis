@@ -243,7 +243,7 @@ beforeEach(() => {
 test("draws each population, and the authors without one, as a series of the chart", async () => {
   await openOverall();
 
-  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "Doctors" })).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "Nurses" })).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "No population" })).toBeTruthy();
@@ -297,7 +297,7 @@ test("a dataset without populations shows its authors as All authors", async () 
   });
   await openOverall();
 
-  expect(await barLabel("Fear: 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: 0.10")).toBeTruthy();
   expect(screen.getByText("905 All authors")).toBeTruthy();
   expect(await screen.findByText("u_102")).toBeTruthy();
   expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
@@ -443,7 +443,7 @@ test("the Sentiment view draws the sentiment classes, and its table adds polarit
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Sentiment" }));
 
-  expect(await barLabel("Negative: Doctors 0.5, Nurses 0.6, No population 0.3")).toBeTruthy();
+  expect(await barLabel("Negative: Doctors 0.50, Nurses 0.60, No population 0.30")).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "Polarity" })).toBeTruthy();
   expect(screen.getByText("+0.34")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Choose emotions/ })).toBeNull();
@@ -604,7 +604,7 @@ test("Overall loads its authors only when its tab opens", async () => {
 
 test("the Overall axis ends just above the highest bar shown, not at 1", async () => {
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
 
   expect(within(overallPanel()).getByText("0.4")).toBeTruthy();
   expect(within(overallPanel()).queryByText("1")).toBeNull();
@@ -650,7 +650,7 @@ test("the Overall tab is unchanged, and comes back as it was", async () => {
 
   await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
 
-  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
   expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
 });
 
@@ -1039,7 +1039,7 @@ test("switching the weighting reloads both tabs and keeps the resolution", async
   expect(await barLabel("Fear: Doctors 0.25, Nurses 0.45, No population 0.15")).toBeTruthy();
 
   await chooseWeighting("Each author counts once");
-  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
 });
 
 test("the run's post days load once, not again on each weighting switch", async () => {
@@ -1152,7 +1152,7 @@ test("a missing score draws no bar, not a bar at 0", async () => {
   });
   await openOverall();
 
-  expect(await barLabel("Fear: Doctors no value, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors no value, Nurses 0.40, No population 0.10")).toBeTruthy();
 });
 
 const dateValue = (label: "From" | "To") =>
@@ -1270,7 +1270,7 @@ async function svgText(blob: Blob) {
 test("the Overall figure is the bars on screen, with the run's details, as an SVG", async () => {
   const saved = captureDownloads();
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
 
   const dialog = await downloadFigure(overallPanel(), "SVG");
   expect(within(dialog).queryByRole("group", { name: "Charts" })).toBeNull();
@@ -1292,17 +1292,25 @@ test("the Overall figure is the bars on screen, with the run's details, as an SV
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("the Overall dialog says the figure holds every population, hidden ones too", async () => {
+test("a population hidden in the Overall legend is left out of its figure, on the screen's axis", async () => {
+  const saved = captureDownloads();
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
+  await userEvent.click(within(overallPanel()).getByRole("checkbox", { name: "Nurses" }));
+  // Without Nurses the screen's axis ends at 0.3.
+  expect(within(overallPanel()).getByText("0.3")).toBeTruthy();
 
-  const dialog = await downloadFigure(overallPanel(), "PNG");
+  const dialog = await downloadFigure(overallPanel(), "SVG");
+  expect(within(dialog).getByText("The chart as it is on screen, in one file.")).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
 
-  expect(
-    within(dialog).getByText(
-      "Every population, including any hidden in the chart's legend, in one file.",
-    ),
-  ).toBeTruthy();
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const { lines } = await svgText(saved[0].blob);
+  expect(lines).toContain("Doctors");
+  expect(lines).toContain("No population");
+  expect(lines).not.toContain("Nurses");
+  expect(lines).toContain("0.3");
+  expect(lines).not.toContain("0.4");
 });
 
 test("an Over time figure stacks the ticked charts, says each post counts once, and can leave out the details", async () => {
@@ -1358,7 +1366,7 @@ test("a PNG figure is saved at 300 DPI, and the button says it is preparing", as
     () => new Promise<Blob>((resolve) => (finish = resolve)),
   );
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
 
   const dialog = await downloadFigure(overallPanel(), "PNG");
   await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
@@ -1376,7 +1384,7 @@ test("a figure too tall for one PNG says so, and saves nothing", async () => {
   const saved = captureDownloads();
   vi.mocked(png.fitsInCanvas).mockReturnValueOnce(false);
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
 
   const dialog = await downloadFigure(overallPanel(), "PNG");
   await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
