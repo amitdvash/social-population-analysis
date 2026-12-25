@@ -69,6 +69,8 @@ services:
   # download; in development OLLAMA_URL points at an Ollama installed on the machine.
   ollama:
     <<: *logging
+    # The same low CPU weight as worker-heavy (docker-compose.yml), for the same reason.
+    cpu_shares: 256
     image: ollama/ollama:0.40.22
     entrypoint: ["sh", "/start.sh"]
     environment:
