@@ -92,15 +92,17 @@ test("an axis of fractions keeps its decimals", () => {
   expect(screen.queryByText("3.42")).toBeNull();
 });
 
-test("an axis of small scores has three distinct ticks", () => {
+test.each([
+  [0.13, ["0.14", "0.07", "0"]],
+  [0.013, ["0.014", "0.007", "0"]],
+  [0.05, ["0.05", "0.025", "0"]],
+])("an axis of small scores, the highest %s, writes each tick exactly", (highest, ticks) => {
   renderChart({
     categories: ["Joy", "Fear"],
-    series: [{ label: "All authors", color: "grey", values: [0.13, 0.05] }],
+    series: [{ label: "All authors", color: "grey", values: [highest, highest / 3] }],
   });
 
-  expect(screen.getByText("0.14")).toBeTruthy();
-  expect(screen.getByText("0.07")).toBeTruthy();
-  expect(screen.getByText("0")).toBeTruthy();
+  for (const tick of ticks) expect(screen.getByText(tick)).toBeTruthy();
 });
 
 test("a chart with a few bars writes each value on its bar", () => {

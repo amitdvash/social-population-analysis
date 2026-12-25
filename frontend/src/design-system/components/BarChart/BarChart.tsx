@@ -18,12 +18,8 @@ const LABEL_GAP = 4;
 // Up to this many bars each shows its value on top; more would crowd the chart.
 const MAX_VALUE_LABELS = 12;
 
-// Two decimals, as on LineChart: a fitted axis of scores, 0.14 / 0.07 / 0, would print one
-// decimal as 0.1 / 0.1 / 0.
-const tickFormat = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 2,
-});
+// Beyond this a tick is rounded: no axis this chart draws needs more.
+const MAX_TICK_DECIMALS = 6;
 
 export type BarSeries = {
   label: string;
@@ -61,6 +57,22 @@ function roundAxisMax(value: number, wholeNumbers: boolean): number {
   const unit = value > 0 ? 10 ** Math.floor(Math.log10(value)) / 10 : 0.5;
   const step = 2 * (wholeNumbers ? Math.max(1, unit) : unit);
   return Math.max(step, Math.ceil(value / step) * step);
+}
+
+/**
+ * Writes the ticks with as many decimals as the most precise of them needs, at least one, so
+ * a fitted axis of small scores reads 0.014 / 0.007 / 0, never 0.01 / 0.01 / 0.
+ */
+function tickFormatFor(ticks: number[]): Intl.NumberFormat {
+  const isWritten = (tick: number, decimals: number) => {
+    const scaled = tick * 10 ** decimals;
+    return Math.abs(scaled - Math.round(scaled)) < 1e-6;
+  };
+  let decimals = 1;
+  while (decimals < MAX_TICK_DECIMALS && !ticks.every((tick) => isWritten(tick, decimals))) {
+    decimals += 1;
+  }
+  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: decimals });
 }
 
 /** Bars on one axis that starts at `min` (0 by default), for one or more series. */
@@ -129,6 +141,7 @@ export function BarChart({
   const top = max ?? min + roundAxisMax(tallest - min, wholeNumbers);
   const heightOf = (value: number) => `${(Math.max(0, value - min) / (top - min)) * 100}%`;
   const ticks = [top, (top + min) / 2, min];
+  const tickFormat = tickFormatFor(ticks);
   const tickY = (tick: number) => ((top - tick) / (top - min)) * PLOT_HEIGHT;
   // Only counts get their value on a bar: how many decimals a score shows is its page's
   // call. And only while the category labels fit side by side, so values can't overlap.
