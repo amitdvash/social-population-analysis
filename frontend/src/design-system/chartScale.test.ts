@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 
-import { barAxisTop, linePath, lonePoints, roundAxisMax, tickFormatFor } from "./chartScale";
+import {
+  barAxisTop,
+  linePath,
+  lonePoints,
+  roundAxisMax,
+  shownSeries,
+  tickFormatFor,
+} from "./chartScale";
 
 test("an axis top rounds up so the middle tick is round too; counts get whole ticks", () => {
   expect(roundAxisMax(1310, true)).toBe(1400);
@@ -24,4 +31,10 @@ test("a line breaks at a gap, and a point alone is a dot", () => {
     ),
   ).toBe("M0 1L1 2M3 3");
   expect(lonePoints(values)).toEqual([3]);
+});
+
+test("the series shown are the ticked ones, or all when every one is unticked", () => {
+  const series = [{ label: "A" }, { label: "B" }];
+  expect(shownSeries(series, new Set(["A"]))).toEqual([{ label: "B" }]);
+  expect(shownSeries(series, new Set(["A", "B"]))).toEqual(series);
 });

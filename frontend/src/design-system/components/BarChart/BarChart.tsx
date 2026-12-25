@@ -4,7 +4,7 @@ import Typography from "@mui/material/Typography";
 import { useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../../../shared/format";
-import { barAxisTop, tickFormatFor } from "../../chartScale";
+import { barAxisTop, shownSeries, tickFormatFor } from "../../chartScale";
 import { barPatternStyle, type BarPattern } from "../../chartStyles";
 import { tokens } from "../../theme";
 import { ChartLegend } from "../ChartLegend/ChartLegend";
@@ -19,6 +19,8 @@ const BAR_GAP = "2px";
 const LABEL_GAP = 4;
 // Up to this many bars each shows its value on top; more would crowd the chart.
 const MAX_VALUE_LABELS = 12;
+// A rotated label's height above its text's width: its own line height, turned 45°.
+const ROTATED_LABEL_EXTRA = 12;
 
 export type BarSeries = {
   label: string;
@@ -42,6 +44,20 @@ export type BarChartProps = {
   max?: number;
   /** A colour per category instead of the series colour, e.g. one bar per population. */
   categoryColors?: string[];
+  /** Writes a value in the tooltip, e.g. a score with two decimals; counts by default. */
+  valueFormat?: (value: number) => string;
+  /**
+   * When the labels don't fit side by side, turns every one 45° instead of leaving some
+   * out, e.g. when each label names a different score.
+   */
+  rotateLabels?: boolean;
+  /**
+   * The series unticked in the legend, for a page that needs them, e.g. to draw a figure of
+   * what is on screen. Without it the chart keeps them itself.
+   */
+  hidden?: ReadonlySet<string>;
+  /** Called with the new set when the legend ticks or unticks a series. */
+  onHiddenChange?: (hidden: ReadonlySet<string>) => void;
 };
 
 type Bar = {
@@ -59,32 +75,43 @@ export function BarChart({
   min = 0,
   max,
   categoryColors,
+  valueFormat = formatCount,
+  rotateLabels = false,
+  hidden: controlledHidden,
+  onHiddenChange,
 }: BarChartProps) {
   const listRef = useRef<HTMLDivElement>(null);
   // A label goes under every labelStep-th column: as often as labels fit side by side.
   const [labelStep, setLabelStep] = useState(1);
-  // The series unticked in the legend.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [widestLabel, setWidestLabel] = useState(0);
+  const [ownHidden, setOwnHidden] = useState<ReadonlySet<string>>(new Set());
+  const hidden = controlledHidden ?? ownHidden;
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const labels = Array.from(list.querySelectorAll("[data-axis-label]"));
+    // A rotated label's box is its rotated outline, so rotating labels are measured by an
+    // unrotated copy of each.
+    const labels = Array.from(
+      list.querySelectorAll(rotateLabels ? "[data-axis-probe]" : "[data-axis-label]"),
+    );
     const observer = new ResizeObserver(() => {
       const pitch = list.getBoundingClientRect().width / labels.length;
       const widest = Math.max(
         ...labels.map((axisLabel) => axisLabel.getBoundingClientRect().width),
       );
       // A chart that isn't laid out (display: none) is 0 px wide; it measures again when shown.
-      if (pitch > 0) setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
+      if (pitch > 0) {
+        setLabelStep(Math.max(1, Math.ceil((widest + LABEL_GAP) / pitch)));
+        setWidestLabel(widest);
+      }
     });
     // The labels too, since they widen when the web font arrives.
     for (const element of [list, ...labels]) observer.observe(element);
     return () => observer.disconnect();
-  }, [categories]);
+  }, [categories, rotateLabels]);
+  const rotated = rotateLabels && labelStep > 1;
 
-  const ticked = series.filter((item) => !hidden.has(item.label));
-  // Another dataset may bring only series that were unticked here; then they all show.
-  const shown = ticked.length > 0 ? ticked : series;
+  const shown = shownSeries(series, hidden);
   const bars: Bar[][] = categories.map((_, index) =>
     layout === "stacked"
       ? [
@@ -133,18 +160,18 @@ export function BarChart({
     `${categories[index]}: ${shown
       .map((item) => {
         const amount = item.values[index];
-        const value = amount === null ? "no value" : formatCount(amount);
+        const value = amount === null ? "no value" : valueFormat(amount);
         return series.length > 1 ? `${item.label} ${value}` : value;
       })
       .join(", ")}`;
 
-  const toggleSeries = (seriesLabel: string, isShown: boolean) =>
-    setHidden((current) => {
-      const next = new Set(current);
-      if (isShown) next.delete(seriesLabel);
-      else next.add(seriesLabel);
-      return next;
-    });
+  const toggleSeries = (seriesLabel: string, isShown: boolean) => {
+    const next = new Set(hidden);
+    if (isShown) next.delete(seriesLabel);
+    else next.add(seriesLabel);
+    if (controlledHidden === undefined) setOwnHidden(next);
+    onHiddenChange?.(next);
+  };
 
   return (
     <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}>
@@ -270,22 +297,65 @@ export function BarChart({
                       </Box>
                     ))}
                   </Box>
-                  {/* A flex row centres a label wider than its column over its hidden
-                      neighbours, instead of cutting it off. */}
-                  <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
-                    <Typography
-                      data-axis-label
-                      variant="small"
+                  {rotated ? (
+                    // The label ends under its column's middle and runs down to the left.
+                    <Box
+                      aria-hidden
                       sx={{
-                        color: "text.secondary",
-                        whiteSpace: "nowrap",
-                        // Hidden, not left out: every column keeps its height, every label its width.
-                        visibility: index % labelStep === 0 ? "visible" : "hidden",
+                        position: "relative",
+                        height: widestLabel * Math.SQRT1_2 + ROTATED_LABEL_EXTRA,
                       }}
                     >
-                      {category}
-                    </Typography>
-                  </Box>
+                      <Typography
+                        data-axis-label
+                        data-rotated
+                        variant="small"
+                        sx={{
+                          position: "absolute",
+                          right: "50%",
+                          top: 0,
+                          color: "text.secondary",
+                          whiteSpace: "nowrap",
+                          transform: "rotate(-45deg)",
+                          transformOrigin: "100% 50%",
+                        }}
+                      >
+                        {category}
+                      </Typography>
+                    </Box>
+                  ) : (
+                    // A flex row centres a label wider than its column over its hidden
+                    // neighbours, instead of cutting it off.
+                    <Box aria-hidden sx={{ display: "flex", justifyContent: "center" }}>
+                      <Typography
+                        data-axis-label
+                        variant="small"
+                        sx={{
+                          color: "text.secondary",
+                          whiteSpace: "nowrap",
+                          // Hidden, not left out: every column keeps its height, every label its width.
+                          visibility: index % labelStep === 0 ? "visible" : "hidden",
+                        }}
+                      >
+                        {category}
+                      </Typography>
+                    </Box>
+                  )}
+                  {rotateLabels && (
+                    // In a box of no size, so it takes no room and adds no scrolling.
+                    <Box
+                      aria-hidden
+                      sx={{ position: "absolute", width: 0, height: 0, overflow: "hidden" }}
+                    >
+                      <Typography
+                        data-axis-probe
+                        variant="small"
+                        sx={{ display: "inline-block", whiteSpace: "nowrap", visibility: "hidden" }}
+                      >
+                        {category}
+                      </Typography>
+                    </Box>
+                  )}
                 </Box>
               </Tooltip>
             ))}

@@ -1,7 +1,7 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { theme } from "../../theme";
@@ -283,4 +283,54 @@ test("a series with a pattern draws it on its bars and its legend swatch; others
   expect(document.querySelectorAll('[data-pattern="stripes"]')).toHaveLength(1);
   expect(document.querySelectorAll("[data-pattern]")).toHaveLength(1);
   expect(document.querySelector('[data-swatch-pattern="stripes"]')).toBeTruthy();
+});
+
+test("a value format writes the tooltip's values, e.g. scores with two decimals", () => {
+  renderChart({
+    categories: ["Joy"],
+    series: [
+      { label: "Doctors", color: "blue", values: [0.4235] },
+      { label: "Nurses", color: "green", values: [null] },
+    ],
+    valueFormat: (value) => value.toFixed(2),
+  });
+
+  expect(bars()).toEqual(["Joy: Doctors 0.42, Nurses no value"]);
+});
+
+test("rotating labels turns all of them 45° when they don't fit, instead of leaving some out", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 50 : 120));
+  renderChart({ ...months, rotateLabels: true });
+
+  const labels = Array.from(document.querySelectorAll<HTMLElement>("[data-axis-label]"));
+  expect(shownLabels()).toEqual(months.categories);
+  expect(labels.every((label) => label.hasAttribute("data-rotated"))).toBe(true);
+});
+
+test("rotating labels leaves labels that fit level", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 15 : 120));
+  renderChart({ ...months, rotateLabels: true });
+
+  expect(shownLabels()).toEqual(months.categories);
+  expect(document.querySelector("[data-rotated]")).toBeNull();
+});
+
+test("without rotating labels there is nothing rotated and nothing measured twice", () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-label") ? 50 : 120));
+  renderChart(months);
+
+  expect(document.querySelector("[data-rotated]")).toBeNull();
+  expect(document.querySelector("[data-axis-probe]")).toBeNull();
+});
+
+test("a page can hold the hidden series: the chart shows what it is given and reports changes", async () => {
+  const onHiddenChange = vi.fn();
+  renderChart({ ...populations, hidden: new Set(["employees"]), onHiddenChange });
+  expect(bars()).toEqual(["Mar: students 33", "Apr: students 24"]);
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "employees" }));
+
+  expect(onHiddenChange).toHaveBeenCalledWith(new Set());
+  // The page didn't change the set, so the chart still hides employees.
+  expect(bars()).toEqual(["Mar: students 33", "Apr: students 24"]);
 });

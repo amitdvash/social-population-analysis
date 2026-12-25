@@ -60,3 +60,15 @@ export const lonePoints = (values: (number | null)[]) =>
       ? [index]
       : [],
   );
+
+/**
+ * The series a chart with this legend shows: the ticked ones, or all of them when every one
+ * is unticked, e.g. after another dataset brings only series that were unticked.
+ */
+export function shownSeries<T extends { label: string }>(
+  series: T[],
+  hidden: ReadonlySet<string>,
+): T[] {
+  const ticked = series.filter((item) => !hidden.has(item.label));
+  return ticked.length > 0 ? ticked : series;
+}
