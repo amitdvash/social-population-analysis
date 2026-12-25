@@ -17,6 +17,13 @@ test("each population has its own colour, dash and pattern by its place in the d
   expect(styles[4].pattern).not.toBe(styles[0].pattern);
 });
 
+test("a run of some of the populations draws each as in a run of all of them", () => {
+  const all = ORDER.map((name) => stablePopulationSeries(name, ORDER, true));
+
+  expect(stablePopulationSeries("C3", ORDER, true)).toEqual(all[2]);
+  expect(stablePopulationSeries("H8", ORDER, true)).toEqual(all[7]);
+});
+
 test("the authors without a population have a style of their own", () => {
   const unassigned = stablePopulationSeries(null, ORDER, true);
   const named = ORDER.map((name) => stablePopulationSeries(name, ORDER, true));

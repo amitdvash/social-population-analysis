@@ -37,7 +37,9 @@ export function stablePopulationSeries(
     return { ...populationSeries(null, 0, false), dash: "solid", pattern: "solid" };
   }
   if (population === null) return { ...populationSeries(null, 0, true), ...UNASSIGNED_STYLE };
-  const index = Math.max(0, datasetOrder.indexOf(population));
+  // Always found: a dataset never changes after upload, and its population_counts are counted
+  // from the same authors table the run's populations come from.
+  const index = datasetOrder.indexOf(population);
   const colors = POPULATION_COLORS.length;
   const style = (index + Math.floor(index / colors)) % DASHES.length;
   return {
