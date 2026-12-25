@@ -2,7 +2,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
 import { theme } from "../../../design-system/theme";
@@ -12,6 +12,7 @@ import { getRun, type Run } from "../../../shared/runs";
 import { useLoad } from "../../../shared/useLoad";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
+import * as png from "../figures/png";
 import { EmotionResultsPage } from "./EmotionResultsPage";
 
 vi.mock("../../../shared/datasets", () => ({ listDatasets: vi.fn() }));
@@ -19,6 +20,15 @@ vi.mock("../../../shared/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/runs")>()),
   getRun: vi.fn(),
 }));
+vi.mock("../figures/png", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../figures/png")>();
+  return {
+    ...actual,
+    fitsInCanvas: vi.fn(actual.fitsInCanvas),
+    // jsdom draws no images, so the PNG is checked on its own, in png.test.ts.
+    svgToPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+  };
+});
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof api>();
   return {
@@ -224,6 +234,8 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
   vi.mocked(api.getPopulationScoresOverTime).mockReset().mockResolvedValue(monthly);
+  vi.mocked(png.svgToPng).mockClear();
+  vi.mocked(png.fitsInCanvas).mockClear();
 });
 
 test("draws each population, and the authors without one, as a series of the chart", async () => {
@@ -1192,4 +1204,147 @@ test("a run without posts has no dates to choose", async () => {
   expect(await screen.findByText("No posts in this run")).toBeTruthy();
   expect((screen.getByLabelText("From") as HTMLInputElement).disabled).toBe(true);
   expect(screen.queryByText(/Run data:/)).toBeNull();
+});
+
+/** The files the page saves, with their names, as the browser would get them. */
+function captureDownloads() {
+  const saved: { name: string; blob: Blob }[] = [];
+  const blobs = new Map<string, Blob>();
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    const url = `blob:${blobs.size}`;
+    blobs.set(url, blob);
+    return url;
+  });
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    const blob = blobs.get(this.href);
+    if (blob) saved.push({ name: this.download, blob });
+  });
+  onTestFinished(() => click.mockRestore());
+  return saved;
+}
+
+async function downloadFigure(panel: HTMLElement, format: "PNG" | "SVG") {
+  await userEvent.click(within(panel).getByRole("button", { name: "Download figure" }));
+  const dialog = await screen.findByRole("dialog", { name: "Download figure" });
+  if (format === "SVG") {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Format" }));
+    await userEvent.click(screen.getByRole("option", { name: "SVG, vector" }));
+  }
+  return dialog;
+}
+
+/** The SVG's text, line by line, and as one string with wrapped lines joined. */
+async function svgText(blob: Blob) {
+  const svg = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
+  const lines = Array.from(svg.querySelectorAll("text"), (text) => text.textContent ?? "");
+  return { lines, text: lines.join(" ") };
+}
+
+test("the Overall figure is the bars on screen, with the run's details, as an SVG", async () => {
+  const saved = captureDownloads();
+  await openOverall();
+  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+
+  const dialog = await downloadFigure(overallPanel(), "SVG");
+  expect(within(dialog).queryByRole("group", { name: "Charts" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-overall-author-weighted.svg");
+  const { text } = await svgText(saved[0].blob);
+  expect(text).toMatch(/\(a\) Emotions/);
+  expect(text).toContain("Doctors");
+  expect(text).toMatch(/Run #13 · covid_healthcare_workers · Emotions/);
+  // The version the scores were computed with, as the response says.
+  expect(text).toContain(
+    `Each author counts once (aggregation version ${populationScores.aggregation_version})`,
+  );
+  expect(text).toMatch(/Research estimates, not a diagnosis/);
+  expect(text).not.toMatch(/Each post counts once/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("an Over time figure stacks the ticked charts, says each post counts once, and can leave out the details", async () => {
+  const saved = captureDownloads();
+  vi.mocked(api.getPopulationScores).mockResolvedValue(postWeighted);
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue({ ...monthly, weighting: "post" });
+  renderPage(13, "?weighting=post");
+  await userEvent.click(await screen.findByRole("tab", { name: "Over time" }));
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "SVG");
+  const charts = within(dialog).getByRole("group", { name: "Charts" });
+  const boxes = within(charts).getAllByRole("checkbox") as HTMLInputElement[];
+  expect(boxes.every((box) => box.checked)).toBe(true);
+  await userEvent.click(within(charts).getByRole("checkbox", { name: "Fear" }));
+  await userEvent.click(within(dialog).getByRole("checkbox", { name: /Include run details/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-over-time-by-month-post-weighted.svg");
+  const { lines, text } = await svgText(saved[0].blob);
+  const titles = lines.filter((line) => /^\([a-z]+\) /.test(line));
+  expect(titles).toHaveLength(boxes.length - 1);
+  expect(titles[0]).toMatch(/^\(a\) /);
+  expect(titles.some((title) => title.endsWith(" Fear"))).toBe(false);
+  expect(text).toMatch(/Each post counts once: a population's score is the mean/);
+  expect(text).not.toMatch(/Run #13/);
+});
+
+test("a PNG figure is saved at 300 DPI, and the button says it is preparing", async () => {
+  const saved = captureDownloads();
+  let finish: (blob: Blob) => void = () => {};
+  vi.mocked(png.svgToPng).mockImplementationOnce(
+    () => new Promise<Blob>((resolve) => (finish = resolve)),
+  );
+  await openOverall();
+  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+
+  const dialog = await downloadFigure(overallPanel(), "PNG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
+
+  const preparing = await within(dialog).findByRole("button", { name: "Preparing… (1 chart)" });
+  expect((preparing as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finish(new Blob(["png"], { type: "image/png" })));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-overall-author-weighted.png");
+  // 3.5 inches at 300 DPI.
+  expect(vi.mocked(png.svgToPng).mock.calls[0][1].width).toBe(1050);
+});
+
+test("a figure too tall for one PNG says so, and saves nothing", async () => {
+  const saved = captureDownloads();
+  vi.mocked(png.fitsInCanvas).mockReturnValueOnce(false);
+  await openOverall();
+  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+
+  const dialog = await downloadFigure(overallPanel(), "PNG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
+
+  expect(
+    await within(dialog).findByText(
+      "This many charts is too tall for one PNG. Choose fewer charts, or download SVG.",
+    ),
+  ).toBeTruthy();
+  expect(saved).toHaveLength(0);
+  expect(png.svgToPng).not.toHaveBeenCalled();
+});
+
+test("with no chart ticked there is nothing to download", async () => {
+  await openOverTime();
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "PNG");
+  for (const box of within(within(dialog).getByRole("group", { name: "Charts" })).getAllByRole(
+    "checkbox",
+  )) {
+    await userEvent.click(box);
+  }
+
+  expect(
+    (within(dialog).getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
 });

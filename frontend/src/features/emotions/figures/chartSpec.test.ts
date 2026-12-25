@@ -1,0 +1,40 @@
+import { expect, test } from "vitest";
+
+import { tokens } from "../../../design-system/theme";
+import { barAxisTop, chartTicks, type ChartSpec, type SpecSeries } from "./chartSpec";
+
+const series = (...values: (number | null)[]): SpecSeries => ({
+  label: "A",
+  color: tokens.color.text,
+  values,
+});
+
+test.each([
+  [[0.2, 0.4, 0.1], 0.4],
+  [[0.37], 0.38],
+  [[0.07, null], 0.07],
+  [[0.0123], 0.014],
+  [[3, 7], 8],
+])("bars of %j end the axis at %d, as BarChart does", (values, top) => {
+  expect(barAxisTop([series(...values)])).toBeCloseTo(top, 12);
+});
+
+const spec = (kind: ChartSpec["kind"], max: number): ChartSpec => ({
+  kind,
+  key: "k",
+  title: "Fear",
+  categories: [],
+  categoryTitles: [],
+  series: [],
+  min: 0,
+  max,
+});
+
+test("a line chart's ticks have two decimals, as LineChart writes them", () => {
+  expect(chartTicks(spec("line", 0.4)).map((tick) => tick.label)).toEqual(["0.40", "0.20", "0.00"]);
+});
+
+test("a bar chart's ticks have as few decimals as they need, as BarChart writes them", () => {
+  expect(chartTicks(spec("bar", 0.4)).map((tick) => tick.label)).toEqual(["0.4", "0.2", "0"]);
+  expect(chartTicks(spec("bar", 0.014)).map((tick) => tick.label)).toEqual(["0.014", "0.007", "0"]);
+});

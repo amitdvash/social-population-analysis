@@ -20,7 +20,7 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
-import { formatCount, formatDate } from "../../../shared/format";
+import { formatCount, formatDate, formatPeriod } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationLabel } from "../../../shared/populations";
 import { getRun, type Run } from "../../../shared/runs";
@@ -34,7 +34,10 @@ import {
 } from "../api";
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
+import { DownloadFigure } from "../components/DownloadFigureDialog";
 import { ScoresOverTime } from "../components/ScoresOverTime";
+import { barAxisTop, type ChartSpec, type Figure, type SpecSeries } from "../figures/chartSpec";
+import { detailsLine, weightingSubtitle } from "../figures/figureText";
 import { datasetPopulations, stablePopulationSeries } from "../populationColors";
 import {
   SCORE_VIEWS,
@@ -122,6 +125,42 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
   const { first_post_day: first, last_post_day: last } = scores;
   // Whatever the weighting, so a new one keeps the same days.
   const postDays = useMemo(() => (first && last ? { first, last } : null), [first, last]);
+  const runLabel = `Run #${run.id} · ${dataset.name}`;
+  const viewLabel = SCORE_VIEWS.find((option) => option.value === view)?.label ?? view;
+  const bars: SpecSeries[] = populations.map((population) => ({
+    ...stablePopulationSeries(population.population, datasetOrder, hasPopulations),
+    // A missing score is no bar, not a bar at 0.
+    values: chartScoreKeys.map((key) => population.scores[key] ?? null),
+  }));
+  // The figure's chart; on screen BarChart finds the same top itself, and lowers it when a
+  // population is hidden in its legend.
+  const overall: ChartSpec = {
+    kind: "bar",
+    key: "overall",
+    title: viewLabel,
+    categories: chartScoreKeys.map(scoreLabel),
+    categoryTitles: chartScoreKeys.map(scoreLabel),
+    series: bars,
+    min: 0,
+    max: barAxisTop(bars),
+  };
+  const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
+    charts,
+    legend: bars.map(({ label, color }) => ({ label, color })),
+    subtitle: weightingSubtitle(scores.weighting),
+    notes: [],
+    details:
+      withDetails && postDays
+        ? detailsLine({
+            run: runLabel,
+            view: viewLabel,
+            periods: null,
+            range: `All posts, ${formatPeriod(postDays.first, "day")} – ${formatPeriod(postDays.last, "day")} (UTC)`,
+            weighting: scores.weighting,
+            aggregationVersion: scores.aggregation_version,
+          })
+        : null,
+  });
 
   return (
     <>
@@ -174,6 +213,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           hasPopulations={hasPopulations}
           weighting={scores.weighting}
           postDays={postDays}
+          runLabel={runLabel}
         />
       </TabPanel>
       {overallOpened && (
@@ -192,13 +232,14 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           >
             <BarChart
               label="Mean scores by population"
-              categories={chartScoreKeys.map(scoreLabel)}
-              series={populations.map((population) => ({
-                ...stablePopulationSeries(population.population, datasetOrder, hasPopulations),
-                // A missing score is no bar, not a bar at 0.
-                values: chartScoreKeys.map((key) => population.scores[key] ?? null),
-              }))}
-              min={0}
+              categories={overall.categories}
+              series={overall.series}
+              min={overall.min}
+            />
+            <DownloadFigure
+              charts={[overall]}
+              figureOf={overallFigure}
+              fileName={`job-${run.id}-emotions-overall-${scores.weighting}-weighted`}
             />
           </SectionCard>
           <AuthorsAndDownloads

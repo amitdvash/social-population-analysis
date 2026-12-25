@@ -16,7 +16,6 @@ import {
   SectionCard,
   SelectField,
   TextInputField,
-  type LineSeries,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { DownloadFile } from "../../../shared/DownloadFile";
@@ -32,6 +31,8 @@ import {
   type Resolution,
   type Weighting,
 } from "../api";
+import type { ChartSpec, Figure, SpecSeries } from "../figures/chartSpec";
+import { detailsLine, weightingSubtitle } from "../figures/figureText";
 import { stablePopulationSeries } from "../populationColors";
 import {
   nextPeriodStart,
@@ -40,10 +41,12 @@ import {
   periodStartOf,
   periodsBetween,
   scaleTop,
+  SCORE_VIEWS,
   scoreKeys,
   scoreLabel,
   type ScoreView,
 } from "../scores";
+import { DownloadFigure } from "./DownloadFigureDialog";
 
 const RESOLUTIONS: { value: Resolution; label: string }[] = [
   { value: "day", label: "Day" },
@@ -169,6 +172,10 @@ type ChartsProps = {
   datasetOrder: string[];
   hasPopulations: boolean;
   weighting: Weighting;
+  /** The run's first and last post day, which bound the dates; null for a run without posts. */
+  postDays: PostDays | null;
+  /** e.g. "Run #12 · covid_healthcare_workers", for a figure's details. */
+  runLabel: string;
   isLoading: boolean;
 };
 
@@ -181,6 +188,8 @@ function OverTimeCharts({
   populations,
   datasetOrder,
   hasPopulations,
+  postDays,
+  runLabel,
   isLoading,
 }: ChartsProps) {
   const [hidden, setHidden] = useState<(string | null)[]>([]);
@@ -234,12 +243,17 @@ function OverTimeCharts({
         }),
       ]),
     );
+    const partial = [
+      ...(firstIsPartial ? [periods[0]] : []),
+      ...(lastIsPartial && periods.length > 1 ? [periods[periods.length - 1]] : []),
+    ].map((period) => formatPeriod(period, resolution));
     return {
       periods,
       rows,
       inData,
       titles,
       notes,
+      partial,
       categories: periods.map(axisLabel),
     };
   }, [items, populations, query, resolution]);
@@ -256,7 +270,7 @@ function OverTimeCharts({
       0,
     );
   const top = scaleTop(highest);
-  const linesOf = (key: string): LineSeries[] =>
+  const linesOf = (key: string): SpecSeries[] =>
     visible.map((population) => ({
       ...seriesOf(population),
       values: chart.periods.map(
@@ -264,6 +278,43 @@ function OverTimeCharts({
       ),
       notes: chart.notes.get(population),
     }));
+  // What each chart draws, the same on screen and in a figure.
+  const specs: ChartSpec[] = keys.map((key) => ({
+    kind: "line",
+    key,
+    title: scoreLabel(key),
+    categories: chart.categories,
+    categoryTitles: chart.titles,
+    series: linesOf(key),
+    min: 0,
+    max: top,
+  }));
+  const resolutionLabel = RESOLUTIONS.find((option) => option.value === resolution)?.label;
+  const figureOf = (charts: ChartSpec[], withDetails: boolean): Figure => ({
+    charts,
+    legend: visible.map(seriesOf),
+    subtitle: weightingSubtitle(data.weighting),
+    notes: [
+      "A gap means no posts in that period.",
+      ...(chart.partial.length
+        ? [`Partial periods, cut by the date range: ${chart.partial.join(", ")}.`]
+        : []),
+    ],
+    details: withDetails
+      ? detailsLine({
+          run: runLabel,
+          view: SCORE_VIEWS.find((option) => option.value === view)?.label ?? view,
+          periods: `${resolutionLabel} periods, UTC, weeks from Monday`,
+          range: `${formatDay(query.from ?? postDays?.first ?? chart.periods[0])} – ${formatDay(
+            query.to ??
+              postDays?.last ??
+              lastDayOf(chart.periods[chart.periods.length - 1], resolution),
+          )}`,
+          weighting: data.weighting,
+          aggregationVersion: data.aggregation_version,
+        })
+      : null,
+  });
 
   const allScores = scoreKeys(items);
   const longer = longerResolutions(resolution);
@@ -318,21 +369,21 @@ function OverTimeCharts({
               </Typography>
             )}
             <CardGrid columns="repeat(2, minmax(0, 1fr))">
-              {keys.map((key) => (
+              {specs.map((spec) => (
                 <Box
-                  key={key}
+                  key={spec.key}
                   sx={{ display: "flex", flexDirection: "column", gap: tokens.space.sm }}
                 >
                   <Typography variant="bodyStrong" component="h3">
-                    {scoreLabel(key)}
+                    {spec.title}
                   </Typography>
                   <LineChart
-                    label={scoreLabel(key)}
-                    categories={chart.categories}
-                    categoryTitles={chart.titles}
-                    series={linesOf(key)}
-                    min={0}
-                    max={top}
+                    label={spec.title}
+                    categories={spec.categories}
+                    categoryTitles={spec.categoryTitles}
+                    series={spec.series}
+                    min={spec.min}
+                    max={spec.max}
                   />
                 </Box>
               ))}
@@ -341,11 +392,21 @@ function OverTimeCharts({
         )}
         <Box
           sx={{
+            display: "flex",
+            flexDirection: "column",
+            gap: tokens.space.md,
             pt: tokens.space.md,
             borderTop: 1,
             borderColor: tokens.color.surfaceSecondary,
           }}
         >
+          {visible.length > 0 && (
+            <DownloadFigure
+              charts={specs}
+              figureOf={figureOf}
+              fileName={`job-${runId}-emotions-over-time-by-${resolution}-${data.weighting}-weighted`}
+            />
+          )}
           <DownloadFile
             title="Download this view"
             description={`Holds every score and every population, by ${resolution}, ${rangeText(query)}, not only what the charts show.`}
@@ -360,17 +421,14 @@ function OverTimeCharts({
   );
 }
 
-type ScoresOverTimeProps = Omit<ChartsProps, "shown" | "isLoading"> & {
-  /** The run's first and last post day, which bound the dates; null for a run without posts. */
-  postDays: PostDays | null;
-};
+type ScoresOverTimeProps = Omit<ChartsProps, "shown" | "isLoading">;
 
 /**
  * Each population's scores per day, week, month or year, one chart per score. Only the
  * resolution and dates load data; the scores, emotions and populations shown filter it here.
  */
-export function ScoresOverTime({ postDays, ...props }: ScoresOverTimeProps) {
-  const { projectId, runId, weighting } = props;
+export function ScoresOverTime(props: ScoresOverTimeProps) {
+  const { projectId, runId, weighting, postDays } = props;
   const [resolution, setResolution] = useState<Resolution>(DEFAULT_RESOLUTION);
   // The whole run by default.
   const [from, setFrom] = useState(postDays?.first ?? "");
