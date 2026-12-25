@@ -21,7 +21,8 @@ Server runs it on your domain over HTTPS, and needs Ubuntu LTS with sudo, a DNS 
 pointing the domain at the server, and ports 80 and 443 open. Both need Docker with
 Compose 2.24 or later ([install](https://docs.docker.com/get-started/get-docker/)); on Windows, run it
 inside WSL with Docker Desktop. To update later, run `./setup.sh` again: it keeps your
-settings and data and asks nothing.
+settings and data and asks nothing. The full guide, with what to prepare, backup and
+troubleshooting, is [`docs/deployment.md`](docs/deployment.md).
 
 ## Development setup
 
