@@ -15,7 +15,6 @@ import {
   LoadingState,
   SectionCard,
   SelectField,
-  TextInputField,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { DownloadFile } from "../../../shared/DownloadFile";
@@ -46,6 +45,7 @@ import {
   scoreLabel,
   type ScoreView,
 } from "../scores";
+import { DateField } from "./DateField";
 import { DownloadFigure } from "./DownloadFigureDialog";
 
 const RESOLUTIONS: { value: Resolution; label: string }[] = [
@@ -101,7 +101,7 @@ function emptyTitle({ from, to }: OverTimeQuery): string {
 /** The UTC days of the run's first and last post, YYYY-MM-DD. */
 export type PostDays = { first: string; last: string };
 
-/** Whether `text` is a real day written YYYY-MM-DD, e.g. not 2026-02-30. */
+/** Whether `text` is a real day written YYYY-MM-DD, e.g. not 2026-02-30 or an unfinished date. */
 function isIsoDay(text: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const day = new Date(`${text}T00:00:00Z`);
@@ -111,7 +111,7 @@ function isIsoDay(text: string): boolean {
 /** What is wrong with each date field, if anything: its form, the run's days, or the order. */
 function dateErrors(from: string, to: string, days: PostDays): { from?: string; to?: string } {
   const errorOf = (text: string) => {
-    if (!isIsoDay(text)) return "Enter a date as YYYY-MM-DD, e.g. 2026-03-01.";
+    if (!isIsoDay(text)) return "Enter a date as DD MMM YYYY, e.g. 01 Mar 2026.";
     if (text < days.first || text > days.last) {
       return `Choose a date from ${formatDay(days.first)} to ${formatDay(days.last)}.`;
     }
@@ -500,23 +500,24 @@ export function ScoresOverTime(props: ScoresOverTimeProps) {
             options={RESOLUTIONS}
           />
         </Box>
-        {/* Text, not the browser's date input, so dates read the same in any system language. */}
         <Box sx={{ width: CONTROL_WIDTH, maxWidth: "100%" }}>
-          <TextInputField
+          <DateField
             label="From"
             value={from}
             onChange={setFrom}
-            placeholder="YYYY-MM-DD"
+            min={postDays?.first}
+            max={postDays?.last}
             error={errors.from}
             disabled={postDays === null}
           />
         </Box>
         <Box sx={{ width: CONTROL_WIDTH, maxWidth: "100%" }}>
-          <TextInputField
+          <DateField
             label="To"
             value={to}
             onChange={setTo}
-            placeholder="YYYY-MM-DD"
+            min={postDays?.first}
+            max={postDays?.last}
             error={errors.to}
             disabled={postDays === null}
           />

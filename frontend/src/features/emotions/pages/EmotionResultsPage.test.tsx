@@ -559,8 +559,19 @@ async function chooseResolution(name: string) {
   await userEvent.click(screen.getByRole("option", { name }));
 }
 
-const setDate = (label: "From" | "To", value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** The date field's input, which holds the date as the field writes it. */
+const dateInput = (label: "From" | "To") =>
+  screen.getByRole("group", { name: label }).querySelector("input") as HTMLInputElement;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/**
+ * Types YYYY-MM-DD as the field writes it, "2026-03-01" as "01 Mar 2026", even a day that
+ * doesn't exist; other text as it is.
+ */
+const setDate = (label: "From" | "To", text: string) => {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const value = parts ? `${parts[3]} ${MONTHS[Number(parts[2]) - 1]} ${parts[1]}` : text;
+  fireEvent.change(dateInput(label), { target: { value } });
+};
 /** Longer than the pause after which the dates typed apply. */
 const afterDatesApply = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)));
 const lastOverTimeQuery = (query: Omit<api.OverTimeQuery, "weighting">) =>
@@ -799,8 +810,8 @@ test("dates with no posts say so, and Reset to all dates shows every period agai
     within(screen.getByRole("status")).getByRole("button", { name: "Reset to all dates" }),
   );
   expect(await fearChart()).toBeTruthy();
-  expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("2025-01-01");
-  expect((screen.getByLabelText("To") as HTMLInputElement).value).toBe("2027-01-31");
+  expect(dateValue("From")).toBe("01 Jan 2025");
+  expect(dateValue("To")).toBe("31 Jan 2027");
 });
 
 test("a run with no posts at all says so", async () => {
@@ -897,7 +908,7 @@ test("a date outside the run's data says so and asks for nothing", async () => {
   await fearChart();
   const calls = overTimeCalls().length;
 
-  setDate("From", "0002-01-01");
+  setDate("From", "2024-12-31");
 
   expect(screen.getByText("Choose a date from 1 Jan 2025 to 31 Jan 2027.")).toBeTruthy();
   expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
@@ -1155,16 +1166,15 @@ test("a missing score draws no bar, not a bar at 0", async () => {
   expect(await barLabel("Fear: Doctors no value, Nurses 0.40, No population 0.10")).toBeTruthy();
 });
 
-const dateValue = (label: "From" | "To") =>
-  (screen.getByLabelText(label) as HTMLInputElement).value;
+const dateValue = (label: "From" | "To") => dateInput(label).value;
 
 test("the dates start as the run's first and last post day, and ask for every period", async () => {
   await openOverTime();
   await fearChart();
 
-  expect([dateValue("From"), dateValue("To")]).toEqual(["2025-01-01", "2027-01-31"]);
+  expect([dateValue("From"), dateValue("To")]).toEqual(["01 Jan 2025", "31 Jan 2027"]);
   expect(screen.getByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
-  expect(screen.getByLabelText("From").getAttribute("type")).toBe("text");
+  expect(screen.getByRole("group", { name: "From" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Reset to all dates" })).toBeNull();
   expect(overTimeCalls().map(([, , query]) => query)).toEqual([
     { resolution: "month", weighting: "author" },
@@ -1190,7 +1200,7 @@ test.each(["2026-1-01", "01/12/2026", "2026-02-30", "next week"])(
 
     setDate("To", text);
 
-    expect(screen.getByText("Enter a date as YYYY-MM-DD, e.g. 2026-03-01.")).toBeTruthy();
+    expect(screen.getByText("Enter a date as DD MMM YYYY, e.g. 01 Mar 2026.")).toBeTruthy();
     await afterDatesApply();
     expect(overTimeCalls()).toHaveLength(calls);
   },
@@ -1204,7 +1214,7 @@ test("Reset to all dates puts back the run's days after a change", async () => {
 
   await userEvent.click(screen.getByRole("button", { name: "Reset to all dates" }));
 
-  expect([dateValue("From"), dateValue("To")]).toEqual(["2025-01-01", "2027-01-31"]);
+  expect([dateValue("From"), dateValue("To")]).toEqual(["01 Jan 2025", "31 Jan 2027"]);
   expect(screen.queryByText("Choose a date on or after From.")).toBeNull();
   await lastOverTimeQuery({ resolution: "month" });
 });
@@ -1226,7 +1236,7 @@ test("a run without posts has no dates to choose", async () => {
   await openOverTime();
 
   expect(await screen.findByText("No posts in this run")).toBeTruthy();
-  expect((screen.getByLabelText("From") as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Choose From" }).hasAttribute("disabled")).toBe(true);
   expect(screen.queryByText(/Run data:/)).toBeNull();
 });
 
