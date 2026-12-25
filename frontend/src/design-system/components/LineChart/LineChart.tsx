@@ -4,6 +4,7 @@ import Typography from "@mui/material/Typography";
 import { useEffect, useRef, useState } from "react";
 
 import { linePath, lonePoints } from "../../chartScale";
+import { DASH_ARRAYS, type LineDash } from "../../chartStyles";
 import { tokens } from "../../theme";
 
 const PLOT_HEIGHT = 180;
@@ -32,6 +33,8 @@ export type LineSeries = {
    * value is null, said instead of it, e.g. "no posts".
    */
   notes?: string[];
+  /** The line's dash, so it stays apart from the others without colour; solid by default. */
+  dash?: LineDash;
 };
 
 export type LineChartProps = {
@@ -252,6 +255,7 @@ export function LineChart({
                   strokeWidth={LINE_WIDTH}
                   strokeLinejoin="round"
                   strokeLinecap="round"
+                  strokeDasharray={item.dash ? DASH_ARRAYS[item.dash] : undefined}
                 />
                 {lonePoints(item.values).map((index) => (
                   <circle

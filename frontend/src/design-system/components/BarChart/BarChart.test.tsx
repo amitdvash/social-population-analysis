@@ -270,3 +270,17 @@ test("a stacked bar adds up the values it has, and shows none if all are missing
   expect(screen.getByText("33")).toBeTruthy();
   expect(screen.getAllByText("0")).toHaveLength(1);
 });
+
+test("a series with a pattern draws it on its bars and its legend swatch; others stay plain", () => {
+  renderChart({
+    categories: ["Fear"],
+    series: [
+      { label: "Doctors", color: "blue", values: [0.2], pattern: "stripes" },
+      { label: "Nurses", color: "green", values: [0.3] },
+    ],
+  });
+
+  expect(document.querySelectorAll('[data-pattern="stripes"]')).toHaveLength(1);
+  expect(document.querySelectorAll("[data-pattern]")).toHaveLength(1);
+  expect(document.querySelector('[data-swatch-pattern="stripes"]')).toBeTruthy();
+});

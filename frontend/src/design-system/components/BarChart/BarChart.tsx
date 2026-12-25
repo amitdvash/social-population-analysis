@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { formatCount } from "../../../shared/format";
 import { barAxisTop, tickFormatFor } from "../../chartScale";
+import { barPatternStyle, type BarPattern } from "../../chartStyles";
 import { tokens } from "../../theme";
 import { ChartLegend } from "../ChartLegend/ChartLegend";
 
@@ -24,6 +25,8 @@ export type BarSeries = {
   color: string;
   /** One value per category, in the order of `categories`; null is no value, and no bar. */
   values: (number | null)[];
+  /** A pattern over the colour, so the series stays apart without colour; solid by default. */
+  pattern?: BarPattern;
 };
 
 export type BarChartProps = {
@@ -44,7 +47,7 @@ export type BarChartProps = {
 type Bar = {
   key: string;
   value: number | null;
-  segments: { key: string; color: string; weight: number }[];
+  segments: { key: string; color: string; pattern?: BarPattern; weight: number }[];
 };
 
 /** Bars on one axis that starts at `min` (0 by default), for one or more series. */
@@ -94,6 +97,7 @@ export function BarChart({
               .map((item) => ({
                 key: item.label,
                 color: item.color,
+                pattern: item.pattern,
                 weight: item.values[index] ?? 0,
               }))
               .filter((segment) => segment.weight > 0),
@@ -102,7 +106,14 @@ export function BarChart({
       : shown.map((item) => ({
           key: item.label,
           value: item.values[index],
-          segments: [{ key: item.label, color: categoryColors?.[index] ?? item.color, weight: 1 }],
+          segments: [
+            {
+              key: item.label,
+              color: categoryColors?.[index] ?? item.color,
+              pattern: item.pattern,
+              weight: 1,
+            },
+          ],
         })),
   );
   const wholeNumbers = series.every((item) =>
@@ -139,7 +150,11 @@ export function BarChart({
     <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}>
       {series.length > 1 && (
         <ChartLegend
-          series={series.map((item) => ({ label: item.label, color: item.color }))}
+          series={series.map((item) => ({
+            label: item.label,
+            color: item.color,
+            pattern: item.pattern,
+          }))}
           toggle={{ hidden, onChange: toggleSeries }}
         />
       )}
@@ -243,7 +258,13 @@ export function BarChart({
                         {bar.segments.map((segment) => (
                           <Box
                             key={segment.key}
-                            sx={{ flex: `${segment.weight} 1 0`, bgcolor: segment.color }}
+                            data-pattern={segment.pattern}
+                            sx={{
+                              flex: `${segment.weight} 1 0`,
+                              ...(segment.pattern
+                                ? barPatternStyle(segment.pattern, segment.color)
+                                : { bgcolor: segment.color }),
+                            }}
                           />
                         ))}
                       </Box>
