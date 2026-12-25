@@ -1,34 +1,38 @@
-import type { Weighting } from "../api";
-import { weightingLabel } from "../scores";
+import type { Resolution, Weighting } from "../api";
 
-/** The line under a figure's legend: said whenever each post counts once, never left out. */
-export function weightingSubtitle(weighting: Weighting): string | null {
+/** The line under a figure's legend: how a population's score was averaged, on every figure. */
+export function weightingSubtitle(weighting: Weighting): string {
   return weighting === "post"
     ? "Each post counts once: a population's score is the mean of its posts."
-    : null;
+    : "Each author counts once: a population's score is the mean of its authors' means.";
 }
+
+const PERIODS: Record<Resolution, string> = {
+  day: "Daily periods, UTC.",
+  week: "Weekly periods, UTC, weeks from Monday.",
+  month: "Monthly periods, UTC.",
+  year: "Yearly periods, UTC.",
+};
+
+/** How a figure's periods are cut; only weeks need the day they start on. */
+export function periodsNote(resolution: Resolution): string {
+  return PERIODS[resolution];
+}
+
+/** The note every figure ends with, as every score on screen says. */
+export const ESTIMATES_NOTE = "Research estimates, not a diagnosis.";
 
 type RunDetails = {
   /** e.g. "Run #12 · covid_healthcare_workers". */
   run: string;
   /** e.g. "Emotions". */
   view: string;
-  /** e.g. "Monthly periods, UTC, weeks from Monday"; null for scores over the whole run. */
-  periods: string | null;
-  /** e.g. "1 Jan 2025 – 18 Nov 2026". */
-  range: string;
-  weighting: Weighting;
   aggregationVersion: string;
 };
 
-/** The run, its data and its rules, in one line, so a figure can be traced to its numbers. */
+/** The run, its score view and its rules' version, so a figure can be traced to its numbers. */
 export function detailsLine(details: RunDetails): string {
-  return [
-    details.run,
-    details.view,
-    ...(details.periods ? [details.periods] : []),
-    details.range,
-    `${weightingLabel(details.weighting)} (aggregation version ${details.aggregationVersion})`,
-    "Research estimates, not a diagnosis.",
-  ].join(" · ");
+  return [details.run, details.view, `Aggregation version ${details.aggregationVersion}.`].join(
+    " · ",
+  );
 }

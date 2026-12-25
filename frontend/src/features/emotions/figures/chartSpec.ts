@@ -33,7 +33,7 @@ export type Figure = {
   /** One entry per population, for the whole figure. */
   legend: { label: string; color: string }[];
   /** Under the legend, e.g. that each post counts once; null for none. */
-  subtitle: string | null;
+  subtitle: string;
   /** Small print under the charts, e.g. which periods are partial. */
   notes: string[];
   /** The run, its data and its rules, in one line; null when the researcher leaves it out. */
@@ -46,8 +46,9 @@ const twoDecimals = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-// Copies of BarChart's private roundAxisMax and tickFormatFor, for scores, until exporting
-// them from the design system is approved (#234); the figure's bar axis must be the screen's.
+// Copies of BarChart's private roundAxisMax and tickFormatFor, for scores: the figure's bar axis
+// must be the screen's. They go once the design system exports those two, an export still
+// waiting for approval.
 const MAX_TICK_DECIMALS = 6;
 
 /** The top of the axis from 0 that BarChart draws for these series, all of them shown. */

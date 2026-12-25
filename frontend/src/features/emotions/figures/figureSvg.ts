@@ -247,13 +247,11 @@ export function renderFigureSvg(
   const parts: string[] = [];
   let y = MARGIN;
 
-  if (figure.subtitle) {
-    for (const line of wrap(figure.subtitle, textWidthAvailable, size)) {
-      parts.push(text(MARGIN, y + size, line, { size, bold: true }));
-      y += lineHeight(size);
-    }
-    y += GAP / 2;
+  for (const line of wrap(figure.subtitle, textWidthAvailable, size)) {
+    parts.push(text(MARGIN, y + size, line, { size, bold: true }));
+    y += lineHeight(size);
   }
+  y += GAP / 2;
   const legend = drawLegend(figure, width, size, y);
   parts.push(legend.svg);
   y += legend.height + GAP;

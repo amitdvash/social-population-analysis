@@ -32,6 +32,7 @@ from src.emotions.schemas import (
     PopulationScores,
     PopulationScoresList,
     PopulationScoresOverTime,
+    PostDays,
     Weighting,
 )
 from src.jobs import runner
@@ -151,12 +152,9 @@ def read_population_scores(
     session.commit()
     dao = _scores_dao(run)
     table, post_count = dao.read_population_scores(weighting)
-    first_post_day, last_post_day = dao.read_post_days()
     rows = table.to_pylist()
     return PopulationScoresList(
         post_count=post_count,
-        first_post_day=first_post_day,
-        last_post_day=last_post_day,
         items=[
             PopulationScores(
                 population=row.pop("population"), author_count=row.pop("author_count"), scores=row
@@ -166,6 +164,20 @@ def read_population_scores(
         weighting=weighting,
         **_scores_source(run),
     )
+
+
+def read_post_days(session: Session, project_id: int, job_id: int) -> PostDays:
+    """Return the UTC dates of a finished emotions run's first and last scored post.
+
+    Raises:
+        JobNotFoundError: no such job in the project, or it is not an emotions run.
+        JobNotSucceededError: the job has not succeeded.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+    """
+    run = _find_emotions_run(session, project_id, job_id)
+    session.commit()
+    first_post_day, last_post_day = _scores_dao(run).read_post_days()
+    return PostDays(first_post_day=first_post_day, last_post_day=last_post_day)
 
 
 def read_population_scores_over_time(

@@ -344,10 +344,11 @@ rows as CSV or Excel, and the About sheet also states the resolution, the range 
 - **Aggregation version `"2"`:** one version for the whole rule set, these rules included. The whole-run scores
   of decision 10 have not changed, but responses now state `"2"` for them too. The post weighting (#234) made it
   `"3"`, for both weightings.
-- **The run's first and last post day** (#234): `GET populations` gives `first_post_day` and `last_post_day`, the
-  UTC dates of the first and last post the run scored, whatever the weighting, or `null` for a run without posts.
-  The results page bounds its date range by them. The query reads only the post ids of the part files and the ids
-  and times of `posts.parquet`.
+- **The run's first and last post day** (#234): `GET .../runs/{job_id}/post-days` gives `first_post_day` and
+  `last_post_day`, the UTC dates of the first and last post the run scored, or `null` for a run without posts. The
+  results page reads them once per run and bounds its date range by them. They have their own endpoint, not a field
+  of `GET populations`, so switching the weighting does not scan the posts again. The query reads only the post ids
+  of the part files and the ids and times of `posts.parquet`.
 
 *Example.* Population P has authors A and B. Weekly, joy only; Monday 7/12/2026 starts a week.
 

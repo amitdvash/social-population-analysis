@@ -12,6 +12,7 @@ from src.emotions.schemas import (
     PeriodParams,
     PopulationScoresList,
     PopulationScoresOverTime,
+    PostDays,
     Weighting,
 )
 from src.jobs.schemas import JobOut
@@ -52,6 +53,15 @@ def read_population_scores(
     weighting: Weighting = Weighting.AUTHOR,
 ) -> PopulationScoresList:
     return service.read_population_scores(db, access.project_id, job_id, weighting)
+
+
+@router.get("/runs/{job_id}/post-days")
+def read_post_days(
+    job_id: int,
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> PostDays:
+    return service.read_post_days(db, access.project_id, job_id)
 
 
 @router.get("/runs/{job_id}/populations/over-time")

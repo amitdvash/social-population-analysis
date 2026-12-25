@@ -28,6 +28,7 @@ import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
   getPopulationScores,
+  getPostDays,
   runDatasetId,
   type PopulationScoresList,
   type Weighting,
@@ -35,9 +36,9 @@ import {
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
 import { DownloadFigure } from "../components/DownloadFigureDialog";
-import { ScoresOverTime } from "../components/ScoresOverTime";
+import { ScoresOverTime, type PostDays } from "../components/ScoresOverTime";
 import { barAxisTop, type ChartSpec, type Figure, type SpecSeries } from "../figures/chartSpec";
-import { detailsLine, weightingSubtitle } from "../figures/figureText";
+import { detailsLine, ESTIMATES_NOTE, weightingSubtitle } from "../figures/figureText";
 import { datasetPopulations, stablePopulationSeries } from "../populationColors";
 import {
   SCORE_VIEWS,
@@ -93,11 +94,21 @@ type ResultsProps = {
   dataset: DatasetOut;
   run: Run;
   scores: PopulationScoresList;
+  /** The run's first and last post day, which bound the dates; null for a run without posts. */
+  postDays: PostDays | null;
   view: ScoreView;
   chosenEmotions: string[];
 };
 
-function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
+function Results({
+  projectId,
+  dataset,
+  run,
+  scores,
+  postDays,
+  view,
+  chosenEmotions,
+}: ResultsProps) {
   const [tab, setTab] = useState<ResultsTab>("Over time");
   // Overall loads its authors the first time it opens, not with the page.
   const [overallOpened, setOverallOpened] = useState(false);
@@ -122,9 +133,6 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
     [view, chosenEmotions, populations],
   );
   const models = modelNames(scores.provenance);
-  const { first_post_day: first, last_post_day: last } = scores;
-  // Whatever the weighting, so a new one keeps the same days.
-  const postDays = useMemo(() => (first && last ? { first, last } : null), [first, last]);
   const runLabel = `Run #${run.id} · ${dataset.name}`;
   const viewLabel = SCORE_VIEWS.find((option) => option.value === view)?.label ?? view;
   const bars: SpecSeries[] = populations.map((population) => ({
@@ -148,18 +156,21 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
     charts,
     legend: bars.map(({ label, color }) => ({ label, color })),
     subtitle: weightingSubtitle(scores.weighting),
-    notes: [],
-    details:
-      withDetails && postDays
-        ? detailsLine({
-            run: runLabel,
-            view: viewLabel,
-            periods: null,
-            range: `All posts, ${formatPeriod(postDays.first, "day")} – ${formatPeriod(postDays.last, "day")} (UTC)`,
-            weighting: scores.weighting,
-            aggregationVersion: scores.aggregation_version,
-          })
-        : null,
+    notes: [
+      ...(postDays
+        ? [
+            `All posts, ${formatPeriod(postDays.first, "day")} – ${formatPeriod(postDays.last, "day")} (UTC).`,
+          ]
+        : []),
+      ESTIMATES_NOTE,
+    ],
+    details: withDetails
+      ? detailsLine({
+          run: runLabel,
+          view: viewLabel,
+          aggregationVersion: scores.aggregation_version,
+        })
+      : null,
   });
 
   return (
@@ -239,6 +250,8 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             <DownloadFigure
               charts={[overall]}
               figureOf={overallFigure}
+              // The figure can't know which populations the chart's legend hides.
+              description="Every population, including any hidden in the chart's legend, in one file."
               fileName={`job-${run.id}-emotions-overall-${scores.weighting}-weighted`}
             />
           </SectionCard>
@@ -271,6 +284,15 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
   const populations = useLoad(["emotionPopulations", projectId, run.id, weighting], () =>
     getPopulationScores(projectId, run.id, weighting),
   );
+  // Once per run, not per weighting: reading them scans every post.
+  const postDaysLoad = useLoad(["emotionPostDays", projectId, run.id], () =>
+    getPostDays(projectId, run.id),
+  );
+  const { first_post_day: first, last_post_day: last } =
+    postDaysLoad.load.state === "done"
+      ? postDaysLoad.load.data
+      : { first_post_day: null, last_post_day: null };
+  const postDays = useMemo(() => (first && last ? { first, last } : null), [first, last]);
   // The results on screen stay, with their tab, resolution and dates, while the other
   // weighting loads; only the current weighting's answer replaces them.
   const [scores, setScores] = useState<PopulationScoresList | null>(null);
@@ -340,6 +362,14 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
         >
           {() => null}
         </Loaded>
+      ) : postDaysLoad.load.state !== "done" ? (
+        <Loaded
+          load={postDaysLoad.load}
+          onRetry={postDaysLoad.retry}
+          errorMessage="The run's dates didn't load."
+        >
+          {() => null}
+        </Loaded>
       ) : (
         <>
           {populations.load.state === "loading" && (
@@ -350,6 +380,7 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
             dataset={dataset}
             run={run}
             scores={scores}
+            postDays={postDays}
             view={view}
             chosenEmotions={chosenEmotions}
           />

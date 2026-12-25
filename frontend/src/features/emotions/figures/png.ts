@@ -68,7 +68,7 @@ export function fitsInCanvas({ width, height }: { width: number; height: number 
 }
 
 /** Lets the browser paint, e.g. "Preparing…", between the long steps. */
-const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** The SVG drawn at this size, as a PNG of 300 DPI. Each step awaits, so the page never freezes. */
 export async function svgToPng(svg: string, size: { width: number; height: number }) {

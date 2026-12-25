@@ -34,6 +34,7 @@ vi.mock("../api", async (importOriginal) => {
   return {
     ...actual,
     getPopulationScores: vi.fn(),
+    getPostDays: vi.fn(),
     getAuthorScores: vi.fn(),
     getPopulationScoresOverTime: vi.fn(),
   };
@@ -102,8 +103,6 @@ const populationScores: api.PopulationScoresList = {
   aggregation_version: "1",
   weighting: "author",
   post_count: 18240,
-  first_post_day: "2025-01-01",
-  last_post_day: "2027-01-31",
   provenance: {
     models: {
       "Horizon-Labs/multilingual-sentiment-base": "527798bd",
@@ -230,6 +229,9 @@ beforeEach(() => {
   vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, pandora]);
   vi.mocked(getRun).mockReset().mockResolvedValue(newestRun);
   vi.mocked(api.getPopulationScores).mockReset().mockResolvedValue(populationScores);
+  vi.mocked(api.getPostDays)
+    .mockReset()
+    .mockResolvedValue({ first_post_day: "2025-01-01", last_post_day: "2027-01-31" });
   vi.mocked(api.getAuthorScores)
     .mockReset()
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
@@ -1040,6 +1042,32 @@ test("switching the weighting reloads both tabs and keeps the resolution", async
   expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
 });
 
+test("the run's post days load once, not again on each weighting switch", async () => {
+  vi.mocked(api.getPopulationScores).mockImplementation(async (_projectId, _runId, weighting) =>
+    weighting === "post" ? postWeighted : populationScores,
+  );
+  await openOverTime();
+  await fearChart();
+
+  await chooseWeighting("Each post counts once");
+  await waitFor(() => expect(api.getPopulationScores).toHaveBeenLastCalledWith(1, 13, "post"));
+  await chooseWeighting("Each author counts once");
+  await lastOverTimeQueryWith({ resolution: "month", weighting: "author" });
+
+  expect(api.getPostDays).toHaveBeenCalledTimes(1);
+  expect(api.getPostDays).toHaveBeenCalledWith(1, 13);
+  expect(screen.getByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
+});
+
+test("when the run's post days don't load, the page says so and can retry", async () => {
+  vi.mocked(api.getPostDays).mockRejectedValueOnce(new Error("down"));
+  renderPage();
+
+  expect(await screen.findByText(/The run's dates didn't load/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
+});
+
 const lastOverTimeQueryWith = (query: api.OverTimeQuery) =>
   waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
 
@@ -1192,12 +1220,8 @@ test.each(["Day", "Week", "Month", "Year"])("the dates apply by %s too", async (
 });
 
 test("a run without posts has no dates to choose", async () => {
-  vi.mocked(api.getPopulationScores).mockResolvedValue({
-    ...populationScores,
-    first_post_day: null,
-    last_post_day: null,
-    items: [],
-  });
+  vi.mocked(api.getPopulationScores).mockResolvedValue({ ...populationScores, items: [] });
+  vi.mocked(api.getPostDays).mockResolvedValue({ first_post_day: null, last_post_day: null });
   vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(overTime([]));
   await openOverTime();
 
@@ -1257,14 +1281,28 @@ test("the Overall figure is the bars on screen, with the run's details, as an SV
   const { text } = await svgText(saved[0].blob);
   expect(text).toMatch(/\(a\) Emotions/);
   expect(text).toContain("Doctors");
-  expect(text).toMatch(/Run #13 · covid_healthcare_workers · Emotions/);
+  expect(text).toMatch(/Each author counts once: a population's score is the mean/);
+  expect(text).toContain("All posts, 1 Jan 2025 – 31 Jan 2027 (UTC).");
   // The version the scores were computed with, as the response says.
   expect(text).toContain(
-    `Each author counts once (aggregation version ${populationScores.aggregation_version})`,
+    `Run #13 · covid_healthcare_workers · Emotions · Aggregation version ${populationScores.aggregation_version}.`,
   );
   expect(text).toMatch(/Research estimates, not a diagnosis/);
   expect(text).not.toMatch(/Each post counts once/);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the Overall dialog says the figure holds every population, hidden ones too", async () => {
+  await openOverall();
+  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+
+  const dialog = await downloadFigure(overallPanel(), "PNG");
+
+  expect(
+    within(dialog).getByText(
+      "Every population, including any hidden in the chart's legend, in one file.",
+    ),
+  ).toBeTruthy();
 });
 
 test("an Over time figure stacks the ticked charts, says each post counts once, and can leave out the details", async () => {
@@ -1291,7 +1329,26 @@ test("an Over time figure stacks the ticked charts, says each post counts once, 
   expect(titles[0]).toMatch(/^\(a\) /);
   expect(titles.some((title) => title.endsWith(" Fear"))).toBe(false);
   expect(text).toMatch(/Each post counts once: a population's score is the mean/);
-  expect(text).not.toMatch(/Run #13/);
+  // Without the details, the dates, periods and the note still show; the run does not.
+  expect(text).toContain("Dates: 1 Jan 2025 – 31 Jan 2027. Monthly periods, UTC.");
+  expect(text).not.toMatch(/weeks from Monday/);
+  expect(text).toMatch(/Research estimates, not a diagnosis/);
+  expect(text).not.toMatch(/Run #13|Aggregation version/);
+});
+
+test("a weekly figure says its weeks start on Monday", async () => {
+  const saved = captureDownloads();
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(weekly);
+  await openOverTime();
+  await chooseResolution("Week");
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "SVG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const { text } = await svgText(saved[0].blob);
+  expect(text).toContain("Weekly periods, UTC, weeks from Monday.");
 });
 
 test("a PNG figure is saved at 300 DPI, and the button says it is preparing", async () => {

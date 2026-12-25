@@ -22,6 +22,7 @@ from src.emotions.constants import (
     SCORE_COLUMNS,
     SENTIMENT_COLUMNS,
 )
+from src.emotions.dao import EmotionScoresDAO
 from src.emotions.schemas import PeriodParams, Resolution, Weighting
 from src.jobs import service as jobs_service
 from src.jobs.models import Job
@@ -394,14 +395,11 @@ def test_the_run_s_first_and_last_post_day_are_utc_dates(
     db_session: Session, dated_camp_run: Job
 ) -> None:
     job = dated_camp_run
-    for weighting in Weighting:
-        listed = service.read_population_scores(db_session, job.project_id, job.id, weighting)
 
-        # p6 at 23:59:59 UTC on 29/11, and p5 at noon UTC on 2/12.
-        assert (listed.first_post_day, listed.last_post_day) == (
-            date(2026, 11, 29),
-            date(2026, 12, 2),
-        )
+    days = service.read_post_days(db_session, job.project_id, job.id)
+
+    # p6 at 23:59:59 UTC on 29/11, and p5 at noon UTC on 2/12.
+    assert (days.first_post_day, days.last_post_day) == (date(2026, 11, 29), date(2026, 12, 2))
 
 
 def test_the_post_days_turn_at_utc_midnight(db_session: Session, run_scored: RunScored) -> None:
@@ -414,9 +412,9 @@ def test_the_post_days_turn_at_utc_midnight(db_session: Session, run_scored: Run
     }
     job = run_scored(CAMP_AUTHORS, CAMP_POSTS, times)
 
-    listed = service.read_population_scores(db_session, job.project_id, job.id)
+    days = service.read_post_days(db_session, job.project_id, job.id)
 
-    assert (listed.first_post_day, listed.last_post_day) == (date(2025, 12, 31), date(2027, 1, 1))
+    assert (days.first_post_day, days.last_post_day) == (date(2025, 12, 31), date(2027, 1, 1))
 
 
 def test_the_post_days_are_of_the_run_s_posts_only(
@@ -428,9 +426,9 @@ def test_the_post_days_are_of_the_run_s_posts_only(
         CAMP_AUTHORS, CAMP_POSTS, times, populations=[PopulationChoice(population="beta")]
     )
 
-    listed = service.read_population_scores(db_session, job.project_id, job.id)
+    days = service.read_post_days(db_session, job.project_id, job.id)
 
-    assert (listed.first_post_day, listed.last_post_day) == (date(2026, 11, 30), date(2026, 12, 2))
+    assert (days.first_post_day, days.last_post_day) == (date(2026, 11, 30), date(2026, 12, 2))
 
 
 def test_a_run_without_scored_posts_has_no_post_days(
@@ -438,11 +436,9 @@ def test_a_run_without_scored_posts_has_no_post_days(
 ) -> None:
     test_scores.remove_parts(dated_camp_run)
 
-    listed = service.read_population_scores(
-        db_session, dated_camp_run.project_id, dated_camp_run.id
-    )
+    days = service.read_post_days(db_session, dated_camp_run.project_id, dated_camp_run.id)
 
-    assert (listed.first_post_day, listed.last_post_day) == (None, None)
+    assert (days.first_post_day, days.last_post_day) == (None, None)
 
 
 def run_url(project_id: int, job_id: int, path: str) -> str:
@@ -474,7 +470,7 @@ def test_without_a_weighting_every_response_is_by_author(
     assert plain.headers.get("content-disposition") == by_author.headers.get("content-disposition")
 
 
-def test_the_populations_response_has_the_weighting_and_the_post_days(
+def test_the_populations_response_has_the_weighting_but_not_the_post_days(
     client: TestClient, project: Project, dated_camp_run: Job
 ) -> None:
     log_in(client, OWNER_EMAIL)
@@ -482,9 +478,35 @@ def test_the_populations_response_has_the_weighting_and_the_post_days(
     body = client.get(run_url(project.id, dated_camp_run.id, "populations?weighting=post")).json()
 
     assert body["weighting"] == "post"
-    assert (body["first_post_day"], body["last_post_day"]) == ("2026-11-29", "2026-12-02")
+    # Read once per run from post-days, not again on every weighting switch.
+    assert "first_post_day" not in body
     # beta: a1's three posts at 0.9 and a2's one at 0.1.
     assert body["items"][1]["scores"]["emotion_joy"] == pytest.approx(0.7, abs=1e-6)
+
+
+def test_post_days_gives_the_run_s_first_and_last_post_day(
+    client: TestClient, project: Project, dated_camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(run_url(project.id, dated_camp_run.id, "post-days"))
+
+    assert response.status_code == 200
+    assert response.json() == {"first_post_day": "2026-11-29", "last_post_day": "2026-12-02"}
+
+
+def test_the_populations_read_does_not_read_the_post_days(
+    db_session: Session, dated_camp_run: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object) -> None:
+        raise AssertionError("populations read the post days")
+
+    monkeypatch.setattr(EmotionScoresDAO, "read_post_days", refuse)
+
+    for weighting in Weighting:
+        service.read_population_scores(
+            db_session, dated_camp_run.project_id, dated_camp_run.id, weighting
+        )
 
 
 @pytest.mark.parametrize("path", WEIGHTED_PATHS)

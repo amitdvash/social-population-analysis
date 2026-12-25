@@ -36,7 +36,7 @@ const figure = (overrides: Partial<Figure> = {}): Figure => ({
     { label: "Doctors", color: DOCTORS },
     { label: "Nurses", color: NURSES },
   ],
-  subtitle: null,
+  subtitle: "Each author counts once: a population's score is the mean of its authors' means.",
   notes: ["A gap means no posts in that period."],
   details: null,
   ...overrides,
@@ -106,25 +106,21 @@ test("a gap breaks the line, and a point alone is a dot", () => {
   expect(joy.querySelectorAll("circle")).toHaveLength(0);
 });
 
-test("each post counting once is said under the legend; the run's details only when asked", () => {
+test("the subtitle and notes are always drawn; the run's details only when asked", () => {
   const plain = texts(parse(renderFigureSvg(figure(), 3.5).svg)).join(" ");
-  const post = texts(
+  const detailed = texts(
     parse(
-      renderFigureSvg(
-        figure({
-          subtitle: "Each post counts once: a population's score is the mean of its posts.",
-          details: "Run #12 · Lab · Emotions · Each post counts once (aggregation version 3)",
-        }),
-        7,
-      ).svg,
+      renderFigureSvg(figure({ details: "Run #12 · Lab · Emotions · Aggregation version 3." }), 7)
+        .svg,
     ),
   ).join(" ");
 
-  expect(plain).not.toMatch(/Each post counts once/);
+  for (const text of [plain, detailed]) {
+    expect(text).toMatch(/Each author counts once: a population's score/);
+    expect(text).toContain("A gap means no posts in that period.");
+  }
   expect(plain).not.toMatch(/Run #12/);
-  expect(post).toMatch(/Each post counts once: a population's score/);
-  expect(post).toMatch(/Run #12 · Lab · Emotions/);
-  expect(post).toMatch(/aggregation version 3/);
+  expect(detailed).toMatch(/Run #12 · Lab · Emotions · Aggregation version 3/);
 });
 
 test("bars draw each value and leave out a missing one, every label shown", () => {

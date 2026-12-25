@@ -10,6 +10,7 @@ export type PopulationScoresOverTime = components["schemas"]["PopulationScoresOv
 export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScores"];
 export type Resolution = components["schemas"]["Resolution"];
 export type Weighting = components["schemas"]["Weighting"];
+export type PostDays = components["schemas"]["PostDays"];
 type PopulationChoice = components["schemas"]["PopulationChoice"];
 
 /**
@@ -88,6 +89,15 @@ export function getPopulationScores(
   return unwrap(
     api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/populations", {
       params: { path: { project_id: projectId, job_id: runId }, query: { weighting } },
+    }),
+  );
+}
+
+/** The UTC days of the run's first and last scored post, the same for either weighting. */
+export function getPostDays(projectId: number, runId: number): Promise<PostDays> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/emotions/runs/{job_id}/post-days", {
+      params: { path: { project_id: projectId, job_id: runId } },
     }),
   );
 }

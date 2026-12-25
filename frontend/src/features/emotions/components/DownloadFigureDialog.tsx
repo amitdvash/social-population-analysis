@@ -7,7 +7,7 @@ import { CheckboxField, FormDialog, SelectField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import type { ChartSpec, Figure } from "../figures/chartSpec";
 import { renderFigureSvg, type FigureWidth } from "../figures/figureSvg";
-import { fitsInCanvas, pngSize, svgToPng } from "../figures/png";
+import { fitsInCanvas, nextFrame, pngSize, svgToPng } from "../figures/png";
 
 type FigureFormat = "png" | "svg";
 
@@ -21,9 +21,6 @@ const WIDTHS: { value: string; label: string }[] = [
 ];
 const TOO_TALL = "This many charts is too tall for one PNG. Choose fewer charts, or download SVG.";
 const NOT_DRAWN = "The figure couldn't be drawn in this browser. Try SVG, or fewer charts.";
-
-/** Lets the browser paint "Preparing…" before the figure is built. */
-const nextFrame = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function save(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -42,11 +39,19 @@ type DownloadFigureDialogProps = {
   figureOf: (charts: ChartSpec[], withDetails: boolean) => Figure;
   /** Without the extension, e.g. "job-12-emotions-over-time-month-author-weighted". */
   fileName: string;
+  /** What the figure holds, said at the top of the dialog. */
+  description: string;
   onClose: () => void;
 };
 
 /** Saves the ticked charts, stacked, as one PNG at 300 DPI or one SVG, for a paper. */
-function DownloadFigureDialog({ charts, figureOf, fileName, onClose }: DownloadFigureDialogProps) {
+function DownloadFigureDialog({
+  charts,
+  figureOf,
+  fileName,
+  description,
+  onClose,
+}: DownloadFigureDialogProps) {
   const [ticked, setTicked] = useState<string[]>(() => charts.map((chart) => chart.key));
   const [format, setFormat] = useState<FigureFormat>("png");
   const [width, setWidth] = useState<FigureWidth>(3.5);
@@ -90,7 +95,7 @@ function DownloadFigureDialog({ charts, figureOf, fileName, onClose }: DownloadF
     <FormDialog
       open
       title="Download figure"
-      description="The charts as they are on screen, stacked in one file, with one legend."
+      description={description}
       confirmLabel={preparing ? `Preparing… (${count})` : `Download ${format.toUpperCase()}`}
       confirmDisabled={chosen.length === 0 || preparing}
       onConfirm={download}

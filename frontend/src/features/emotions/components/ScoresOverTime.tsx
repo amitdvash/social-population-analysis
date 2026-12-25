@@ -32,7 +32,7 @@ import {
   type Weighting,
 } from "../api";
 import type { ChartSpec, Figure, SpecSeries } from "../figures/chartSpec";
-import { detailsLine, weightingSubtitle } from "../figures/figureText";
+import { detailsLine, ESTIMATES_NOTE, periodsNote, weightingSubtitle } from "../figures/figureText";
 import { stablePopulationSeries } from "../populationColors";
 import {
   nextPeriodStart,
@@ -289,28 +289,26 @@ function OverTimeCharts({
     min: 0,
     max: top,
   }));
-  const resolutionLabel = RESOLUTIONS.find((option) => option.value === resolution)?.label;
   const figureOf = (charts: ChartSpec[], withDetails: boolean): Figure => ({
     charts,
     legend: visible.map(seriesOf),
     subtitle: weightingSubtitle(data.weighting),
     notes: [
+      `Dates: ${formatDay(query.from ?? postDays?.first ?? chart.periods[0])} – ${formatDay(
+        query.to ??
+          postDays?.last ??
+          lastDayOf(chart.periods[chart.periods.length - 1], resolution),
+      )}. ${periodsNote(resolution)}`,
       "A gap means no posts in that period.",
       ...(chart.partial.length
         ? [`Partial periods, cut by the date range: ${chart.partial.join(", ")}.`]
         : []),
+      ESTIMATES_NOTE,
     ],
     details: withDetails
       ? detailsLine({
           run: runLabel,
           view: SCORE_VIEWS.find((option) => option.value === view)?.label ?? view,
-          periods: `${resolutionLabel} periods, UTC, weeks from Monday`,
-          range: `${formatDay(query.from ?? postDays?.first ?? chart.periods[0])} – ${formatDay(
-            query.to ??
-              postDays?.last ??
-              lastDayOf(chart.periods[chart.periods.length - 1], resolution),
-          )}`,
-          weighting: data.weighting,
           aggregationVersion: data.aggregation_version,
         })
       : null,
@@ -404,6 +402,7 @@ function OverTimeCharts({
             <DownloadFigure
               charts={specs}
               figureOf={figureOf}
+              description="The charts as they are on screen, stacked in one file, with one legend."
               fileName={`job-${runId}-emotions-over-time-by-${resolution}-${data.weighting}-weighted`}
             />
           )}

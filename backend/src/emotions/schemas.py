@@ -66,11 +66,17 @@ class PopulationScoresList(WeightedScoresSource):
 
     # Every post the run scored: of the populations its params chose, or of the whole dataset.
     post_count: int
-    # The UTC dates of the run's first and last scored post, whatever the weighting; None for
-    # a run without posts.
+    items: list[PopulationScores]
+
+
+class PostDays(BaseModel):
+    """The UTC dates of an emotions run's first and last scored post; None for a run without posts.
+
+    Apart from the scores, so a page reads them once per run, not on every weighting switch.
+    """
+
     first_post_day: date | None
     last_post_day: date | None
-    items: list[PopulationScores]
 
 
 class Resolution(StrEnum):

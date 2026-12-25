@@ -553,6 +553,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/post-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Post Days */
+    get: operations["read_post_days_api_projects__project_id__emotions_runs__job_id__post_days_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time": {
     parameters: {
       query?: never;
@@ -1131,10 +1148,6 @@ export interface components {
       weighting: components["schemas"]["Weighting"];
       /** Post Count */
       post_count: number;
-      /** First Post Day */
-      first_post_day: string | null;
-      /** Last Post Day */
-      last_post_day: string | null;
       /** Items */
       items: components["schemas"]["PopulationScores"][];
     };
@@ -1198,6 +1211,18 @@ export interface components {
       max_posts: number | null;
       /** Authors */
       authors: number;
+    };
+    /**
+     * PostDays
+     * @description The UTC dates of an emotions run's first and last scored post; None for a run without posts.
+     *
+     *     Apart from the scores, so a page reads them once per run, not on every weighting switch.
+     */
+    PostDays: {
+      /** First Post Day */
+      first_post_day: string | null;
+      /** Last Post Day */
+      last_post_day: string | null;
     };
     /**
      * ProfileOut
@@ -2685,6 +2710,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PopulationScoresList"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  read_post_days_api_projects__project_id__emotions_runs__job_id__post_days_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostDays"];
         };
       };
       /** @description Error */

@@ -33,6 +33,7 @@ URLS = [
     "populations/over-time?resolution=week",
     "populations/over-time/download?resolution=week&format=csv",
     "populations/over-time/download?resolution=week&format=xlsx",
+    "post-days",
 ]
 
 

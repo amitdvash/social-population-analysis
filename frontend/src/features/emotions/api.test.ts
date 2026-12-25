@@ -7,6 +7,7 @@ import {
   getAuthorScores,
   getPopulationScores,
   getPopulationScoresOverTime,
+  getPostDays,
   listEmotionRuns,
   overTimeDownloadUrl,
   runDatasetId,
@@ -75,6 +76,16 @@ test("getPopulationScores reads the run's populations with their weighting", asy
 
   expect(requests).toHaveLength(1);
   expect(new URL(requests[0].url).searchParams.get("weighting")).toBe("post");
+});
+
+test("getPostDays reads the run's first and last post day", async () => {
+  const days = { first_post_day: "2025-01-03", last_post_day: "2026-11-18" };
+  const requests = fakeApi({
+    "GET /api/projects/1/emotions/runs/13/post-days": { status: 200, body: days },
+  });
+
+  expect(await getPostDays(1, 13)).toEqual(days);
+  expect(requests).toHaveLength(1);
 });
 
 test("getAuthorScores asks for the page by its number from 1, 25 to a page", async () => {
