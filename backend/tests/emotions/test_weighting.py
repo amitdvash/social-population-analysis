@@ -363,7 +363,9 @@ def test_csv_and_excel_have_the_api_s_values_for_each_weighting(
         typed = [
             (row[0], row[1] or None, int(row[2]), int(row[3]), *map(float, row[4:])) for row in body
         ]
-    assert typed == expected
+    # The file and the API are separate queries, and DuckDB sums in parallel in no fixed
+    # order, so a mean can differ in its last bit.
+    assert typed == [pytest.approx(row, rel=1e-15) for row in expected]
 
     _, content = export(db_session, random_run, weighting, params, ExportFormat.XLSX)
     _, *sheet = xlsx_rows(content)
