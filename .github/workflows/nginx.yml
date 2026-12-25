@@ -5,6 +5,7 @@ name: nginx
 # nothing else builds the image before a deploy.
 on:
   push:
+    branches: [main]
     paths:
       - "frontend/**"
       - "infra/nginx/**"
@@ -16,6 +17,11 @@ on:
       - "infra/nginx/**"
       - "docker-compose.prod.yml"
       - ".github/workflows/nginx.yml"
+
+# A new push to a pull request cancels the run it replaces; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

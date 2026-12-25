@@ -2,7 +2,13 @@ name: backend
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A new push to a pull request cancels the run it replaces; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
