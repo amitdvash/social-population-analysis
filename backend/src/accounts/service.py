@@ -19,6 +19,7 @@ from src.accounts.constants import (
     PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
+    PASSWORD_RESET_FEATURE,
     RESET_EMAIL_BODY,
     RESET_EMAIL_SUBJECT,
     RESET_LINK_LIFETIME,
@@ -39,6 +40,9 @@ from src.accounts.models import PasswordResetToken, User
 from src.accounts.types import PasswordResetEmail, SessionClaims
 from src.clients import smtp
 from src.config import settings
+from src.features import status as feature_status
+from src.features.constants import FeatureStatus
+from src.features.exceptions import FeatureNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -106,23 +110,26 @@ def change_password(
     return user
 
 
-def is_password_reset_enabled() -> bool:
-    """Whether "forgot password" emails can go out, i.e. ``SMTP_HOST`` is set."""
-    return settings.smtp_host != ""
-
-
 def request_password_reset(
     session: Session, email: str, client_ip: str | None
 ) -> PasswordResetEmail | None:
     """Create a reset link for the active account with this email, and return it to send.
 
-    Returns None, and the caller answers the same, when the email is unknown, the account
-    is deactivated or sending email is turned off (empty ``SMTP_HOST``). A new link makes
-    the user's older unused ones expire.
+    Returns None, and the caller answers the same, when the email is unknown or the
+    account is deactivated. A new link makes the user's older unused ones expire.
+
+    Raises:
+        FeatureNotReadyError: email cannot go out (no ``SMTP_HOST``). The endpoint is
+            public, so the error names no setting; the log and Admin › Features do.
     """
-    if not is_password_reset_enabled():
-        logger.warning("Password reset requested from %s, but SMTP_HOST is empty", client_ip)
-        return None
+    state = feature_status.get_state(session, PASSWORD_RESET_FEATURE)
+    if state.status is not FeatureStatus.READY:
+        logger.warning(
+            "Password reset requested from %s, but the feature is not ready: %s",
+            client_ip,
+            state.reason,
+        )
+        raise FeatureNotReadyError(state.feature.name, None)
     users = UserDAO(session)
     user = users.get_by_email(normalize_email(email))
     if user is None or not user.is_active:

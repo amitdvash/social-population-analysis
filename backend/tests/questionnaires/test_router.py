@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
 from src.clients.llm.ollama import OllamaProvider
+from src.clients.llm.registry import PROVIDERS
 from src.config import LLMModel, settings
 from src.datasets import service as datasets_service
 from src.datasets.models import Dataset
@@ -152,6 +153,8 @@ def test_the_models_say_whether_posts_are_sent_out(
     local = LLMModel(provider="ollama", model="llama3.1:8b", label="Local")
     monkeypatch.setattr(settings, "llm_models", [local])
     monkeypatch.setattr(OllamaProvider, "unavailable_reason", lambda *_: "Still downloading.")
+    # With its only model downloading, the feature itself is not ready (test_feature.py).
+    monkeypatch.setattr(service, "unready_reason", lambda: None)
     log_in(client, OWNER_EMAIL)
 
     assert client.get("/api/questionnaires/models").json() == [
@@ -229,8 +232,19 @@ def test_an_invalid_run_is_not_created(
 
 
 def test_a_run_on_a_model_that_is_not_ready_is_not_created(
-    client: TestClient, project: Project, dataset: Dataset, provider: FakeProvider
+    client: TestClient,
+    project: Project,
+    dataset: Dataset,
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Another model is ready, so the feature is: only this model refuses.
+    monkeypatch.setitem(PROVIDERS, "ready", lambda: FakeProvider())
+    monkeypatch.setattr(
+        settings,
+        "llm_models",
+        [*settings.llm_models, LLMModel(provider="ready", model="m", label="M")],
+    )
     provider.unavailable = "Still downloading."
     log_in(client, OWNER_EMAIL)
 

@@ -69,6 +69,15 @@ class JobDAO(BaseDAO[Job]):
             )
         ).scalar_one()
 
+    def latest_system_job(self, job_type: str) -> Job | None:
+        """Return the newest job of this type that belongs to no project."""
+        return self.session.scalars(
+            select(Job)
+            .where(Job.type == job_type, Job.project_id.is_(None))
+            .order_by(Job.created_at.desc(), Job.id.desc())
+            .limit(1)
+        ).first()
+
     def update_if(
         self, job_id: int, attempt: int, status: JobStatus, values: dict[str, Any]
     ) -> Job | None:

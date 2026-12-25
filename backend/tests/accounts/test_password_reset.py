@@ -14,10 +14,17 @@ from sqlalchemy.orm import Session
 from src.accounts import security, service
 from src.accounts.models import PasswordResetToken
 from src.config import settings
+from src.features.models import FeatureToggle
 from tests.auth_helpers import EMAIL, PASSWORD, log_in, make_user
+from tests.conftest import TurnOnFeatures
 
 NEW_PASSWORD = "a brand new passphrase"
 BASE_URL = "https://analysis.example"
+
+
+@pytest.fixture(autouse=True)
+def password_reset_on(turn_on_features: TurnOnFeatures) -> None:
+    turn_on_features("password_reset_email")
 
 
 @pytest.fixture
@@ -199,6 +206,7 @@ def test_a_newer_link_supersedes_the_older_one(
     assert reset_password(client, new_token).status_code == 204
 
 
+@pytest.mark.usefixtures("sent_emails")
 def test_an_unknown_token_is_rejected(client: TestClient, db_session: Session) -> None:
     user = make_user(db_session)
 
@@ -233,7 +241,7 @@ def test_an_invalid_new_password_gets_400_and_the_link_still_works(
     assert reset_password(client, token).status_code == 204
 
 
-def test_with_smtp_host_empty_the_request_is_accepted_and_a_warning_logged(
+def test_with_smtp_host_empty_the_feature_is_not_ready_and_nothing_is_stored(
     client: TestClient,
     db_session: Session,
     sent_emails: list[EmailMessage],
@@ -246,10 +254,29 @@ def test_with_smtp_host_empty_the_request_is_accepted_and_a_warning_logged(
     with caplog.at_level(logging.WARNING, logger="src.accounts.service"):
         response = forgot_password(client)
 
-    assert response.status_code == 202
+    assert response.status_code == 409
+    assert response.json()["code"] == "feature_not_ready"
+    # The endpoint is public: the setting is named only in the log.
+    assert "SMTP_HOST" not in response.json()["message"]
+    assert any("SMTP_HOST" in message for message in caplog.messages)
     assert sent_emails == []
     assert stored_tokens(db_session) == []
-    assert "Password reset requested from testclient, but SMTP_HOST is empty" in caplog.messages
+
+
+def test_with_the_feature_off_both_endpoints_answer_404_and_the_options_say_so(
+    client: TestClient, db_session: Session, sent_emails: list[EmailMessage]
+) -> None:
+    make_user(db_session)
+    db_session.get_one(FeatureToggle, "password_reset_email").enabled = False
+    db_session.flush()
+
+    forgot = forgot_password(client)
+    reset = reset_password(client, "any-token")
+
+    assert (forgot.status_code, forgot.json()["code"]) == (404, "feature_disabled")
+    assert (reset.status_code, reset.json()["code"]) == (404, "feature_disabled")
+    assert client.get("/api/auth/options").json() == {"password_reset_enabled": False}
+    assert stored_tokens(db_session) == []
 
 
 def test_an_smtp_failure_is_logged_and_the_response_is_unchanged(

@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from src.accounts.dependencies import get_current_user
 from src.clients.postgres import get_db
+from src.features.dependencies import require_feature
 from src.jobs.schemas import JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
@@ -21,13 +22,17 @@ from src.questionnaires.schemas import (
 from src.shared.export import ExportFormat
 from src.shared.schemas import Page, PageParams
 
+FEATURE = "questionnaires"
+
 router = APIRouter(
     prefix="/api/questionnaires",
     tags=["questionnaires"],
-    dependencies=[Depends(get_current_user)],
+    dependencies=[Depends(get_current_user), Depends(require_feature(FEATURE))],
 )
 runs_router = APIRouter(
-    prefix="/api/projects/{project_id}/questionnaire-runs", tags=["questionnaires"]
+    prefix="/api/projects/{project_id}/questionnaire-runs",
+    tags=["questionnaires"],
+    dependencies=[Depends(require_feature(FEATURE))],
 )
 
 DB = Annotated[Session, Depends(get_db)]

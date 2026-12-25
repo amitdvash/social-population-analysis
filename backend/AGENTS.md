@@ -31,8 +31,8 @@ Top-level folders:
 router / tasks -> service -> dao -> models
 service -> clients (LLM), datasets.parquet_dao (dataset rows)
 - Never the other way.
-- A module may import from `shared`, `clients`, `accounts`, `projects`, `jobs` and
-  `datasets`.
+- A module may import from `shared`, `clients`, `accounts`, `projects`, `jobs`,
+  `datasets` and `features`.
 - Analysis modules (`questionnaires`, `emotions`, `topics`) never import each other.
 
 ## Rules

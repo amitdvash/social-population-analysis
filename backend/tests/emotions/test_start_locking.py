@@ -18,6 +18,7 @@ from src.emotions import service
 from src.emotions.exceptions import SameRunActiveError
 from src.emotions.schemas import EmotionsRunParams
 from src.jobs import runner
+from src.jobs import service as jobs_service
 from src.jobs.models import Job
 from src.projects import service as projects_service
 from src.projects.constants import ProjectRole
@@ -85,6 +86,10 @@ def test_two_identical_requests_at_once_queue_one_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first, second, dataset_id = two_members
+    # The feature row of emotions_on is in db_session's open transaction, which these
+    # sessions cannot see; committing one here would wait on its lock. The gate is
+    # tested in test_feature.py.
+    monkeypatch.setattr(jobs_service.feature_status, "require_job_type_usable", lambda *_: None)
     enqueue = runner.enqueue
     # The executor is exited last, so a failure closes the first session, releasing the
     # lock, before waiting for the second request's thread.

@@ -310,6 +310,20 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   handler (an import path string, so `jobs` never imports an analysis module), its queue
   and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
   entry.
+- A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
+  refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
+  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only
+  while it is off, so its results stay readable while it waits for setup. `stop_job` and
+  `cancel_job` ignore the feature: they only reduce work and show no results, so a run can
+  be stopped even after its feature was turned off.
+
+A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
+records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts
+it on its queue once committed. It is in no project's list and counts toward no user's
+limit. Its handler gets a `SystemJobContext` (no project, no run directory) and otherwise
+runs like any job: status, progress, heartbeat, interruption. A setup job queued for over
+`RESUMABLE_QUEUED_AFTER` no longer counts as running: Run setup queues the same job again at
+its next attempt, so its old queue entry does nothing if a worker still reaches it.
 
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,

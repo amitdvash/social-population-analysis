@@ -13,8 +13,10 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { useNotReadyReason } from "../../../shared/features";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
 import {
   describeProgress,
@@ -116,11 +118,13 @@ export function EmotionRunsPage() {
     },
   ];
 
-  // Disabled until the datasets load, and while the project has none to run on.
+  const notReady = useNotReadyReason("emotions");
+  // Disabled until the datasets load, while the project has none to run on, and while the
+  // feature is not ready (e.g. its models are still downloading).
   const runButton = (
     <Button
       variant="contained"
-      disabled={datasetList.length === 0}
+      disabled={datasetList.length === 0 || notReady !== null}
       onClick={() => setIsRunDialogOpen(true)}
     >
       Run emotion analysis
@@ -135,6 +139,7 @@ export function EmotionRunsPage() {
         action={runButton}
       />
       <Callout>Scores are research estimates of what a text expresses, never a diagnosis.</Callout>
+      {notReady && <NotReadyCallout reason={notReady} />}
       <Loaded load={runs.load} onRetry={runs.retry} errorMessage="The emotion runs didn't load.">
         {(loadedRuns) =>
           loadedRuns.length === 0 ? (

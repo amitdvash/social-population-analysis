@@ -12,6 +12,7 @@ from src.accounts.models import User
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
+from src.features import status as feature_status
 from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
@@ -42,9 +43,12 @@ def create_job(
     """Record a new job as queued, at attempt 1, and commit.
 
     Raises:
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user already has ``max_active_jobs_per_user`` jobs queued
             or running, in any project.
     """
+    feature_status.require_job_type_usable(session, job_type)
     # The count and the insert run with the user's row locked. Without the lock, two
     # requests at once could both count one job below the limit and both insert.
     UserDAO(session).get_for_update(access.user.id)
@@ -64,6 +68,11 @@ def create_job(
     for stale in interrupted:
         log_transition(stale, "interrupted")
     return job
+
+
+def create_system_job(session: Session, job_type: str) -> Job:
+    """Record a new job that belongs to no project, as queued; the caller commits."""
+    return JobDAO(session).create(Job(type=job_type, params={}, status=JobStatus.QUEUED))
 
 
 def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
@@ -102,6 +111,8 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
         JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
@@ -109,12 +120,13 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     """
     interrupt_stale_jobs(session)
     job, requester = _find_job(session, access.project_id, job_id)
+    feature_status.require_job_type_usable(session, job.type)
     # The job counts toward the user who started it, so their limit applies, under the same
     # lock as create_job. A change to the job after this read fails the attempt condition.
-    UserDAO(session).get_for_update(job.requested_by)
+    UserDAO(session).get_for_update(requester.id)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
-        _check_active_job_limit(session, job.requested_by)
+        _check_active_job_limit(session, requester.id)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
     if resumed is None and job.status == JobStatus.STOPPED:
         raise JobStillStoppingError()
@@ -165,6 +177,9 @@ def _end_active_job(
 ) -> tuple[Job, User] | None:
     """Move a queued or running job to status and commit; None if it is in another state.
 
+    Ending only reduces work and shows no results, so it needs nothing from the job type's
+    feature: an admin who turns a feature off mid-run can still stop the run.
+
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
     """
@@ -198,12 +213,14 @@ def find_finished_run(
     Raises:
         JobNotFoundError: no such job, it belongs to another project, or it is of another
             type than job_type, whatever its status.
+        FeatureDisabledError: the job type's feature is off.
         JobNotSucceededError: the job is in any other status.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     job, _ = get_job(session, project_id, job_id)
     if job_type is not None and job.type != job_type:
         raise JobNotFoundError()
+    feature_status.require_job_type_enabled(session, job.type)
     if job.status != JobStatus.SUCCEEDED:
         raise JobNotSucceededError()
     run_dir = run_directory(job.id)
@@ -226,6 +243,7 @@ def export_results(
         JobNotFoundError: no such job, or it belongs to another project.
         JobNotSucceededError: the job has not succeeded.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
+        FeatureDisabledError: the job type's feature is off.
         NotExportableToExcelError: the results do not fit in an Excel workbook.
     """
     run = find_finished_run(session, project_id, job_id)

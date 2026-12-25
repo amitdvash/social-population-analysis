@@ -1,0 +1,56 @@
+"""The emotions feature: hidden while off, and back with its data when on again (#196)."""
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from src.features.models import FeatureToggle
+from src.jobs.constants import JobStatus
+from src.jobs.models import Job
+from src.projects.models import Project
+from tests.auth_helpers import OWNER_EMAIL, log_in
+from tests.emotions.test_scores_router import run_url
+
+
+def test_while_off_its_endpoints_answer_404_and_its_runs_come_back_when_on(
+    client: TestClient, db_session: Session, project: Project, camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    toggle = db_session.get_one(FeatureToggle, "emotions")
+    toggle.enabled = False
+    db_session.flush()
+
+    off = client.get(run_url(project.id, camp_run.id, "authors"))
+
+    assert (off.status_code, off.json()["code"]) == (404, "feature_disabled")
+    toggle.enabled = True
+    db_session.flush()
+    assert client.get(run_url(project.id, camp_run.id, "authors")).status_code == 200
+
+
+def test_a_failed_run_of_a_feature_turned_off_cannot_be_resumed(
+    client: TestClient, db_session: Session, project: Project, camp_run: Job
+) -> None:
+    camp_run.status = JobStatus.FAILED
+    db_session.get_one(FeatureToggle, "emotions").enabled = False
+    db_session.flush()
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(f"/api/projects/{project.id}/jobs/{camp_run.id}/resume")
+
+    assert (response.status_code, response.json()["code"]) == (404, "feature_disabled")
+    db_session.refresh(camp_run)
+    assert camp_run.status == JobStatus.FAILED
+
+
+def test_while_off_its_runs_cannot_be_downloaded_through_the_jobs_route(
+    client: TestClient, db_session: Session, project: Project, camp_run: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    url = f"/api/projects/{project.id}/jobs/{camp_run.id}/results?format=csv"
+    assert client.get(url).status_code == 200
+    db_session.get_one(FeatureToggle, "emotions").enabled = False
+    db_session.flush()
+
+    response = client.get(url)
+
+    assert (response.status_code, response.json()["code"]) == (404, "feature_disabled")

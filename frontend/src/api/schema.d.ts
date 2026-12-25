@@ -175,6 +175,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/features": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Enabled Features */
+    get: operations["list_enabled_features_api_features_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/features": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Features */
+    get: operations["list_features_api_admin_features_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/features/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update Feature */
+    patch: operations["update_feature_api_admin_features__key__patch"];
+    trace?: never;
+  };
   "/api/projects": {
     parameters: {
       query?: never;
@@ -838,6 +889,18 @@ export interface components {
       sample_seed?: number | null;
     };
     /**
+     * EnabledFeatureOut
+     * @description A feature that is on, so the site shows its pages; new runs need it ready too.
+     */
+    EnabledFeatureOut: {
+      /** Key */
+      key: string;
+      /** Ready */
+      ready: boolean;
+      /** Reason */
+      reason: string | null;
+    };
+    /**
      * ErrorResponse
      * @description Body of every error the API returns: domain errors, invalid input and HTTP errors.
      */
@@ -853,6 +916,33 @@ export interface components {
      * @enum {string}
      */
     ExportFormat: "csv" | "xlsx";
+    /** FeatureChangeIn */
+    FeatureChangeIn: {
+      /** Enabled */
+      enabled: boolean;
+    };
+    /** FeatureOut */
+    FeatureOut: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Enabled */
+      enabled: boolean;
+      status: components["schemas"]["FeatureStatus"];
+      /** Reason */
+      reason: string | null;
+      setup_progress: components["schemas"]["JobProgress"] | null;
+      /** Can Run Setup */
+      can_run_setup: boolean;
+    };
+    /**
+     * FeatureStatus
+     * @enum {string}
+     */
+    FeatureStatus: "off" | "ready" | "needs_setup" | "setting_up";
     /** ForgotPasswordIn */
     ForgotPasswordIn: {
       /** Email */
@@ -1769,6 +1859,105 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_enabled_features_api_features_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EnabledFeatureOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_features_api_admin_features_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FeatureOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_feature_api_admin_features__key__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FeatureChangeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FeatureOut"];
+        };
       };
       /** @description Error */
       default: {

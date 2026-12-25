@@ -218,16 +218,42 @@ test("a run can't start until its model is ready, and the form notices when it i
       status: 200,
       body: [{ ...localModel, unavailable_reason: reason }],
     }),
+    // The feature waits for the same model, so it is not ready either.
+    "GET /api/features": () => ({
+      status: 200,
+      body: [
+        {
+          key: "questionnaires",
+          ready: reason === null,
+          reason: reason && `No language model can answer yet. Local: ${reason}`,
+        },
+      ],
+    }),
   });
   await fillForm();
-  expect(screen.getByText(/The model is still downloading\./)).toBeTruthy();
+  // One warning, the model's: the feature's would say the same.
+  expect(screen.getAllByText(/The model is still downloading\./)).toHaveLength(1);
   expect(startButton().disabled).toBe(true);
 
   reason = null;
-  await act(() => vi.advanceTimersByTimeAsync(5000));
+  // The models refresh every 5 s, the features every 10 s.
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
 
   await waitFor(() => expect(startButton().disabled).toBe(false));
   expect(screen.queryByText(/The model is still downloading\./)).toBeNull();
+});
+
+test("a feature that is not ready for another reason says so above the start button", async () => {
+  renderPage({
+    "GET /api/features": {
+      status: 200,
+      body: [{ key: "questionnaires", ready: false, reason: "The setup failed." }],
+    },
+  });
+  await fillForm();
+
+  expect(await screen.findByText("New runs can't start yet. The setup failed.")).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
 });
 
 test("a model that is not ready can't be chosen, and the first ready one is", async () => {
