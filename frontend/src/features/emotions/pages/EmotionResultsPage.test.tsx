@@ -90,7 +90,10 @@ const scoresOf = (scores: Record<string, number>) => ({
 
 const populationScores: api.PopulationScoresList = {
   aggregation_version: "1",
+  weighting: "author",
   post_count: 18240,
+  first_post_day: "2025-01-01",
+  last_post_day: "2027-01-31",
   provenance: {
     models: {
       "Horizon-Labs/multilingual-sentiment-base": "527798bd",
@@ -170,6 +173,7 @@ const period = (
 });
 const overTime = (items: api.PopulationPeriodScores[]): api.PopulationScoresOverTime => ({
   aggregation_version: "2",
+  weighting: "author",
   provenance: {},
   note: "Provisional.",
   items,

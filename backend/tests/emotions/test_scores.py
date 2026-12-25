@@ -20,11 +20,12 @@ from src.emotions import dao, service
 from src.emotions.constants import (
     AGGREGATION_RULES,
     AGGREGATION_STATUS,
+    AUTHOR_RULES,
     EMOTION_COLUMNS,
     RESULT_SCHEMA,
     SCORE_COLUMNS,
 )
-from src.emotions.schemas import AuthorScores, PopulationScores
+from src.emotions.schemas import AuthorScores, PopulationScores, Weighting
 from src.jobs import service as jobs_service
 from src.jobs.constants import JobStatus
 from src.jobs.exceptions import JobNotFoundError, JobNotSucceededError
@@ -328,7 +329,7 @@ def test_responses_state_the_aggregation_version_the_models_and_the_note(
     listed = service.read_population_scores(db_session, example_run.project_id, example_run.id)
 
     for response in (page, listed):
-        assert response.aggregation_version == "2"
+        assert response.aggregation_version == "3"
         assert response.provenance == EXPECTED_PROVENANCE
         assert response.note == (
             "The scores are research estimates of traits in text, not a diagnosis of any person."
@@ -377,8 +378,13 @@ def test_the_about_sheet_states_the_run_and_the_provisional_rules(
     assert about["Job id"] == str(example_run.id)
     assert json.loads(about["Provenance"]) == EXPECTED_PROVENANCE
     assert about["Note"].startswith("The scores are research estimates")
-    assert about["Aggregation version"] == "2"
-    assert about["Aggregation rules"] == AGGREGATION_RULES
+    assert about["Aggregation version"] == "3"
+    if table == "authors":
+        assert "Weighting" not in about
+        assert about["Aggregation rules"] == AUTHOR_RULES
+    else:
+        assert about["Weighting"] == "Each author counts once"
+        assert about["Aggregation rules"] == AGGREGATION_RULES[Weighting.AUTHOR]
     assert about["Aggregation status"] == AGGREGATION_STATUS
     assert "Provisional" in AGGREGATION_STATUS
 

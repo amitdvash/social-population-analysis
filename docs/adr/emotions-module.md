@@ -238,8 +238,18 @@ What the cards do not cover:
         no group.
       - Polarity: `sentiment_positive − sentiment_negative`, from −1 (negative) to 1 (positive).
     - **An author:** the arithmetic mean of the values of the author's posts, for every view.
-    - **A population:** the arithmetic mean of its authors' values. Each author counts once, whatever the number
-      of their posts.
+    - **A population, by author (the default):** the arithmetic mean of its authors' values. Each author counts
+      once, whatever the number of their posts.
+    - **A population, by post (#234):** the arithmetic mean of its posts' values. Each post counts once, so an
+      author with more posts weighs more. It is computed from the same author rows, in the same query, as
+      `Σ post_count·mean / Σ post_count`, which equals the mean over the posts because every stored post has every
+      score: the processor fails a batch with a NaN or infinite score before it is saved.
+    - **Choosing the weighting:** `weighting=author|post` on `GET populations`, `GET populations/over-time` and
+      their downloads, `author` when absent. Responses state it in `weighting`, the Excel About sheet in a
+      "Weighting" row with its rules, and file names end in `-author-weighted` or `-post-weighted`. It does not
+      apply to the authors, whose table and download are the same either way. It is chosen on the results page
+      and kept in its URL (`?weighting=post`), not in the run's params: it changes no stored score, and
+      `same_run_active` and resume compare params, so a run param would start a second, identical inference.
     - **Authors without a population** form a group of their own, computed like a population.
     - **No minimum number of posts:** every author with a post is included.
     - **Counts:** each author's row has `post_count`, and each population's row has `author_count`. A
@@ -248,7 +258,8 @@ What the cards do not cover:
     - **No presence:** no view says whether an emotion is "present", and #125 does not use `EMOTION_THRESHOLDS`.
       This is deferred ("Open research decisions", item 4).
     - **Aggregation version:** #125 gives these rules a short identifier, starting at `"1"`, and raises it
-      whenever a rule changes. The addendum on scores over time raised it to `"2"`. Its API responses and the About sheet of its Excel downloads state it, next to
+      whenever a rule changes. The addendum on scores over time raised it to `"2"`, and the post weighting (#234)
+      to `"3"`, one version for both weightings; by author, version 3 gives version 2's numbers bit for bit. Its API responses and the About sheet of its Excel downloads state it, next to
       the run's provenance. The About sheet also describes the rules in one line and says they are provisional.
       It is not part of the result schema or of `RunMetadata`: the rules are applied on read, so one run can be
       read under several versions. CSV downloads stay strictly tabular.
@@ -267,8 +278,13 @@ What the cards do not cover:
     | **Population** (`author_count` 2) | 0.4 | 0.3 | 0.1 | **0.6** | 0.425 | 0.225 | **−0.2** |
 
     - Taking each label's mean first and then the highest would give author A an Ekman anger of 0.5, not 0.9.
-    - Weighting the population by posts instead of authors would give an Ekman anger of 0.7 and a polarity of
-      −0.3, because author A would count twice.
+    - By post, the population scores an Ekman anger of (0.9 + 0.9 + 0.3) / 3 = **0.7** and a polarity of
+      (−0.7 − 0.3 + 0.1) / 3 = **−0.3**, because author A counts twice.
+
+    *Example of the two weightings, joy.* One population: A posts 0.8, 0.6 and 0.7 (mean 0.70), B posts 0.1, and C
+    posts 0.2 and 0.4 (mean 0.30). By author: (0.70 + 0.10 + 0.30) / 3 = **0.3667**. By post:
+    (0.8 + 0.6 + 0.7 + 0.1 + 0.2 + 0.4) / 6 = **0.4667**, which is also (3·0.70 + 1·0.10 + 2·0.30) / 6 from the
+    author rows.
 
     *Limits of these rules:*
     - **Comparing one Ekman group with another is not recommended without calibration.** The groups have
@@ -286,6 +302,8 @@ What the cards do not cover:
       entirely neutral both have a polarity of 0. The three sentiment scores are shown next to it for this reason.
     - **An author with one post counts as much as an author with many,** and their mean is noisier.
       `post_count` shows how many posts each mean rests on.
+    - **By post, active authors dominate.** One author with hundreds of posts can set a population's post-weighted
+      mean. `author_count` and `post_count`, and the authors table, show when a few authors hold most posts.
     - **The scores themselves** are research estimates of what a text expresses, never a diagnosis of its
       writer, and their quality on lab posts is unknown until the manual read ("Validation status"). Their known
       weaknesses are in "What the cards do not cover" and decision 4.
@@ -314,9 +332,9 @@ rows as CSV or Excel, and the About sheet also states the resolution, the range 
   starts on Monday (ISO 8601), and a year on 1 January. Each row gives the period's first day, `period_start`.
 - **Who counts in a period:** the authors with at least one post in it, and no one else.
 - **An author in a period:** the mean of their posts in that period, with the post values of decision 10.
-- **A population in a period:** the mean over its authors who count in the period, each once, whatever their
-  number of posts there. Authors without a population form a group of their own. This is decision 10, applied to
-  each period's posts alone.
+- **A population in a period:** by author, the mean over its authors who count in the period, each once,
+  whatever their number of posts there; by post (#234), the mean of its posts in the period. Authors without a
+  population form a group of their own. This is decision 10, applied to each period's posts alone.
 - **No minimum number of posts,** per author or per period. `post_count` and `author_count` show how many posts
   and authors each mean rests on.
 - **Empty periods are left out.** A period in which a population has no post has no row; it is not filled with
@@ -324,7 +342,12 @@ rows as CSV or Excel, and the About sheet also states the resolution, the range 
 - **`from` and `to`** select posts by their UTC date. A range with no post gives an empty list, and `from` after
   `to` is refused.
 - **Aggregation version `"2"`:** one version for the whole rule set, these rules included. The whole-run scores
-  of decision 10 have not changed, but responses now state `"2"` for them too.
+  of decision 10 have not changed, but responses now state `"2"` for them too. The post weighting (#234) made it
+  `"3"`, for both weightings.
+- **The run's first and last post day** (#234): `GET populations` gives `first_post_day` and `last_post_day`, the
+  UTC dates of the first and last post the run scored, whatever the weighting, or `null` for a run without posts.
+  The results page bounds its date range by them. The query reads only the post ids of the part files and the ids
+  and times of `posts.parquet`.
 
 *Example.* Population P has authors A and B. Weekly, joy only; Monday 7/12/2026 starts a week.
 
@@ -340,12 +363,14 @@ rows as CSV or Excel, and the About sheet also states the resolution, the range 
 | 7/12 | 0.6 (2 posts) | 0.2 | **0.4** | 3 | 2 |
 | 14/12 | 0.1 | none | **0.1** | 1 | 1 |
 
-- Weighting by posts would give P 0.467 in the week of 7/12, because A would count twice.
+- By post, P scores (0.8 + 0.4 + 0.2) / 3 = **0.4667** in the week of 7/12, because A counts twice, and **0.1**
+  in the week of 14/12, as by author.
 - B has no post in the week of 14/12, so P's score there is A's alone. B does not count as 0, and B's score of
   the week before is not carried forward.
 - Nobody posted in the week of 21/12, so it has no row.
 - a2 was posted on Monday 14/12 at 01:30 in Israel. In UTC it is Sunday, in the week of 7/12.
-- With `from=2026-12-09`, the week of 7/12 holds only a2 and b1: A 0.4, B 0.2, P **0.3**, `post_count` 2.
+- With `from=2026-12-09`, the week of 7/12 holds only a2 and b1: A 0.4, B 0.2, P **0.3**, `post_count` 2. By
+  post it is 0.3 too, as each author has one post there.
 
 *Limits of these rules:*
 - **An author with one post in a period** counts as much as an author with many, and their mean is noisier. The
@@ -598,6 +623,8 @@ those of the addendum on scores over time. Items 1–3 and 7 ask Noa to confirm 
    - *Provisional:* the arithmetic mean over an author's posts, then over a population's authors, each author
      counting once, with no minimum number of posts.
    - *Open:* whether authors with very few posts are left out, and from how many posts an author counts.
+   - *Weighting:* Noa asked for both (#234). Author-weighted stays the default; post-weighted is chosen on the
+     results page. Other rules, such as a minimum number of posts per author, are still open.
 
 *Still open, not part of #125:*
 
@@ -622,8 +649,8 @@ those of the addendum on scores over time. Items 1–3 and 7 ask Noa to confirm 
    - *Provisional:* periods of a UTC day, a week from Monday, a month or a calendar year. In each period, the authors with a post
      in it, each counted once with the mean of their posts in it. No minimum number of posts. A period without a
      post is left out, not filled with zeros.
-   - *Alternatives:* weighting by posts inside a period; a minimum number of posts per author, or of authors per
-     period; weeks from Sunday; days and weeks in Asia/Jerusalem time.
+   - *Alternatives:* a minimum number of posts per author, or of authors per period; weeks from Sunday; days and
+     weeks in Asia/Jerusalem time. Weighting by posts inside a period is supported since #234 (item 3).
 
 ## Out of scope
 

@@ -1075,10 +1075,10 @@ export interface components {
     };
     /**
      * PopulationPeriodScores
-     * @description One population's mean of its authors' scores in one period.
+     * @description One population's mean scores in one period, weighted as the response says.
      *
-     *     Only the authors with a post in the period count, each once, with the mean of their
-     *     posts in it.
+     *     Only the posts in the period count: by author, each author with a post in it once, with
+     *     the mean of their posts in it; by post, each of its posts once.
      */
     PopulationPeriodScores: {
       /**
@@ -1106,7 +1106,7 @@ export interface components {
     };
     /**
      * PopulationScores
-     * @description One population's mean of its authors' scores, each author counted once.
+     * @description One population's mean scores, weighted as the response says.
      */
     PopulationScores: {
       /** Population */
@@ -1128,8 +1128,13 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      weighting: components["schemas"]["Weighting"];
       /** Post Count */
       post_count: number;
+      /** First Post Day */
+      first_post_day: string | null;
+      /** Last Post Day */
+      last_post_day: string | null;
       /** Items */
       items: components["schemas"]["PopulationScores"][];
     };
@@ -1145,6 +1150,7 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      weighting: components["schemas"]["Weighting"];
       /** Items */
       items: components["schemas"]["PopulationPeriodScores"][];
     };
@@ -1413,6 +1419,12 @@ export interface components {
       /** Last Login At */
       last_login_at: string | null;
     };
+    /**
+     * Weighting
+     * @description How a population's score weighs its authors' posts (ADR 0006, decision 10).
+     * @enum {string}
+     */
+    Weighting: "author" | "post";
   };
   responses: never;
   parameters: never;
@@ -2652,7 +2664,9 @@ export interface operations {
   };
   read_population_scores_api_projects__project_id__emotions_runs__job_id__populations_get: {
     parameters: {
-      query?: never;
+      query?: {
+        weighting?: components["schemas"]["Weighting"];
+      };
       header?: never;
       path: {
         job_id: number;
@@ -2690,6 +2704,7 @@ export interface operations {
         resolution: components["schemas"]["Resolution"];
         from?: string | null;
         to?: string | null;
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {
@@ -2763,6 +2778,7 @@ export interface operations {
     parameters: {
       query: {
         format: components["schemas"]["ExportFormat"];
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {
@@ -2803,6 +2819,7 @@ export interface operations {
         from?: string | null;
         to?: string | null;
         format: components["schemas"]["ExportFormat"];
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {

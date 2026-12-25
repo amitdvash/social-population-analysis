@@ -23,8 +23,17 @@ class AuthorScores(BaseModel):
     scores: dict[str, float]
 
 
+class Weighting(StrEnum):
+    """How a population's score weighs its authors' posts (ADR 0006, decision 10)."""
+
+    # The mean of its authors' means, each author counted once.
+    AUTHOR = "author"
+    # The mean of its posts, each post counted once, so an author with more posts weighs more.
+    POST = "post"
+
+
 class PopulationScores(BaseModel):
-    """One population's mean of its authors' scores, each author counted once."""
+    """One population's mean scores, weighted as the response says."""
 
     # None: the group of authors without a population.
     population: str | None
@@ -42,15 +51,25 @@ class ScoresSource(BaseModel):
     note: str
 
 
+class WeightedScoresSource(ScoresSource):
+    """How population scores were computed, with the weighting of their posts."""
+
+    weighting: Weighting
+
+
 class AuthorScoresPage(Page[AuthorScores], ScoresSource):
     """One page of an emotions run's authors, by population (none last), then author_id."""
 
 
-class PopulationScoresList(ScoresSource):
+class PopulationScoresList(WeightedScoresSource):
     """Every population of an emotions run, by name, the authors without one last."""
 
     # Every post the run scored: of the populations its params chose, or of the whole dataset.
     post_count: int
+    # The UTC dates of the run's first and last scored post, whatever the weighting; None for
+    # a run without posts.
+    first_post_day: date | None
+    last_post_day: date | None
     items: list[PopulationScores]
 
 
@@ -81,10 +100,10 @@ class PeriodParams(BaseModel):
 
 
 class PopulationPeriodScores(BaseModel):
-    """One population's mean of its authors' scores in one period.
+    """One population's mean scores in one period, weighted as the response says.
 
-    Only the authors with a post in the period count, each once, with the mean of their
-    posts in it.
+    Only the posts in the period count: by author, each author with a post in it once, with
+    the mean of their posts in it; by post, each of its posts once.
     """
 
     # The first day of the period, in UTC.
@@ -95,7 +114,7 @@ class PopulationPeriodScores(BaseModel):
     scores: dict[str, float]
 
 
-class PopulationScoresOverTime(ScoresSource):
+class PopulationScoresOverTime(WeightedScoresSource):
     """Every population in every period it has a post in, by period, then by population.
 
     The authors without a population come last in each period.

@@ -16,6 +16,19 @@ class SameRunActiveError(AppError):
         )
 
 
+class NonFiniteScoreError(AppError):
+    """A model gave a post a NaN or infinite score, so the batch is not saved."""
+
+    status_code = 500
+    code = "emotions_non_finite_score"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "An emotion model gave a post an invalid score, so the run stopped and saved "
+            "nothing of that batch. Contact an administrator."
+        )
+
+
 class ModelUnavailableError(AppError):
     """A model's files are missing, or the model is not the one this code was written for.
 
