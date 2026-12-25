@@ -12,7 +12,7 @@ export const SCORE_VIEWS: { value: ScoreView; label: string; description: string
     value: "emotions",
     label: "Emotions",
     description:
-      "27 emotions, each 0 to 1: how strongly the model reads it in a post. A post can show several.",
+      "The model's emotions, each 0 to 1: how strongly it reads each one in a post. A post can show several.",
   },
   {
     value: "ekman",
@@ -68,7 +68,7 @@ export function defaultEmotions(populations: PopulationScores[]): string[] {
   return sortByHighestMean(emotionKeys(populations), populations).slice(0, DEFAULT_EMOTION_COUNT);
 }
 
-/** The scores the chart draws, as bars from 0 to 1. */
+/** The scores the chart draws, one bar for each. */
 export function chartKeys(
   view: ScoreView,
   chosenEmotions: string[],

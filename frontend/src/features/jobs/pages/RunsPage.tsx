@@ -1,6 +1,4 @@
-import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
-import { useState } from "react";
 import { useNavigate } from "react-router";
 
 import {
@@ -12,10 +10,9 @@ import {
   ProgressBar,
   StrongCell,
 } from "../../../design-system";
-import { CancelDialogForRun } from "../../../shared/CancelRunDialog";
 import { Loaded } from "../../../shared/Loaded";
+import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
 import {
-  canResume,
   describeProgress,
   isActive,
   listRuns,
@@ -25,24 +22,23 @@ import {
   type Run,
 } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
-import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { useResumeRun } from "../../../shared/useResumeRun";
 
 // Fits the progress bar and the Resume button.
 const ROW_HEIGHT = 53;
 
-/** Every run in the project, with its progress; resume a failed, interrupted or stopped one, cancel a queued or running one. */
+/**
+ * Every run in the project, with its progress; resume a failed, interrupted or stopped one,
+ * stop or cancel a queued or running one.
+ */
 export function RunsPage() {
   const projectId = useProjectId();
   const navigate = useNavigate();
   const { load, retry } = useLoad(["runs", projectId], () => listRuns(projectId), {
     refreshAfter: (runs) => (runs.some(isActive) ? REFRESH_MS : false),
   });
-  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
-  const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
-  const [runIdToCancel, setRunIdToCancel] = useState<number | null>(null);
+  const { buttonsFor, feedback } = useRunActions(projectId);
 
   const columns: GridColDef<Run>[] = [
     {
@@ -56,7 +52,7 @@ export function RunsPage() {
     {
       field: "status",
       headerName: "Status",
-      width: 160,
+      width: 140,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -66,7 +62,7 @@ export function RunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 220,
+      width: 200,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -81,44 +77,16 @@ export function RunsPage() {
     {
       field: "requested_by",
       headerName: "Started by",
-      width: 160,
+      width: 150,
       valueGetter: (_value, row) => row.requested_by.full_name,
     },
     {
       field: "actions",
       headerName: "",
-      width: 200,
+      width: RUN_ACTIONS_WIDTH,
       sortable: false,
       align: "right",
-      // The buttons stop their click from reaching the row, which opens the run.
-      renderCell: ({ row }) => (
-        <CellBox>
-          {canResume(row) && (
-            <Button
-              variant="outlined"
-              disabled={isResuming}
-              onClick={(event) => {
-                event.stopPropagation();
-                void resume(row);
-              }}
-            >
-              Resume
-            </Button>
-          )}
-          {isActive(row) && (
-            <Button
-              variant="text"
-              disabled={isCancelling}
-              onClick={(event) => {
-                event.stopPropagation();
-                setRunIdToCancel(row.id);
-              }}
-            >
-              Cancel
-            </Button>
-          )}
-        </CellBox>
-      ),
+      renderCell: ({ row }) => <CellBox>{buttonsFor(row)}</CellBox>,
     },
   ];
 
@@ -132,8 +100,6 @@ export function RunsPage() {
         Each person can have up to 2 active runs. When the server's workers are all busy, a new run
         waits in line and shows as Queued until one is free.
       </Callout>
-      {resumeError && <Callout tone="warning">{resumeError}</Callout>}
-      {cancelError && <Callout tone="warning">{cancelError}</Callout>}
       <Loaded load={load} onRetry={retry} errorMessage="The runs didn't load.">
         {(runs) =>
           runs.length === 0 ? (
@@ -143,16 +109,12 @@ export function RunsPage() {
             />
           ) : (
             <>
+              {feedback(runs)}
               <DataTable
                 rows={runs}
                 columns={columns}
                 rowHeight={ROW_HEIGHT}
                 onRowClick={({ row }) => navigate(String(row.id))}
-              />
-              <CancelDialogForRun
-                run={runs.find((run) => run.id === runIdToCancel)}
-                onConfirm={cancel}
-                onClose={() => setRunIdToCancel(null)}
               />
             </>
           )

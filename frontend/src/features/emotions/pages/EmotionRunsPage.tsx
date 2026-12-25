@@ -1,4 +1,3 @@
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
@@ -13,13 +12,11 @@ import {
   ProgressBar,
   StrongCell,
 } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
-import { CancelDialogForRun } from "../../../shared/CancelRunDialog";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
 import {
-  canResume,
   describeProgress,
   isActive,
   percentDone,
@@ -27,11 +24,8 @@ import {
   type Run,
 } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
-import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { useResumeRun } from "../../../shared/useResumeRun";
-import { useStopRun } from "../../../shared/useStopRun";
 import { listEmotionRuns, runAuthorCount, runDatasetId } from "../api";
 import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 
@@ -50,10 +44,7 @@ export function EmotionRunsPage() {
   });
   const datasets = useLoad(["datasets", projectId], () => listDatasets(projectId));
   const datasetList = datasets.load.state === "done" ? datasets.load.data : [];
-  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
-  const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
-  const { stop, error: stopError, isStopping } = useStopRun(projectId);
-  const [runIdToCancel, setRunIdToCancel] = useState<number | null>(null);
+  const { buttonsFor, feedback } = useRunActions(projectId);
   const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
 
   const datasetOf = (run: Run): DatasetOut | undefined =>
@@ -63,21 +54,21 @@ export function EmotionRunsPage() {
     {
       field: "id",
       headerName: "Run",
-      width: 100,
+      width: 72,
       renderCell: ({ value }) => <StrongCell>#{value}</StrongCell>,
     },
     {
       field: "dataset",
       headerName: "Dataset",
       flex: 1,
-      minWidth: 200,
+      minWidth: 160,
       // A run keeps only the dataset's id, and the dataset may be gone by now.
       valueGetter: (_value, row) => datasetOf(row)?.name ?? `Dataset #${runDatasetId(row)}`,
     },
     {
       field: "authors",
       headerName: "Authors",
-      width: 110,
+      width: 104,
       valueGetter: (_value, row) => {
         const dataset = datasetOf(row);
         return dataset ? runAuthorCount(row, dataset.report) : null;
@@ -87,7 +78,7 @@ export function EmotionRunsPage() {
     {
       field: "status",
       headerName: "Status",
-      width: 140,
+      width: 128,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -97,7 +88,7 @@ export function EmotionRunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 200,
+      width: 150,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -112,59 +103,16 @@ export function EmotionRunsPage() {
     {
       field: "started_at",
       headerName: "Started",
-      width: 130,
+      width: 120,
       valueFormatter: (value: Run["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {
       field: "actions",
       headerName: "",
-      // Room for Resume, Stop and Cancel together, on a run queued for over an hour.
-      width: 300,
+      width: RUN_ACTIONS_WIDTH,
       sortable: false,
       align: "right",
-      // The buttons stop their click from reaching the row, which opens the run.
-      renderCell: ({ row }) => (
-        <CellBox>
-          <Box sx={{ display: "flex", gap: tokens.space.sm }}>
-            {canResume(row) && (
-              <Button
-                variant="outlined"
-                disabled={isResuming}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void resume(row);
-                }}
-              >
-                Resume
-              </Button>
-            )}
-            {isActive(row) && (
-              <Button
-                variant="outlined"
-                disabled={isStopping}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void stop(row);
-                }}
-              >
-                Stop
-              </Button>
-            )}
-            {isActive(row) && (
-              <Button
-                variant="text"
-                disabled={isCancelling}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setRunIdToCancel(row.id);
-                }}
-              >
-                Cancel
-              </Button>
-            )}
-          </Box>
-        </CellBox>
-      ),
+      renderCell: ({ row }) => <CellBox>{buttonsFor(row)}</CellBox>,
     },
   ];
 
@@ -187,9 +135,6 @@ export function EmotionRunsPage() {
         action={runButton}
       />
       <Callout>Scores are research estimates of what a text expresses, never a diagnosis.</Callout>
-      {resumeError && <Callout tone="warning">{resumeError}</Callout>}
-      {cancelError && <Callout tone="warning">{cancelError}</Callout>}
-      {stopError && <Callout tone="warning">{stopError}</Callout>}
       <Loaded load={runs.load} onRetry={runs.retry} errorMessage="The emotion runs didn't load.">
         {(loadedRuns) =>
           loadedRuns.length === 0 ? (
@@ -223,33 +168,29 @@ export function EmotionRunsPage() {
               }
             </Loaded>
           ) : (
-            <Loaded
-              load={datasets.load}
-              onRetry={datasets.retry}
-              errorMessage="The emotion runs didn't load."
-            >
-              {() => (
-                <>
-                  <DataTable
-                    rows={loadedRuns}
-                    columns={columns}
-                    rowHeight={ROW_HEIGHT}
-                    onRowClick={({ row }) =>
-                      navigate(
-                        row.status === "succeeded"
-                          ? `/projects/${projectId}/emotions/${row.id}`
-                          : `/projects/${projectId}/runs/${row.id}`,
-                      )
-                    }
-                  />
-                  <CancelDialogForRun
-                    run={loadedRuns.find((run) => run.id === runIdToCancel)}
-                    onConfirm={cancel}
-                    onClose={() => setRunIdToCancel(null)}
-                  />
-                </>
+            <>
+              {datasets.load.state === "error" && (
+                <Callout tone="warning">
+                  The datasets didn't load, so the runs show no dataset names or author counts.{" "}
+                  <Button variant="text" onClick={datasets.retry}>
+                    Try again
+                  </Button>
+                </Callout>
               )}
-            </Loaded>
+              {feedback(loadedRuns)}
+              <DataTable
+                rows={loadedRuns}
+                columns={columns}
+                rowHeight={ROW_HEIGHT}
+                onRowClick={({ row }) =>
+                  navigate(
+                    row.status === "succeeded"
+                      ? `/projects/${projectId}/emotions/${row.id}`
+                      : `/projects/${projectId}/runs/${row.id}`,
+                  )
+                }
+              />
+            </>
           )
         }
       </Loaded>

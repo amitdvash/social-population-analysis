@@ -592,7 +592,7 @@ test("each choice of scores says what its scores are", async () => {
   renderPage();
   const scores = await screen.findByRole("combobox", { name: "Scores" });
   expect(scores.getAttribute("aria-describedby")).toBeTruthy();
-  expect(screen.getByText(/27 emotions, each 0 to 1/)).toBeTruthy();
+  expect(screen.getByText(/The model's emotions, each 0 to 1/)).toBeTruthy();
 
   await userEvent.click(scores);
   await userEvent.click(screen.getByRole("option", { name: "Ekman groups" }));

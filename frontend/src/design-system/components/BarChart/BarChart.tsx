@@ -18,9 +18,11 @@ const LABEL_GAP = 4;
 // Up to this many bars each shows its value on top; more would crowd the chart.
 const MAX_VALUE_LABELS = 12;
 
+// Two decimals, as on LineChart: a fitted axis of scores, 0.14 / 0.07 / 0, would print one
+// decimal as 0.1 / 0.1 / 0.
 const tickFormat = new Intl.NumberFormat("en-US", {
   notation: "compact",
-  maximumFractionDigits: 1,
+  maximumFractionDigits: 2,
 });
 
 export type BarSeries = {

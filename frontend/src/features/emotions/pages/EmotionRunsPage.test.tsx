@@ -336,6 +336,21 @@ test("a failed load says what failed and offers to retry", async () => {
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
+test("when the datasets don't load, the runs still show and the datasets can be retried", async () => {
+  vi.mocked(listDatasets).mockRejectedValueOnce(new Error("down"));
+  renderPage();
+
+  const row = await rowOf(13);
+  expect(within(row).getByText("Dataset #2")).toBeTruthy();
+  expect(await screen.findByText(/The datasets didn't load/)).toBeTruthy();
+  expect(screen.queryByText(/The emotion runs didn't load/)).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+  expect(await within(row).findByText("covid_healthcare_workers")).toBeTruthy();
+  expect(screen.queryByText(/The datasets didn't load/)).toBeNull();
+});
+
 test("Run emotion analysis starts a run on the chosen dataset and opens it", async () => {
   vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, { status: "queued" }));
   renderPage();

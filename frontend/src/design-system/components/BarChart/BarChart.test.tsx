@@ -92,6 +92,17 @@ test("an axis of fractions keeps its decimals", () => {
   expect(screen.queryByText("3.42")).toBeNull();
 });
 
+test("an axis of small scores has three distinct ticks", () => {
+  renderChart({
+    categories: ["Joy", "Fear"],
+    series: [{ label: "All authors", color: "grey", values: [0.13, 0.05] }],
+  });
+
+  expect(screen.getByText("0.14")).toBeTruthy();
+  expect(screen.getByText("0.07")).toBeTruthy();
+  expect(screen.getByText("0")).toBeTruthy();
+});
+
 test("a chart with a few bars writes each value on its bar", () => {
   renderChart({
     categories: ["1–10", "11–50"],
