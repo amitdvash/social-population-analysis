@@ -1003,6 +1003,8 @@ export interface components {
       outcome: components["schemas"]["JobStatus"] | null;
       /** Batches At Start */
       batches_at_start: number | null;
+      /** Processing Seconds */
+      processing_seconds: number | null;
       /** Running Seconds */
       running_seconds: number;
     };

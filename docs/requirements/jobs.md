@@ -121,8 +121,9 @@ stopped or queued, and each start, end and resume with its time.
 
 **Given** a resumed job has finished a new batch
 **When** I open it
-**Then** the time left is estimated from the current attempt only: its running time over the
-batches it finished itself. Before that batch there is no estimate.
+**Then** the time left is estimated from the current attempt's own batches only: the time since
+its first new batch began, without the time spent skipping saved ones. Before it finishes that
+batch there is no estimate.
 
 ### Cancelling a job (#104)
 
@@ -212,7 +213,8 @@ only if the `UPDATE` matched, so an older worker cannot change the history eithe
 | Transition | `job_attempts` |
 |---|---|
 | job created, or resumed | a new row, with `queued_at` |
-| `queued → running` | `started_at`, and `batches_at_start` = the job's `progress_done` |
+| `queued → running` | `started_at` |
+| none: the first batch without a saved result begins | `first_batch_at`, and `batches_at_start` = the job's `progress_done` |
 | `→ succeeded`, `failed`, `cancelled`, `stopped` | `outcome` = the status, `ended_at` = the job's `finished_at` |
 | `running → interrupted` | `outcome`, and `ended_at` = the last `heartbeat_at`, not the time it was noticed |
 | `queued → queued` (resume after an hour in the queue) | the old row: `outcome` = `interrupted`, `ended_at` = now, no `started_at`, since it never ran |
@@ -259,7 +261,10 @@ directory, `data/results/job_{id}/`, with the same `RunMetadata` built from the 
 parameters. The store accepts it as the same run and `run_pipeline` skips every batch
 that has a part file. It still reports each skipped batch, counting from 1, because that call
 also stops a worker that may no longer write; `record_progress` keeps the greater of the
-stored and the reported number (#236). If the parameters or the processor version changed in the
+stored and the reported number (#236). Once, before the first batch that is not saved, it calls
+`report_progress` with `starts_new_batches`, which records where the attempt's own batches
+begin. The stored progress may be below the number of saved batches (a batch is saved before
+it is counted), so it alone cannot tell. If the parameters or the processor version changed in the
 meantime, the store rejects the metadata, and the job fails with that reason instead of
 mixing results from two configurations.
 
@@ -389,8 +394,12 @@ check runs first, as for a single job.
 `JobDetailOut` is `JobOut` plus the history (#236). The list does not return it:
 
 - `attempts`, oldest first: `attempt`, `queued_at`, `started_at`, `ended_at`, `outcome`,
-  `batches_at_start` and `running_seconds`. A job from before #236 has no rows for the
-  attempts before its latest one at the time, and `batches_at_start` is `null` where unknown.
+  `batches_at_start`, `processing_seconds` and `running_seconds`. A job from before #236 has no
+  rows for the attempts before its latest one at the time.
+- `batches_at_start` and `processing_seconds` are the batches done when the attempt began its
+  first new batch, and the seconds since then, up to its end or to now. They are `null` before
+  that batch and where unknown. The time left is `processing_seconds / (done -
+  batches_at_start) * (total - done)`, and needs both and at least one new batch.
 - `running_seconds`: the sum of the attempts' own, each from its start to its end. A running
   attempt counts up to now on the server's clock; one that never started counts 0.
 
@@ -453,6 +462,7 @@ erDiagram
         datetime ended_at "nullable"
         string outcome "nullable; succeeded | failed | interrupted | cancelled | stopped"
         int batches_at_start "nullable"
+        datetime first_batch_at "nullable"
     }
 ```
 

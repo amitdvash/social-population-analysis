@@ -24,6 +24,9 @@ between_reports: Callable[[], None] | None = None
 
 # Batch indexes write_batches processed, across runs; the job_types fixture empties it.
 processed_batches: list[int] = []
+# Called by write_batches while it processes a batch, with its index; the job_types fixture
+# clears it.
+during_batch: Callable[[int], None] | None = None
 # write_batches crashes on this batch if set; the job_types fixture clears it.
 crash_at_batch: int | None = None
 BATCH_COUNT = 3
@@ -83,9 +86,17 @@ def write_batches(context: JobContext) -> None:
     def process(batch: Batch) -> BatchResult:
         if batch.index == crash_at_batch:
             raise RuntimeError(INTERNAL_DETAIL)
+        if during_batch is not None:
+            during_batch(batch.index)
         processed_batches.append(batch.index)
         return BatchResult(index=batch.index, table=batch.table)
 
     batches = (Batch(index=i, table=pa.table({"post_id": [str(i)]})) for i in range(BATCH_COUNT))
     store = ParquetResultStore(context.run_dir, BATCHES_METADATA)
-    run_pipeline(batches, process, store, lambda done: context.report_progress(done, BATCH_COUNT))
+    run_pipeline(
+        batches,
+        process,
+        store,
+        lambda done: context.report_progress(done, BATCH_COUNT),
+        lambda done: context.report_progress(done, BATCH_COUNT, starts_new_batches=True),
+    )

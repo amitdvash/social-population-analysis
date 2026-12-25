@@ -9,17 +9,24 @@ export function formatMinutes(ms: number): string {
 
 /**
  * Time left, if every remaining batch takes as long as the current attempt's batches did on
- * average. Null while that rate is unknown: the run is not running, its attempt has not
- * finished a batch of its own yet, or the total or the batches at its start are not known.
+ * average, without the time it took to skip the saved ones. Null while that rate is unknown:
+ * the run is not running, its attempt has not finished a batch of its own yet, or the total or
+ * where its own batches began is not known.
  */
 export function timeLeft(run: RunDetail): number | null {
   const { done, total } = run.progress;
   const attempt = run.attempts.at(-1);
-  if (run.status !== "running" || total === null || !attempt || attempt.batches_at_start === null)
+  if (
+    run.status !== "running" ||
+    total === null ||
+    !attempt ||
+    attempt.batches_at_start === null ||
+    attempt.processing_seconds === null
+  )
     return null;
   const doneInAttempt = done - attempt.batches_at_start;
   if (doneInAttempt < 1) return null;
-  return Math.max(0, ((attempt.running_seconds * 1000) / doneInAttempt) * (total - done));
+  return Math.max(0, ((attempt.processing_seconds * 1000) / doneInAttempt) * (total - done));
 }
 
 /** Every start, resume and end of the run, oldest first. */

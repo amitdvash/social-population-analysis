@@ -19,6 +19,7 @@ const firstAttempt: RunDetail["attempts"][number] = {
   ended_at: null,
   outcome: null,
   batches_at_start: 0,
+  processing_seconds: 3600,
   running_seconds: 3600,
 };
 
@@ -40,7 +41,8 @@ const run: RunDetail = {
   running_seconds: 3600,
 };
 
-// Stopped after an hour with 10 batches done, resumed the next day, running for 30 minutes.
+// Stopped after an hour with 10 batches done and resumed the next day. It has been running for
+// 30 minutes, the first 18 of them skipping the saved batches.
 const resumedRun: RunDetail = {
   ...run,
   attempt: 2,
@@ -57,6 +59,7 @@ const resumedRun: RunDetail = {
       attempt: 2,
       started_at: "2026-12-05T10:30:00Z",
       batches_at_start: 10,
+      processing_seconds: 720,
       running_seconds: 1800,
     },
   ],
@@ -141,18 +144,18 @@ test("a resumed run shows its total time, first start and the time left at its c
 
   expect(await screen.findByText("1 h 30 min")).toBeTruthy();
   expect(screen.getByText(/started yesterday by Noa Tal/)).toBeTruthy();
-  // 6 batches in the 30 minutes since it was resumed, 24 left: 2 hours.
-  expect(screen.getByText("About 2 h 0 min left")).toBeTruthy();
+  // 6 batches in the 12 minutes since its first new one began, 24 left: 48 minutes.
+  expect(screen.getByText("About 48 min left")).toBeTruthy();
 });
 
 test.each([
   ["has not finished a new batch", { ...resumedRun, progress: { done: 10, total: 40 } }],
   [
-    "started before its batches were recorded",
+    "is still skipping saved batches, or started before this was recorded",
     {
       ...resumedRun,
       progress: { done: 16, total: 40 },
-      attempts: [{ ...firstAttempt, attempt: 2, batches_at_start: null }],
+      attempts: [{ ...firstAttempt, attempt: 2, batches_at_start: null, processing_seconds: null }],
     },
   ],
 ])("no time estimate while the resumed attempt %s", async (_, resumed) => {
@@ -245,7 +248,15 @@ test("a queued run has no time estimate, and a run with no finished batch has no
       status: "queued",
       started_at: null,
       progress: { done: 0, total: null },
-      attempts: [{ ...firstAttempt, started_at: null, batches_at_start: null, running_seconds: 0 }],
+      attempts: [
+        {
+          ...firstAttempt,
+          started_at: null,
+          batches_at_start: null,
+          processing_seconds: null,
+          running_seconds: 0,
+        },
+      ],
       running_seconds: 0,
     }),
   );

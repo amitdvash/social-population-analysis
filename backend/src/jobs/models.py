@@ -76,6 +76,8 @@ class JobAttempt(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The JobStatus the attempt ended in; null while it is queued or running.
     outcome: Mapped[str | None] = mapped_column(String(20))
-    # The job's progress_done at the start, so the rate counts only this attempt's batches.
-    # Null if it has not started, or resumed before this table existed.
+    # The job's progress_done, and the time, when the attempt began its first new batch, after
+    # skipping the saved ones: its rate counts only its own batches. Null before that, and if
+    # unknown.
     batches_at_start: Mapped[int | None]
+    first_batch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

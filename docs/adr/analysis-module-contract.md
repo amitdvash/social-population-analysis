@@ -71,9 +71,9 @@
    - **אותה תוצאה לכל גודל:** התוצאה של כל יחידה (פוסט או כותב) לא תלויה בגבולות הקבוצה. הבדל מספרי קטן,
      למשל מ-padding, מותר רק אם המודול מתעד אותו ובודק אותו.
    - **משך ו-fencing:** ה-fencing מבוסס על זמנים ולא על נעילה (`jobs.md`). worker שלא כתב heartbeat 5 דקות
-     נעצר רק ב-`report_progress` הבא, כלומר אחרי batch. ניסיון חדש אפשרי אחרי 15 דקות. לכן כל batch חייב
-     להסתיים בפחות מ-10 דקות. לפני ה-batch הראשון אין בדיקה, ולכן גם `build_processor` יחד עם ה-batch
-     הראשון חייבים לעמוד במגבלה. זו הנחה שנמדדת, לא משהו שהמנוע אוכף. בדרך כלל ה-heartbeat ממשיך לרוץ
+     נעצר רק ב-`report_progress` הבא: אחרי batch, או לפני ה-batch החדש הראשון (#236). ניסיון חדש אפשרי אחרי 15 דקות. לכן כל batch חייב
+     להסתיים בפחות מ-10 דקות. הבדיקה הראשונה באה אחרי `build_processor`, ולכן גם הוא חייב
+     לעמוד במגבלה. זו הנחה שנמדדת, לא משהו שהמנוע אוכף. בדרך כלל ה-heartbeat ממשיך לרוץ
      ב-thread משלו גם בזמן טעינת המודל, והמגבלה חשובה רק כשכתיבת ה-heartbeat נכשלת.
 
 4. **סכמת התוצאה מפורשת וקבועה למודול**, לכל הריצות שלו. שינוי בסכמה חייב להעלות `version`.
@@ -141,7 +141,7 @@
        provenance: dict[str, JsonValue],
        build_processor: Callable[[P], Processor],
        run_dir: Path,
-       report_progress: Callable[[int, int | None], None],
+       report_progress: ReportProgress,
    ) -> RunSummary: ...
    ```
 
@@ -150,7 +150,8 @@
    3. קורא ל-`build_processor(params)`, פעם אחת לכל ניסיון.
    4. בונה `ParquetDAO(dataset_dir, module.batch_size)` ואת המקור לפי `batch_unit`.
    5. עוטף את ה-processor בבדיקת הסכמה (החלטה 4), וקורא ל-`run_pipeline` עם
-      `on_batch_done=lambda done: report_progress(done, total)`. `total` הוא `dao.num_batches()` ב-POST, וב-AUTHOR
+      `on_batch_done=lambda done: report_progress(done, total)`. פעם אחת, לפני ה-batch הראשון שעוד לא נשמר, הוא
+      נקרא גם עם `starts_new_batches=True` (#236), כדי שהזמן שנותר יחושב רק מה-batches שהניסיון הזה עיבד. `total` הוא `dao.num_batches()` ב-POST, וב-AUTHOR
       מספר האינדקסים `author_seq // authors_per_batch` של הכותבים שמנותחים (#221), כי אינדקס בלי כותב עם פוסטים
       לא מגיע ל-batch.
 

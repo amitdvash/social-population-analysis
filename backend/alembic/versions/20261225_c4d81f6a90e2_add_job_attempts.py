@@ -27,6 +27,7 @@ def upgrade() -> None:
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("outcome", sa.String(length=20), nullable=True),
         sa.Column("batches_at_start", sa.Integer(), nullable=True),
+        sa.Column("first_batch_at", sa.DateTime(timezone=True), nullable=True),
         sa.CheckConstraint(
             "outcome IN ('succeeded', 'failed', 'interrupted', 'cancelled', 'stopped')",
             name=op.f("ck_job_attempts_outcome"),

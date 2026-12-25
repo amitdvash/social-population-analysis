@@ -13,6 +13,7 @@ from src.jobs.constants import (
     JobStatus,
 )
 from src.jobs.models import Job, JobAttempt
+from src.jobs.types import TimedAttempt
 from src.shared.dao import BaseDAO
 
 
@@ -197,25 +198,42 @@ class JobDAO(BaseDAO[Job]):
             self._add_attempt(job)
         return job
 
-    def list_attempts(self, job_id: int) -> list[tuple[JobAttempt, timedelta]]:
+    def list_attempts(self, job_id: int) -> list[TimedAttempt]:
         """Return the job's attempts in order, each with how long it ran.
 
         A running attempt counts up to now, and one that never started counts zero.
         """
         ran_until = func.coalesce(JobAttempt.ended_at, func.now())
         rows = self.session.execute(
-            select(JobAttempt, type_coerce(ran_until - JobAttempt.started_at, Interval))
+            select(
+                JobAttempt,
+                type_coerce(ran_until - JobAttempt.started_at, Interval),
+                type_coerce(ran_until - JobAttempt.first_batch_at, Interval),
+            )
             .where(JobAttempt.job_id == job_id)
             .order_by(JobAttempt.attempt)
         )
-        return [(attempt, ran_for or timedelta()) for attempt, ran_for in rows]
+        return [
+            TimedAttempt(
+                attempt=attempt, ran_for=ran_for or timedelta(), processed_for=processed_for
+            )
+            for attempt, ran_for, processed_for in rows
+        ]
 
     def start_attempt(self, job: Job) -> None:
         """Record that the job's current attempt started, for a job just moved to running."""
         self.session.execute(
             update(JobAttempt)
             .where(JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt)
-            .values(started_at=func.now(), batches_at_start=job.progress_done)
+            .values(started_at=func.now())
+        )
+
+    def start_new_batches(self, job: Job) -> None:
+        """Record that the job's current attempt begins its first new batch now."""
+        self.session.execute(
+            update(JobAttempt)
+            .where(JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt)
+            .values(batches_at_start=job.progress_done, first_batch_at=func.now())
         )
 
     def end_attempts(self, job_id: int | None = None) -> None:

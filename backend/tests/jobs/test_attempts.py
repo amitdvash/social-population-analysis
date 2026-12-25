@@ -81,7 +81,6 @@ def test_a_running_attempt_ends_with_its_job(
     started_at = hours_ago(db_session, 2)
     assert (attempt.queued_at, attempt.started_at) == (started_at, started_at)
     assert (attempt.outcome, attempt.ended_at) == (outcome, job.finished_at)
-    assert attempt.batches_at_start == 0
 
 
 def test_interrupted_attempts_end_at_their_last_heartbeat(
@@ -171,7 +170,7 @@ def test_a_resume_keeps_the_first_start_and_records_its_own(
     db_session.refresh(job)
     first, second = attempts_of(db_session, job)
     assert job.started_at == first.started_at == hours_ago(db_session, 2)
-    assert (second.started_at, second.batches_at_start) == (db_now(db_session), 4)
+    assert (second.started_at, job.progress_done) == (db_now(db_session), 4)
 
 
 def test_a_worker_of_an_older_attempt_changes_neither_the_job_nor_its_attempts(
@@ -207,9 +206,17 @@ def test_progress_stays_while_a_resumed_run_skips_its_saved_batches(
     record = service.record_progress
 
     def record_and_read(
-        session: Session, job_id: int, attempt: int, done: int, total: int | None
+        session: Session,
+        job_id: int,
+        attempt: int,
+        done: int,
+        total: int | None,
+        *,
+        starts_new_batches: bool = False,
     ) -> bool:
-        is_running = record(session, job_id, attempt, done, total)
+        is_running = record(
+            session, job_id, attempt, done, total, starts_new_batches=starts_new_batches
+        )
         db_session.refresh(job)
         reported.append((done, job.progress_done))
         return is_running
@@ -219,9 +226,9 @@ def test_progress_stays_while_a_resumed_run_skips_its_saved_batches(
     run_job(job.id, 2)
 
     # The skipped batches are still reported, since that call also stops an old worker.
-    assert reported == [(1, 2), (2, 2), (3, 3)]
+    # The second (2, 2) is the start of the first new batch.
+    assert reported == [(1, 2), (2, 2), (2, 2), (3, 3)]
     assert handlers.processed_batches == [0, 1, 2]
-    assert attempts_of(db_session, job)[1].batches_at_start == 2
 
 
 def get_job(client: TestClient, project: Project, job: Job) -> dict[str, object]:
@@ -275,7 +282,7 @@ def test_a_job_the_previous_version_ended_during_the_deploy_stops_counting(
     # The old worker wrote only the job, both when the attempt started and when it ended.
     job = started_job(db_session, access)
     [attempt] = attempts_of(db_session, job)
-    attempt.started_at = attempt.batches_at_start = None
+    attempt.started_at = None
     finished_at = None if finished_hours_ago is None else hours_ago(db_session, finished_hours_ago)
     set_state(
         db_session,
@@ -290,3 +297,124 @@ def test_a_job_the_previous_version_ended_during_the_deploy_stops_counting(
     assert body["running_seconds"] == (2 - ended_hours_ago) * 3600
     [attempt] = attempts_of(db_session, job)
     assert (attempt.outcome, attempt.ended_at) == (status, hours_ago(db_session, ended_hours_ago))
+
+
+@pytest.mark.parametrize(
+    ("end", "outcome"), [(service.stop_job, "stopped"), (service.cancel_job, "cancelled")]
+)
+def test_an_attempt_that_ends_in_the_queue_after_a_resume_never_started(
+    client: TestClient,
+    db_session: Session,
+    project: Project,
+    access: ProjectAccess,
+    end: Callable[[Session, ProjectAccess, int], object],
+    outcome: str,
+) -> None:
+    job = started_job(db_session, access)
+    service.stop_job(db_session, access, job.id)
+    service.record_stopped_worker_exit(db_session, job.id, 1)
+    runner.resume(db_session, access, job.id)
+
+    end(db_session, access, job.id)
+
+    body = get_job(client, project, job)
+    attempts = body["attempts"]
+    assert isinstance(attempts, list)
+    assert [(a["outcome"], a["running_seconds"]) for a in attempts] == [
+        ("stopped", 7200),
+        (outcome, 0),
+    ]
+    assert attempts[1]["started_at"] is None
+    assert body["running_seconds"] == 7200
+
+
+@pytest.mark.parametrize("stored", [0, 1, 2])
+def test_a_resumed_attempt_s_own_batches_begin_after_every_saved_one(
+    db_session: Session,
+    access: ProjectAccess,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: int,
+) -> None:
+    """Two batches are saved, and the stored progress may be behind them.
+
+    It is behind by one when a run stops between saving a batch and counting it, and by many
+    when an older version was still skipping batches.
+    """
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(handlers, "crash_at_batch", 2)
+    job = enqueue(db_session, access, "write_batches")
+    run_job(job.id, 1)
+    db_session.refresh(job)
+    set_state(db_session, job, JobStatus.FAILED, progress_done=stored)
+    monkeypatch.setattr(handlers, "crash_at_batch", None)
+    runner.resume(db_session, access, job.id)
+    during: list[tuple[int, int, int | None, datetime | None]] = []
+
+    def record_state(index: int) -> None:
+        db_session.refresh(job)
+        attempt = attempts_of(db_session, job)[1]
+        during.append((index, job.progress_done, attempt.batches_at_start, attempt.first_batch_at))
+
+    monkeypatch.setattr(handlers, "during_batch", record_state)
+
+    run_job(job.id, 2)
+
+    # No batch of its own is done while the first one runs, so there is no time left yet.
+    assert during == [(2, 2, 2, db_now(db_session))]
+    db_session.refresh(job)
+    assert (job.progress_done, attempts_of(db_session, job)[1].batches_at_start) == (3, 2)
+
+
+def test_where_the_new_batches_begin_is_unknown_while_saved_ones_are_skipped(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    job = started_job(db_session, access)
+
+    service.record_progress(db_session, job.id, 1, 5, 10)
+
+    [attempt] = attempts_of(db_session, job)
+    assert (attempt.batches_at_start, attempt.first_batch_at) == (None, None)
+
+
+def test_the_first_attempt_s_batches_begin_at_zero(
+    db_session: Session, access: ProjectAccess, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    job = enqueue(db_session, access, "write_batches")
+
+    run_job(job.id, 1)
+
+    [attempt] = attempts_of(db_session, job)
+    assert (attempt.batches_at_start, attempt.first_batch_at) == (0, db_now(db_session))
+
+
+def test_the_api_times_the_new_batches_apart_from_the_skipping(
+    client: TestClient, db_session: Session, project: Project, access: ProjectAccess
+) -> None:
+    job = started_job(db_session, access, hours=1)
+    service.record_progress(db_session, job.id, 1, 30, 40, starts_new_batches=True)
+    [attempt] = attempts_of(db_session, job)
+    attempt.first_batch_at = hours_ago(db_session, 0.25)
+    db_session.commit()
+
+    body = get_job(client, project, job)
+
+    attempts = body["attempts"]
+    assert isinstance(attempts, list)
+    assert (attempts[0]["batches_at_start"], attempts[0]["processing_seconds"]) == (30, 900)
+    assert body["running_seconds"] == 3600
+
+
+def test_a_worker_of_an_older_attempt_cannot_mark_where_new_batches_begin(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    job = started_job(db_session, access)
+    set_state(db_session, job, JobStatus.RUNNING, heartbeat_at=hours_ago(db_session, 1))
+    runner.resume(db_session, access, job.id)
+    service.mark_running(db_session, job.id, 2)
+
+    is_running = service.record_progress(db_session, job.id, 1, 3, 10, starts_new_batches=True)
+
+    assert is_running is False
+    assert [attempt.first_batch_at for attempt in attempts_of(db_session, job)] == [None, None]

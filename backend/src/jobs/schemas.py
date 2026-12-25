@@ -1,11 +1,12 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Self
 
 from pydantic import BaseModel
 
 from src.accounts.models import User
 from src.jobs.constants import JobStatus
-from src.jobs.models import Job, JobAttempt
+from src.jobs.models import Job
+from src.jobs.types import TimedAttempt
 
 
 class JobProgress(BaseModel):
@@ -75,13 +76,18 @@ class JobAttemptOut(BaseModel):
     ended_at: datetime | None
     # The job status the attempt ended in; None while it is queued or running.
     outcome: JobStatus | None
-    # Batches already done when the attempt started; None if unknown.
+    # Batches already done when the attempt began its first new one; None before that, or if
+    # unknown.
     batches_at_start: int | None
+    # Since that first new batch began, without the time spent skipping saved batches; None
+    # before it, or if unknown. For the rate of the batches this attempt processed.
+    processing_seconds: float | None
     # Up to now for a running attempt, on the server's clock.
     running_seconds: int
 
     @classmethod
-    def from_attempt(cls, attempt: JobAttempt, ran_for: timedelta) -> Self:
+    def from_attempt(cls, timed: TimedAttempt) -> Self:
+        attempt, processed_for = timed.attempt, timed.processed_for
         return cls(
             attempt=attempt.attempt,
             queued_at=attempt.queued_at,
@@ -89,7 +95,8 @@ class JobAttemptOut(BaseModel):
             ended_at=attempt.ended_at,
             outcome=None if attempt.outcome is None else JobStatus(attempt.outcome),
             batches_at_start=attempt.batches_at_start,
-            running_seconds=int(ran_for.total_seconds()),
+            processing_seconds=None if processed_for is None else processed_for.total_seconds(),
+            running_seconds=int(timed.ran_for.total_seconds()),
         )
 
 
@@ -102,10 +109,8 @@ class JobDetailOut(JobOut):
     running_seconds: int
 
     @classmethod
-    def from_job_and_attempts(
-        cls, job: Job, requester: User, attempts: list[tuple[JobAttempt, timedelta]]
-    ) -> Self:
-        out = [JobAttemptOut.from_attempt(attempt, ran_for) for attempt, ran_for in attempts]
+    def from_job_and_attempts(cls, job: Job, requester: User, attempts: list[TimedAttempt]) -> Self:
+        out = [JobAttemptOut.from_attempt(timed) for timed in attempts]
         return cls(
             **JobOut.from_job(job, requester).model_dump(),
             attempts=out,

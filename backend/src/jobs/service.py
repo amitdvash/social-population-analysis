@@ -1,7 +1,6 @@
 import json
 import logging
 from collections.abc import Iterator
-from datetime import timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -25,8 +24,8 @@ from src.jobs.exceptions import (
     JobNotSucceededError,
     JobStillStoppingError,
 )
-from src.jobs.models import Job, JobAttempt
-from src.jobs.types import FinishedRun
+from src.jobs.models import Job
+from src.jobs.types import FinishedRun, TimedAttempt
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
 from src.shared.result_store import StoredResults, read_run_metadata
@@ -86,7 +85,7 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     return _find_job(session, project_id, job_id)
 
 
-def list_attempts(session: Session, job_id: int) -> list[tuple[JobAttempt, timedelta]]:
+def list_attempts(session: Session, job_id: int) -> list[TimedAttempt]:
     """Return the job's attempts in order, each with how long it ran so far."""
     return JobDAO(session).list_attempts(job_id)
 
@@ -363,20 +362,33 @@ def mark_failed(
 
 
 def record_progress(
-    session: Session, job_id: int, attempt: int, done: int, total: int | None
+    session: Session,
+    job_id: int,
+    attempt: int,
+    done: int,
+    total: int | None,
+    *,
+    starts_new_batches: bool = False,
 ) -> bool:
     """Store the job's progress, in its own short transaction; False if it is no longer running.
 
     A resumed run also reports the batches it skips, counting from 1, so the progress keeps the
     greater number. False means the job was cancelled or interrupted, or a newer attempt owns
     it, and the worker must stop.
+
+    Args:
+        starts_new_batches: The attempt has skipped the saved batches and begins its first new
+            one now.
     """
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         JobStatus.RUNNING,
         {"progress_done": func.greatest(Job.progress_done, done), "progress_total": total},
     )
+    if job is not None and starts_new_batches:
+        jobs.start_new_batches(job)
     session.commit()
     return job is not None
 

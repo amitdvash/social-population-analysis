@@ -27,7 +27,7 @@ from src.shared.result_store import (
     RunMetadataMismatchError,
     read_run_metadata,
 )
-from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
+from src.shared.types import Batch, BatchResult, ReportProgress, RunMetadata, RunSummary
 
 _IDENTITY_COLUMNS = ("author_id", "post_id")
 
@@ -186,7 +186,7 @@ def run_analysis[P: AnalysisParams](
     provenance: dict[str, JsonValue],
     build_processor: Callable[[P], Processor],
     run_dir: Path,
-    report_progress: Callable[[int, int | None], None],
+    report_progress: ReportProgress,
 ) -> RunSummary:
     """Run a module's processor over a dataset and save each batch's result in run_dir.
 
@@ -195,8 +195,9 @@ def run_analysis[P: AnalysisParams](
     build_processor once, only after run_dir accepted the run's metadata and the chosen
     populations have authors, so a run that cannot resume, or has no one to analyze in a
     chosen population, fails before any model or provider is loaded. Calls
-    report_progress(done, total) after every batch. An exception it raises stops the run
-    before the next batch.
+    report_progress(done, total) after every batch, and once with starts_new_batches before
+    the first batch that is not saved yet. An exception it raises stops the run before the
+    next batch.
 
     Raises:
         RunConfigChangedError: run_dir holds a run with other metadata.
@@ -240,6 +241,7 @@ def run_analysis[P: AnalysisParams](
         process_and_check,
         store,
         on_batch_done=lambda done: report_progress(done, total),
+        on_first_new_batch=lambda done: report_progress(done, total, starts_new_batches=True),
     )
 
 
