@@ -112,6 +112,10 @@ as a source to copy.
   example `Review agent:` or `Implementer agent:`, so readers can tell it from a person.
 - A reply to a review comment is one or two lines: `Fixed in <commit>: <what changed>`
   or `Skipped: <reason>`.
+- When you mention an issue or PR to a person (chat, status, team messages), lead with a
+  short name and put the number in parentheses: "nightly backup (#72)", never "#72"
+  alone. Look the name up if you do not know it. Commits, branch names and `Closes #N`
+  are exempt.
 
 ## Environment check
 Once per session, before the first code edit, run `claude plugin list` and check
