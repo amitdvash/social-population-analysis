@@ -25,6 +25,15 @@ p5,a3,Only post of a3,2020-12-31T23:30:00Z,he
 p6,a4,Only post of a4,2021-02-01T10:00:00Z,en
 """
 
+# p2's "en " is the language en, and p4's code is longer than a run's filter takes.
+PADDED_LANG_POSTS_CSV = f"""id,author,body,created_utc,lang
+p1,a1,First of a1,2021-01-05T10:00:00Z,en
+p2,a1,Second of a1,2021-01-06T10:00:00Z,"en "
+p3,a2,First of a2,2021-01-07T10:00:00Z,he
+p4,a3,Only post of a3,2021-01-08T10:00:00Z,{"x" * 36}
+p5,a4,Only post of a4,2021-01-09T10:00:00Z,he
+""".encode()
+
 
 def upload(
     client: TestClient,
@@ -75,6 +84,23 @@ def test_empty_and_blank_languages_are_left_out(client: TestClient, project: Pro
         "last_post_day": "2021-02-01",
         "languages": [{"language": "en", "posts": 3}, {"language": "he", "posts": 1}],
     }
+
+
+def test_a_padded_language_is_offered_trimmed_and_the_filter_counts_it(
+    client: TestClient, project: Project
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    dataset_id = upload(client, project.id, posts_csv=PADDED_LANG_POSTS_CSV)
+
+    offered = post_scope(client, project.id, dataset_id).json()["languages"]
+    counted = client.post(
+        f"/api/projects/{project.id}/datasets/{dataset_id}/selection-count",
+        json={"post_filters": [{"kind": "languages", "languages": ["en"]}]},
+    )
+
+    # The code longer than LanguageCode allows is not offered.
+    assert offered == [{"language": "en", "posts": 2}, {"language": "he", "posts": 2}]
+    assert counted.json()["posts"] == 2
 
 
 def test_a_dataset_that_did_not_map_lang_has_no_languages(

@@ -94,7 +94,8 @@ class PostScopeOut(BaseModel):
     # UTC days of created_at, as the date_range filter reads them.
     first_post_day: date
     last_post_day: date
-    # By posts, most first, without empty or blank values; None when the dataset did not map lang.
+    # By posts, most first, as the languages filter compares them: trimmed, without empty values
+    # or ones too long to choose. None when the dataset did not map lang.
     languages: list[LanguagePosts] | None
 
 

@@ -387,7 +387,7 @@ FR-7 ו-FR-8: חוקרת בוחרת אילו אוכלוסיות לנתח, ומכ
   קודם. שני המסננים הראשונים:
   - `date_range`: `first_day` ו-`last_day`, ימי UTC של `created_at`, כולל שני הקצוות. קצה אחד יכול להיות
     פתוח, לא שניהם, ו-`first_day` לא אחרי `last_day`.
-  - `languages`: `lang` אחד מהקודים, כפי שהדאטהסט כתב אותם.
+  - `languages`: `lang` אחד מהקודים, בלי רווחים מסביב לערך שבדאטהסט (`"en "` הוא `en`).
 - **הסינון בשאילתה, לפני כל processor.** `PostSelection` הוא הכותבים שנבחרו והמסננים. `ParquetDAO` מקבל
   אותו ב-`iter_post_batches`, ב-`num_batches` וב-`count_selection`, ו-`list_author_populations` מקבלת את
   המסננים. כל מסנן הוא תנאי SQL אחד על עמודות הפוסט הקנוניות, על `posts.parquet` לבד ולפני כל join. ה-SQL
@@ -420,8 +420,9 @@ FR-7 ו-FR-8: חוקרת בוחרת אילו אוכלוסיות לנתח, ומכ
   אוכלוסייה, בסדר שנבחר. זה בדיוק מה שריצה בלי מדגם קוראת. #253 ו-#187 תוחמים בו מדגם ומעריכים עלות.
 - **ימים ושפות לפני ריצה (#253).** `GET /api/projects/{project_id}/datasets/{dataset_id}/post-scope` מחזיר
   `first_post_day` ו-`last_post_day`, ימי UTC של `created_at` כמו ב-`date_range`, ו-`languages`:
-  `[{language, posts}]`, מהשפה עם הכי הרבה פוסטים, בלי ערכי `lang` ריקים. `languages` הוא `null` כשהדאטהסט
-  לא מיפה `lang`, כי מסנן `languages` נדחה בו. הכול בשאילתת DuckDB אחת על `posts.parquet`
+  `[{language, posts}]`, מהשפה עם הכי הרבה פוסטים, כפי שהמסנן משווה אותן: בלי רווחים מסביב, בלי ערכים
+  ריקים ובלי קודים ארוכים מ-35 תווים, שמסנן לא מקבל. `languages` הוא `null` כשהדאטהסט לא מיפה `lang`, כי
+  מסנן `languages` נדחה בו. הכול בשאילתת DuckDB אחת על `posts.parquet`
   (`ParquetDAO.read_post_scope`), ולכן גם דאטהסט ישן מקבל אותם בלי מיגרציה. בדיקת הגישה כמו ב-`selection-count`
   (404 `dataset_not_found`). טופס ריצה תוחם בהם את התאריכים ומציע את השפות, כל אחת עם מספר הפוסטים שלה.
 - **ריצות ישנות.** `post_filters` שלא בשימוש לא נכתב ל-params, כך שה-params של ריצה מלפני #252 נשמרים
