@@ -1,0 +1,204 @@
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import {
+  Callout,
+  EmptyState,
+  FormDialog,
+  SectionCard,
+  SelectField,
+  TextInputField,
+} from "../../../design-system";
+import { tokens } from "../../../design-system/theme";
+import { messageOf } from "../../../shared/apiErrors";
+import { Loaded } from "../../../shared/Loaded";
+import { useLoad } from "../../../shared/useLoad";
+import {
+  CONNECTION_FAILURE_MESSAGE,
+  listLlmKeys,
+  removeLlmKey,
+  saveLlmKey,
+  type LlmKey,
+} from "../api";
+
+const LLM_KEYS = ["llmKeys"];
+
+/** What to set at the provider itself, since the platform cannot do it for the user. */
+function KeyAdvice() {
+  return (
+    <Callout>
+      Before you save a key, check your account at the provider:
+      <Box component="ul" sx={{ m: 0, pl: tokens.space.lg }}>
+        <li>In OpenRouter, keep prompt logging off.</li>
+        <li>Prefer providers with zero data retention, which don&apos;t keep the posts.</li>
+        <li>Set a credit limit on a paid key.</li>
+      </Box>
+    </Callout>
+  );
+}
+
+type KeyCardProps = { llmKey: LlmKey; onChange: (llmKey: LlmKey) => void };
+
+function KeyForm({ llmKey, onChange }: KeyCardProps) {
+  const [apiKey, setApiKey] = useState("");
+  const [error, setError] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setIsSaving(true);
+    setError("");
+    try {
+      onChange(await saveLlmKey(llmKey.provider, apiKey.trim()));
+      setApiKey("");
+    } catch (failure) {
+      setError(messageOf(failure, CONNECTION_FAILURE_MESSAGE));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <Box
+      component="form"
+      onSubmit={save}
+      noValidate
+      sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}
+    >
+      <TextInputField
+        label="API key"
+        type="password"
+        autoComplete="off"
+        placeholder={llmKey.masked_key ? "Enter a new key to replace it" : undefined}
+        helperText="Stored encrypted. It is never shown again and never written to logs."
+        value={apiKey}
+        onChange={(value) => {
+          setApiKey(value);
+          setError("");
+        }}
+        error={error}
+      />
+      {llmKey.masked_key && <Callout tone="success">Key saved: {llmKey.masked_key}</Callout>}
+      <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+        <Button
+          type="submit"
+          variant="contained"
+          disabled={apiKey.trim() === ""}
+          loading={isSaving}
+        >
+          {llmKey.masked_key ? "Replace key" : "Save key"}
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+function RemoveKeyCard({ llmKey, onChange }: KeyCardProps) {
+  const [isAsking, setIsAsking] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    try {
+      await removeLlmKey(llmKey.provider);
+    } catch (failure) {
+      setError(messageOf(failure, CONNECTION_FAILURE_MESSAGE));
+      return;
+    }
+    onChange({ ...llmKey, masked_key: null });
+  }
+
+  function close() {
+    setIsAsking(false);
+    setError("");
+  }
+
+  return (
+    <SectionCard title="Danger zone" danger>
+      <Typography variant="body">
+        Removing the key deletes it from this platform. To cancel the key itself, delete it in your{" "}
+        {llmKey.label} account.
+      </Typography>
+      <Box>
+        <Button variant="contained" color="error" onClick={() => setIsAsking(true)}>
+          Remove key
+        </Button>
+      </Box>
+      <FormDialog
+        open={isAsking}
+        title={`Remove your ${llmKey.label} API key?`}
+        description="You can add a key again at any time."
+        confirmLabel="Remove key"
+        destructive
+        onConfirm={remove}
+        onCancel={close}
+      >
+        {error && (
+          <Typography role="alert" variant="small" sx={{ color: "error.main" }}>
+            {error}
+          </Typography>
+        )}
+      </FormDialog>
+    </SectionCard>
+  );
+}
+
+function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardProps["onChange"] }) {
+  const [provider, setProvider] = useState("");
+  const llmKey = llmKeys.find((candidate) => candidate.provider === provider) ?? llmKeys[0];
+
+  if (!llmKey) {
+    return (
+      <EmptyState
+        title="No API key needed"
+        description="No language model on this installation uses a personal API key, so there is nothing to set up here."
+      />
+    );
+  }
+  return (
+    <>
+      <SectionCard
+        title="Personal LLM account"
+        description="An outside LLM provider works with your own account there and charges it. You can save one key for each provider."
+      >
+        <KeyAdvice />
+        <SelectField
+          label="Provider"
+          value={llmKey.provider}
+          onChange={setProvider}
+          options={llmKeys.map(({ provider: value, label }) => ({ value, label }))}
+        />
+        {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
+        <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
+      </SectionCard>
+      {llmKey.masked_key && (
+        <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
+      )}
+    </>
+  );
+}
+
+/** Settings › LLM account: the user's own API key for each provider that needs one. */
+export function LlmAccountTab() {
+  const { load, retry } = useLoad(LLM_KEYS, listLlmKeys);
+  const queryClient = useQueryClient();
+
+  function update(changed: LlmKey) {
+    queryClient.setQueryData<LlmKey[]>(LLM_KEYS, (llmKeys) =>
+      llmKeys?.map((llmKey) => (llmKey.provider === changed.provider ? changed : llmKey)),
+    );
+  }
+
+  return (
+    <Loaded
+      load={load}
+      onRetry={retry}
+      errorMessage="Your API keys didn't load."
+      loadingVariant="spinner"
+    >
+      {(llmKeys) => <LlmKeys llmKeys={llmKeys} onChange={update} />}
+    </Loaded>
+  );
+}

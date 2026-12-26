@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 
 from src.accounts.constants import (
     EMAIL_MAX_LENGTH,
@@ -105,3 +105,19 @@ class UpdateUserIn(BaseModel):
 
 class ResetPasswordIn(BaseModel):
     temporary_password: TemporaryPassword
+
+
+class LlmKeyOut(BaseModel):
+    """A provider that needs an API key, and the logged-in user's own key for it, masked."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str
+    label: str
+    # E.g. "••••3f9a", or null when no key is saved.
+    masked_key: str | None
+
+
+class SaveLlmKeyIn(BaseModel):
+    # Checked by the service, which returns 400 with the reason, as on a password change.
+    api_key: SecretStr

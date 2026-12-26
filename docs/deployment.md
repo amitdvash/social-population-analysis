@@ -33,7 +33,7 @@ If you are not sure, start with local. You can install a server later; each inst
 ### What the script does for you
 
 - Checks Docker, Compose and the ports, and changes nothing until every check passes.
-- Writes the settings file `.env`, with a random database password and a random session secret. You never type or remember them.
+- Writes the settings file `.env`, with a random database password and random secrets (one signs sessions, one encrypts the LLM API keys that users save). You never type or remember them.
 - Builds and starts all the services: the site, the API, the database, the job queue and the workers.
 - If you say yes, runs a local language model for questionnaires with Ollama.
 - Offers the optional features and turns on the ones you choose.
@@ -183,7 +183,7 @@ Run the script again from the repository folder:
 
 On an existing installation it asks nothing. It:
 
-- keeps `.env`, the database, `data/` and `models/`;
+- keeps `.env`, the database, `data/` and `models/`. The one thing it may add to `.env` is a generated secret that a new version needs and an older installation lacks, such as `API_KEYS_SECRET`. It says so, and it never replaces one that is there;
 - runs `git pull` to get the latest code, and starts again with the new `setup.sh` if that changed it;
 - rebuilds and restarts the services (the database is migrated automatically);
 - starts the setup again for a feature that is on and needs it after the update, such as new model files;
@@ -231,11 +231,15 @@ ls -lh ~/backups/postgres
 It covers **the database only**: users, projects, dataset records and run records. These are still your job:
 
 - **`data/`** in the repository folder: the uploaded datasets and result files.
-- **`.env`:** the database passwords and the secret that signs sessions. Keep it out of git and out of chat.
+- **`.env`:** the database passwords, the secret that signs sessions, and `API_KEYS_SECRET`, which encrypts the LLM API keys that users save. A database dump holds those keys only encrypted and does not contain the secret, so a dump without its `.env` cannot bring them back. Keep `.env` out of git and out of chat.
 
 The dumps sit on the same disk as the database. Copy them, `data/` and `.env` to another machine, or use your provider's disk snapshots. A backup on the same disk does not survive the disk. You do not need to back up `models/` or the language model, because they download again.
 
 To restore a dump, follow "Test a restore" and "Restore the database" under Backups in [`infra/README.md`](../infra/README.md#backups). Read it through before you start: a restore replaces the whole database. The parts about BGU IT there apply only to the lab's own server.
+
+### If `API_KEYS_SECRET` is lost or changed
+
+The LLM API keys that users saved can no longer be read. Nothing else is lost: accounts, projects, datasets and results do not depend on it. If you have an old copy of `.env`, put its `API_KEYS_SECRET` line back and run `./setup.sh`. Otherwise run `./setup.sh`, which generates a new secret when the line is missing, and ask the users to enter their keys again in Settings > LLM account. That page still shows the end of an old key until its user replaces it, because the end is stored separately.
 
 ### Local: your job
 
@@ -323,6 +327,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 
 ### After installing
 
+- **`API_KEYS_SECRET is missing or shorter than 32 characters` in the log of `api` or a worker, or Compose says `add API_KEYS_SECRET to .env`.** The installation is from before this setting existed, or the line was removed. Run `./setup.sh`, which adds a generated one. If the line is there but too short, replace its value with the output of `openssl rand -hex 48`.
 - **The site does not open.** Run `docker compose <files> ps`. Every service should be `running` or `healthy`. Look at the log of the one that is not. The `api` runs the database migrations first, and until it is healthy the site is not served.
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
 - **`New runs can't start yet.` on a run page.** The reason follows the message, and Admin > Features shows it too. For questionnaires it is, for example, `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).

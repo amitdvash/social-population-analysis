@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the whole system on this machine, or updates an installation made by it.
 # The first run asks a few questions, checks the machine and changes nothing until every
-# check passes. Later runs ask nothing: they keep .env, update the code and restart.
+# check passes. Later runs ask nothing: they keep .env (adding only a secret that a new
+# version needs), update the code and restart.
 # docs/deployment.md says what each mode needs; infra/README.md explains the settings.
 #
 # Written for bash 3.2 too (macOS), so no associative arrays or mapfile.
@@ -595,6 +596,7 @@ write_env() {
             say "POSTGRES_APP_USER=app"
             say "POSTGRES_APP_PASSWORD=$(random_secret 32)"
             say "JWT_SECRET=$(random_secret 48)"
+            say "API_KEYS_SECRET=$(random_secret 48)"
             say "LIGHT_WORKERS=$LIGHT_WORKERS"
             say "HEAVY_WORKERS=$HEAVY_WORKERS"
             say "HEAVY_WORKER_MEM_LIMIT=$HEAVY_WORKER_MEM_LIMIT"
@@ -631,6 +633,25 @@ write_env() {
     )
     mv "$tmp" .env
     say "Wrote .env, with generated passwords and secrets."
+}
+
+# An installation from before API_KEYS_SECRET existed gets one on its next update. A value that
+# is there is never replaced: it encrypts the users' saved LLM API keys.
+has_api_keys_secret() {
+    [ -n "$(env_value API_KEYS_SECRET)" ]
+}
+
+add_missing_api_keys_secret() {
+    has_api_keys_secret && return 0
+    local secret
+    secret=$(random_secret 48) || die "openssl could not generate API_KEYS_SECRET."
+    # Appended in place, which keeps the file's owner and permissions. The empty line keeps a
+    # last line without a newline apart.
+    printf '\n%s\n%s\n' "# Added by ./setup.sh on $(date +%Y-%m-%d); encrypts the users' LLM API keys." \
+        "API_KEYS_SECRET=$secret" >>.env ||
+        die "could not add API_KEYS_SECRET to .env (reason above)."
+    say "Added a generated API_KEYS_SECRET to .env: it encrypts the LLM API keys users save."
+    say "Keep it with your copy of .env; without it, users would have to enter their keys again."
 }
 
 # Docker would create a missing bind-mount directory owned by root.
@@ -855,10 +876,11 @@ install() {
 }
 
 update() {
-    say "Updating the existing installation ($mode mode). .env and its secrets stay as they are;"
+    say "Updating the existing installation ($mode mode). The settings and secrets in .env stay as they are;"
     say "to change a setting, edit .env and run ./setup.sh again."
     pull_latest
     check_docker
+    has_api_keys_secret || check_openssl
     if [ "$mode" = server ]; then
         check_ubuntu_lts
         check_sudo
@@ -866,6 +888,7 @@ update() {
         check_sudo
     fi
     stop_if_problems
+    add_missing_api_keys_secret
     prepare_data_dirs
     start_stack
     # A first run that stopped before its end has no admin yet.

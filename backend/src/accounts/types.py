@@ -20,3 +20,14 @@ class PasswordResetEmail(BaseModel):
     full_name: str
     # SecretStr, so the link never shows in a repr or a log line.
     link: SecretStr
+
+
+class LlmKeyStatus(BaseModel):
+    """A provider that needs a key, and what its user may see of the one they saved."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    label: str
+    # None when no key is saved.
+    masked_key: str | None

@@ -175,6 +175,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-keys": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Llm Keys */
+    get: operations["list_llm_keys_api_llm_keys_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/llm-keys/{provider}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Save Llm Key */
+    put: operations["save_llm_key_api_llm_keys__provider__put"];
+    post?: never;
+    /** Remove Llm Key */
+    delete: operations["remove_llm_key_api_llm_keys__provider__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/features": {
     parameters: {
       query?: never;
@@ -1109,6 +1144,18 @@ export interface components {
     JobStatus:
       "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled" | "stopped";
     JsonValue: unknown;
+    /**
+     * LlmKeyOut
+     * @description A provider that needs an API key, and the logged-in user's own key for it, masked.
+     */
+    LlmKeyOut: {
+      /** Provider */
+      provider: string;
+      /** Label */
+      label: string;
+      /** Masked Key */
+      masked_key: string | null;
+    };
     /** LoginIn */
     LoginIn: {
       /** Email */
@@ -1516,6 +1563,14 @@ export interface components {
       /** Populations */
       populations: components["schemas"]["PopulationSummary"][];
     };
+    /** SaveLlmKeyIn */
+    SaveLlmKeyIn: {
+      /**
+       * Api Key
+       * Format: password
+       */
+      api_key: string;
+    };
     /** TraitSummary */
     TraitSummary: {
       /** Name */
@@ -1913,6 +1968,105 @@ export interface operations {
         "application/json": components["schemas"]["ResetPasswordIn"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_llm_keys_api_llm_keys_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmKeyOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  save_llm_key_api_llm_keys__provider__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveLlmKeyIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmKeyOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  remove_llm_key_api_llm_keys__provider__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       204: {

@@ -16,6 +16,9 @@ from src.accounts.constants import (
     APP_NAME,
     EMAIL_MAX_LENGTH,
     FULL_NAME_MAX_LENGTH,
+    LLM_KEY_MAX_LENGTH,
+    LLM_KEY_MIN_LENGTH_TO_SHOW_END,
+    LLM_KEY_SHOWN_CHARACTERS,
     PASSWORD_ASCII_ONLY_MESSAGE,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
@@ -25,20 +28,26 @@ from src.accounts.constants import (
     RESET_LINK_LIFETIME,
     Role,
 )
-from src.accounts.dao import PasswordResetTokenDAO, UserDAO
+from src.accounts.dao import LlmApiKeyDAO, PasswordResetTokenDAO, UserDAO
 from src.accounts.exceptions import (
     EmailTakenError,
     InvalidAccountFieldError,
     InvalidCredentialsError,
+    InvalidLlmKeyError,
     InvalidPasswordError,
     InvalidResetLinkError,
     LastActiveAdminError,
+    LlmKeyNotNeededError,
+    UnknownLlmProviderError,
+    UnreadableLlmKeyError,
     UserNotFoundError,
     WrongPasswordError,
 )
 from src.accounts.models import PasswordResetToken, User
-from src.accounts.types import PasswordResetEmail, SessionClaims
+from src.accounts.types import LlmKeyStatus, PasswordResetEmail, SessionClaims
 from src.clients import smtp
+from src.clients.llm.base import LLMProvider
+from src.clients.llm.registry import PROVIDERS
 from src.config import settings
 from src.features import status as feature_status
 from src.features.constants import FeatureStatus
@@ -441,3 +450,112 @@ def reset_password(
     )
     session.commit()
     logger.info("Admin %s reset the password of user %s from %s", admin.id, user.id, client_ip)
+
+
+# Personal LLM API keys. Every function works on one user's own keys, and no log line or
+# error holds a key.
+
+
+def list_llm_keys(session: Session, user: User) -> list[LlmKeyStatus]:
+    """Return every provider that needs a key, each with the user's own key masked."""
+    saved = LlmApiKeyDAO(session).last_characters_by_provider(user.id)
+    return [
+        LlmKeyStatus(
+            provider=name,
+            label=provider.label,
+            masked_key=_mask_llm_key(saved[name]) if name in saved else None,
+        )
+        for name, provider in PROVIDERS.items()
+        if provider.needs_api_key
+    ]
+
+
+def save_llm_key(
+    session: Session, user: User, provider: str, api_key: SecretStr, client_ip: str | None
+) -> LlmKeyStatus:
+    """Save the user's key for this provider, replacing the one there.
+
+    Raises:
+        UnknownLlmProviderError: no provider has this name.
+        LlmKeyNotNeededError: the provider works without a key.
+        InvalidLlmKeyError: the value cannot be an API key; a saved key stays as it is.
+    """
+    label = _provider_that_needs_a_key(provider).label
+    key = _validate_llm_key(api_key.get_secret_value())
+    shows_end = len(key) >= LLM_KEY_MIN_LENGTH_TO_SHOW_END
+    last_characters = key[-LLM_KEY_SHOWN_CHARACTERS:] if shows_end else ""
+    LlmApiKeyDAO(session).save(
+        user.id,
+        provider,
+        encrypted_key=security.encrypt_llm_key(key, user_id=user.id, provider=provider),
+        last_characters=last_characters,
+    )
+    session.commit()
+    logger.info("LLM key for %s saved by user %s from %s", provider, user.id, client_ip)
+    return LlmKeyStatus(provider=provider, label=label, masked_key=_mask_llm_key(last_characters))
+
+
+def remove_llm_key(session: Session, user: User, provider: str, client_ip: str | None) -> None:
+    """Delete the user's key for this provider; without one, nothing changes.
+
+    Raises:
+        UnknownLlmProviderError: no provider has this name.
+        LlmKeyNotNeededError: the provider works without a key.
+    """
+    _provider_that_needs_a_key(provider)
+    LlmApiKeyDAO(session).remove(user.id, provider)
+    session.commit()
+    logger.info("LLM key for %s removed by user %s from %s", provider, user.id, client_ip)
+
+
+def get_llm_key(session: Session, user_id: int, provider: str) -> SecretStr | None:
+    """Return the user's decrypted key for this provider, or None if they saved none.
+
+    Only for sending with ``LLMProvider.complete``: never store, log or return it.
+
+    Raises:
+        UnknownLlmProviderError: no provider has this name.
+        LlmKeyNotNeededError: the provider works without a key.
+        UnreadableLlmKeyError: the saved key does not decrypt; the user must enter it again.
+    """
+    label = _provider_that_needs_a_key(provider).label
+    encrypted_key = LlmApiKeyDAO(session).get_encrypted(user_id, provider)
+    if encrypted_key is None:
+        return None
+    key = security.decrypt_llm_key(encrypted_key, user_id=user_id, provider=provider)
+    if key is None:
+        logger.error(
+            "The LLM key of user %s for %s does not decrypt; was API_KEYS_SECRET changed?",
+            user_id,
+            provider,
+        )
+        raise UnreadableLlmKeyError(label)
+    return SecretStr(key)
+
+
+def _provider_that_needs_a_key(name: str) -> type[LLMProvider]:
+    provider = PROVIDERS.get(name)
+    if provider is None:
+        raise UnknownLlmProviderError()
+    if not provider.needs_api_key:
+        raise LlmKeyNotNeededError(provider.label)
+    return provider
+
+
+def _validate_llm_key(key: str) -> str:
+    """Return the trimmed key, or raise ``InvalidLlmKeyError``."""
+    key = key.strip()
+    if not key:
+        raise InvalidLlmKeyError("Enter an API key.")
+    if len(key) > LLM_KEY_MAX_LENGTH:
+        raise InvalidLlmKeyError(f"The API key must be at most {LLM_KEY_MAX_LENGTH} characters.")
+    # It is sent in an HTTP header, which takes nothing else.
+    if not all("!" <= char <= "~" for char in key):
+        raise InvalidLlmKeyError(
+            "The API key can have only English letters, numbers and symbols, without spaces."
+        )
+    return key
+
+
+def _mask_llm_key(last_characters: str) -> str:
+    return f"••••{last_characters}"
