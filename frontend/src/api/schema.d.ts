@@ -175,6 +175,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/features": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Enabled Features */
+    get: operations["list_enabled_features_api_features_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/features": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Features */
+    get: operations["list_features_api_admin_features_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/features/{key}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update Feature */
+    patch: operations["update_feature_api_admin_features__key__patch"];
+    trace?: never;
+  };
   "/api/projects": {
     parameters: {
       query?: never;
@@ -855,6 +906,18 @@ export interface components {
       sample_seed?: number | null;
     };
     /**
+     * EnabledFeatureOut
+     * @description A feature that is on, so the site shows its pages; new runs need it ready too.
+     */
+    EnabledFeatureOut: {
+      /** Key */
+      key: string;
+      /** Ready */
+      ready: boolean;
+      /** Reason */
+      reason: string | null;
+    };
+    /**
      * ErrorResponse
      * @description Body of every error the API returns: domain errors, invalid input and HTTP errors.
      */
@@ -870,6 +933,33 @@ export interface components {
      * @enum {string}
      */
     ExportFormat: "csv" | "xlsx";
+    /** FeatureChangeIn */
+    FeatureChangeIn: {
+      /** Enabled */
+      enabled: boolean;
+    };
+    /** FeatureOut */
+    FeatureOut: {
+      /** Key */
+      key: string;
+      /** Name */
+      name: string;
+      /** Description */
+      description: string;
+      /** Enabled */
+      enabled: boolean;
+      status: components["schemas"]["FeatureStatus"];
+      /** Reason */
+      reason: string | null;
+      setup_progress: components["schemas"]["JobProgress"] | null;
+      /** Can Run Setup */
+      can_run_setup: boolean;
+    };
+    /**
+     * FeatureStatus
+     * @enum {string}
+     */
+    FeatureStatus: "off" | "ready" | "needs_setup" | "setting_up";
     /** ForgotPasswordIn */
     ForgotPasswordIn: {
       /** Email */
@@ -913,6 +1003,67 @@ export interface components {
       counts: {
         [key: string]: number;
       };
+    };
+    /** JobAttemptOut */
+    JobAttemptOut: {
+      /** Attempt */
+      attempt: number;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Ended At */
+      ended_at: string | null;
+      outcome: components["schemas"]["JobStatus"] | null;
+      /** Batches At Start */
+      batches_at_start: number | null;
+      /** Processing Seconds */
+      processing_seconds: number | null;
+      /** Running Seconds */
+      running_seconds: number;
+    };
+    /**
+     * JobDetailOut
+     * @description One job with the history of its attempts.
+     */
+    JobDetailOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Type */
+      type: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+      status: components["schemas"]["JobStatus"];
+      progress: components["schemas"]["JobProgress"];
+      error: components["schemas"]["JobError"] | null;
+      requested_by: components["schemas"]["JobRequester"];
+      /** Attempt */
+      attempt: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Finished At */
+      finished_at: string | null;
+      /** Attempts */
+      attempts: components["schemas"]["JobAttemptOut"][];
+      /** Running Seconds */
+      running_seconds: number;
     };
     /** JobError */
     JobError: {
@@ -1818,6 +1969,105 @@ export interface operations {
       };
     };
   };
+  list_enabled_features_api_features_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EnabledFeatureOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_features_api_admin_features_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FeatureOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  update_feature_api_admin_features__key__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        key: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FeatureChangeIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FeatureOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   list_projects_api_projects_get: {
     parameters: {
       query?: {
@@ -2079,7 +2329,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["JobOut"];
+          "application/json": components["schemas"]["JobDetailOut"];
         };
       };
       /** @description Error */

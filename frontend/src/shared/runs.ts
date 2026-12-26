@@ -7,6 +7,9 @@ export type RunStatus = components["schemas"]["JobStatus"];
 /** One background run of an analysis, as the API's job. */
 export type Run = components["schemas"]["JobOut"];
 
+/** One run with its attempts, the first run and every resume, oldest first. */
+export type RunDetail = components["schemas"]["JobDetailOut"];
+
 /** How often an open run page or list asks the server again while a run is active. */
 export const REFRESH_MS = 5000;
 
@@ -24,7 +27,7 @@ export function listRuns(projectId: number): Promise<Run[]> {
 }
 
 /** A 404 `job_not_found` for a run that is not in this project. */
-export function getRun(projectId: number, runId: number): Promise<Run> {
+export function getRun(projectId: number, runId: number): Promise<RunDetail> {
   return unwrap(
     api.GET("/api/projects/{project_id}/jobs/{job_id}", {
       params: { path: { project_id: projectId, job_id: runId } },

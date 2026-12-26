@@ -31,8 +31,8 @@ Top-level folders:
 router / tasks -> service -> dao -> models
 service -> clients (LLM), datasets.parquet_dao (dataset rows)
 - Never the other way.
-- A module may import from `shared`, `clients`, `accounts`, `projects`, `jobs` and
-  `datasets`.
+- A module may import from `shared`, `clients`, `accounts`, `projects`, `jobs`,
+  `datasets` and `features`.
 - Analysis modules (`questionnaires`, `emotions`, `topics`) never import each other.
 
 ## Rules
@@ -106,5 +106,5 @@ frontend code that uses the changed fields in the same PR, then run the frontend
 
 ## Checks before finishing
 The local database must be running (`docker compose up -d --wait db`): the migration
-test fails, not skips, without it. Run from `backend/`:
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest
+test fails, not skips, without it. Run the backend checks listed in "Run the checks" in
+`docs/development.md`, the same steps CI runs. All must pass.

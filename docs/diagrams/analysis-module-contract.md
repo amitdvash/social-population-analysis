@@ -91,6 +91,9 @@ sequenceDiagram
         alt part file exists (resume)
             Pipeline->>Pipeline: skip
         else
+            opt first batch not saved yet
+                Pipeline->>Job: report_progress(done, total, starts_new_batches=True)
+            end
             Pipeline->>Pipeline: process and check schema
             Pipeline->>Store: save part-N.parquet
         end

@@ -9,7 +9,8 @@ npm install
 npm run dev     # http://localhost:5173
 ```
 
-Before you push: `npm run lint && npm run format:check && npm run typecheck && npm test && npm run build`
+Before you push, run the frontend checks in
+[`docs/development.md`](../docs/development.md#8-run-the-checks), the same steps CI runs.
 
 ## Calling the API
 

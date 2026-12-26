@@ -19,6 +19,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 from src.shared.analysis import PopulationChoice
+from tests.conftest import TurnOnFeatures
 from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV
 from tests.emotions.fake_models import FakeModel, write_fake_models
 from tests.emotions.helpers import (
@@ -121,3 +122,8 @@ def camp_run(run_scored: RunScored) -> Job:
 def dated_camp_run(run_scored: RunScored) -> Job:
     """camp_run's posts at CAMP_TIMES."""
     return run_scored(CAMP_AUTHORS, CAMP_POSTS, CAMP_TIMES)
+
+
+@pytest.fixture(autouse=True)
+def emotions_on(turn_on_features: TurnOnFeatures) -> None:
+    turn_on_features("emotions")

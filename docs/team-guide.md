@@ -1,781 +1,361 @@
-# פרויקט גמר: מסמך עבודה לצוות
+# Team guide
+
+How the platform is built, the product decisions behind it, and how the team works.
+A change here goes through a pull request, like code.
+
+- Rules for writing code: [`AGENTS.md`](../AGENTS.md) and the `AGENTS.md` of each side.
+- What each feature does: [`requirements/`](requirements/). Why it is built that way: [`adr/`](adr/).
+- Terms: [`glossary.md`](glossary.md). The original plan, history only: [`archive/original-plan.md`](archive/original-plan.md).
+
+## Overview
+
+A website for a Ben-Gurion University lab that compares populations of social-media authors.
+It runs on the university's server.
+
+- **Psychological questionnaires with an LLM** (Noa's first priority): scores authors on a
+  questionnaire, from their posts.
+- **Datasets and basic charts:** upload a CSV; counts and distributions over time.
+- **Emotions and sentiment:** a score between 0 and 1 for each emotion and for each of three
+  sentiment classes, and polarity (positive minus negative) between -1 and 1.
+- **Topic modeling (BERTopic):** on hold. The site has only a mock.
+- **Platform:** users, an admin who sees everything, shared projects, background jobs.
+
+The platform is always on. Questionnaires, emotions, topic modeling and password reset by
+email are optional features that an admin turns on and off in Admin › Features. The rules
+for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), decision 9.
+
+### Cross-cutting requirements
+
+- **Large data:** a typical X (Twitter) dataset has a few thousand authors and a few million
+  posts. Never load all of it into memory.
+- **Load:** about 5 researchers in practice, but the system should hold 100 users at once.
+  Heavy work waits in a queue and runs as capacity allows.
+- **Modularity:** a model or a provider is easy to replace.
+- **A full visual interface, in English.**
+- Statistical tests were removed from the requirements at Noa's request.
+
+## How we work
+
+Two-week sprints, Thursday to Wednesday. A sprint closes the evening before the meeting with
+Noa, so her feedback goes into the next one. This is nobody's main job: about 10 hours a week
+each at best, so the process stays minimal.
+
+| When | What | Length |
+| --- | --- | --- |
+| Wednesday 20:00, weekly | Team meeting: progress and blockers. At the end of a sprint, also [closing it and planning the next](sprint-cycle.md) | 40 minutes |
+| Thursday morning | Weekly meeting with Noa. At the end of a sprint: demo, feedback, priorities | |
+| Sunday | Written update in the group: what I did, what is next, where I am stuck | 2 minutes |
+
+- **At the end of a sprint everyone has something to show,** even if it is partial.
+- **Every decision is written down** in an issue, an ADR or this guide. A decision that exists
+  only in WhatsApp did not happen.
+- **A technical disagreement** that is not settled in writing goes to the Wednesday meeting,
+  is settled there and becomes an ADR.
+- **Nobody waits for anybody.** Everyone builds and tests their module alone: against service
+  functions, notebooks and, in the frontend, a mock server.
+
+### Who owns what
+
+Each member owns a module end to end (server, background jobs, screens) and one
+cross-cutting area.
+
+| Who | Module | Folders | Cross-cutting area |
+| --- | --- | --- | --- |
+| Amit | Platform | `accounts` `projects` `jobs` `features` `clients` `infra` | Infrastructure, CI, deployment |
+| Tamara | Questionnaires | `questionnaires` | Requirements documents, contact with Noa on result quality |
+| Omri | Datasets and charts | `datasets` | Design system and Figma |
+| Ran | Emotions, topic modeling | `emotions` | Shared batch engine, test infrastructure |
+
+## From idea to feature
+
+A significant feature goes through these steps. A small change is an issue and a pull request.
+
+1. **Brief (half a page):** who the user is, what they want and why. Agreed with Noa.
+2. **Requirements document** in `docs/requirements/` (below).
+3. **Mockup** in Figma, approved before writing code.
+4. **Design** (below).
+5. **Tasks** of one to three days each.
+6. **Server and interface in parallel,** both against the API contract; the interface uses a mock.
+7. **Integration:** replace the mock and test end to end.
+8. **Demo to Noa** and feedback.
+
+### Design
+
+| Output | Required? |
+| --- | --- |
+| API contract (OpenAPI) | Yes. Without it there is no parallel work |
+| ERD | Only when tables are added or changed. A few lines of Mermaid |
+| Sequence diagram | Not as a document, but whoever builds the feature can explain the full flow: who calls whom, what is saved where, what happens on failure |
+| Class diagram | Optional. For the whole system it is generated from the code (pyreverse) when the course asks |
+
+### Requirements document
+
+- **User stories** with acceptance criteria in Given/When/Then.
+- **Exact input and output:** which canonical fields, and the shape of the result.
+- **Parameters:** ranges, defaults and validation.
+- **Non-functional:** expected data size, run time, memory, cost of each LLM run.
+- **Error cases:** a corrupt file, empty text, an API that is down, an invalid LLM reply.
+- **Permissions:** who sees what.
+- **Reproducibility:** what is saved so a result can be reproduced.
+- **Out of scope:** what the feature deliberately does not do.
+
+## Technology choices
 
-אתר ניתוח אוכלוסיות ברשתות חברתיות · עודכן 5/12/2026
+The versions are in `backend/pyproject.toml` and `frontend/package.json`. A tool comes in only
+when there is a real need for it. The choices that are not obvious:
 
-> **זה המקור המחייב.** שינוי במסמך עובר בקשת מיזוג, כמו קוד. כללי הקוד לכלי AI נמצאים ב־`AGENTS.md`, בשורש ובתיקיית `backend/`.
+- **RQ and Redis, not Celery:** RQ is much simpler to learn and set up, and we would not use
+  most of what Celery adds.
+- **DuckDB and Parquet next to PostgreSQL:** see "Where data is stored".
+- **MUI, not a design system from scratch:** the most documentation, and a free DataGrid.
+- **Our own `BarChart`, not a chart library** (#161). Plotly only if we show BERTopic's charts.
+- **Our own login (JWT in a protected cookie, pwdlib):** simple, with no outside service.
+- **TypeScript 6 with openapi-typescript,** which asks for 5: `overrides` in `package.json`.
 
-## סקירה
+### Server and interface contract
 
-אנחנו בונים אתר לניתוח אוכלוסיות ברשתות חברתיות עבור המעבדה של נעה. האתר ירוץ על השרת של אוניברסיטת בן־גוריון.
+- **Types are generated from the server.** `npm run api:generate` builds
+  `frontend/src/api/schema.d.ts` from FastAPI's OpenAPI, and CI fails when it is out of date.
+- **Every error is an `ErrorResponse`,** declared as the default error of every endpoint.
+- **`frontend/src/api/client.ts` is the only client.** `unwrap` returns typed data or throws
+  `ApiError`. `onLoggedOut` reports every `401`, and `onPasswordChangeRequired` a `403` with
+  the code `password_change_required`.
 
-המסמך מרכז את מה שסיכמנו: נהלים, חלוקה, ארכיטקטורה ומבנה הקוד. כשמחליטים לשנות משהו, מעדכנים את המסמך.
+### Settings and secrets
 
-### המודולים במערכת
+- In development and on the server, settings come from an `.env` file that is not in git. On
+  the server only its owner can read it, and Compose passes the values at run time.
+- Secrets never enter an image: no `COPY .env` in a Dockerfile.
+- Containers, development and production differences, and server settings:
+  [`development.md`](development.md) and [`infra/README.md`](../infra/README.md).
 
-- **שאלונים פסיכולוגיים עם LLM** (עדיפות ראשונה של נעה): המשתמש בוחר שאלון מהספרייה או מזין חדש, למשל לחרדה או לדיכאון, והמערכת מדרגת כותבים לפי הטקסטים שלהם.
-- **העלאת נתונים וויזואליזציות בסיסיות:** קובץ CSV או מסד SQL, ספירות, התפלגויות לאורך זמן.
-- **רגשות וסנטימנט:** ציון בין 0 ל־1 לכל רגש ולכל אחת משלוש מחלקות הסנטימנט, וקוטביות (חיובי פחות שלילי) בין ‎−1 ל־1.
-- **מידול נושאים (BERTopic):** פרמטרים מהמשתמש, גרף נושאים ומדדי דמיון.
-- **פלטפורמה:** משתמשים, אדמין שרואה הכול, פרויקטים משותפים עם הרשאות, ומשימות רקע.
+## Data
 
-### דרישות רוחב
+### Canonical schema
 
-- **נתונים גדולים:** דאטהסט טיפוסי מטוויטר (X) מכיל כמה אלפי כותבים וכמה מיליוני ציוצים. אסור לטעון את כל הנתונים לזיכרון בבת אחת.
-- **עומס:** בפועל ישתמשו באתר עד כ־5 חוקרים, אבל המערכת צריכה לעמוד ב־100 משתמשים במקביל. משימות כבדות נכנסות לתור ורצות לפי הקיבולת, ולא כולן במקביל.
-- **מודולריות:** קל להחליף מודל או ספק.
-- **ממשק ויזואלי מלא, באנגלית.**
-
-> מבחנים סטטיסטיים הוסרו מהדרישות לבקשת נעה. צריך לוודא שזה מעודכן בכתב, מול מי שבודק את הפרויקט בקורס.
-
-## שיטת עבודה ופגישות
-
-ספרינטים של שבועיים, מחמישי עד רביעי. כל ספרינט נסגר ערב לפני הפגישה עם נעה, והמשוב שלה נכנס מיד לספרינט הבא.
-
-זו לא העבודה העיקרית של אף אחד מאיתנו. במקרה הטוב יש לכל אחד כ־10 שעות בשבוע, בערבים ובסופי שבוע. לכן הנהלים מינימליים, וכל שעה של תקורה נחשבת.
-
-| מתי                          | מה                                                                           | משך     |
-|------------------------------|------------------------------------------------------------------------------|---------|
-| רביעי 20:00, כל שבוע         | פגישת צוות: מה התקדם, איפה תקועים. בסוף ספרינט גם רטרו קצר והכנת ההדגמה לנעה | 40 דקות |
-| חמישי בבוקר                  | הפגישה השבועית עם נעה. בסוף ספרינט: הדגמה, משוב ותיעדוף                      |         |
-| חמישי, אחרי נעה, בסוף ספרינט | תכנון הספרינט הבא, בכתב ב־GitHub Projects                                    |         |
-| ראשון                        | עדכון כתוב בקבוצה: מה עשיתי, מה הלאה, איפה אני תקוע                          | 2 דקות  |
-
-### כללים
-
-- **בפגישת סוף ספרינט לכל אחד יש משהו להראות**, גם אם זה חלקי.
-- **כל החלטה נרשמת** ב־Issue, ב־ADR או במסמך הזה. החלטה שקיימת רק בוואטסאפ לא קרתה.
-- **מחלוקת טכנית** שלא נסגרת בהתכתבות עולה לפגישת רביעי, נסגרת שם ונרשמת כ־ADR.
-- **אף אחד לא מחכה לאף אחד.** כל אחד מפתח ובודק את המודול שלו לבד: מול פונקציות service, מחברות, ובצד הממשק מול שרת מדומה.
-
-## חלוקת תפקידים
-
-כל אחד בעלים של מודול מקצה לקצה (שרת, משימות רקע, מסכים), ובנוסף אחראי על תחום רוחבי אחד.
-
-| מי   | מודול                                                                            | תיקיות עיקריות                                 | תחום רוחבי                                     |
-|------|----------------------------------------------------------------------------------|------------------------------------------------|------------------------------------------------|
-| עמית | פלטפורמה: התחברות ואדמין, פרויקטים והרשאות, משימות רקע, חיבורים חיצוניים, Docker | `accounts` `projects` `jobs` `clients` `infra` | תשתית, CI ופריסה לשרת                          |
-| א'   | שאלונים                                                                          | `questionnaires`                               | מסמכי דרישות וקשר שוטף עם נעה על איכות התוצאות |
-| ב'   | נתונים: העלאה, מיפוי לסכמה, ויזואליזציות                                         | `datasets`                                     | מערכת העיצוב: ערכת הנושא והרכיבים המשותפים     |
-| ג'   | רגשות ומידול נושאים                                                              | `emotions` `topics`                            | המנוע המשותף לעיבוד בקבוצות, ותשתית הבדיקות    |
-
-### ההיגיון
-
-- **הפלטפורמה היא הבסיס של כולם,** ולכן היא נבנית ראשונה ובמקביל לניסויים.
-- **השאלונים הם הסיכון הגדול והעדיפות של נעה.** בשני הספרינטים הראשונים עובדים עליהם צמוד, יחד עם שכבת ה־LLM.
-- **ג' מקבל שני מודולים,** אבל הם מתחילים מאוחר יותר ודומים זה לזה: שניהם עיבוד טקסט בקבוצות עם מודלים. לכן גם המנוע המשותף אצלו.
-
-את השמות מעדכנים כאן אחרי החלוקה בפועל.
-
-## סדר עדיפויות
-
-היעד הרשמי הוא רמת החובה בלבד. כל השאר הן הרחבות, שנבנות לפי הסדר אם יש זמן, ולא התחייבויות.
-
-### כמה זמן יש
-
-- **בתרחיש הטוב:** 4 אנשים, 10 שעות בשבוע, כ־26 שבועות לימוד בשני סמסטרים. בערך 1,000 שעות.
-- **בפועל:** מבחנים, חגים, עומס בעבודה ומילואים. ממוצע של 6–7 שעות בשבוע הוא כבר הערכה טובה.
-- **תקורה:** פגישות, מסמכים לקורס, הדגמות, סקירות, למידה, באגים ופריסה. בערך שליש מהזמן.
-- **נשארות כ־450–550 שעות של פיתוח.**
-
-### כמה הכול עולה (הערכה גסה)
-
-| חלק                                                | שעות      |
-|----------------------------------------------------|-----------|
-| פלטפורמה: התחברות, פרויקטים, ריצות ברקע, CI, פריסה | 120       |
-| העלאה, סכמה, ויזואליזציות                          | 100       |
-| שאלונים, כולל ניסוי האימות והספרייה                | 150       |
-| רגשות                                              | 70        |
-| מידול נושאים: פרמטרים, מדדי דמיון וגרפים           | 110       |
-| תוספות: חשבון אישי, הערכת עלות, סינון              | 60        |
-| **סך הכול**                                        | **כ־610** |
-
-כלומר, העבודה כולה גדולה ממה שיש. כ־610 שעות בהערכה, ואם ההערכות קצרות פי 1.5 עד 2, כפי שקורה בדרך כלל, מדובר ב־900–1,200 שעות מול 450–550 זמינות. לכן מתחייבים רק לרמת החובה:
-
-- **חובה:** פלטפורמה (120), העלאה וויזואליזציות (100), שאלונים בלי הספרייה הציבורית (כ־120). סך הכול כ־340 שעות, וכ־510 אחרי הכפלה ב־1.5. זה בגבולות מה שיש.
-- **אחרי ספרינט 3** מודדים כמה הספקנו בפועל, ומעדכנים את ההערכה לפי המציאות.
-
-| רמה             | מה נכנס                                                                                                        | למה                                         |
-|-----------------|----------------------------------------------------------------------------------------------------------------|---------------------------------------------|
-| **חובה (היעד)** | שאלונים (כולל מצב LLM חינמי עם מודל מקומי), העלאת נתונים, ויזואליזציות בסיסיות, התחברות ואדמין (האדמין יוצר משתמשים, בלי הרשמה עצמית), ריצות ברקע | בלי אלה אין לנעה כלי                        |
-| **הרחבה 1**     | רגשות, מידול נושאים, מסך ניהול חברים בפרויקט, ספריית שאלונים ציבורית                                           | ערך גדול, אבל אפשר להשתמש במערכת גם בלעדיהם |
-| **הרחבה 2**     | חשבון אישי ל־LLM, הערכת עלות מדויקת, סינון לפני ריצה                                                           | המצב החינמי מספיק לעבודה, רק איטי יותר      |
-
-הארכיטקטורה תומכת גם ברמות התחתונות, למשל ממשק אחיד לספקי LLM ופרויקטים במודל הנתונים, כך שאפשר להוסיף אותן בלי לשבור כלום. את הסדר מאשרים מול נעה.
-
-## משימות לספרינט 1
-
-ספרינט 1 רץ מ־22/10 עד 04/11, וההדגמה לנעה ב־05/11. המטרה: שאלון רץ על מדגם אמיתי מקצה לקצה, התוצאות נשמרות ואפשר לקרוא אותן.
-
-עדיין בלי אתר: ההדגמה היא פקודה אחת וטבלת תוצאות. ככה מוכיחים שהרכיבים המרכזיים מתחברים לפני שמשקיעים במעטפת. לכל אחד יש כ־14 שעות עבודה, אחרי פגישות והקמת סביבה. התחברות, פרויקטים, ריצות ברקע, ממשק ופריסה נכנסים בספרינטים 2–3.
-
-זו הצעה. מאשרים אותה בתכנון של 22/10, ופותחים לכל שורה Issue.
-
-### עמית – תשתית
-
-- מאגר, מבנה התיקיות, pre-commit
-- CI בסיסי: ruff ו־pytest
-- docker compose לפיתוח, עם מסד נתונים
-- `config` ו־`clients/postgres`
-- בקשת גישה לשרת ול־VPN
-- קבצי ההנחיות ל־AI (`AGENTS.md`), README ומסמך זה, במאגר
-
-### א' – שאלונים
-
-- פגישה עם נעה: שאלון לדוגמה, והגדרת ניסוי האימות, כולל 2–3 אסטרטגיות לבחירת הטקסטים של כל כותב
-- לוודא שה־LLM של המעבדה נגיש מהמחשב דרך VPN
-- `clients/llm`: `base`, `registry`, ספק המעבדה
-- `questionnaires/service.py`: פונקציית דירוג כותב, ופרומפט v1
-- הרצה ראשונה על מדגם, במחברת
-
-### ב' – נתונים
-
-- ניתוח קבצי הדוגמה והגדרת הסכמה הקנונית: כותבים וציוצים
-- `datasets/ingestion.py`: המרה ל־Parquet בקבוצות
-- `datasets/parquet_dao.py`: קריאת הטקסטים לפי כותב, בקבוצות
-
-### ג' – מנוע העיבוד
-
-- `shared/types.py`: `Batch`, `TextRecord`
-- `shared/pipeline.py` גרסה ראשונה: חלוקה קבועה לקבוצות, קובץ תוצאות לכל קבוצה, המשכה מנקודת שמירה
-- פקודת ההרצה שמחברת קריאת נתונים, שאלון ושמירה
-- קובץ נתונים קטן לבדיקות
-
-**לכולם:** לקרוא את המסמך, להרים את הסביבה המקומית, ולפתוח בקשת מיזוג קטנה ראשונה כדי לוודא שהתהליך עובד. קבצי הנתונים לדוגמה עוברים ביניכם מחוץ למאגר, ולא נכנסים ל־git.
-
-## תוכנית שלבים
-
-> התוכנית העדכנית עד ההאקתון, עם המשימות של כל אחד בכל איטרציה, נמצאת ב־`docs/roadmap.md`. הטבלה כאן היא התכנון המקורי, והיא כבר לא מעודכנת.
-
-השאלונים הם הפיצ'ר הראשון, והשלד של המערכת נבנה סביבם.
-
-לא בונים קודם "תשתית ריקה", ולא כותבים דרישות לכל המערכת מראש. כל פיצ'ר מאופיין לעומק כשמגיעים אליו.
-
-| ספרינט  | מה קורה                                                                                                           | מה נעה רואה                      |
-|---------|-------------------------------------------------------------------------------------------------------------------|----------------------------------|
-| 1       | שאלון מקצה לקצה מפקודה אחת, על מדגם אמיתי. ניסוי האימות מוגדר.                                                    | טבלת דירוגים על מדגם             |
-| 2       | **שאלון כריצת רקע, בלי ממשק:** תור RQ, העלאה דרך API, התחברות מינימלית, מודל הפרויקטים. פריסה ראשונה, אם יש גישה. | הרצת שאלון על דאטהסט שלם, ברקע   |
-| 3       | **אתר שאפשר לעבוד איתו:** ממשק React להתחברות, העלאה, הרצת שאלון, סטטוס ותוצאות. תוצאות ניסוי האימות.             | גרסה ראשונה באתר, ותוצאות הניסוי |
-| 4       | **שאלונים שמישים:** שיפור הפרומפט ובחירת הטקסטים לפי הניסוי, ויזואליזציות בסיסיות.                                | שאלונים שמישים וגרפים בסיסיים    |
-| 5 ואילך | השלמת רמת החובה, ואז ההרחבות לפי הסדר.                                                                            |                                  |
-
-**פריסה מוקדמת:** את הגישה לשרת מבקשים כבר בספרינט 1, ופורסים ברגע שהיא מתקבלת, גם גרסה כמעט ריקה. בשרת מתגלות ההפתעות, כמו פורטים חסומים, היעדר גישה לאינטרנט או בעיות הרשאות. עדיף לגלות אותן מוקדם.
-
-**VPN:** הרשת של האוניברסיטה נגישה רק דרך VPN. הפיתוח היומיומי לא מושפע, כי כולם עובדים מקומית ב־Docker. VPN נדרש לפריסה ולבדיקת בעיות על השרת. האתר עצמו פתוח לכולם ב־HTTPS.
-
-את אבני הדרך של הקורס נוסיף כאן כשהדרישות יהיו ידועות.
-
-## מחזור עבודה לפיצ'ר
-
-פיצ'ר משמעותי עובר את השלבים האלה. שינוי קטן הוא Issue ובקשת מיזוג, בלי טקס.
-
-חוזה ה־API הוא מה שמאפשר לשרת ולממשק להיבנות במקביל.
-
-1.  **תקציר (חצי עמוד):** מי המשתמש, מה הוא רוצה להשיג ולמה. מאשרים מול נעה.
-2.  **מסמך דרישות** בתיקייה `docs/requirements/`, לפי התבנית למטה.
-3.  **אב טיפוס חזותי (Mockup)** ברמת דיוק נמוכה ב־Figma. מאשרים לפני שכותבים קוד.
-4.  **תכן**, לפי הטבלה למטה.
-5.  **פירוק למשימות** בגודל יום עד שלושה ימים: לוגיקה, נקודת קצה, משימת רקע, מסך, בדיקות.
-6.  **מימוש מקביל:** הממשק נבנה מול שרת מדומה (Mock) שמחזיר תשובות לדוגמה לפי החוזה, והשרת נבנה מול אותו חוזה.
-7.  **אינטגרציה:** מחליפים את השרת המדומה באמיתי ומריצים בדיקה מקצה לקצה.
-8.  **הדגמה לנעה** ואיסוף משוב.
-
-### שלב התכן
-
-| תוצר                 | חובה?                            | הערה                                                                                                |
-|----------------------|----------------------------------|-----------------------------------------------------------------------------------------------------|
-| חוזה API (OpenAPI)   | חובה                             | בלעדיו אין עבודה מקבילה                                                                             |
-| ERD                  | רק כשהפיצ'ר מוסיף או משנה טבלאות | כמה שורות ב־Mermaid                                                                                 |
-| תרשים רצף (Sequence) | לא כמסמך                         | מי שמפתח פיצ'ר חייב לדעת להסביר בעל פה את הזרימה המלאה: מי קורא למי, מה נשמר איפה, ומה קורה בכישלון |
-| תרשים מחלקות         | רשות                             | מומלץ לשרטט משהו בסיסי לפני המימוש. לכל המערכת מייצרים אותו אוטומטית מהקוד (pyreverse) כשהקורס דורש |
-
-### מה חייב להיות במסמך דרישות
-
-- **סיפורי משתמש** עם קריטריוני קבלה בפורמט Given/When/Then.
-- **קלט ופלט מדויקים:** אילו שדות מהסכמה הקנונית, ומה מבנה התוצאה.
-- **פרמטרים:** טווחים, ברירות מחדל ותיקוף.
-- **דרישות לא פונקציונליות:** גודל נתונים צפוי, זמן ריצה סביר, צריכת זיכרון, עלות כספית לכל ריצת LLM.
-- **מקרי שגיאה:** קובץ פגום, טקסט ריק, נפילה של ה־API, תשובת LLM לא תקינה.
-- **הרשאות:** מי רואה מה.
-- **שחזוריות:** מה נשמר כדי שאפשר יהיה לשחזר תוצאה.
-- **מחוץ לתחום:** מה הפיצ'ר במפורש לא עושה.
-
-## מחסנית טכנולוגית
-
-מתכננים את המבנה המלא עכשיו, ומכניסים כלי רק כשיש לו צורך אמיתי.
-
-כל החלטה נרשמת כ־ADR, עם תאריך לבחינה מחדש.
-
-| כלי                       | מה הוא עושה                                                                                                          | מתי נכנס       |
-|---------------------------|----------------------------------------------------------------------------------------------------------------------|----------------|
-| Python 3.12 + uv | פייתון, ו־uv לניהול חבילות וסביבה וירטואלית. קובץ נעילה אחד, והתקנה זהה אצל כולם וב־CI | ספרינט 1 |
-| FastAPI                   | השרת: מקבל בקשות HTTP ומחזיר תשובות                                                                                  | ספרינט 1       |
-| PostgreSQL                | מסד הנתונים לנתוני ניהול (ראו "איפה הנתונים נשמרים")                                                                 | ספרינט 1       |
-| SQLAlchemy 2              | עבודה עם טבלאות כמחלקות פייתון במקום SQL ידני                                                                        | ספרינט 1       |
-| Alembic                   | ניהול גרסאות של מבנה הטבלאות, כמו git למסד הנתונים                                                                   | ספרינט 1       |
-| pydantic-settings         | קורא משתני סביבה ובודק אותם. משתנה חסר או מטיפוס שגוי מפיל את השרת כבר בעלייה, עם הודעה ברורה                        | ספרינט 1       |
-| JWT + pwdlib              | התחברות: טוקן בעוגייה מוגנת והצפנת סיסמאות. מימוש עצמי פשוט                                                          | ספרינט 2       |
-| Docker Compose            | מרים את כל הקונטיינרים בפקודה אחת, זהה אצל כולם                                                                      | ספרינט 1       |
-| React + TypeScript + Vite | הממשק. Vite הוא כלי הבנייה וההרצה                                                                                    | ספרינט 3       |
-| MUI                       | רכיבים מוכנים לממשק, כולל טבלת נתונים                                                                                | ספרינט 3       |
-| TanStack Query            | השכבה בממשק שמביאה נתונים מהשרת ושומרת אותם עדכניים: טעינה, שגיאות, מטמון, ובדיקה חוזרת של סטטוס משימות כל כמה שניות | ספרינט 3       |
-| openapi-typescript        | מייצר טיפוסי TypeScript מהחוזה של השרת. אם שדה בשרת משתנה, הממשק לא מתקמפל עד שמתקנים                                | ספרינט 3       |
-| ruff, mypy, pre-commit    | בדיקות סגנון ואיכות בשרת. ESLint ו־Prettier נכנסים עם הממשק                                                          | ספרינט 1       |
-| DuckDB + Parquet          | אחסון הנתונים שהועלו והתוצאות, וקריאה שלהם בקבוצות (ראו "איפה הנתונים נשמרים")                                       | ספרינט 1       |
-| RQ + Redis                | תור משימות רקע. השרת שם משימה ב־Redis, ו־worker נפרד מושך אותה ומריץ                                                 | ספרינט 2       |
-| Plotly                    | גרפים של BERTopic, אם נציג אותם. שאר הגרפים הם `BarChart` משותף במערכת העיצוב, בלי ספרייה (#161)                     | אם יהיה צורך   |
-
-### תור המשימות: RQ
-
-אין שלב ביניים. בספרינט 1 השאלון רץ מפקודה, ובספרינט 2, עם הריצה הראשונה דרך האתר, נכנס ישר תור אמיתי.
-
-- **משימה כבדה לא מאטה את האתר**, כי היא רצה בתהליך נפרד.
-- **הפעלה מחדש של השרת לא הורגת משימות**, כי הן ב־Redis ולא בזיכרון של השרת.
-- **ניסיונות חוזרים, דיווח התקדמות, ותורים נפרדים**, למשל worker אחד על המכונה עם ה־GPU.
-- **למה RQ ולא Celery:** RQ פשוט בהרבה ללמידה ולהגדרה, וזה חשוב כשיש 10 שעות בשבוע. Celery חזק יותר, אבל את רוב היכולות הנוספות שלו לא נצטרך.
-
-**הגדרות שחייבים לקבוע:**
-
-- **`job_timeout` לכל סוג משימה,** בשעות. ברירת המחדל של RQ היא 3 דקות, וריצה ארוכה תיעצר באמצע.
-- **שמירה של Redis לדיסק** (AOF), על Volume, כדי שהתור ישרוד הפעלה מחדש.
-- **שני תורים, `light` ו־`heavy`:** worker מריץ משימה אחת מתחילתה ועד סופה, ולכן worker יחיד היה משאיר את כולם מאחורי ריצה של כמה ימים. `light` מיועד לריצות שמחכות לרשת (שאלון LLM), ו־`heavy` לריצות שמעסיקות את המעבד (מודל הרגשות, BERTopic). סוג המשימה קובע את התור, ולכל תור workers משלו. ככה ריצה חדשה לא מחכה מאחורי ריצות ארוכות, היא רק רצה לאט יותר בעומס. מספר ה־workers נקבע ב־`LIGHT_WORKERS` וב־`HEAVY_WORKERS`, ובשרת יש 8 ו־1. עם מודל מקומי, משימת השאלון ב־`light` רק ממתינה ל־Ollama, והחישוב עצמו רץ בקונטיינר `ollama`, שחולק את 8 הליבות עם `worker-heavy`, ולכן כמה ריצות במקביל ימתינו זו לזו ויהיו איטיות יותר. כדי שאדם אחד לא יתפוס את כל ה־workers, לכל משתמש מותרות עד `MAX_ACTIVE_JOBS_PER_USER` (ברירת מחדל 2) משימות שממתינות או רצות. הפרטים ב־`docs/requirements/jobs.md`.
-- **worker שקרס:** משימות לא מתחדשות לבד. משימה במצב "רץ" שלא עדכנה דופק (heartbeat) 15 דקות מסומנת כ"נקטעה". הבדיקה רצה בכל קריאה של משימה ובהפעלה של worker, בלי תהליך מתוזמן. חבר בפרויקט לוחץ "המשך", גם על משימה שנכשלה, ונקודות השמירה ממשיכות מהקבוצה האחרונה. שום עבודה לא הולכת לאיבוד. הפרטים ב־`docs/requirements/jobs.md` (#67).
-
-### Docker: פיתוח מול ייצור
-
-Docker Compose מרים כמה קונטיינרים ומחבר ביניהם ברשת פנימית. הפיצ'רים לא רצים בקונטיינרים נפרדים, כולם חלק מהשרת. הקונטיינרים הם לפי תפקיד:
-
-| קונטיינר   | מה רץ בו                                                  | מתי      |
-|------------|-----------------------------------------------------------|----------|
-| `db`       | PostgreSQL                                                | ספרינט 1 |
-| `api`      | השרת, עם כל המודולים                                      | ספרינט 2 |
-| `frontend` | בפיתוח שרת Vite. בייצור קבצים סטטיים מאחורי nginx         | ספרינט 3 |
-| `redis`    | תור המשימות                                               | ספרינט 2 |
-| `worker-light` | RQ, תור `light`: אותו קוד כמו `api`, רק מריץ משימות במקום לענות לבקשות. כמה עותקים | ספרינט 2 |
-| `worker-heavy` | RQ, תור `heavy`: כמו `worker-light`, למשימות שמעסיקות את המעבד, עם הגבלת זיכרון | ספרינט 2 |
-| `ollama`   | Ollama עם מודל מקומי לשאלון, עם הגבלת זיכרון, נגיש רק ברשת הפנימית | ספרינט 5 |
-
-|            | פיתוח (`docker-compose.yml` + `docker-compose.override.yml`) | ייצור (`docker-compose.yml` + `docker-compose.prod.yml`)          |
-|------------|------------------------------------------------------------|-------------------------------------------------------------------|
-| קוד השרת   | התיקייה מהמחשב מחוברת לקונטיינר, והשרת עולה מחדש בכל שמירה | הקוד מועתק לתוך האימג'. שינוי דורש בנייה ופריסה                   |
-| ממשק       | שרת Vite עם רענון חי                                       | נבנה פעם אחת לקבצים סטטיים. nginx מגיש אותם ומעביר את `/api` לשרת |
-| שרת        | תהליך אחד, לוגים מפורטים                                   | כמה תהליכים במקביל                                                |
-| מסד נתונים | פתוח מבחוץ, לחיבור עם כלי כמו DBeaver                      | סגור, נגיש רק מבפנים                                              |
-| קריסה      | נשאר למטה כדי לראות את השגיאה                              | עולה מחדש אוטומטית                                                |
-
-בפועל יש קובץ בסיס אחד, `docker-compose.yml`, ושני קבצים שמשנים רק את ההבדלים. `docker compose up` טוען לבד את קובץ הפיתוח, ובשרת מציינים במפורש את קובץ הבסיס ואת קובץ הייצור. החיבור של תיקיית הקוד יושב רק בקובץ הפיתוח, כי docker compose מחבר רשימות של volumes מכמה קבצים במקום להחליף אותן, ולכן קובץ הייצור לא יכול לבטל אותו.
-
-### הגדרות וסודות
-
-- **בפיתוח:** קובץ `.env` מקומי אצל כל אחד, ב־`.gitignore`.
-- **בשרת:** קובץ `.env` שיושב על השרת עצמו, מחוץ למאגר, עם הרשאות קריאה לבעלים בלבד. docker compose מעביר את הערכים לקונטיינר בזמן ריצה.
-- **אסור שסודות ייכנסו לאימג'.** אסור `COPY .env` ב־Dockerfile.
-- **ב־CI:** GitHub Secrets. מקום מוצפן לסודות שרק GitHub Actions משתמש בהם, למשל מפתח SSH לפריסה. אחרי השמירה אי אפשר לקרוא אותם, רק להחליף, והם מוסתרים בלוגים. הם לא זמינים לאפליקציה בזמן ריצה, ולכן אין צורך במערכת כמו Vault.
-
-### החוזה בין השרת לממשק
-
-- **הטיפוסים נוצרים מהשרת.** `npm run api:generate` (מתוך `frontend/`) מייצר את `frontend/src/api/schema.d.ts` מה־OpenAPI של אפליקציית FastAPI, בלי להריץ שרת ובלי מסד נתונים. אסור לערוך את הקובץ ביד. מי שמשנה endpoint, את הקלט שלו או את הפלט שלו, מריץ את הפקודה ומעלה את הקובץ באותה בקשת מיזוג. ה־CI מייצר אותו מחדש ונכשל אם הוא לא מעודכן.
-- **כל שגיאה היא `ErrorResponse`.** ה־OpenAPI מצהיר עליו כתשובת ברירת המחדל לשגיאה של כל endpoint, כך שגם לשגיאות יש טיפוס בממשק.
-- **לקוח ה־API הוא `frontend/src/api/client.ts`,** מבוסס openapi-fetch. `unwrap` מחזיר את הנתונים בטיפוס הנכון או זורק `ApiError` (סטטוס, `code`, `message`, `details`), ו־`onLoggedOut` מודיע על כל `401`, כדי שהממשק יעביר למסך ההתחברות, ו־`onPasswordChangeRequired` מודיע על `403` עם הקוד `password_change_required`, כדי שיעביר למסך החלפת הסיסמה.
-- openapi-typescript מבקש TypeScript 5, ולכן `overrides` ב־`package.json` נותן לו להשתמש ב־TypeScript 6 שלנו.
-
-## עקרונות ארכיטקטורה
-
-העקרונות האלה מאפשרים לארבעה אנשים לעבוד במקביל בלי לדרוך זה על זה.
-
-### סכמה קנונית לנתונים
-
-הנתונים מגיעים בשתי ישויות: כותבים (כמה אלפים) וציוצים או פוסטים (כמה מיליונים), מכל פלטפורמה
-(טוויטר/X, Reddit וכו'). כל קובץ שעולה מתורגם לשתי טבלאות פנימיות אחידות, כלל-פלטפורמיות:
+Every uploaded file becomes two internal tables, the same for every platform (X, Reddit and
+others). Analysis modules read only this schema and do not know where the data came from.
 
     authors: author_seq | author_id | username | population | num_posts | metadata (JSON)
     posts:   post_seq | post_id | author_id | author_seq | text | created_at (UTC) | lang | metadata (JSON)
 
-בזמן ההעלאה המשתמש ממפה את העמודות שלו, למשל "העמודה content היא הטקסט". מכאן כל מודולי הניתוח קוראים רק מהסכמה הזו, ולא יודעים מאיפה הנתונים הגיעו. השדות הקבועים משמשים את כל המודולים, ושדות ייעודיים לפלטפורמה, כמו `is_retweet` ו-`metrics` בטוויטר או `subreddit` ב-Reddit, נשמרים ב-`metadata`. את רשימת השדות הסופית קובעים מקבצי הדוגמה ומול נעה.
+- During the upload the user maps their columns to these fields. Platform-specific fields
+  (`is_retweet`, `subreddit`) go to `metadata`.
+- `author_seq` and `post_seq` are dense integers set once, at upload, in a fixed order. Batches
+  are ranges of them, so batch k always returns the same rows.
+- `num_posts` is counted from the posts that were kept, not mapped from a source column.
+- `population` is optional, with at most four different values.
+
+Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
+[`datasets-upload.md`](requirements/datasets-upload.md).
+
+### Cleaning and preprocessing
+
+- **Validation at upload, once:** encoding, dates to UTC, rows without text, duplicate ids,
+  types. The user gets a report of what was kept, what was rejected and why.
+- **Preprocessing per analysis, at run time:** each model needs something else. BERTopic gains
+  from removing links and mentions, the emotion model works best on nearly raw text with links
+  and mentions replaced by a fixed token, and an LLM gets raw text. Each module defines its
+  own, with the helpers in `shared/text.py`.
+- **The uploaded data never changes.**
+- Filtering before a run (dates, no retweets, minimum length) is a parameter of the run, not
+  cleaning.
+
+### Where data is stored
+
+| Where | What |
+| --- | --- |
+| **Parquet files on disk** | Uploaded data, and row-level results such as the emotion scores of each post |
+| **PostgreSQL** | Management data only: users, projects, the list of datasets, jobs, features |
+
+- **Why not everything in PostgreSQL:** not because of volume. Analyses scan whole columns,
+  which is what Parquet and DuckDB are built for. A heavy run also does not slow the database
+  the whole site depends on.
+- **Why keep the data and not only the results:** a user uploads once and runs several
+  analyses over time.
+- **A SQL source** (not built; only CSV today) would be copied to Parquet, so an analysis
+  always refers to the version it ran on.
+
+### Data policy
+
+- **What is kept:** uploaded data, results and their parameters. Files are stored only on the
+  installation's own server.
+- **Who sees author-level results:** project members, and the admin.
+- **Sending to an outside provider:** today the model runs on the server and no text leaves it.
+  With an outside provider (#240), the posts and the questionnaire items are sent to the model
+  the user picks, through their own key. Noa approved this. Guideline for every account: no
+  prompt logging, and prefer providers with zero data retention.
+- **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
+  dataset is not built yet (#209).
+- **Git:** data never enters the repository, not even as an example.
+
+## Projects and permissions
+
+- **Every dataset, run and result belongs to a project.** Members work on the same data
+  without copying it.
+- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views). A project
+  can have several owners.
+- **An admin sees everything except API keys.** Only an admin creates users.
+
+Details: [`projects.md`](requirements/projects.md) and [`auth.md`](requirements/auth.md).
+
+## Background jobs
+
+Processing thousands of texts takes minutes to days, so it never runs inside a request. The
+server puts a job on a Redis queue and a separate worker, built from the same image as the API, runs it.
+
+- **The `jobs` table holds every job that ever ran,** with its parameters, status and progress.
+  It is also the history. A system job, such as a feature's setup, has no project or user.
+- **`job_attempts` holds every attempt,** the first and each resume.
+- **Two queues:** `light` for runs that wait for an outside service (an LLM), `heavy` for runs
+  that keep the CPU busy (emotions, BERTopic). A worker runs one job from start to end, so with
+  one queue everyone would wait behind a run of several days. The number of workers comes from
+  `LIGHT_WORKERS` and `HEAVY_WORKERS`.
+- **With a local model** a questionnaire job only waits for Ollama, which shares the cores with
+  `worker-heavy`. Several such runs wait for each other (#195).
+- **A limit per user:** `MAX_ACTIVE_JOBS_PER_USER`, 2 by default.
+- **A job never resumes by itself.** A running job with no heartbeat for 15 minutes becomes
+  "interrupted", and a project member clicks Resume.
+- **Every job type sets its timeout.** RQ's default is 3 minutes.
+- **Redis is saved to disk** (AOF), so the queue survives a restart.
+
+Statuses, transitions and endpoints: [`jobs.md`](requirements/jobs.md).
+
+### Saving results and recovery
+
+A long run must survive a crash without losing work or duplicating results.
+
+- **Fixed batches:** the unit is an author for questionnaires and a post for emotions, sorted
+  and divided the same way every time.
+- **One file per batch:** `data/results/job_17/part-00412.parquet`, written under a temporary
+  name and then renamed. Renaming is atomic, so there is never a half-written result.
+- **The files are the source of truth.** A batch is done if and only if its file exists.
+- **Resume** skips the batches that have a file.
+- **Errors stop the run.** The shared engine does not retry or skip. A module that can fail on
+  one unit handles it itself: a questionnaire retries a provider that is down, and records why
+  an author has no score.
+- **BERTopic is different:** it trains on the whole corpus at once, so only the embeddings can
+  be divided into batches.
+
+Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-store-resume.md).
+
+### Adding a module, a model or a provider
 
-`author_seq` ו-`post_seq` הם מספרים שלמים צפופים שנקבעים פעם אחת בהעלאה, מסדר קבוע
-(`author_id`, ואז `author_seq, created_at, post_id`), ולא ממזהה המקור שיכול להיות מחרוזת.
-קריאה בקבוצות (`datasets/parquet_dao.py`) מסננת טווח של `*_seq`, ולכן קבוצה k מחזירה
-תמיד את אותן שורות, וכותב לא יכול להתפצל בין שתי קבוצות. `num_posts` מחושב מהפוסטים
-שנקלטו בפועל, ולא ממופה משדה מקור שיכול לייצג ספירה כוללת אחרת (כמו `num_comments`
-ב-Reddit). `population` היא תווית האוכלוסייה (FR-6): עמודה אופציונלית מקובץ הכותבים, עם
-ארבעה ערכים שונים לכל היותר, ו-null כשאין ערך או כשלא נבחרה עמודה (`docs/requirements/datasets-upload.md`).
-פרטים נוספים ב-`docs/adr/canonical-schema-parquet-dao.md`.
+- **An analysis module** declares a `MODULE` object and registers in `JOB_TYPES` and
+  `FEATURES`. The shared code does the rest. The contract, with an example:
+  [ADR 0005](adr/analysis-module-contract.md).
+- **An LLM provider** subclasses `LLMProvider` (`clients/llm/base.py`) and adds one line to
+  `PROVIDERS` (`clients/llm/registry.py`). Services do not know which one they get.
 
-### ניקוי ועיבוד מקדים
+### Reproducibility
 
-אלה שתי שכבות שונות, ואף אחת מהן היא לא פיצ'ר נפרד.
+A result that cannot be reproduced is worth nothing to a lab. Everything that affects the
+output is saved with it: parameters, model revision, prompt version and module version. This is
+also what makes two runs comparable.
 
-- **תיקוף בהעלאה** (חלק מ־`datasets`, פעם אחת): קידוד, המרת תאריכים ל־UTC, הסרת שורות בלי טקסט, הסרת כפילויות לפי מזהה, בדיקת טיפוסים. המשתמש מקבל דוח: כמה שורות נקלטו, כמה נדחו ולמה.
-- **עיבוד מקדים לכל ניתוח** (חלק מה־pipeline, לפי מודול): כל מודל צריך משהו אחר. BERTopic מרוויח מהסרת קישורים ותיוגים, מודל רגשות עובד הכי טוב עם טקסט כמעט גולמי שבו קישורים ותיוגים מוחלפים בסימן קבוע, ו־LLM מקבל טקסט גולמי. לכן כל מודול ניתוח מגדיר את העיבוד שלו, ופונקציות העזר יושבות פעם אחת ב־`shared/text.py`.
-- **הנתונים המקוריים לא משתנים לעולם.** העיבוד המקדים נעשה בזמן הריצה.
-- **בהמשך, סינון לפני ריצה:** טווח תאריכים, בלי ריטוויטים, אורך מינימלי. זה פרמטר של הריצה, לא ניקוי.
+## Language models
 
-### איפה הנתונים נשמרים
+The lab has no model of its own. A local model runs through Ollama on the server, so posts do
+not leave it. OpenRouter and Groq come next (#240), with each user's personal key (#239).
 
-| איפה                      | מה                                                                                                          |
-|---------------------------|-------------------------------------------------------------------------------------------------------------|
-| **קבצי Parquet על הדיסק** | הנתונים שהועלו, ותוצאות ברמת השורה, למשל ציון רגשות לכל פוסט                                                |
-| **PostgreSQL**            | נתוני ניהול בלבד: משתמשים, רשימת הדאטהסטים (שם, נתיב לקובץ, מספר שורות, מיפוי עמודות), jobs ותוצאות מסוכמות |
+- **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
+  about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
+  authors; thousands would take days.
+- **Paid, planned:** an outside provider on the user's own account. Whoever starts a run pays
+  for it, and whoever resumes it pays from there.
+- **The user picks a model for each run,** from a list the admin defines.
+- Hugging Face is not used as an LLM provider, only as the source of model weights.
 
-- **Parquet** שומר עמודה אחרי עמודה, דחוס ועם טיפוסים. הוא קטן בהרבה מ־CSV, אפשר לקרוא ממנו רק את העמודות שצריך, וקריאה בחלקים טבעית לו.
-- **DuckDB** מריץ SQL ישירות על קבצי Parquet מתוך תהליך הפייתון, בזרם, בלי למלא את הזיכרון. משמש להעלאה (המרת CSV ל־Parquet), לוויזואליזציות (ספירות והתפלגויות), ולקריאת הטקסטים בקבוצות במודולי הניתוח.
-- **למה לא הכול ב־PostgreSQL:** לא בגלל הנפח, PostgreSQL מחזיק עשרות מיליוני שורות בלי בעיה. הסיבה היא סוג העבודה: הניתוחים סורקים עמודות שלמות, ו־Parquet עם DuckDB בנויים לזה. בנוסף, ריצה כבדה לא מאטה את מסד הנתונים שכל האתר תלוי בו, ומחיקת דאטהסט היא מחיקת קובץ.
-- **למה לשמור את הנתונים ולא רק את התוצאות:** משתמש מעלה קובץ פעם אחת ומריץ עליו כמה ניתוחים לאורך זמן. כל ריצה קוראת את הקובץ בקבוצות, ולא טוענת אותו לזיכרון.
-- **מקור SQL:** כשמשתמש מתחבר למסד נתונים, קוראים ממנו בקבוצות ושומרים עותק כ־Parquet. ככה הניתוח תמיד מתייחס לגרסה שעליה רץ, גם אם המקור משתנה.
+### Validation
 
-### פרויקטים והרשאות
+The biggest risk is in the research, not the technology: a good site whose scores are not
+reliable enough. The validation experiment (#76) compares the model with human ratings of 30 to
+50 authors, using agreement (such as weighted Cohen's kappa) and stability over repeated runs.
+Noa sets the success criterion in advance. Until then, and after, the output is presented as a
+research estimate of traits in text, never a diagnosis.
 
-- **כל דאטהסט, ריצה ותוצאה שייכים לפרויקט.**
-- **לפרויקט יש בעלים, שיכול לצרף משתמשים אחרים.** כולם עובדים על אותם נתונים, בלי לשכפל אותם.
-- **שני תפקידים:** בעלים (מנהל חברים, מוחק) וחבר (מעלה, מריץ, צופה). אדמין רואה הכול.
-- **נכנס למודל הנתונים מההתחלה,** גם אם מסך ניהול החברים ייבנה אחר כך. הוספה בדיעבד מחייבת לשנות כל טבלה וכל בדיקת הרשאה.
+### Choosing each author's posts
 
-### משימות רקע וטבלת jobs
-
-עיבוד של אלפי טקסטים לוקח דקות עד שעות, ולכן אסור שירוץ בתוך בקשת HTTP. כל משימה נרשמת בטבלה:
-
-    id | project_id | requested_by | type | params | status | attempt | progress_done | progress_total | error_code | error_message | created_at | started_at | finished_at
-
-- **הטבלה מכילה את כל המשימות שאי פעם רצו,** מכל המשתמשים. זו גם ההיסטוריה ותיעוד הפרמטרים.
-- **חברי פרויקט רואים את המשימות של הפרויקט,** אדמין רואה הכול.
-- **המשימה מעדכנת את השורה תוך כדי ריצה,** והממשק שואל כל כמה שניות מה המצב.
-- **סטטוסים, מעברים והמשכה** מוגדרים ב־`docs/requirements/jobs.md`.
-
-### שמירת תוצאות והתאוששות
-
-ריצה ארוכה חייבת לשרוד נפילה בלי לאבד עבודה ובלי לשכפל תוצאות. כל זה ממומש פעם אחת ב־`shared/pipeline.py`:
-
-- **יחידת עבודה לפי מודול:** כותב בשאלונים, פוסט ברגשות. היחידות ממוינות ומחולקות לקבוצות באופן קבוע, כך שקבוצה 412 היא תמיד אותה קבוצה.
-- **קובץ לכל קבוצה:** `results/job_17/part-00412.parquet`. נכתב קודם לשם זמני ואז משנים את השם. שינוי שם הוא פעולה אטומית, ולכן אין קובץ חצי כתוב.
-- **הקבצים הם מקור האמת.** קבוצה הושלמה אם ורק אם הקובץ שלה קיים, וההתקדמות ב־job מחושבת מהם. נפילה בין כתיבת הקובץ לעדכון ה־job לא משנה כלום.
-- **המשכה:** מדלגים על קבוצות שיש להן קובץ. אין כפילויות, כי שם הקובץ קבוע.
-- **ניסיון חוזר:** שגיאות זמניות, כמו API שלא עונה או מגבלת קצב, מקבלות 3 ניסיונות עם המתנה הולכת וגדלה.
-- **בידוד שורות:** קבוצה שנכשלה גם אחרי הניסיונות עוברת לעיבוד יחידה אחרי יחידה. יחידה שנכשלת נרשמת בקובץ השגיאות של הקבוצה, עם הסיבה, ומדולגת.
-- **סף כישלון:** אם יותר מ־5% מהיחידות נכשלו, הריצה עוצרת, כי זו בעיה שיטתית. הסף מוגדר בהגדרות.
-- **סטטוס ברור:** "הושלם עם 37 שורות שדולגו". בממשק רואים אילו ולמה, ואפשר להריץ מחדש רק אותן.
-- **תוצאות מסוכמות**, למשל ממוצעים לדאטהסט, נשמרות ב־PostgreSQL בסוף הריצה.
-
-**מידול נושאים יוצא דופן:** BERTopic מתאמן על כל הקורפוס בבת אחת. רק חישוב ה־embeddings מתחלק לקבוצות עם נקודות שמירה, והאימון עצמו הוא צעד אחד.
-
-### מודולריות דרך מחלקות אב
-
-כל רכיב שאפשר להחליף מוגדר כמחלקה אבסטרקטית, וכל מימוש יורש ממנה. הבחירה נעשית לפי שם בהגדרות, דרך רישום (registry):
-
-    class LLMProvider(ABC):
-        @abstractmethod
-        def complete(self, *, model: str, system: str, user: str) -> str: ...
-        @abstractmethod
-        def model_revision(self, model: str) -> str: ...
-
-    class OllamaProvider(LLMProvider): ...
-    class OpenRouterProvider(LLMProvider): ...
-
-    PROVIDERS = {"ollama": OllamaProvider, "openrouter": OpenRouterProvider}
-
-    def get_provider(name: str) -> LLMProvider:
-        return PROVIDERS[name]()
-
-מודל חדש פירושו מחלקה חדשה ושורה אחת ברישום, למשל OpenRouter בהמשך. ה־service לא יודע איזה מודל הוא מקבל.
-
-### עבודה בסקייל
-
-- **מודלים רצים בקבוצות (batches),** דרך ה־pipeline.
-- **לא יוצרים אובייקט Pydantic לכל שורה** בעיבוד המוני. `Batch` מחזיק רשימות או טבלת Arrow של הקבוצה כולה.
-- **GPU:** הקוד עובד גם עם GPU וגם בלעדיו, לפי ההגדרה `device=cuda/cpu`.
-
-### שחזוריות
-
-לכל תוצאה נשמרים הפרמטרים, גרסת המודל וגרסת הפרומפט. זה כלי מחקר: תוצאה שאי אפשר לשחזר לא שווה למעבדה כלום. זה גם מה שמאפשר להשוות ריצות של מידול נושאים בפרמטרים שונים.
-
-### מדיניות נתונים
-
-ברירות המחדל הבאות הן דרישה, ודורשות אישור של נעה:
-
-- **מה נשמר:** הנתונים שהועלו, תוצאות הריצות והפרמטרים שלהן. שום נתון לא נשמר מחוץ לשרת של האוניברסיטה.
-- **מי רואה תוצאות ברמת כותב:** חברי הפרויקט. האדמין רואה הכול, כולל תוצאות ברמת כותב.
-- **שליחה לספק חיצוני:** בשלב הראשון המודל רץ מקומית על השרת, ושום טקסט לא יוצא ממנו. כשמוסיפים את OpenRouter, דרך המפתח האישי של המשתמש, הפוסטים של הכותבים, יחד עם פריטי השאלון, נשלחים אליו, למודל שהמשתמש בוחר בכל ריצה. נעה אישרה ששליחת פוסטים לספק חיצוני מותרת. ההנחיה: בלי prompt logging בחשבון, ועדיפות לספקים בלי שמירת נתונים (zero data retention). ההנחיה חלה על החשבון של כל משתמש.
-- **מחיקה:** מחיקת דאטהסט או פרויקט מוחקת גם את הקבצים והתוצאות שלהם.
-- **git:** נתונים לא נכנסים למאגר לעולם, גם לא כדוגמה.
-
-## מבנה המאגר
-
-מאגר אחד (monorepo) לשרת ולממשק. הקוד מחולק לפי תחום, מודול לכל פיצ'ר, ולא לפי סוג קובץ.
-
-המאגר בחשבון GitHub פרטי, וכל חברי הצוות מצורפים כשותפים. אם המעבדה תרצה בהמשך, מעבירים אותו ל־Organization עם כל ההיסטוריה וה־Issues.
-
-    social-analysis/
-    ├── backend/
-    │   ├── src/
-    │   │   ├── main.py              # app factory, router registration, global error handler
-    │   │   ├── config.py            # environment settings (pydantic-settings)
-    │   │   ├── exceptions.py        # base domain error + mapping to HTTP responses
-    │   │   │
-    │   │   ├── clients/             # every outbound connection lives here, and only here
-    │   │   │   ├── postgres.py      # engine (pooled), Session, get_db, session_scope, Base
-    │   │   │   ├── duckdb.py        # connection for querying Parquet files
-    │   │   │   ├── redis.py         # queue connection for RQ (sprint 2)
-    │   │   │   └── llm/
-    │   │   │       ├── base.py      # LLMProvider abstract class
-    │   │   │       ├── registry.py  # PROVIDERS + get_provider()
-    │   │   │       ├── ollama.py
-    │   │   │       ├── openrouter.py  # later (#69)
-    │   │   │       ├── cost.py      # token counting and cost estimate
-    │   │   │       └── cache.py     # never send the same prompt twice
-    │   │   │
-    │   │   ├── shared/              # code used by several modules
-    │   │   │   ├── types.py         # internal objects: Batch, TextRecord
-    │   │   │   ├── schemas.py       # API shapes: Page[T], ErrorResponse
-    │   │   │   ├── dao.py           # BaseDAO: get, list, create, pagination
-    │   │   │   ├── pipeline.py      # batched processing: checkpoints, retries, skipped rows, progress
-    │   │   │   ├── text.py          # text helpers: strip URLs, normalize mentions
-    │   │   │   ├── constants.py
-    │   │   │   └── utils.py
-    │   │   │
-    │   │   ├── accounts/            # login, users, roles, admin
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   ├── dependencies.py  # get_current_user, require_admin
-    │   │   │   └── security.py      # password hashing, JWT, API-key encryption
-    │   │   ├── projects/            # projects, members, roles (owner / member)
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   └── dependencies.py  # get_project_member, require_project_owner
-    │   │   ├── jobs/                # background job tracking (all jobs, per project)
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   └── runner.py        # enqueue jobs on RQ
-    │   │   ├── datasets/            # upload, column mapping, storage, basic stats
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   ├── dependencies.py  # get_dataset (checks project membership)
-    │   │   │   ├── ingestion.py     # CSV/SQL -> Parquet in batches, canonical schema
-    │   │   │   └── parquet_dao.py   # read texts and results from Parquet in batches
-    │   │   ├── questionnaires/      # questionnaire library + LLM scoring
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   ├── tasks.py
-    │   │   │   └── prompts/         # versioned prompt templates
-    │   │   ├── emotions/            # sentiment and emotion scores
-    │   │   │   ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │   │   ├── tasks.py
-    │   │   │   └── analyzers/       # base.py, pysentimiento.py, llm.py
-    │   │   └── topics/              # BERTopic topic modeling
-    │   │       ├── router.py  schemas.py  models.py  dao.py  service.py
-    │   │       └── tasks.py
-    │   │
-    │   ├── notebooks/               # experiments only; import from src, no logic here
-    │   ├── tests/                   # mirrors src/
-    │   ├── alembic/                 # database migrations
-    │   ├── AGENTS.md  CLAUDE.md     # backend rules for AI tools
-    │   ├── pyproject.toml
-    │   └── Dockerfile
-    │
-    ├── frontend/
-    │   ├── src/
-    │   │   ├── main.tsx
-    │   │   ├── app/                 # routing, layout, providers
-    │   │   ├── design-system/
-    │   │   │   ├── theme.ts         # colors, font, spacing (the only place they are defined)
-    │   │   │   └── components/      # PageHeader, JobStatusBadge, BarChart, DataTable
-    │   │   ├── api/
-    │   │   │   ├── schema.d.ts      # generated from OpenAPI, never edited by hand
-    │   │   │   └── client.ts
-    │   │   ├── shared/              # shared hooks (useJobPolling), utils
-    │   │   └── features/            # auth, admin, jobs, datasets, questionnaires, emotions, topics
-    │   │                            # each one: pages/, components/, api.ts
-    │   ├── AGENTS.md  CLAUDE.md     # frontend rules for AI tools
-    │   ├── package.json  vite.config.ts  tsconfig.json  eslint.config.js
-    │   └── Dockerfile
-    │
-    ├── data/                        # uploads + results/job_{id}/part-*.parquet (git-ignored)
-    ├── docs/
-    │   ├── adr/                     # architecture decision records
-    │   ├── requirements/            # one requirements doc per feature
-    │   └── diagrams/
-    ├── infra/                       # nginx, deploy scripts
-    ├── .claude/skills/              # project skills: new-module, new-endpoint, new-analysis-step
-    ├── .github/
-    │   ├── workflows/               # CI: backend.yml, frontend.yml
-    │   ├── ISSUE_TEMPLATE/
-    │   ├── pull_request_template.md
-    │   └── copilot-instructions.md
-    ├── docker-compose.yml
-    ├── docker-compose.override.yml  # development only, loaded automatically
-    ├── docker-compose.prod.yml
-    ├── .env.example                 # local-development defaults, never real secrets
-    ├── .pre-commit-config.yaml
-    ├── AGENTS.md                    # repo-wide rules for AI tools
-    ├── CLAUDE.md                    # imports AGENTS.md
-    ├── CONTRIBUTING.md              # team workflow, for humans
-    └── README.md
-
-### התיקיות ברמה העליונה של השרת
-
-| תיקייה                                  | מה יש בה                                                                                                                                                                                              |
-|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `clients/`                              | **כל מקום שבו האפליקציה פונה החוצה:** מסד הנתונים, DuckDB, Redis, ספקי LLM. רק כאן פותחים חיבורים. ה־engine של מסד הנתונים נוצר פעם אחת ומחזיק מאגר חיבורים, ו־Session חדש נפתח לכל בקשה ונסגר בסופה. |
-| `shared/`                               | קוד שכמה מודולים משתמשים בו. נכנס לכאן רק מה שבאמת משותף.                                                                                                                                             |
-| `accounts/`                             | התחברות, משתמשים, מסכי אדמין, מפתחות API של משתמשים.                                                                                                                                                  |
-| `projects/`                             | פרויקטים, חברים והרשאות בתוך פרויקט. כל דאטהסט וכל ריצה שייכים לפרויקט.                                                                                                                               |
-| `jobs/`                                 | טבלת המשימות, סטטוס, ביטול, וה־runner שמריץ אותן. נקודות קצה לדוגמה: `GET /api/projects/{project_id}/jobs/17`, `POST /api/projects/{project_id}/jobs/17/resume`.                                                                             |
-| `datasets/`                             | העלאה, מיפוי לסכמה, אחסון, ויזואליזציות בסיסיות, ומקור הטקסטים לשאר המודולים. נקודות קצה לדוגמה: `POST /api/projects/3/datasets` (העלאה, ההחלטות ב־`docs/adr/dataset-upload.md`), `GET /api/projects/3/datasets/5/stats`.                                                           |
-| `questionnaires/` `emotions/` `topics/` | מודולי הניתוח.                                                                                                                                                                                        |
-| `notebooks/`                            | ניסויים והערכת איכות. מייבאים פונקציות מ־`src`, ולא מחזיקים לוגיקה.                                                                                                                                   |
-
-### הקבצים בתוך כל מודול
-
-חמישה קבצים חובה: `router`, `schemas`, `models`, `dao`, `service`. כל השאר נוצר **רק כשיש בו תוכן.**
-
-| קובץ              | תפקיד                                                                                                                                                  | שאלת מבחן                              |
-|-------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------|
-| `router.py`       | נקודות הקצה. מקבל בקשה, קורא ל־service, מחזיר תשובה. 5 עד 10 שורות לנקודה, בלי try/except.                                                             | האם זה קשור ל־HTTP?                    |
-| `schemas.py`      | מבנה הנתונים שנכנס ויוצא מה־API (Pydantic). החוזה מול הממשק.                                                                                           | האם הממשק רואה את זה?                  |
-| `types.py`        | אובייקטים שעוברים בין פונקציות בתוך השרת (Pydantic). לא נחשפים החוצה.                                                                                  | האם רק קוד פייתון משתמש בזה?           |
-| `models.py`       | טבלאות מסד הנתונים (SQLAlchemy). כל מופע הוא שורה.                                                                                                     | האם זה נשמר כשורה בטבלה?               |
-| `dao.py`          | כל השאילתות למסד הנתונים. יורש מ־`BaseDAO` ומוסיף רק שאילתות מיוחדות.                                                                                  | האם זה מדבר עם הטבלאות?                |
-| `service.py`      | **הלוגיקה.** אסור לייבא בו מ־FastAPI. אפשר לקרוא לו ממחברת או מבדיקה בלי שום מנגנון נוסף.                                                              | האם זה מחליט משהו?                     |
-| `tasks.py`        | נקודת הכניסה של משימת רקע. פותחת Session, מסמנת את ה־job כרץ, קוראת ל־service, ומסמנת הצלחה או כישלון. בלי לוגיקה עסקית.                               | האם זה רץ ברקע?                        |
-| `dependencies.py` | פונקציות ש־FastAPI מריץ לפני נקודת הקצה, דרך `Depends()`: המשתמש הנוכחי, הרשאת אדמין, חברות בפרויקט. בדיקות הרשאה נכתבות פעם אחת, ואי אפשר לשכוח אותן. | האם זו בדיקה שרצה לפני הבקשה?          |
-| `constants.py`    | ערכים קבועים בקוד: סטטוסים, תוויות.                                                                                                                    | האם זה זהה בכל סביבה?                  |
-| `exceptions.py`   | שגיאות של התחום, כמו `InvalidCredentialsError`. המטפל הגלובלי מתרגם אותן ל־HTTP.                                                                       |                                        |
-| `utils.py`        | פונקציות עזר שלא מכירות את התחום, כמו `chunked()`.                                                                                                     | האם אפשר להעתיק לפרויקט אחר בלי שינוי? |
-
-**שלושה סוגי "מודל":** `models.py` הוא טבלאות, `schemas.py` הוא החוזה מול הממשק, ו־`types.py` הוא אובייקטים פנימיים. ההפרדה בין schemas ל־types חשובה: את החוזה לא משנים בקלות, ואת האובייקטים הפנימיים משנים כל הזמן.
-
-**config מול constants:** config הוא ערכים שמשתנים בין סביבות, כמו כתובת מסד הנתונים ומפתחות. constants הם ערכים שזהים בכל מקום.
-
-**pipeline.py:** המנוע המשותף ל"להריץ משהו על כל הטקסטים של דאטהסט". כל מודול ניתוח מספק רק מה לעשות על קבוצה אחת, וה־pipeline אחראי על כל השאר: קריאה בקבוצות, נקודות שמירה, ניסיונות חוזרים, דילוג על שורות, התקדמות וביטול. בשאלונים יחידת העבודה היא כותב ולא פוסט, ולכן יש פרמטר `group_by`.
-
-    def run_pipeline(
-        job: Job,
-        dataset_id: int,
-        process_batch: Callable[[Batch], list[Result]],
-        save: Callable[[list[Result]], None],
-        group_by: str | None = None,
-    ) -> None: ...
-
-### כללי תלויות
-
-    router / tasks  →  service  →  dao  →  models
-                          │          └──→  clients/postgres   (Session)
-                          ├──→ datasets/parquet_dao  →  clients/duckdb
-                          └──→ clients/llm  (get_provider().complete)
-
-- **כיוון אחד בלבד.** dao לא קורא ל־service, ו־service לא קורא ל־router.
-- **ה־client נותן חיבור, ה־DAO נותן שאילתות.** ה־DAO מקבל Session בבנאי וחושף פעולות במונחי התחום, כמו `get_by_email`. אף אחד חוץ מה־DAO לא כותב שאילתות.
-- **כל מודול רשאי לייבא מ:** `shared`, `clients`, `accounts`, `projects`, `jobs` ו־`datasets` (בשביל הטקסטים).
-- **מודולי ניתוח לא מייבאים זה מזה.** `topics` לא מייבא מ־`emotions`.
-- **שכפול קוד:** בפעם השנייה מעלים את זה בסקירה. בפעם השלישית מעבירים ל־`shared/`.
-
-## עיצוב
-
-הממשק באנגלית, בנוי על MUI, עם ערכת נושא אחת בהשראת המותג של בן־גוריון. לא בונים מערכת עיצוב מאפס.
-
-**ספריית רכיבים: MUI.** הכי הרבה מדריכים ותשובות, וכוללת טבלת נתונים חינמית (DataGrid) עם מיון, סינון ודפדוף.
-
-הצבעים לקוחים מ<a href="https://www.bgu.ac.il/media/nnajczai/ben-gurion_branding-book_eng_final.pdf" rel="noopener" target="_blank">ספר המותג של האוניברסיטה</a>:
-
-| תפקיד              | צבע            | HEX       |
-|--------------------|----------------|-----------|
-| הדגשה              | כתום           | `#f7941e` |
-| הדגשה כהה          | כתום כהה       | `#f37421` |
-| כותרות וסרגל עליון | אפור כהה       | `#58595b` |
-| טקסט משני          | אפור           | `#828487` |
-| גבולות             | אפור בהיר      | `#9b9da0` |
-| רקעים משניים       | אפור בהיר מאוד | `#cfd6da` |
-
-### כללי שימוש
-
-- **כתום להדגשה בלבד:** כפתור ראשי עם טקסט כהה, טאב פעיל, אייקונים. טקסט לבן על הכתום כמעט לא קריא.
-- **רקע לבן**, כותרות באפור כהה.
-- **גופן:** Open Sans, ארוז בתוך האפליקציה דרך `@fontsource/open-sans` ולא נטען מ־Google Fonts, כי ייתכן שלשרת של האוניברסיטה אין גישה לאינטרנט. הגופנים הרשמיים של האוניברסיטה בתשלום.
-- **כל הערכים מוגדרים רק ב־`frontend/src/design-system/theme.ts`.** אסור לכתוב צבע או גודל ישירות ברכיב.
-- **רכיבים משותפים** יושבים ב־`design-system/components/`. לפני שבונים רכיב חדש, בודקים אם כבר קיים.
-
-## נהלי GitHub
-
-הכול מנוהל ב־GitHub: קוד, משימות, סקירות ובדיקות. ענף main מוגן, וכל שינוי נכנס רק דרך בקשת מיזוג שאושרה ועברה CI.
-
-### לוח משימות (GitHub Projects)
-
-העמודות: Backlog, Ready, In Progress, In Review, Done.
-
-- **כל משימה היא Issue** שנפתח לפי תבנית, עם תיאור וקריטריוני קבלה.
-- **תוויות** לפי מודול (`questionnaires`, `datasets`) ולפי סוג (`feature`, `bug`, `chore`).
-- **גודל:** S עד יום, M עד שלושה ימים. משימה גדולה יותר מפצלים.
-- **מוכן להתחיל (Ready):** יש קריטריוני קבלה, חוזה API ואב טיפוס חזותי.
-
-### ענפים וקומיטים
-
-- **שם ענף:** `feature/42-questionnaire-scoring`, כלומר סוג, מספר Issue ותיאור קצר. באותה צורה `fix/...` ו־`chore/...`.
-- **הודעת קומיט** לפי Conventional Commits, למשל `feat(questionnaires): add cost estimation (#42)`. הסוגים: feat, fix, refactor, test, docs, chore.
-
-### בקשות מיזוג (Pull Requests)
-
-- מקושרות ל־Issue, לפי תבנית עם רשימת בדיקה. מומלץ עד כ־400 שורות, אבל מיגרציה או שינוי רוחבי יכולים להיות גדולים יותר.
-- **מאשר אחד חובה**, ו־CI חייב לעבור.
-- **זמן תגובה לסקירה: עד 48 שעות.**
-- מיזוג ב־Squash, ומחיקת הענף אחרי המיזוג.
-
-### בדיקות אוטומטיות (CI)
-
-רצות ב־GitHub Actions על כל בקשת מיזוג. הבדיקות המהירות, סגנון ועיצוב קוד, רצות גם מקומית לפני כל קומיט, דרך pre-commit. mypy ו־pytest רצות רק ב־CI, כי הן איטיות מדי להרצה בכל קומיט.
-
-| צד     | מה נבדק                                                                           |
-|--------|-----------------------------------------------------------------------------------|
-| שרת    | ruff (סגנון לפי PEP 8, סדר ייבוא, שגיאות נפוצות), mypy (טיפוסים), pytest (בדיקות) |
-| ממשק   | ESLint, Prettier, TypeScript במצב strict, בנייה (build), טיפוסי API מעודכנים      |
-| Docker | בניית האימג'ים                                                                    |
-
-### פריסה לשרת
-
-השרתים של GitHub נמצאים מחוץ לרשת האוניברסיטה ולא יכולים להתחבר לשרת שלנו. לכן ה־CI בונה ובודק, אבל לא פורס ישירות.
-
-- **בהתחלה: סקריפט פריסה ידני.** מתחברים ב־VPN, ומריצים על השרת את `infra/deploy.sh`: הוא מריץ `git pull`, אחריו `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`, ובסוף מוחק אימג'ים ישנים שהבנייה השאירה (`docker image prune -f`). ניטור הזמינות והדיסק מתואר ב־`infra/README.md`.
-- **בהמשך, אם יאושר: runner על השרת** (self-hosted runner). תוכנה קטנה של GitHub שמותקנת על השרת ופונה החוצה ל־GitHub כדי למשוך עבודות, כך שלא צריך חיבור נכנס. ככה כל מיזוג ל־main נפרס אוטומטית. דורש אישור של אנשי השרת וגישה מהשרת החוצה לאינטרנט.
-
-### הגדרת "גמור"
-
-- קריטריוני הקבלה מתקיימים
-- יש בדיקות
-- CI עובר
-- נסקר ומוזג
-- פרוס על השרת
-- מתועד, אם צריך
-
-### קוד ותיעוד
-
-- **סגנון:** PEP 8 (נאכף על ידי ruff), type hints בכל חתימה (נאכף על ידי mypy).
-- **Docstrings:** לפי PEP 257, בסגנון Google. שורת סיכום אחת, ו־Args, Returns ו־Raises רק כשהם לא מובנים מאליהם.
-- **הערות** מסבירות **למה**, לא **מה**. הקוד צריך להסביר את עצמו דרך שמות טובים.
-- **מותר להשתמש בכלי AI לכתיבת קוד,** אבל כל קוד שנכנס חייב להיות מובן למי שכתב אותו. קבצי ההנחיות לכלים מופיעים בנספח.
-
-### החלטות (ADR)
-
-כל החלטה משמעותית נרשמת בתיקייה `docs/adr/` כקובץ קצר: הקשר, החלטה, חלופות שנדחו, ומתי לבחון מחדש. למשל `0001-fastapi.md`.
-
-### סודות
-
-אף פעם לא במאגר: לא מפתחות API, לא סיסמאות ולא נתונים של המעבדה. במאגר יש רק `.env.example`, עם ערכי ברירת מחדל לפיתוח מקומי בלבד. סודות אמיתיים אף פעם לא נכנסים אליו.
-
-## מודלי שפה (LLM)
-
-אין למעבדה מודל משלה. מתחילים במודל מקומי דרך Ollama, שרץ על שרת BGU כשירות Docker ליד ה־workers, ולכן הפוסטים לא יוצאים מהשרת. אחר כך מוסיפים את OpenRouter כספק נוסף ברישום, לריצות גדולות, דרך המפתח האישי של כל משתמש. Hugging Face Inference Providers לא משמש כספק LLM. ‏huggingface.co נשאר המקור להורדת משקלי המודלים של הרגשות והנושאים. הפרטים ב־#69.
-
-### מצבים
-
-- **חינמי:** מודל מקומי דרך Ollama על השרת. מודל של כ־8B דורש בערך 5GB זיכרון ו־5GB דיסק.
-- **בתשלום (בהמשך, הרחבה 2):** OpenRouter דרך החשבון והמפתח האישיים של המשתמש (הגדרות ← חשבון LLM), על חשבון הטוקנים שלו. רק שם המודל משתנה. מודלי `:free` של OpenRouter עובדים גם הם עם מפתח אישי, והם מוגבלים ל־20 בקשות בדקה ול־50 ביום לחשבון.
-- **מגבלה:** לשרת אין GPU (8 ליבות, 15GiB זיכרון בשרת). הערכה גסה: מודל של כ־8B על מעבד לוקח 30 עד 60 שניות לכותב, ולכן הוא מתאים למדגם דמו של עשרות כותבים. ריצה על אלפי כותבים תיקח ימים.
-- **בחירת מודל:** המשתמש בוחר מודל בכל ריצה, מתוך רשימה שהאדמין מגדיר. למשתמש עם מפתח אישי מוצעים גם המודלים של OpenRouter. למעבדה אין מפתח OpenRouter משלה.
-
-### אימות מחקרי
-
-הסיכון הגדול בפרויקט הוא מחקרי, לא טכני: אפשר לבנות אתר מצוין ולגלות שהדירוג לא אמין מספיק למחקר. לכן הניסוי מוגדר בספרינט 1 ורץ בספרינטים 2–3.
-
-- **מדגם:** 30–50 כותבים.
-- **דירוג אנושי:** מישהו מהמעבדה מדרג את אותם כותבים. זה דורש זמן של אנשי המעבדה, ולכן מבקשים מנעה מוקדם.
-- **מדדים:** הסכמה בין המודל לדירוג האנושי (למשל Cohen's kappa משוקלל), ויציבות בהרצה חוזרת.
-- **קריטריון הצלחה** שנקבע מראש עם נעה.
-- **ניסוח:** הפלט מוצג כ"אומדן מחקרי של מאפיינים בטקסט", ולא כאבחון.
-
-### בחירת הטקסטים לכל כותב
-
-לכותב יכולים להיות מאות או אלפי ציוצים, יותר ממה שנכנס בקריאה אחת למודל. איך בוחרים טקסטים היא החלטה מחקרית, והיא משפיעה ישירות על הציון.
-
-- **חלון זמן:** ציוצים מתקופה שתואמת למה שהשאלון שואל עליו. PHQ-9, למשל, שואל על השבועיים האחרונים.
-- **מדגם קבוע:** N הציוצים האחרונים, או מדגם אקראי, בלי ריטוויטים.
-- **תקציב טוקנים:** כמה שנכנס, לפי סדר כרונולוגי.
-- **חלוקה ומיצוע:** דירוג לכל חלק ושקלול. מדויק יותר, אבל יקר פי כמה.
-
-ניסוי האימות משווה 2–3 אסטרטגיות על אותו מדגם. האסטרטגיה היא פרמטר של הריצה ונשמרת עם התוצאות. כותב עם מעט מדי טקסט מקבל סטטוס "אין מספיק נתונים", ולא ציון.
-
-### ספריית שאלונים
-
-- **המשתמש בוחר שאלון קיים, מזין שאלון חדש, או מזין שאלה בודדת.** שאלה בודדת היא שאלון עם פריט אחד, באותו מודל נתונים ובלי מקרה מיוחד.
-- **כל שאלון פרטי או ציבורי.** פרטי זמין רק ליוצר, בכל הפעמים הבאות. ציבורי זמין לכל המשתמשים. רק היוצר יכול לערוך.
-- **שאלון כולל:** שם, הוראות, פריטים וסולם דירוג (למשל 1–3 או 1–5).
-- **שאלון שכבר שימש בריצה לא משתנה.** עריכה יוצרת גרסה חדשה, אחרת אי אפשר לשחזר תוצאות ישנות.
-- **פתוח מול נעה:** דירוג לכל שאלה או ציון כולל, והאם צריך הסבר לכל דירוג.
-
-### אבטחת מפתחות
-
-- מוצפנים במסד הנתונים.
-- אף פעם לא נכתבים ללוגים.
-- לא חוזרים לממשק אחרי השמירה. מציגים רק את הסוף, למשל `sk-...a3f9`.
-- **האדמין רואה הכול, חוץ ממפתחות API.**
-
-### חיסכון וחיזוי עלות
-
-- **כל השאלון בקריאה אחת לכל כותב,** במקום קריאה נפרדת לכל שאלה. זה החיסכון הכי גדול.
-- **פלט קצר:** JSON עם ציונים בלבד, בלי הסברים, אלא אם נעה צריכה אותם.
-- **מטמון:** אותו טקסט עם אותו פרומפט לא נשלח פעמיים.
-- **הערכת עלות לפני כל ריצה:** ספירת טוקנים כפול מחיר המודל, ואישור של המשתמש.
-- **ריצת ניסיון על מדגם** לפני ריצה מלאה.
-
-### איכות התוצאות
-
-- **פלט מובנה:** סכמת JSON קבועה, טמפרטורה 0, תיקוף של כל תשובה, וניסיון חוזר כשהתשובה לא תקינה.
-- **עקביות:** הרצה חוזרת על אותו מדגם, לבדוק שהציונים יציבים.
-- **תוקף:** השוואה לדירוג אנושי על מדגם, יחד עם נעה.
-- **גרסאות פרומפט:** כל פרומפט שמור בתיקייה `prompts/` עם גרסה, והגרסה נשמרת עם כל תוצאה.
-
-## שאלות פתוחות
-
-את אלה צריך לברר מול נעה ומול מי שמנהל את השרת, רצוי בשבוע הראשון של ספרינט 1.
-
-### שרת
-
-- גישה: משתמש, SSH, ומי איש הקשר הטכני.
-- מפרט: מעבד, זיכרון, דיסק. האם אפשר לקבל GPU, ואיך מבקשים.
-- האם מותר Docker.
-- גישה מהשרת החוצה לאינטרנט. בלעדיה אין הורדת מודלים מהמאגר של Ollama, אין הורדת משקלי המודלים מ־Hugging Face, אין OpenRouter (בהמשך), אין התקנת חבילות ואין משיכת אימג'ים של Docker.
-- האם מותר להתקין על השרת runner של GitHub, לפריסה אוטומטית.
-- כתובת: URL או דומיין, פורטים פתוחים, HTTPS.
-
-### LLM
-
-- **נסגר:** אין למעבדה מודל משלה. מתחילים במודל מקומי דרך Ollama על השרת, ואחר כך מוסיפים את OpenRouter (#69) דרך המפתח האישי של כל משתמש. השרת מגיע למאגר של Ollama, ל־Hugging Face ול־OpenRouter (נבדק ב־#101).
-
-### נעה
-
-- שאלון אמיתי אחד, למשל PHQ-9.
-- האם יש משתמשים מחוץ לאוניברסיטה. אם האתר נגיש רק מתוך הרשת, הם יצטרכו VPN.
-- **אתיקה (נסגר):** נעה אישרה ששליחת פוסטים לספק חיצוני מותרת.
-- **פורמטים נתמכים:** האם תומכים רק בטוויטר (X), ובאילו שדות של כותבים וציוצים חייבים לתמוך.
-- **שאלונים:** דירוג לכל שאלה או ציון כולל, והאם צריך הסבר קצר לכל דירוג.
-- **פרויקטים משותפים:** לאשר את הרעיון של פרויקט עם בעלים וחברים.
-- **ניסוי האימות:** מי מהמעבדה יכול לדרג 30–50 כותבים, מה ייחשב הצלחה, ואיזו בחירת טקסטים מתאימה מחקרית.
-- **סדר העדיפויות ומדיניות הנתונים:** לאשר את שניהם.
-- **רגשות ונושאים:** אילו רגשות למדוד, אילו פרמטרים של BERTopic לחשוף למשתמש, ואילו מדדי דמיון.
-- **פלט:** האם צריך לייצא תוצאות, למשל ל־CSV, לעבודה בכלים אחרים.
-- **הצלחה:** מה היא תרצה לראות עובד בסוף הסמסטר הראשון.
-
-### קורס
-
-- מסמכי חובה, הגשות ביניים ותאריכים.
-- אישור בכתב להסרת המבחנים הסטטיסטיים מהדרישות.
-
-## מילון מונחים
-
-| מונח                           | פירוש                                                                                     |
-|--------------------------------|-------------------------------------------------------------------------------------------|
-| ספרינט                         | מחזור עבודה של שבועיים, עם תכנון בהתחלה והדגמה בסוף.                                      |
-| Issue                          | משימה אחת ב־GitHub, עם תיאור וקריטריוני קבלה.                                             |
-| בקשת מיזוג (PR)                | בקשה להכניס ענף ל־main. עוברת סקירה ו־CI.                                                 |
-| CI                             | בדיקות שרצות אוטומטית על כל בקשת מיזוג.                                                   |
-| ADR                            | רשומה קצרה של החלטה ארכיטקטונית: מה הוחלט ולמה.                                           |
-| OpenAPI                        | פורמט סטנדרטי לתיאור ה־API. FastAPI מייצר אותו אוטומטית.                                  |
-| שרת מדומה (Mock)               | שרת מזויף שמחזיר תשובות לדוגמה לפי החוזה, כדי שהממשק יוכל להיבנות לפני שהשרת האמיתי מוכן. |
-| ORM                            | עבודה עם טבלאות כמחלקות בקוד, במקום לכתוב SQL ידני.                                       |
-| מיגרציה                        | שינוי מתועד במבנה הטבלאות, שרץ אצל כולם באותה צורה.                                       |
-| DAO                            | המחלקה שמחזיקה את כל השאילתות למסד הנתונים. היחידה שמדברת עם הטבלאות.                     |
-| Session                        | "שיחה" אחת עם מסד הנתונים. נפתחת לכל בקשה ונסגרת בסופה.                                   |
-| מאגר חיבורים (Connection Pool) | כמה חיבורים פתוחים למסד הנתונים שממוחזרים בין בקשות, כי פתיחת חיבור חדש איטית.            |
-| דפדוף (Pagination)             | החזרת רשימה בעמודים, למשל 50 שורות בכל פעם, במקום הכול בבת אחת.                           |
-| Job                            | משימת רקע אחת, עם סטטוס והתקדמות בטבלת jobs.                                              |
-| Batch                          | קבוצת טקסטים שמעובדת יחד, כדי לא לטעון הכול לזיכרון.                                      |
-| RQ                             | ספריית פייתון לתור משימות: השרת שם משימה ב־Redis, ו־worker נפרד מריץ אותה.                |
-| נקודת שמירה (Checkpoint)       | המקום שממנו ריצה שנפלה ממשיכה, במקום להתחיל מהתחלה.                                       |
-| Parquet                        | פורמט קובץ לנתונים טבלאיים ששומר עמודה אחרי עמודה, דחוס ומהיר לקריאה בחלקים.              |
-| DuckDB                         | מנוע SQL לניתוח נתונים שרץ בתוך תהליך הפייתון ומריץ שאילתות ישירות על קבצי Parquet.       |
-| Registry                       | מילון שממפה שם למימוש, כדי לבחור מודל או ספק לפי הגדרה.                                   |
-| טוקן (LLM)                     | יחידת טקסט שלפיה מודלי שפה סופרים ומתמחרים. לא קשור לטוקן ההתחברות.                       |
-| JWT                            | טוקן ההתחברות של המשתמש לאתר.                                                             |
-| VPN                            | חיבור מוצפן שמכניס את המחשב שלך לרשת של האוניברסיטה, כאילו אתה בקמפוס.                    |
-| Runner                         | מחשב שמריץ את עבודות ה־CI. בדרך כלל של GitHub, אבל אפשר להתקין אחד על שרת משלנו.          |
+An author can have more posts than fit in one call, and the choice affects the score, so it is
+a research decision.
+
+- **Today:** the latest posts, newest first, up to the run's limit and a fixed text budget.
+- **An author with too little text** gets "not enough data", not a score.
+- **To compare in the experiment:** a time window that matches what the questionnaire asks
+  about (PHQ-9 asks about the last two weeks), a random sample, and scoring in parts and
+  averaging, which is more accurate and several times more expensive.
+- "No retweets" applies only to X data, through `metadata`.
+
+### Questionnaire library
+
+Planned (#186). Today there is one built-in questionnaire.
+
+- The user picks a questionnaire, adds one, or asks a single question, which is a
+  questionnaire with one item.
+- A questionnaire is private (its creator only) or public (everyone). Only its creator edits it.
+- It has a name, instructions, items and a rating scale.
+- **A questionnaire that was used in a run never changes.** Editing creates a new version.
+
+### API keys
+
+Planned (#239).
+
+- Encrypted in the database and never written to logs.
+- Never returned to the interface after saving. It shows only the end, such as `sk-...a3f9`.
+- The admin cannot see them.
+
+### Cost and quality
+
+- **The whole questionnaire in one call per author,** not one call per question. This is the
+  biggest saving.
+- **Short, structured output:** scores only, at temperature 0, and every reply is validated.
+- **Posts are untrusted.** The model never gets tools or function calling.
+- **Prompts have versions** in `prompts/`, and the version is saved with every result.
+- **Planned:** the same prompt is never sent twice (#131), and a cost estimate the user approves
+  before a run (#187).
+
+## Design
+
+- MUI with one theme inspired by the university's brand. Every value is in
+  `frontend/src/design-system/theme.ts`.
+- **Orange is only for highlights,** with dark text on it. White on orange is almost unreadable.
+- **Open Sans is bundled** with the app, not loaded from Google Fonts, because a server may have
+  no internet access. The university's official fonts cost money.
+
+Details: [`frontend-design-system.md`](requirements/frontend-design-system.md).
+
+## GitHub
+
+Every change enters `main` through a pull request that was approved and passed CI.
+
+- **Every task is an issue** from the template, with a description and acceptance criteria. The
+  board's columns: Backlog, Ready, In Progress, In Review, Done.
+- **Labels** by module and by type. **Size:** S up to a day, M up to three days; split anything
+  larger.
+- **Ready** means it has acceptance criteria, an API contract and a mockup.
+- **One approval,** within 48 hours. The branch is deleted after the merge.
+- **AI tools are welcome,** but whoever submits code must understand it.
+- **An ADR** for every significant decision: context, decision, rejected alternatives, and when
+  to look at it again.
+
+**Done** means: the acceptance criteria hold, there are tests, CI passes, it is reviewed and
+merged, deployed to the server, and documented if needed.
+
+### Deployment
+
+GitHub's machines are outside the university's network and cannot reach the server, so CI
+builds and tests but does not deploy. Someone connects through the VPN and runs
+`./infra/deploy.sh`; the steps are in [`infra/README.md`](../infra/README.md). A runner on the
+server that deploys every merge is an open task (#41).
+
+## Open questions
+
+- **Questionnaires (Noa):** a score per question or a total, and whether each needs a short
+  explanation.
+- **Validation (Noa):** who rates the 30 to 50 authors, what counts as success, and which choice
+  of posts fits the research.
+- **Emotions (Noa):** which emotions to measure and show by default, and the other open
+  decisions in [ADR 0006](adr/emotions-module.md).
+- **Topics (Noa):** which BERTopic parameters and similarity measures to offer.
+- **Data policy (Noa):** confirm the defaults above.
+- **Course:** written approval for removing the statistical tests.

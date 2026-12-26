@@ -8,6 +8,7 @@ from typing import Self
 from rq.timeouts import JobTimeoutException
 
 from src.clients.postgres import SessionLocal
+from src.db_models import import_all_models
 from src.exceptions import AppError
 from src.jobs import service
 from src.jobs.constants import (
@@ -17,7 +18,7 @@ from src.jobs.constants import (
     JobStatus,
 )
 from src.jobs.exceptions import JobSupersededError
-from src.jobs.types import JobContext
+from src.jobs.types import JobContext, SystemJobContext
 from src.logging_setup import configure_logging
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,9 @@ def run_job(job_id: int, attempt: int) -> None:
     """
     # The worker is started by the rq CLI, which configures only RQ's own logger.
     configure_logging()
+    # The worker imports only what its handlers use, and SQLAlchemy needs every table a
+    # foreign key names before a handler inserts a row. Cached after the first job.
+    import_all_models()
     with SessionLocal() as session:
         # Here, not in a custom RQ worker: a crash is caught when the next run starts.
         service.interrupt_stale_jobs(session)
@@ -43,20 +47,28 @@ def run_job(job_id: int, attempt: int) -> None:
             return
         with Heartbeat(job_id, attempt) as heartbeat:
 
-            def report_progress(done: int, total: int | None) -> None:
+            def report_progress(
+                done: int, total: int | None, *, starts_new_batches: bool = False
+            ) -> None:
                 heartbeat.raise_if_superseded()
                 # Without this, a cancelled job would keep running until the next heartbeat.
-                if not service.record_progress(session, job_id, attempt, done, total):
+                if not service.record_progress(
+                    session, job_id, attempt, done, total, starts_new_batches=starts_new_batches
+                ):
                     raise JobSupersededError(
                         f"Job {job_id} is no longer running at attempt {attempt}"
                     )
 
-            context = JobContext(
-                job_id=job.id,
-                project_id=job.project_id,
-                params=job.params,
-                run_dir=service.run_directory(job.id),
-                report_progress=report_progress,
+            context = (
+                SystemJobContext(job_id=job.id, params=job.params, report_progress=report_progress)
+                if job.project_id is None
+                else JobContext(
+                    job_id=job.id,
+                    project_id=job.project_id,
+                    params=job.params,
+                    run_dir=service.run_directory(job.id),
+                    report_progress=report_progress,
+                )
             )
             try:
                 load_handler(job.type)(context)
@@ -133,10 +145,13 @@ class Heartbeat:
             self._last_success = time.monotonic()
 
 
-def load_handler(job_type: str) -> Callable[[JobContext], None]:
-    """Import the job type's handler now, so a worker loads only the modules it runs."""
+def load_handler(job_type: str) -> Callable[[SystemJobContext], None]:
+    """Import the job type's handler now, so a worker loads only the modules it runs.
+
+    A project job's handler takes the JobContext subclass, which run_job gives it.
+    """
     module_name, _, function_name = JOB_TYPES[job_type].handler.rpartition(".")
-    handler: Callable[[JobContext], None] = getattr(
+    handler: Callable[[SystemJobContext], None] = getattr(
         importlib.import_module(module_name), function_name
     )
     return handler

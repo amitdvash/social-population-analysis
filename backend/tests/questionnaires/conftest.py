@@ -10,6 +10,7 @@ from src.datasets.service import upload_dataset
 from src.datasets.types import ColumnMapping
 from src.projects.types import ProjectAccess
 from src.questionnaires import processor
+from tests.conftest import TurnOnFeatures
 from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV
 from tests.questionnaires.helpers import FakeProvider
 
@@ -32,3 +33,8 @@ def dataset(db_session: Session, access: ProjectAccess, data_dir: Path) -> Datas
         db_session, access, "Pilot tweets", BytesIO(AUTHORS_CSV), BytesIO(POSTS_CSV), mapping
     )
     return uploaded
+
+
+@pytest.fixture(autouse=True)
+def questionnaires_on(turn_on_features: TurnOnFeatures) -> None:
+    turn_on_features("questionnaires")

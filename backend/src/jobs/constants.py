@@ -17,6 +17,7 @@ class JobStatus(StrEnum):
 
 
 ACTIVE_JOB_STATUSES = (JobStatus.QUEUED, JobStatus.RUNNING)
+ENDED_JOB_STATUSES = tuple(status for status in JobStatus if status not in ACTIVE_JOB_STATUSES)
 
 HEARTBEAT_INTERVAL = timedelta(seconds=30)
 # A running job with no heartbeat for this long has lost its worker and is interrupted.
@@ -60,5 +61,9 @@ JOB_TYPES: dict[str, JobTypeConfig] = {
     # About a million full-length posts fit in 48 hours on CPU (docs/adr/emotions-module.md).
     "emotions": JobTypeConfig(
         handler="src.emotions.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=48 * 3600
+    ),
+    # On the heavy queue because only worker-heavy mounts the models folder, read-write.
+    "emotions_setup": JobTypeConfig(
+        handler="src.emotions.tasks.set_up", queue=JobQueue.HEAVY, timeout_seconds=2 * 3600
     ),
 }

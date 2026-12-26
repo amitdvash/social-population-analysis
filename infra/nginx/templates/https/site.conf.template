@@ -1,0 +1,14 @@
+# The HTTPS site. infra/nginx/tls.sh includes it only once the certificate exists, so on a
+# new server nginx can serve the ACME challenge on port 80 before the first certificate.
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${SITE_DOMAIN};
+
+    # Links that infra/nginx/tls.sh points at the certificate of TLS_CERT_MODE.
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    include /etc/nginx/site.conf;
+}

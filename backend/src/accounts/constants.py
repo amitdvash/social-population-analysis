@@ -23,6 +23,8 @@ PASSWORD_ASCII_ONLY_MESSAGE = (
     "Use English letters, numbers and symbols only. Check that your keyboard is set to English."
 )
 RESET_LINK_LIFETIME = timedelta(hours=1)
+# Its key in features.constants.FEATURES.
+PASSWORD_RESET_FEATURE = "password_reset_email"
 # secrets.token_urlsafe(32) is 43 characters; anything much longer is not a token.
 RESET_TOKEN_MAX_LENGTH = 100
 EMAIL_MAX_LENGTH = 254

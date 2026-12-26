@@ -1,0 +1,73 @@
+name: install
+
+# Runs ./setup.sh in local mode on a clean runner, as a new lab would, so a change that
+# breaks the installation fails here. A run costs about 3 Actions minutes, so a pull
+# request runs it only when it changes what the installation is built from; every push to
+# main runs it, which catches whatever the list misses.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "setup.sh"
+      - "docker-compose*.yml"
+      - "**/Dockerfile"
+      - "infra/**"
+      - ".env.example"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "frontend/package.json"
+      - "frontend/package-lock.json"
+      - "backend/alembic/**"
+      - "backend/alembic.ini"
+      - "backend/src/config.py"
+      - "backend/src/features/**"
+      - "backend/src/accounts/cli.py"
+      - "frontend/.npmrc"
+      - ".github/workflows/install.yml"
+
+# A new push to a pull request cancels the run it replaces; runs on main all finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  local-mode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ADMIN_EMAIL: admin@example.org
+      # A throwaway account on a throwaway runner.
+      ADMIN_PASSWORD: ci-install-check-password
+      SITE: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v7
+      # The answers, in the order setup.sh asks: mode, port, no local model (a 5 GB
+      # download), the suggested worker sizes, no email, no optional features, the admin's
+      # email and name, the password twice.
+      # The runner's user is not uid 1000, so this also runs the sudo chown of data/.
+      - name: Install in local mode
+        run: |
+          printf '%s\n' local '' n '' '' '' "$ADMIN_EMAIL" 'CI Admin' \
+            "$ADMIN_PASSWORD" "$ADMIN_PASSWORD" | ./setup.sh
+      - name: The site answers and the admin can log in
+        run: |
+          curl -fsS "$SITE/" | grep -q '<div id="root">'
+          curl -fsS -c "$RUNNER_TEMP/cookies" -H 'Content-Type: application/json' \
+            -d "{\"email\": \"$ADMIN_EMAIL\", \"password\": \"$ADMIN_PASSWORD\"}" \
+            "$SITE/api/auth/login" > /dev/null
+          curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/auth/me" | grep -q "\"$ADMIN_EMAIL\""
+      # A second run asks nothing (no input at all), keeps .env, and keeps the data: the
+      # session from before still works, so JWT_SECRET and the user are unchanged.
+      - name: Run again, as an update
+        run: |
+          cp .env "$RUNNER_TEMP/env-before"
+          ./setup.sh < /dev/null
+          cmp .env "$RUNNER_TEMP/env-before"
+          curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/auth/me" | grep -q "\"$ADMIN_EMAIL\""
+      - name: Service logs
+        if: failure()
+        run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs --tail=100

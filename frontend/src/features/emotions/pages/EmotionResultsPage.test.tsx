@@ -8,7 +8,7 @@ import { ApiError } from "../../../api/client";
 import { POPULATION_COLORS, theme, tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
-import { getRun, type Run } from "../../../shared/runs";
+import { getRun, type RunDetail } from "../../../shared/runs";
 import { useLoad } from "../../../shared/useLoad";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
@@ -60,7 +60,7 @@ const aDataset = (id: number, name: string, postsKept: number): DatasetOut => ({
 const covid = aDataset(2, "covid_healthcare_workers", 812430);
 const pandora = aDataset(1, "pandora_v1", 3104552);
 
-const aRun = (id: number, datasetId: number, overrides: Partial<Run> = {}): Run => ({
+const aRun = (id: number, datasetId: number, overrides: Partial<RunDetail> = {}): RunDetail => ({
   id,
   project_id: 1,
   type: "emotions",
@@ -74,6 +74,8 @@ const aRun = (id: number, datasetId: number, overrides: Partial<Run> = {}): Run 
   queued_at: "2026-12-14T09:00:00Z",
   started_at: "2026-12-14T09:01:00Z",
   finished_at: "2026-12-14T12:00:00Z",
+  attempts: [],
+  running_seconds: 10740,
   ...overrides,
 });
 const newestRun = aRun(13, 2);

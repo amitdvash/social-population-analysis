@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Literal, Protocol, Self, runtime_checkable
 
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
@@ -59,3 +59,16 @@ class RunMetadata(BaseModel):
         if (self.batch_unit == "AUTHOR") != (self.authors_per_batch is not None):
             raise ValueError("authors_per_batch is required for AUTHOR and must be null for POST")
         return self
+
+
+@runtime_checkable
+class ReportProgress(Protocol):
+    """How a batched run reports its progress: batches done, and the total once known.
+
+    An exception it raises stops the run before the next batch. Runtime checkable, since
+    Pydantic checks the callbacks in a job's context.
+    """
+
+    def __call__(
+        self, done: int, total: int | None, *, starts_new_batches: bool = False
+    ) -> None: ...

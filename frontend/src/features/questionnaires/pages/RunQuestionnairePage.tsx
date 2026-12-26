@@ -14,8 +14,10 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
+import { useNotReadyReason } from "../../../shared/features";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -57,6 +59,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const [picks, setPicks] = useState<Record<string, GroupPick>>({});
   const [isStarting, setIsStarting] = useState(false);
   const [error, setError] = useState("");
+  const notReady = useNotReadyReason("questionnaires");
 
   const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
   const dataset = datasets.find((item) => datasetKey(item) === datasetId);
@@ -224,6 +227,8 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           ) : (
             <Callout>Author posts are not sent to any outside service for this run.</Callout>
           ))}
+        {/* The chosen model's own reason, above, already says the same. */}
+        {notReady && !model?.unavailable_reason && <NotReadyCallout reason={notReady} />}
         {error && <Callout tone="warning">{error}</Callout>}
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: tokens.space.sm }}>
           <Button variant="outlined" component={Link} to={`/projects/${projectId}/questionnaires`}>
@@ -231,7 +236,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           </Button>
           <Button
             variant="contained"
-            disabled={!params || isStarting}
+            disabled={!params || isStarting || notReady !== null}
             onClick={() => params && void start(params)}
           >
             Start run

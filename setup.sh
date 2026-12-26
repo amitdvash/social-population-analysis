@@ -1,0 +1,896 @@
+#!/usr/bin/env bash
+# Installs the whole system on this machine, or updates an installation made by it.
+# The first run asks a few questions, checks the machine and changes nothing until every
+# check passes. Later runs ask nothing: they keep .env, update the code and restart.
+# docs/deployment.md says what each mode needs; infra/README.md explains the settings.
+#
+# Written for bash 3.2 too (macOS), so no associative arrays or mapfile.
+set -euo pipefail
+
+REPO_ROOT=$(cd "$(dirname "$0")" && pwd)
+LOCAL_FILES=(-f docker-compose.yml -f docker-compose.local.yml)
+SERVER_FILES=(-f docker-compose.yml -f docker-compose.prod.yml)
+# The ports a server publishes on 127.0.0.1 for the API and Postgres; local mode publishes
+# neither (docker-compose.local.yml).
+API_PORT=8000
+POSTGRES_PORT=5433
+# docker-compose.local.yml uses !reset, which needs Compose 2.24.
+MIN_COMPOSE_MINOR=24
+# What one heavy worker needs for the emotion models and DuckDB (docs/adr/emotions-module.md).
+HEAVY_WORKER_GIB=6
+# Kept free for the API, Postgres and Redis.
+RESERVED_GIB=4
+# The ollama service's limit for the local model below, as on our server (infra/README.md).
+OLLAMA_GIB=7
+# The default of LLM_MODELS in backend/src/config.py: the model the ollama service downloads.
+LOCAL_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
+GIB=1073741824
+
+problems=()
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'Warning: %s\n' "$*" >&2; }
+die() {
+    printf '\nStopped: %s\n' "$*" >&2
+    exit 1
+}
+
+# A missing prerequisite. Collected, so the owner sees everything to fix at once.
+problem() { problems+=("$1"); }
+
+stop_if_problems() {
+    [ ${#problems[@]} -eq 0 ] && return 0
+    printf '\nNothing was changed. Fix the following, then run ./setup.sh again:\n' >&2
+    for message in "${problems[@]}"; do
+        printf '\n  - %s\n' "$message" >&2
+    done
+    exit 1
+}
+
+# ask VAR "question" [default]: reads one line into VAR. Answers can also come from a pipe
+# (CI does that), so the prompt goes to stderr and the end of input stops the script.
+ask() {
+    # Prefixed locals: printf -v would set a local of the same name, not the caller's.
+    local _ask_reply _ask_prompt=$2
+    [ $# -ge 3 ] && [ -n "$3" ] && _ask_prompt="$_ask_prompt [$3]"
+    printf '%s: ' "$_ask_prompt" >&2
+    IFS= read -r _ask_reply || die "no answer to \"$2\" (the input ended)"
+    [ -z "$_ask_reply" ] && [ $# -ge 3 ] && _ask_reply=$3
+    printf -v "$1" '%s' "$_ask_reply"
+}
+
+ask_secret() {
+    local _ask_reply
+    printf '%s: ' "$2" >&2
+    IFS= read -rs _ask_reply || die "no answer to \"$2\" (the input ended)"
+    printf '\n' >&2
+    printf -v "$1" '%s' "$_ask_reply"
+}
+
+# ask_yes_no "question" y|n: succeeds on yes.
+ask_yes_no() {
+    local answer
+    while :; do
+        ask answer "$1 (y/n)" "$2"
+        case "$answer" in
+            y | Y | yes) return 0 ;;
+            n | N | no) return 1 ;;
+        esac
+    done
+}
+
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi
+}
+
+# The last value of NAME in .env, without quotes.
+env_value() {
+    sed -n "s/^$1=//p" .env | tail -n 1 | tr -d "\"'"
+}
+
+# The compose files of the mode, and the profiles .env turns on: the ollama service when
+# LLM_MODELS names a local model (the test infra/deploy.sh makes too), certbot for
+# Let's Encrypt.
+compose_args() {
+    if [ "$mode" = local ]; then
+        printf '%s\n' "${LOCAL_FILES[@]}"
+    else
+        printf '%s\n' "${SERVER_FILES[@]}"
+    fi
+    uses_local_llm && printf '%s\n' --profile ollama
+    [ "$(env_value TLS_CERT_MODE)" = letsencrypt ] && printf '%s\n' --profile letsencrypt
+    return 0
+}
+
+uses_local_llm() {
+    grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"'
+}
+
+compose() {
+    local args=() line
+    while IFS= read -r line; do args+=("$line"); done < <(compose_args)
+    docker compose "${args[@]}" "$@"
+}
+
+# Runs a backend command in the api container. No input: it must never read the answers
+# meant for this script.
+api_command() {
+    compose exec -T api uv run --no-sync python -m "$@" </dev/null
+}
+
+port_in_use() {
+    (: <"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+uses_docker_desktop() {
+    [ "$(docker info --format '{{.OperatingSystem}}')" = "Docker Desktop" ]
+}
+
+# --- Checks -------------------------------------------------------------------------------
+
+check_docker() {
+    local install_link=https://docs.docker.com/get-started/get-docker/
+    [ "$mode" = server ] && install_link=https://docs.docker.com/engine/install/ubuntu/
+    if ! command -v docker >/dev/null; then
+        problem "Docker is not installed. Install it from $install_link (this script does not install it)."
+        return 0
+    fi
+    local version
+    if ! version=$(docker compose version --short 2>/dev/null); then
+        problem "Docker Compose v2 (the 'docker compose' command) is missing. Install it from $install_link."
+        return 0
+    fi
+    version=${version#v}
+    local major=${version%%.*} minor
+    minor=${version#*.}
+    minor=${minor%%.*}
+    if ! [ "$major" -gt 2 ] 2>/dev/null && ! { [ "$major" -eq 2 ] && [ "$minor" -ge $MIN_COMPOSE_MINOR ]; } 2>/dev/null; then
+        problem "Docker Compose $version is too old; version 2.$MIN_COMPOSE_MINOR or later is needed ($install_link)."
+    fi
+    local output
+    if ! output=$(docker info 2>&1 >/dev/null); then
+        case "$output" in
+            *"permission denied"*)
+                problem "Your user cannot use Docker. Run: sudo usermod -aG docker \$USER, then log out and in again (https://docs.docker.com/engine/install/linux-postinstall/)."
+                ;;
+            *)
+                problem "Docker is installed but not running. Start it (Docker Desktop, or: sudo systemctl start docker)."
+                ;;
+        esac
+    fi
+}
+
+check_openssl() {
+    command -v openssl >/dev/null ||
+        problem "openssl is missing; it generates the passwords. On Ubuntu: sudo apt install openssl."
+}
+
+check_ubuntu_lts() {
+    local id="" version=""
+    if [ -r /etc/os-release ]; then
+        # shellcheck source=/dev/null
+        id=$(. /etc/os-release && printf '%s' "${ID:-}")
+        # shellcheck source=/dev/null
+        version=$(. /etc/os-release && printf '%s' "${VERSION:-}")
+    fi
+    case "$id $version" in
+        "ubuntu "*LTS*) ;;
+        *) problem "Server mode runs only on Ubuntu LTS; this is '${id:-unknown} $version'." ;;
+    esac
+}
+
+check_sudo() {
+    [ "$(id -u)" -eq 0 ] && return 0
+    if ! command -v sudo >/dev/null; then
+        problem "sudo is missing; it is needed to give data/ and models/ to the app's user."
+        return 0
+    fi
+    say "Some steps need sudo (named when they run); it may ask for your password now."
+    sudo -v || problem "sudo did not work for your user; ask the server's administrator for sudo rights."
+}
+
+# The backend runs as uid 1000 and writes to data/ and models/. Docker Desktop maps file
+# ownership itself; elsewhere the directories must belong to uid 1000, which takes sudo
+# unless this user is uid 1000.
+needs_chown() {
+    ! uses_docker_desktop && [ "$(id -u)" -ne 1000 ]
+}
+
+# Compose names the volumes after this folder (the project name), so a new .env here meets
+# the database of an earlier installation, which keeps the passwords it was created with.
+compose_project_name() {
+    basename "$REPO_ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-' | sed 's/^[_-]*//'
+}
+
+previous_database_volume() {
+    docker volume ls -q --filter "label=com.docker.compose.project=$(compose_project_name)" \
+        --filter label=com.docker.compose.volume=postgres_data
+}
+
+KEEP_ENV_ADVICE="A new .env would get new generated passwords, which the existing database refuses, so the site would not start. Put back the .env of that installation and run ./setup.sh again: that updates it and keeps its data. Never run 'docker compose down -v' or delete data/ unless you mean to delete the lab's data for good."
+
+check_no_previous_installation() {
+    local volume
+    volume=$(previous_database_volume)
+    if [ -n "$volume" ] || [ -n "$(ls -A data 2>/dev/null)" ]; then
+        local found=data/
+        [ -n "$volume" ] && found="the database volume $volume"
+        problem "This folder already holds an earlier installation ($found), but no .env. $KEEP_ENV_ADVICE"
+    fi
+}
+
+check_ports_free() {
+    local port
+    for port in "$@"; do
+        port_in_use "$port" &&
+            problem "Port $port is already in use on this machine; stop what uses it (on Linux, sudo ss -ltnp 'sport = :$port' shows it)."
+    done
+    return 0
+}
+
+is_private_address() {
+    case "$1" in
+        10.* | 127.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 169.254.*) return 0 ;;
+        100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 0 ;;
+        ::1 | fe80:* | fc* | fd*) return 0 ;;
+    esac
+    return 1
+}
+
+# The domain's addresses of one family (A or AAAA), one per line. From DNS when dig is
+# installed. Otherwise from getent, which reads /etc/hosts first: a server named after the
+# domain answers itself with 127.0.1.1 there, so loopback answers are dropped, and so are
+# the IPv4-mapped addresses getent gives for AAAA when there is none.
+domain_addresses() {
+    local answers
+    if command -v dig >/dev/null; then
+        answers=$(dig +short "$1" "$2" || true)
+    elif [ "$2" = A ]; then
+        answers=$( (getent ahostsv4 "$1" || true) | awk '{print $1}')
+    else
+        answers=$( (getent ahostsv6 "$1" || true) | awk '{print $1}')
+    fi
+    if [ "$2" = A ]; then
+        printf '%s\n' "$answers" | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v '^127\.' | sort -u
+    else
+        printf '%s\n' "$answers" | grep -E '^[0-9a-fA-F:]+$' | grep ':' | grep -viE '^::1$' | sort -u
+    fi || true
+}
+
+# match, mismatch, unsure or none, for one family. $1: the domain's addresses, $2: this
+# machine's addresses of that family. Without a public address on an interface (NAT, the
+# usual cloud setup for IPv4) the public one cannot be seen here, so that is unsure.
+family_status() {
+    local address has_public=no
+    [ -n "$1" ] || { echo none && return 0; }
+    for address in $1; do
+        case " $2 " in *" $address "*) echo match && return 0 ;; esac
+    done
+    for address in $2; do
+        is_private_address "$address" || has_public=yes
+    done
+    if [ "$has_public" = yes ]; then echo mismatch; else echo unsure; fi
+}
+
+# Compares the domain's A records with this machine's IPv4 addresses and its AAAA records
+# with its IPv6 ones. Fails only when sure; when it cannot tell, the owner confirms.
+check_domain_points_here() {
+    local domain=$1 v4 v6 local_v4 local_v6 resolved status4 status6
+    v4=$(domain_addresses "$domain" A | xargs)
+    v6=$(domain_addresses "$domain" AAAA | xargs)
+    resolved=$(echo "$v4 $v6" | xargs)
+    local_v4=$(hostname -I | tr ' ' '\n' | grep -v ':' | xargs || true)
+    local_v6=$(hostname -I | tr ' ' '\n' | grep ':' | xargs || true)
+    if [ -z "$v4$v6" ]; then
+        if [ -n "$(getent hosts "$domain" || true)" ]; then
+            say "$domain resolves here only to a loopback address (in /etc/hosts, as the name of"
+            say "this server), so this script cannot see its DNS record."
+            ask_yes_no "Does the DNS record of $domain point at this server's public address?" n ||
+                problem "Create a DNS record (A, or AAAA) that points $domain at this server."
+            return 0
+        fi
+        problem "$domain does not resolve. Create a DNS record (A, or AAAA) that points it at this server, wait until it is visible, then run ./setup.sh again."
+        return 0
+    fi
+    status4=$(family_status "$v4" "$local_v4")
+    status6=$(family_status "$v6" "$local_v6")
+    [ "$status4" = mismatch ] &&
+        problem "The A record of $domain points to $v4, but this server's IPv4 addresses are ${local_v4:-none}. Point it at this server (visitors and Let's Encrypt use every record)."
+    [ "$status6" = mismatch ] &&
+        problem "The AAAA record of $domain points to $v6, but this server's IPv6 addresses are ${local_v6:-none}. Point it at this server, or delete it (visitors and Let's Encrypt use every record)."
+    case "$status4 $status6" in
+        *mismatch*) return 0 ;;
+        *unsure*) ;;
+        *) return 0 ;;
+    esac
+    say "$domain points to $resolved, which is not an address on this server's network"
+    say "interfaces ($(echo "${local_v4:-no IPv4} $local_v6" | xargs)). Behind NAT, as on most clouds, the public"
+    say "address is not on an interface, so this script cannot tell whether it reaches this server."
+    ask_yes_no "Does $resolved reach this server?" n ||
+        problem "Point the DNS record of $domain at this server's public address."
+}
+
+# Prints a file this user may not read (a key under /etc/letsencrypt belongs to root).
+read_file() {
+    if [ -r "$1" ]; then cat -- "$1"; else as_root cat -- "$1"; fi
+}
+
+file_exists() {
+    [ -f "$1" ] || as_root test -f "$1"
+}
+
+check_own_certificate() {
+    local cert=$TLS_CERT_DIR/$TLS_CERT_FILE key=$TLS_CERT_DIR/$TLS_KEY_FILE ok=yes
+    file_exists "$cert" || { problem "The certificate file $cert does not exist." && ok=no; }
+    file_exists "$key" || { problem "The key file $key does not exist." && ok=no; }
+    [ "$ok" = yes ] || return 0
+    local cert_public_key
+    cert_public_key=$(read_file "$cert" | openssl x509 -noout -pubkey 2>/dev/null || true)
+    if [ -z "$cert_public_key" ] ||
+        [ "$cert_public_key" != "$(read_file "$key" | openssl pkey -pubout 2>/dev/null || true)" ]; then
+        problem "$key is not the key of the certificate $cert (or one of them is not a PEM file)."
+        return 0
+    fi
+    case "$(read_file "$cert" | openssl x509 -noout -checkhost "$SITE_DOMAIN" 2>/dev/null)" in
+        *"does match"*) ;;
+        *) problem "The certificate $cert is not for $SITE_DOMAIN." ;;
+    esac
+    read_file "$cert" | openssl x509 -noout -checkend 0 >/dev/null ||
+        problem "The certificate $cert has expired."
+}
+
+# --- Questions ----------------------------------------------------------------------------
+
+ask_mode() {
+    say "Modes:"
+    say "  local   this computer only, at http://localhost; no domain or certificate needed"
+    say "  server  a site on your domain, over HTTPS, with its certificate renewed automatically"
+    while :; do
+        ask mode "Mode (local or server)" local
+        case "$mode" in local | server) return 0 ;; esac
+    done
+}
+
+ask_local_port() {
+    while :; do
+        ask LOCAL_PORT "Port for the site (http://localhost:<port>)" 8080
+        if ! [[ "$LOCAL_PORT" =~ ^[0-9]+$ ]] || [ "$LOCAL_PORT" -lt 1024 ] || [ "$LOCAL_PORT" -gt 65535 ]; then
+            say "Choose a port from 1024 to 65535 (lower ones need root)."
+        elif port_in_use "$LOCAL_PORT"; then
+            say "Port $LOCAL_PORT is in use; choose another."
+        else
+            return 0
+        fi
+    done
+}
+
+ask_domain() {
+    local label='[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?'
+    while :; do
+        ask SITE_DOMAIN "The site's domain, without https:// (e.g. analysis.example.org)"
+        [[ "$SITE_DOMAIN" =~ ^$label(\.$label)+$ ]] && return 0
+        say "That is not a domain name."
+    done
+}
+
+ask_certificate() {
+    say "HTTPS certificate:"
+    say "  letsencrypt  free, issued and renewed automatically; the server must be reachable"
+    say "               from the internet on port 80"
+    say "  own          your own certificate files, e.g. from your IT, for a server reachable"
+    say "               only inside a network or VPN; renewing them is up to you"
+    while :; do
+        ask TLS_CERT_MODE "Certificate (letsencrypt or own)" letsencrypt
+        case "$TLS_CERT_MODE" in letsencrypt | own) break ;; esac
+    done
+    if [ "$TLS_CERT_MODE" = letsencrypt ]; then
+        while :; do
+            ask LETSENCRYPT_EMAIL "Contact email for the Let's Encrypt account"
+            [[ "$LETSENCRYPT_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] && break
+            say "That is not an email address."
+        done
+        say "Let's Encrypt issues certificates under its Subscriber Agreement:"
+        say "https://letsencrypt.org/repository/"
+        ask_yes_no "Do you accept it?" n ||
+            die "Let's Encrypt needs the agreement; run ./setup.sh again and choose 'own' to use your own certificate."
+        return 0
+    fi
+    while :; do
+        ask TLS_CERT_DIR "Directory that holds the certificate files (absolute path)"
+        case "$TLS_CERT_DIR" in /*) break ;; esac
+        say "Give an absolute path, starting with /."
+    done
+    TLS_CERT_DIR=${TLS_CERT_DIR%/}
+    ask TLS_CERT_FILE "Certificate file with its full chain, inside that directory" fullchain.pem
+    ask TLS_KEY_FILE "Private key file, inside that directory" privkey.pem
+}
+
+# The cores and memory Docker can use: on Docker Desktop its VM, not the whole computer.
+read_machine_size() {
+    local memory_bytes
+    read -r CORES memory_bytes <<<"$(docker info --format '{{.NCPU}} {{.MemTotal}}')"
+    MEMORY_GIB=$((memory_bytes / GIB))
+}
+
+ask_local_llm() {
+    # The reserve, the model, one heavy worker and the two light workers' 512 MiB each.
+    local needed=$((RESERVED_GIB + OLLAMA_GIB + HEAVY_WORKER_GIB + 1)) suggested=n
+    say "Questionnaires need a language model. A local one runs on this machine with Ollama,"
+    say "so posts never leave it. It takes about $OLLAMA_GIB GiB of memory and downloads about"
+    say "5 GB on its first start. Without it, questionnaires have no model until another one"
+    say "is set in LLM_MODELS in .env (infra/README.md, Local LLM)."
+    if [ "$MEMORY_GIB" -ge "$needed" ]; then
+        suggested=y
+    else
+        say "Suggested: no. Docker has $MEMORY_GIB GiB, and the local model next to a heavy"
+        say "worker and the rest needs about $needed GiB."
+    fi
+    OLLAMA_MEM_LIMIT=${OLLAMA_GIB}g
+    if ask_yes_no "Run a local model with Ollama?" "$suggested"; then
+        LLM_MODELS=$LOCAL_MODELS
+        LOCAL_LLM_GIB=$OLLAMA_GIB
+        [ "$MEMORY_GIB" -ge "$needed" ] ||
+            warn "with the local model, Docker's $MEMORY_GIB GiB may not hold it and an emotions run at the same time (about $needed GiB with the rest). Run them at different times, or lower OLLAMA_MEM_LIMIT and the worker values in .env and run ./setup.sh again."
+    else
+        LLM_MODELS='[]'
+        LOCAL_LLM_GIB=0
+    fi
+}
+
+# Starting values from the machine's size. Memory is counted by limits: the reserve, the
+# local model if any, then the heavy workers, and the light workers get what is left. Our
+# server (8 cores, 15 GiB, Ollama on) would get 2 light workers this way; it runs 8, tuned
+# with docker stats, because the limits seldom peak together.
+ask_worker_sizes() {
+    local by_memory by_cores heavy_gib left_mib budget_gib
+    # The heavy limit ignores the local model: a smaller one would fail emotions even when it
+    # runs alone. ask_local_llm warns when the two may not fit at the same time.
+    if [ $((MEMORY_GIB - RESERVED_GIB)) -ge "$HEAVY_WORKER_GIB" ]; then
+        heavy_gib=$HEAVY_WORKER_GIB
+    else
+        heavy_gib=$((MEMORY_GIB - RESERVED_GIB > 2 ? MEMORY_GIB - RESERVED_GIB : 2))
+        warn "Docker has ${MEMORY_GIB} GiB of memory. The emotions feature needs about ${HEAVY_WORKER_GIB} GiB, so on large datasets its jobs may be stopped for lack of memory. Later runs of ./setup.sh do not ask again: to change the worker values, edit HEAVY_WORKER_MEM_LIMIT (and LIGHT_WORKERS, HEAVY_WORKERS, OMP_NUM_THREADS) in .env and run ./setup.sh again."
+    fi
+    HEAVY_WORKER_MEM_LIMIT=${heavy_gib}g
+    budget_gib=$((MEMORY_GIB - RESERVED_GIB - LOCAL_LLM_GIB))
+    by_memory=$((budget_gib / HEAVY_WORKER_GIB))
+    by_cores=$((CORES / 8))
+    HEAVY_WORKERS=$((by_memory < by_cores ? by_memory : by_cores))
+    [ "$HEAVY_WORKERS" -ge 1 ] || HEAVY_WORKERS=1
+    # Light jobs mostly wait for the network (the LLM), so one per core, but each is a
+    # Python process with the app loaded plus the process its job forks: 512 MiB each.
+    left_mib=$(((budget_gib - HEAVY_WORKERS * heavy_gib) * 1024))
+    LIGHT_WORKERS=$((left_mib / 512 < CORES ? left_mib / 512 : CORES))
+    [ "$LIGHT_WORKERS" -ge 2 ] || LIGHT_WORKERS=2
+    # The heavy workers share the cores, leaving two for the API and the database.
+    OMP_NUM_THREADS=$(((CORES - 2) / HEAVY_WORKERS))
+    [ "$OMP_NUM_THREADS" -ge 1 ] || OMP_NUM_THREADS=1
+
+    say "Docker can use $CORES cores and $MEMORY_GIB GiB of memory. Suggested workers:"
+    say "  light-queue workers (jobs that run at once): $LIGHT_WORKERS"
+    say "  heavy-queue workers (local-model jobs):      $HEAVY_WORKERS"
+    say "  memory limit of each heavy worker:           $HEAVY_WORKER_MEM_LIMIT"
+    say "  inference threads of each heavy worker:      $OMP_NUM_THREADS"
+    ask_yes_no "Use these values?" y && return 0
+    ask_number LIGHT_WORKERS "Light-queue workers" "$LIGHT_WORKERS"
+    ask_number HEAVY_WORKERS "Heavy-queue workers" "$HEAVY_WORKERS"
+    while :; do
+        ask HEAVY_WORKER_MEM_LIMIT "Memory limit of each heavy worker (e.g. 6g)" "$HEAVY_WORKER_MEM_LIMIT"
+        [[ "$HEAVY_WORKER_MEM_LIMIT" =~ ^[1-9][0-9]*[mg]$ ]] && break
+        say "Write a number followed by g or m, e.g. 6g."
+    done
+    ask_number OMP_NUM_THREADS "Inference threads of each heavy worker" "$OMP_NUM_THREADS"
+}
+
+ask_number() {
+    while :; do
+        ask "$1" "$2" "$3"
+        [[ "${!1}" =~ ^[1-9][0-9]*$ ]] && return 0
+        say "Write a whole number of 1 or more."
+    done
+}
+
+ask_smtp() {
+    SMTP_HOST="" SMTP_PORT=587 SMTP_USER="" SMTP_PASSWORD=""
+    say "Email lets users who forgot their password get a reset link. Without it, an admin"
+    say "resets passwords on the Admin page. You can add it later in .env (infra/README.md)."
+    ask_yes_no "Set up email now?" n || return 0
+    while :; do
+        ask SMTP_HOST "SMTP server (e.g. smtp.gmail.com)"
+        [[ "$SMTP_HOST" =~ ^[A-Za-z0-9.-]+$ ]] && break
+        say "That is not a server name."
+    done
+    ask_number SMTP_PORT "SMTP port (587 for STARTTLS, 465 for TLS)" 587
+    # Written to .env in single quotes, which cannot hold a single quote.
+    while :; do
+        ask SMTP_USER "SMTP user name (usually the email address)"
+        case "$SMTP_USER" in *"'"*) say "It cannot contain a ' character." ;; *) break ;; esac
+    done
+    while :; do
+        ask_secret SMTP_PASSWORD "SMTP password (not shown; for Gmail an app password)"
+        case "$SMTP_PASSWORD" in *"'"*) say "It cannot contain a ' character." ;; *) break ;; esac
+    done
+}
+
+BACKUP_SCRIPT="$REPO_ROOT/infra/backup-db.sh"
+
+ask_backup() {
+    say "The nightly backup dumps the database at 03:00 into ~/backups/postgres in your home"
+    say "and keeps 7 days (infra/README.md, Backups). It runs from your user's crontab, so it"
+    say "needs no sudo."
+    if ask_yes_no "Turn on the nightly backup?" y; then
+        BACKUP=yes
+        command -v crontab >/dev/null ||
+            problem "crontab is missing, so the backup cannot be scheduled. On Ubuntu: sudo apt install cron."
+    else
+        BACKUP=no
+    fi
+}
+
+# The script's path as cron needs it: single-quoted for spaces, and % escaped, which cron
+# would otherwise turn into a newline.
+cron_backup_command() {
+    printf "'%s'" "$BACKUP_SCRIPT" | sed 's/%/\\%/g'
+}
+
+backup_scheduled() {
+    (crontab -l 2>/dev/null || true) | grep -v '^[[:space:]]*#' | grep -Fq "$(cron_backup_command)"
+}
+
+# What infra/README.md (Backups, Install once) says: one run by hand, which also creates
+# the log's folder, then the crontab line.
+turn_on_backup() {
+    say ""
+    say "Turning on the nightly backup: a first dump now, then the crontab line."
+    case "$BACKUP_SCRIPT" in
+        *"'"*)
+            warn "the folder's path contains a ' character, which the crontab line cannot hold. Add the line by hand, as Backups in infra/README.md says."
+            return 0
+            ;;
+    esac
+    "$BACKUP_SCRIPT" </dev/null ||
+        warn "the first dump failed (reason above); the crontab line is added anyway, so check its log tomorrow."
+    if backup_scheduled; then
+        say "The backup is already in your crontab."
+        return 0
+    fi
+    local current
+    # Read before writing: the new crontab replaces the old one.
+    current=$(crontab -l 2>/dev/null || true)
+    # shellcheck disable=SC2016 # cron expands $HOME when it runs the line
+    { [ -z "$current" ] || printf '%s\n' "$current"
+      printf '0 3 * * * %s >> $HOME/backups/postgres/backup.log 2>&1\n' "$(cron_backup_command)"; } | crontab -
+    say "Scheduled for 03:00 every night. Its log: ~/backups/postgres/backup.log"
+}
+
+report_backup() {
+    if [ "$mode" = local ]; then
+        say "Backups of a local installation are your job: see Backups in docs/deployment.md."
+    elif command -v crontab >/dev/null && backup_scheduled; then
+        say "Nightly backup: scheduled in your crontab (log: ~/backups/postgres/backup.log)."
+    else
+        say "Nightly backup: not scheduled. To turn it on, see Backups in infra/README.md."
+    fi
+}
+
+# --- Changes ------------------------------------------------------------------------------
+
+random_secret() {
+    openssl rand -hex "$1"
+}
+
+# Secrets are generated, never asked: nobody needs to type or remember them.
+write_env() {
+    local tmp=.env.setup-tmp
+    (
+        umask 077
+        {
+            say "# Written by ./setup.sh on $(date +%Y-%m-%d). Running it again keeps this file."
+            say "# .env.example and infra/README.md describe each setting."
+            say "SETUP_MODE=$mode"
+            say "POSTGRES_PORT=$POSTGRES_PORT"
+            say "POSTGRES_USER=postgres"
+            say "POSTGRES_PASSWORD=$(random_secret 32)"
+            say "POSTGRES_DB=social_analysis"
+            say "POSTGRES_APP_USER=app"
+            say "POSTGRES_APP_PASSWORD=$(random_secret 32)"
+            say "JWT_SECRET=$(random_secret 48)"
+            say "LIGHT_WORKERS=$LIGHT_WORKERS"
+            say "HEAVY_WORKERS=$HEAVY_WORKERS"
+            say "HEAVY_WORKER_MEM_LIMIT=$HEAVY_WORKER_MEM_LIMIT"
+            say "OMP_NUM_THREADS=$OMP_NUM_THREADS"
+            # A JSON list: in single quotes, which keep its double quotes.
+            say "LLM_MODELS='$LLM_MODELS'"
+            # Used only when LLM_MODELS names an ollama model.
+            say "OLLAMA_MEM_LIMIT=$OLLAMA_MEM_LIMIT"
+            say "SMTP_HOST=$SMTP_HOST"
+            say "SMTP_PORT=$SMTP_PORT"
+            say "SMTP_USER='$SMTP_USER'"
+            say "SMTP_PASSWORD='$SMTP_PASSWORD'"
+            if [ "$mode" = local ]; then
+                say "LOCAL_PORT=$LOCAL_PORT"
+                # Plain HTTP on 127.0.0.1 only, so the production checks (HTTPS, Secure
+                # cookie) do not apply, and a Secure cookie would protect nothing here.
+                say "ENVIRONMENT=development"
+                say "SESSION_COOKIE_SECURE=false"
+                say "PUBLIC_BASE_URL=http://localhost:$LOCAL_PORT"
+                # The ollama service; docker-compose.prod.yml sets it on a server.
+                say "OLLAMA_URL=http://ollama:11434"
+            else
+                say "SITE_DOMAIN=$SITE_DOMAIN"
+                say "TLS_CERT_MODE=$TLS_CERT_MODE"
+                if [ "$TLS_CERT_MODE" = letsencrypt ]; then
+                    say "LETSENCRYPT_EMAIL=$LETSENCRYPT_EMAIL"
+                else
+                    say "TLS_CERT_DIR=$TLS_CERT_DIR"
+                    say "TLS_CERT_FILE=$TLS_CERT_FILE"
+                    say "TLS_KEY_FILE=$TLS_KEY_FILE"
+                fi
+            fi
+        } >"$tmp"
+    )
+    mv "$tmp" .env
+    say "Wrote .env, with generated passwords and secrets."
+}
+
+# Docker would create a missing bind-mount directory owned by root.
+prepare_data_dirs() {
+    mkdir -p data models
+    needs_chown || return 0
+    [ -z "$(find data models ! -uid 1000 -print -quit)" ] && return 0
+    say "The app runs as uid 1000 and writes to data/ and models/, so they must belong to it:"
+    say "    sudo chown -R 1000:1000 data models"
+    as_root chown -R 1000:1000 data models
+}
+
+start_stack() {
+    say "Building and starting the services. The first time this takes several minutes."
+    uses_local_llm &&
+        say "It also waits for the local model, which downloads (about 5 GB) on the first start."
+    if [ "$mode" = server ]; then
+        # The same deploy as our own server, with its checks of .env. pull_latest already
+        # pulled (or the checkout tracks no branch), so deploy.sh must not pull again.
+        SKIP_GIT_PULL=1 "$REPO_ROOT/infra/deploy.sh" </dev/null
+        return 0
+    fi
+    if ! compose up -d --build --wait </dev/null; then
+        die "the services did not start (error above). Each service's log says why: docker compose ${LOCAL_FILES[*]} logs --tail=50. If a setting is wrong (LOCAL_PORT for a port that is busy, a worker value), change that line in .env and run ./setup.sh again. Do not delete .env: the database keeps the passwords in it."
+    fi
+    # Every build leaves the previous images untagged.
+    docker image prune -f >/dev/null
+}
+
+# Runs `git pull` when this checkout tracks a branch, and restarts with the new setup.sh if
+# that changed anything, so an update always runs the updated script.
+pull_latest() {
+    if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
+        say "This checkout does not track a remote branch, so the code stays as it is."
+        return 0
+    fi
+    local before
+    before=$(git rev-parse HEAD)
+    git pull --ff-only || die "git pull failed (reason above). Local changes to the code block updates; undo them, or commit them on another branch."
+    if [ "$(git rev-parse HEAD)" != "$before" ]; then
+        say "Updated the code; running the new setup.sh."
+        exec bash "$REPO_ROOT/setup.sh"
+    fi
+}
+
+choose_features() {
+    local catalog key name description missing chosen offered=() valid
+    catalog=$(api_command src.features.cli describe)
+    say ""
+    say "Optional features. Each can be turned on or off later in Admin > Features."
+    while IFS=$'\t' read -r key name description missing; do
+        if [ -n "$missing" ]; then
+            say "  $key: $name. Not offered: it needs $missing in .env."
+            continue
+        fi
+        say "  $key: $name. $description"
+        offered+=("$key")
+    done <<<"$catalog"
+    [ ${#offered[@]} -gt 0 ] || return 0
+    while :; do
+        ask chosen "Features to turn on, separated by spaces (Enter for none)" ""
+        valid=yes
+        for key in $chosen; do
+            case " ${offered[*]} " in *" $key "*) ;; *) say "No feature '$key' is offered." && valid=no ;; esac
+        done
+        [ "$valid" = yes ] && break
+    done
+    [ -n "$chosen" ] || return 0
+    local result
+    # shellcheck disable=SC2086 # one argument per chosen key
+    result=$(api_command src.features.cli enable $chosen) ||
+        warn "Some features could not be turned on (reason above); turn them on in Admin > Features."
+    say "$result"
+    case "$result" in
+        *setting_up*) say "Their setup runs in the background; Admin > Features shows its progress." ;;
+    esac
+}
+
+create_first_admin() {
+    local email full_name tty=()
+    # Without a terminal (answers piped in) the password lines come from the same input.
+    [ -t 0 ] || tty=(-T)
+    say ""
+    say "The first admin account. Admins manage users and features on the site."
+    while :; do
+        ask email "Admin email"
+        ask full_name "Admin full name"
+        say "Choose the admin's password; it is typed twice and not shown."
+        # The ${tty[@]+...} form, because bash before 4.4 calls an empty array unbound.
+        if compose exec ${tty[@]+"${tty[@]}"} api uv run --no-sync python -m src.accounts.cli create-admin \
+            --email "$email" --full-name "$full_name"; then
+            admin_email=$email
+            return 0
+        fi
+        [ -t 0 ] || die "the admin was not created (reason above)."
+        say "Try again."
+    done
+}
+
+# After an update a feature that is on may need its setup again (e.g. new model
+# revisions); turning it on again starts the setup, and does nothing for one that is ready.
+rerun_feature_setups() {
+    local states key status rest
+    states=$(api_command src.features.cli list)
+    while read -r key status rest; do
+        [ "$status" = needs_setup ] || continue
+        say "Feature $key is on but needs setup, so it starts again: ${rest:-}"
+        api_command src.features.cli enable "$key" ||
+            warn "the setup of $key did not start (reason above); try Run setup in Admin > Features."
+    done <<<"$states"
+}
+
+# nginx turns on HTTPS within a minute of the certificate appearing (infra/nginx/tls.sh).
+wait_for_https() {
+    local attempt
+    say "Waiting for HTTPS (up to 3 minutes)..."
+    for attempt in $(seq 18); do
+        if compose exec -T nginx test -e /etc/nginx/https-enabled/site.conf </dev/null 2>/dev/null; then
+            say "HTTPS is on."
+            return 0
+        fi
+        [ "$attempt" -lt 18 ] && sleep 10
+    done
+    say ""
+    if [ "$(env_value TLS_CERT_MODE)" = own ]; then
+        say "Everything else is installed and running, but nginx has not turned on HTTPS: it"
+        say "cannot find or read the certificate files. Check TLS_CERT_DIR, TLS_CERT_FILE and"
+        say "TLS_KEY_FILE in .env, then run ./setup.sh again. nginx's log says what it found:"
+        say "    docker compose ${SERVER_FILES[*]} logs nginx | grep tls.sh"
+        exit 1
+    fi
+    say "Everything else is installed and running, but Let's Encrypt has not issued the"
+    say "certificate yet, so the site answers only on port 80. Usual causes:"
+    say "  - The DNS record of $SITE_DOMAIN does not point at this server's public address yet."
+    say "  - Port 80 is closed to the internet (a firewall, or the cloud's security group)."
+    say "  - The domain has CAA records that do not list letsencrypt.org."
+    say "The reason is in the certbot log:"
+    say "    docker compose ${SERVER_FILES[*]} --profile letsencrypt logs -f certbot"
+    say "certbot tries again every hour, and HTTPS turns on within a minute of success."
+    say "After fixing the cause, retry at once with:"
+    say "    docker compose ${SERVER_FILES[*]} --profile letsencrypt restart certbot"
+    exit 1
+}
+
+finish() {
+    local address
+    if [ "$mode" = local ]; then
+        address=http://localhost:$(env_value LOCAL_PORT)
+    else
+        address=https://$(env_value SITE_DOMAIN)
+    fi
+    say ""
+    say "Done. The site is at $address"
+    [ -n "${admin_email:-}" ] && say "Log in as $admin_email."
+    say "Features: Admin > Features. To update later: ./setup.sh (it asks nothing again)."
+    report_backup
+    if [ "$mode" = local ]; then
+        local args
+        args=$(compose_args | xargs)
+        say "It starts again by itself when Docker starts. To stop it:"
+        say "    docker compose $args stop"
+        say "and to start it again without updating:"
+        say "    docker compose $args up -d"
+    fi
+}
+
+# --- Flows --------------------------------------------------------------------------------
+
+install() {
+    say "This installs the population analysis platform. It asks a few questions, checks"
+    say "this machine, and changes nothing until every check passes."
+    say ""
+    ask_mode
+    check_docker
+    check_openssl
+    if [ "$mode" = server ]; then
+        check_ubuntu_lts
+        check_sudo
+        check_ports_free 80 443 "$API_PORT" "$POSTGRES_PORT"
+    fi
+    stop_if_problems
+    check_no_previous_installation
+    stop_if_problems
+    if [ "$mode" = local ] && needs_chown; then
+        check_sudo
+        stop_if_problems
+    fi
+
+    say ""
+    if [ "$mode" = local ]; then
+        ask_local_port
+    else
+        ask_domain
+        check_domain_points_here "$SITE_DOMAIN"
+        stop_if_problems
+        ask_certificate
+        [ "$TLS_CERT_MODE" = own ] && check_own_certificate
+        stop_if_problems
+    fi
+    read_machine_size
+    say ""
+    ask_local_llm
+    say ""
+    ask_worker_sizes
+    say ""
+    ask_smtp
+    if [ "$mode" = server ]; then
+        say ""
+        ask_backup
+        stop_if_problems
+    fi
+
+    say ""
+    write_env
+    prepare_data_dirs
+    start_stack
+    choose_features
+    create_first_admin
+    [ "${BACKUP:-no}" = yes ] && turn_on_backup
+    [ "$mode" = server ] && wait_for_https
+    finish
+}
+
+update() {
+    say "Updating the existing installation ($mode mode). .env and its secrets stay as they are;"
+    say "to change a setting, edit .env and run ./setup.sh again."
+    pull_latest
+    check_docker
+    if [ "$mode" = server ]; then
+        check_ubuntu_lts
+        check_sudo
+    elif needs_chown; then
+        check_sudo
+    fi
+    stop_if_problems
+    prepare_data_dirs
+    start_stack
+    # A first run that stopped before its end has no admin yet.
+    if [ "$(api_command src.accounts.cli count-admins)" = 0 ]; then
+        choose_features
+        create_first_admin
+    else
+        rerun_feature_setups
+    fi
+    [ "$mode" = server ] && wait_for_https
+    finish
+}
+
+main() {
+    cd "$REPO_ROOT"
+    if [ ! -f .env ]; then
+        install
+        return 0
+    fi
+    mode=$(env_value SETUP_MODE)
+    case "$mode" in
+        local | server) update ;;
+        *) die ".env exists but was not written by ./setup.sh (it has no SETUP_MODE). If this folder already runs the system with it, keep it: check it has every setting in .env.example and infra/README.md, add SETUP_MODE=local or SETUP_MODE=server, and run ./setup.sh again. Moving it away to start over does not work once this folder has a database. $KEEP_ENV_ADVICE" ;;
+    esac
+}
+
+# In a function, so bash has read the whole file before `git pull` can replace it.
+main "$@"

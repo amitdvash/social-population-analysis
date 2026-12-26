@@ -201,7 +201,10 @@ def test_a_fenced_worker_stops_inside_run_pipeline_before_its_next_batch(
     db_session: Session, access: ProjectAccess, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "data_dir", tmp_path)
-    monkeypatch.setattr(tasks, "STOP_WITHOUT_HEARTBEAT_AFTER", timedelta(0))
+    # The heartbeats stop during the first batch.
+    handlers.during_batch = lambda index: monkeypatch.setattr(
+        tasks, "STOP_WITHOUT_HEARTBEAT_AFTER", timedelta(0)
+    )
     job = enqueue(db_session, access, "write_batches")
 
     run_job(job.id, 1)

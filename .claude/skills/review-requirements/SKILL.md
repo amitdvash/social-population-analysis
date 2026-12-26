@@ -22,6 +22,8 @@ before you report it; never report a guess. If the user names a PR, review that 
 - Who may do what: project member, project owner, admin, not a member.
 - Non-functional needs: data size, time limits, concurrency.
 - Open questions listed as questions, not hidden in the text.
+- What an installation needs for it: new settings, services, host requirements or setup
+  steps, so `setup.sh` and the deployment guide can follow (`AGENTS.md`, Setup impact).
 
 ## 3. Consistency
 - With `docs/team-guide.md`, other documents in `docs/requirements/`, the ADRs in

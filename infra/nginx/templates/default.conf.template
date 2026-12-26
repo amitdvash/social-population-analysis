@@ -1,0 +1,17 @@
+include /etc/nginx/http.conf;
+
+server {
+    listen 80;
+    server_name _;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://${SITE_DOMAIN}$request_uri;
+    }
+}
+
+# The HTTPS server (https/site.conf.template), once infra/nginx/tls.sh has enabled it.
+include /etc/nginx/https-enabled/*.conf;

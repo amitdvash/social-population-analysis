@@ -27,6 +27,8 @@ def enqueue(session: Session, access: ProjectAccess, job_type: str, params: Base
 
     Raises:
         ValueError: ``job_type`` is not in ``JOB_TYPES``, a programming error.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready; nothing is recorded.
         ActiveJobLimitError: the user already has the most active jobs allowed. Nothing
             is committed or queued, and the user's row stays locked until the caller's
             transaction ends, as it does when the request's session closes.
@@ -60,6 +62,8 @@ def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, U
 
     Raises:
         JobNotFoundError: no such job in this project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
         JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
@@ -69,6 +73,17 @@ def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, U
     job, requester = service.resume_job(session, access, job_id)
     _put_on_queue(session, job, JOB_TYPES[job.type])
     return job, requester
+
+
+def enqueue_system_job(session: Session, job: Job) -> None:
+    """Put a committed job that belongs to no project on its type's queue.
+
+    Raises:
+        QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
+    """
+    config = JOB_TYPES[job.type]
+    _put_on_queue(session, job, config)
+    logger.info("System job %s enqueued on %s: type %s", job.id, config.queue, job.type)
 
 
 def _put_on_queue(session: Session, job: Job, config: JobTypeConfig) -> None:

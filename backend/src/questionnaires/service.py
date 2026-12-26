@@ -73,6 +73,23 @@ def list_models() -> list[ModelOut]:
     return models
 
 
+def unready_reason() -> str | None:
+    """Why no configured model can answer now, for the questionnaires feature; None if one can.
+
+    The local models download in their own container, so the feature waits for them and
+    has no setup step. A model of a provider that needs no server of ours is always ready.
+    """
+    if not settings.llm_models:
+        return "No language model is configured: set LLM_MODELS for the server."
+    reasons = []
+    for model in settings.llm_models:
+        reason = get_provider(model.provider).unavailable_reason(model.model)
+        if reason is None:
+            return None
+        reasons.append(f"{model.label}: {reason}")
+    return "No language model can answer yet. " + " ".join(reasons)
+
+
 def check_model_allowed(provider: str, model: str) -> None:
     """Raise LLMModelNotAllowedError unless the model is on the list."""
     if (provider, model) not in {(item.provider, item.model) for item in settings.llm_models}:

@@ -12,6 +12,7 @@ from src.accounts.models import User
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
+from src.features import status as feature_status
 from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
@@ -24,7 +25,7 @@ from src.jobs.exceptions import (
     JobStillStoppingError,
 )
 from src.jobs.models import Job
-from src.jobs.types import FinishedRun
+from src.jobs.types import FinishedRun, TimedAttempt
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
 from src.shared.result_store import StoredResults, read_run_metadata
@@ -42,9 +43,12 @@ def create_job(
     """Record a new job as queued, at attempt 1, and commit.
 
     Raises:
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user already has ``max_active_jobs_per_user`` jobs queued
             or running, in any project.
     """
+    feature_status.require_job_type_usable(session, job_type)
     # The count and the insert run with the user's row locked. Without the lock, two
     # requests at once could both count one job below the limit and both insert.
     UserDAO(session).get_for_update(access.user.id)
@@ -66,6 +70,11 @@ def create_job(
     return job
 
 
+def create_system_job(session: Session, job_type: str) -> Job:
+    """Record a new job that belongs to no project, as queued; the caller commits."""
+    return JobDAO(session).create(Job(type=job_type, params={}, status=JobStatus.QUEUED))
+
+
 def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     """Return the job and the user who requested it, after marking stale jobs interrupted.
 
@@ -74,6 +83,11 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
     """
     interrupt_stale_jobs(session)
     return _find_job(session, project_id, job_id)
+
+
+def list_attempts(session: Session, job_id: int) -> list[TimedAttempt]:
+    """Return the job's attempts in order, each with how long it ran so far."""
+    return JobDAO(session).list_attempts(job_id)
 
 
 def list_jobs(
@@ -102,6 +116,8 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
         ActiveJobLimitError: the user who started the job already has the most active
             jobs allowed.
         JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
@@ -109,12 +125,13 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     """
     interrupt_stale_jobs(session)
     job, requester = _find_job(session, access.project_id, job_id)
+    feature_status.require_job_type_usable(session, job.type)
     # The job counts toward the user who started it, so their limit applies, under the same
     # lock as create_job. A change to the job after this read fails the attempt condition.
-    UserDAO(session).get_for_update(job.requested_by)
+    UserDAO(session).get_for_update(requester.id)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
-        _check_active_job_limit(session, job.requested_by)
+        _check_active_job_limit(session, requester.id)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
     if resumed is None and job.status == JobStatus.STOPPED:
         raise JobStillStoppingError()
@@ -165,6 +182,9 @@ def _end_active_job(
 ) -> tuple[Job, User] | None:
     """Move a queued or running job to status and commit; None if it is in another state.
 
+    Ending only reduces work and shows no results, so it needs nothing from the job type's
+    feature: an admin who turns a feature off mid-run can still stop the run.
+
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
     """
@@ -198,12 +218,14 @@ def find_finished_run(
     Raises:
         JobNotFoundError: no such job, it belongs to another project, or it is of another
             type than job_type, whatever its status.
+        FeatureDisabledError: the job type's feature is off.
         JobNotSucceededError: the job is in any other status.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
     """
     job, _ = get_job(session, project_id, job_id)
     if job_type is not None and job.type != job_type:
         raise JobNotFoundError()
+    feature_status.require_job_type_enabled(session, job.type)
     if job.status != JobStatus.SUCCEEDED:
         raise JobNotSucceededError()
     run_dir = run_directory(job.id)
@@ -226,6 +248,7 @@ def export_results(
         JobNotFoundError: no such job, or it belongs to another project.
         JobNotSucceededError: the job has not succeeded.
         DatasetNotFoundError: the run's dataset no longer exists in the project.
+        FeatureDisabledError: the job type's feature is off.
         NotExportableToExcelError: the results do not fit in an Excel workbook.
     """
     run = find_finished_run(session, project_id, job_id)
@@ -274,13 +297,20 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
     None is what a duplicate delivery from Redis gets, since the first copy already moved
     the job on.
     """
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         JobStatus.QUEUED,
-        # The first heartbeat, so a worker that dies before its thread writes one is caught.
-        {"status": JobStatus.RUNNING, "started_at": func.now(), "heartbeat_at": func.now()},
+        {
+            "status": JobStatus.RUNNING,
+            "started_at": func.coalesce(Job.started_at, func.now()),
+            # The first heartbeat, so a worker that dies before its thread writes one is caught.
+            "heartbeat_at": func.now(),
+        },
     )
+    if job is not None:
+        jobs.start_attempt(job)
     session.commit()
     if job is not None:
         log_transition(job, "started")
@@ -289,12 +319,15 @@ def mark_running(session: Session, job_id: int, attempt: int) -> Job | None:
 
 def mark_succeeded(session: Session, job_id: int, attempt: int) -> None:
     """Move a running job to succeeded, if it is still running at this attempt."""
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         JobStatus.RUNNING,
         {"status": JobStatus.SUCCEEDED, "finished_at": func.now()},
     )
+    if job is not None:
+        jobs.end_attempts(job.id)
     session.commit()
     if job is not None:
         log_transition(job, "succeeded")
@@ -309,7 +342,8 @@ def mark_failed(
     error_message: str,
 ) -> None:
     """Move a job to failed with an error safe to show users, if it is still at from_status."""
-    job = JobDAO(session).update_if(
+    jobs = JobDAO(session)
+    job = jobs.update_if(
         job_id,
         attempt,
         from_status,
@@ -320,22 +354,41 @@ def mark_failed(
             "finished_at": func.now(),
         },
     )
+    if job is not None:
+        jobs.end_attempts(job.id)
     session.commit()
     if job is not None:
         log_transition(job, f"failed with {error_code}")
 
 
 def record_progress(
-    session: Session, job_id: int, attempt: int, done: int, total: int | None
+    session: Session,
+    job_id: int,
+    attempt: int,
+    done: int,
+    total: int | None,
+    *,
+    starts_new_batches: bool = False,
 ) -> bool:
     """Store the job's progress, in its own short transaction; False if it is no longer running.
 
-    False means the job was cancelled or interrupted, or a newer attempt owns it, and the
-    worker must stop.
+    A resumed run also reports the batches it skips, counting from 1, so the progress keeps the
+    greater number. False means the job was cancelled or interrupted, or a newer attempt owns
+    it, and the worker must stop.
+
+    Args:
+        starts_new_batches: The attempt has skipped the saved batches and begins its first new
+            one now.
     """
-    job = JobDAO(session).update_if(
-        job_id, attempt, JobStatus.RUNNING, {"progress_done": done, "progress_total": total}
+    jobs = JobDAO(session)
+    job = jobs.update_if(
+        job_id,
+        attempt,
+        JobStatus.RUNNING,
+        {"progress_done": func.greatest(Job.progress_done, done), "progress_total": total},
     )
+    if job is not None and starts_new_batches:
+        jobs.start_new_batches(job)
     session.commit()
     return job is not None
 

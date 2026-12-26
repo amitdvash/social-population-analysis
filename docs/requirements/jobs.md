@@ -5,10 +5,10 @@ job belongs to a project; access only through `get_project_member`) and on
 [ADR 0003](../adr/result-store-resume.md) (`ParquetResultStore`, which lets a run
 continue without redoing finished batches).
 
-Decisions already taken in `docs/team-guide.md` ("משימות רקע וטבלת jobs", "תור המשימות:
-RQ") and not reopened here: RQ on Redis, worker containers built from the `api` image,
-Redis persisted with AOF, a `job_timeout` per job type, and a crashed job is marked
-interrupted and resumed by the user, never automatically.
+Decisions already taken in `docs/team-guide.md` ("Background jobs") and not reopened
+here: RQ on Redis, worker containers built from the `api` image, Redis persisted with
+AOF, a `job_timeout` per job type, and a crashed job is marked interrupted and resumed by
+the user, never automatically.
 
 ## Summary
 
@@ -51,7 +51,7 @@ wait for the work.
 
 **Given** a job is `queued`
 **When** a worker picks it up
-**Then** its status becomes `running` and `started_at` is set.
+**Then** its status becomes `running`, and `started_at` is set if this is its first start.
 
 **Given** a job is `running`
 **When** its handler returns
@@ -100,7 +100,7 @@ timestamps.
 **When** a project member resumes it
 **Then** it goes back to `queued` with the same id and parameters, and when it runs,
 batches that already have a result file are skipped (ADR 0003). Progress continues from
-where it stopped.
+where it stopped: it never goes down, and it stays there while the skipped batches go by.
 
 **Given** a job is `running` with a recent heartbeat, `succeeded`, or `queued` less than an
 hour ago
@@ -111,6 +111,19 @@ hour ago
 `queued` or `running`
 **When** I resume that job, whether I started it or not
 **Then** I get `409` `active_job_limit_reached`, the same as starting a new job.
+
+### Attempt history (#236)
+
+**Given** a job was stopped, interrupted or failed, and then resumed
+**When** I open it
+**Then** I see when it first started, how long it ran in total without the time it was
+stopped or queued, and each start, end and resume with its time.
+
+**Given** a resumed job has finished a new batch
+**When** I open it
+**Then** the time left is estimated from the current attempt's own batches only: the time since
+its first new batch began, without the time spent skipping saved ones. Before it finishes that
+batch there is no estimate.
 
 ### Cancelling a job (#104)
 
@@ -194,6 +207,18 @@ attempt = :attempt`. If it matches no row, the transition did not happen, and th
 stops. This makes a duplicate delivery from Redis harmless: the second copy finds the job
 already `running` and exits without doing anything.
 
+Every transition also writes the attempt's row in `job_attempts`, in the same transaction and
+only if the `UPDATE` matched, so an older worker cannot change the history either (#236):
+
+| Transition | `job_attempts` |
+|---|---|
+| job created, or resumed | a new row, with `queued_at` |
+| `queued → running` | `started_at` |
+| none: the first batch without a saved result begins | `first_batch_at`, and `batches_at_start` = the job's `progress_done` |
+| `→ succeeded`, `failed`, `cancelled`, `stopped` | `outcome` = the status, `ended_at` = the job's `finished_at` |
+| `running → interrupted` | `outcome`, and `ended_at` = the last `heartbeat_at`, not the time it was noticed |
+| `queued → queued` (resume after an hour in the queue) | the old row: `outcome` = `interrupted`, `ended_at` = now, no `started_at`, since it never ran |
+
 `attempt` starts at 1 and goes up by one on every resume. The worker gets the attempt
 number with the job. A worker from an earlier attempt that is somehow still alive cannot
 move the job to `succeeded` or `failed`, and stops before its next batch once its
@@ -230,10 +255,16 @@ toward them: resume takes the same lock as `enqueue` on that user's row and, for
 already `queued`, checks their active-job limit. Then one conditional
 `UPDATE` accepts `interrupted`, `failed`, or `queued` with `queued_at` older than an hour,
 sets `status = 'queued'`, adds 1 to `attempt`, clears `error` and `finished_at`, sets
-`queued_at = now()`, and the job is enqueued again. `requested_by` does not change. The handler opens `ParquetResultStore` on the same run
+`queued_at = now()`, and the job is enqueued again. `requested_by`, `started_at` and the
+progress do not change. The handler opens `ParquetResultStore` on the same run
 directory, `data/results/job_{id}/`, with the same `RunMetadata` built from the stored
 parameters. The store accepts it as the same run and `run_pipeline` skips every batch
-that has a part file. If the parameters or the processor version changed in the
+that has a part file. It still reports each skipped batch, counting from 1, because that call
+also stops a worker that may no longer write; `record_progress` keeps the greater of the
+stored and the reported number (#236). Once, before the first batch that is not saved, it calls
+`report_progress` with `starts_new_batches`, which records where the attempt's own batches
+begin. The stored progress may be below the number of saved batches (a batch is saved before
+it is counted), so it alone cannot tell. If the parameters or the processor version changed in the
 meantime, the store rejects the metadata, and the job fails with that reason instead of
 mixing results from two configurations.
 
@@ -278,7 +309,11 @@ There are two queues, each with its own workers:
   for the provider, so eight of them barely use the CPU. A heavy job uses every core it
   is given, so one runs at a time.
 - **The heavy worker cannot starve the API and the database:** it has a memory limit in
-  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses.
+  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses. It and
+  `ollama`, the local LLM, also have a low CPU weight (`cpu_shares: 256` against the
+  default 1024): when the CPU is busy the API, the database and nginx get it first, and
+  when it is idle the models use every core. A weight, not named cores, so it works on any
+  machine.
 - **Light workers never load ML libraries.** The registry holds each handler as an import
   path, and `run_job` imports it only when it runs that job, so the modules of a heavy
   job type are imported only by the heavy worker.
@@ -306,6 +341,20 @@ job = runner.enqueue(session, access, job_type="questionnaire", params=run_param
   handler (an import path string, so `jobs` never imports an analysis module), its queue
   and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
   entry.
+- A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
+  refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
+  or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only
+  while it is off, so its results stay readable while it waits for setup. `stop_job` and
+  `cancel_job` ignore the feature: they only reduce work and show no results, so a run can
+  be stopped even after its feature was turned off.
+
+A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
+records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts
+it on its queue once committed. It is in no project's list and counts toward no user's
+limit. Its handler gets a `SystemJobContext` (no project, no run directory) and otherwise
+runs like any job: status, progress, heartbeat, interruption. A setup job queued for over
+`RESUMABLE_QUEUED_AFTER` no longer counts as running: Run setup queues the same job again at
+its next attempt, so its old queue entry does nothing if a worker still reaches it.
 
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
@@ -319,7 +368,7 @@ job `interrupted`") is stopped.
 | Method | Path | Who | Success |
 |---|---|---|---|
 | GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobOut]` |
-| GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobOut` |
+| GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobDetailOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}/results?format=csv\|xlsx` | member (#121) | `200`, a file download |
@@ -332,7 +381,8 @@ with one request. An unknown status is `422`; no `status` means every status. Th
 check runs first, as for a single job.
 
 `JobOut`: `id`, `project_id`, `type`, `params`, `status`, `progress`, `error`,
-`requested_by` (`user_id`, `full_name`), `created_at`, `started_at`, `finished_at`.
+`requested_by` (`user_id`, `full_name`), `attempt`, `created_at`, `queued_at`, `started_at`,
+`finished_at`. `started_at` is the first start; a resume does not change it.
 
 - `progress` is `{done, total}`. `done` counts finished batches, including ones skipped
   on resume. `total` is `null` until the handler knows it. An analysis run
@@ -340,6 +390,18 @@ check runs first, as for a single job.
 - `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
   `code` and `message`. For anything else they are `internal_error` and "The job failed
   unexpectedly.", the same rule as the API's error handler.
+
+`JobDetailOut` is `JobOut` plus the history (#236). The list does not return it:
+
+- `attempts`, oldest first: `attempt`, `queued_at`, `started_at`, `ended_at`, `outcome`,
+  `batches_at_start`, `processing_seconds` and `running_seconds`. A job from before #236 has no
+  rows for the attempts before its latest one at the time.
+- `batches_at_start` and `processing_seconds` are the batches done when the attempt began its
+  first new batch, and the seconds since then, up to its end or to now. They are `null` before
+  that batch and where unknown. The time left is `processing_seconds / (done -
+  batches_at_start) * (total - done)`, and needs both and at least one new batch.
+- `running_seconds`: the sum of the attempts' own, each from its start to its end. A running
+  attempt counts up to now on the server's clock; one that never started counts 0.
 
 The UI polls this endpoint every few seconds while a job is `queued` or `running`.
 
@@ -373,13 +435,14 @@ if the dataset has no population column.
 erDiagram
     projects ||--o{ jobs : has
     users ||--o{ jobs : requested
+    jobs ||--|{ job_attempts : has
     jobs {
         int id PK
         int project_id FK "projects.id"
         int requested_by FK "users.id"
         string type
         jsonb params
-        string status "queued | running | succeeded | failed | interrupted | cancelled"
+        string status "queued | running | succeeded | failed | interrupted | cancelled | stopped"
         int attempt "starts at 1"
         int progress_done "default 0"
         int progress_total "nullable"
@@ -387,16 +450,34 @@ erDiagram
         string error_message "nullable"
         datetime created_at
         datetime queued_at "on create and on every resume"
-        datetime started_at "nullable"
+        datetime started_at "nullable, the first start"
         datetime finished_at "nullable"
         datetime heartbeat_at "nullable"
+    }
+    job_attempts {
+        int job_id PK "jobs.id"
+        int attempt PK
+        datetime queued_at
+        datetime started_at "nullable"
+        datetime ended_at "nullable"
+        string outcome "nullable; succeeded | failed | interrupted | cancelled | stopped"
+        int batches_at_start "nullable"
+        datetime first_batch_at "nullable"
     }
 ```
 
 - `status` has a check constraint, like `users.role`. `type` does not: a new job type
   needs no migration, and `enqueue` checks it against the registry.
 - Index on `(project_id, created_at)` for the job list.
-- `started_at` is the latest attempt's start.
+- `started_at` is the job's first start. The start of each attempt is in `job_attempts`.
+- `finished_at` is when the job last ended, and is empty again after a resume. An
+  `interrupted` job has none: its attempt's `ended_at` is the last heartbeat.
+- `job_attempts` came with #236's migration, which filled one row per existing job from what
+  the job still held: its latest attempt. For those jobs `started_at` is the start the job
+  still held, not always the first.
+- During a deploy, the previous version's worker can end a job after the migration without
+  ending its attempt. The interruption check, which runs before every read and resume, copies
+  the end from the job to any attempt left open that way.
 - `queued_at` is when the job last became `queued`, so an old enqueue does not make a
   freshly resumed job resumable again. `heartbeat_at` is the running worker's last
   heartbeat. Both, and the `interrupted` status value, came with #67's migration;
@@ -456,8 +537,9 @@ erDiagram
 
 - **Scale:** ~5 users, a few jobs at a time. More capacity is more workers on a queue,
   or, for example for the GPU machine, a worker service on a queue of its own.
-- **Cost per status poll:** the stale check (one `UPDATE` over `running` jobs, a handful
-  at this scale) and one lookup by `(project_id, id)`, after the access check.
+- **Cost per status poll:** the stale check (one `UPDATE` over `running` jobs and one over
+  open attempts, a handful at this scale), one lookup by `(project_id, id)` and one of the
+  job's attempts, after the access check.
 - **Redis:** AOF on a volume, so queued jobs survive a Redis restart. No port published
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.

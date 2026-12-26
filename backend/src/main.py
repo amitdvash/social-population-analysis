@@ -10,6 +10,8 @@ from src.datasets.router import router as datasets_router
 from src.emotions.router import router as emotions_router
 from src.error_handlers import register_error_handlers
 from src.exceptions import AppError
+from src.features.router import admin_router as admin_features_router
+from src.features.router import router as features_router
 from src.jobs.router import router as jobs_router
 from src.logging_setup import configure_logging
 from src.projects.router import router as projects_router
@@ -42,6 +44,8 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(auth_router)
     app.include_router(admin_users_router)
+    app.include_router(features_router)
+    app.include_router(admin_features_router)
     app.include_router(projects_router)
     app.include_router(jobs_router)
     app.include_router(datasets_router)

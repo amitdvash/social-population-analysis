@@ -3,66 +3,19 @@
 Research platform for a Ben-Gurion University lab: upload social-media datasets and
 run LLM questionnaires, emotion analysis and topic modeling on them.
 
-Plan, architecture and team workflow: [`docs/team-guide.md`](docs/team-guide.md) (Hebrew).
+Architecture, product decisions and team workflow: [`docs/team-guide.md`](docs/team-guide.md).
 
-## Setup
+## Use it
 
-Requires Git, Docker, [uv](https://docs.astral.sh/uv/getting-started/installation/)
-and Node.js.
+To run the platform for a lab, on a server or on one computer, clone the repository and
+run `./setup.sh` from its folder. The guide says what to prepare, how to update, back up
+and fix problems: [`docs/deployment.md`](docs/deployment.md).
 
-```bash
-cp .env.example .env   # local-development defaults; change if needed
-docker compose up -d --wait db
-cd backend
-uv sync
-uv run alembic upgrade head
-uv run pre-commit install
-```
+## Develop it
 
-The app connects as its own role, `POSTGRES_APP_USER`, not as the superuser
-`POSTGRES_USER` (see "Database roles" in `infra/README.md`). Postgres creates that role
-only on a new volume. Compose refuses to start until both variables are in `.env`. If
-your database was created before the role existed, do one of these once:
-
-- Keep your data: copy the `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD` lines from
-  `.env.example` into `.env`, then
-
-  ```bash
-  docker compose up -d --wait db
-  docker compose exec db sh /docker-entrypoint-initdb.d/create-app-role.sh
-  ```
-
-- Start over: copy the same lines, then `docker compose down -v` (deletes your local
-  database and Redis queue) and the setup above.
-
-Run `uv run alembic upgrade head` again after every pull that adds files under
-`backend/alembic/versions/`, or your local database falls behind the models.
-
-To log in locally, create an admin for yourself (it prompts for the password):
-
-```bash
-uv run python -m src.accounts.cli create-admin --email <you@example.com> --full-name "<name>"
-```
-
-### Claude Code
-
-The project plugins are enabled in `.claude/settings.json`, but each developer
-installs them once:
-
-```bash
-npm install -g pyright
-claude plugin install pyright-lsp@claude-plugins-official --scope project
-claude plugin install security-guidance@claude-plugins-official --scope project
-```
-
-Don't run `/init`. The instructions for AI tools live in `AGENTS.md`.
-
-## Checks
-
-```bash
-cd backend
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest
-```
+To run the site from your own source and change it, follow
+[`docs/development.md`](docs/development.md): from `git clone` to a working local site,
+the checks CI runs, and the Claude Code setup.
 
 ## Data
 

@@ -1,21 +1,30 @@
 from collections.abc import Sequence
+from datetime import timedelta
 from typing import Any, Literal
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import Interval, and_, case, func, or_, select, type_coerce, update
 
 from src.accounts.models import User
 from src.jobs.constants import (
     ACTIVE_JOB_STATUSES,
+    ENDED_JOB_STATUSES,
     RESUMABLE_QUEUED_AFTER,
     STALE_AFTER,
     JobStatus,
 )
-from src.jobs.models import Job
+from src.jobs.models import Job, JobAttempt
+from src.jobs.types import TimedAttempt
 from src.shared.dao import BaseDAO
 
 
 class JobDAO(BaseDAO[Job]):
     model = Job
+
+    def create(self, row: Job) -> Job:
+        """Add the job and its first attempt, and flush."""
+        job = super().create(row)
+        self._add_attempt(job)
+        return job
 
     def get_in_project(self, project_id: int, job_id: int) -> tuple[Job, User] | None:
         """Return the job and the user who requested it, if the job is in this project."""
@@ -69,6 +78,15 @@ class JobDAO(BaseDAO[Job]):
             )
         ).scalar_one()
 
+    def latest_system_job(self, job_type: str) -> Job | None:
+        """Return the newest job of this type that belongs to no project."""
+        return self.session.scalars(
+            select(Job)
+            .where(Job.type == job_type, Job.project_id.is_(None))
+            .order_by(Job.created_at.desc(), Job.id.desc())
+            .limit(1)
+        ).first()
+
     def update_if(
         self, job_id: int, attempt: int, status: JobStatus, values: dict[str, Any]
     ) -> Job | None:
@@ -92,15 +110,21 @@ class JobDAO(BaseDAO[Job]):
         Returns the updated job, or None if it is in any other state or another request
         moved it first.
         """
-        return self.session.scalar(
+        job = self.session.scalar(
             update(Job)
             .where(Job.id == job_id, Job.status.in_(ACTIVE_JOB_STATUSES))
             .values(status=status, finished_at=func.now())
             .returning(Job)
         )
+        if job is not None:
+            self.end_attempts(job.id)
+        return job
 
     def interrupt_stale(self, user_id: int | None = None) -> list[Job]:
         """Mark running jobs with no heartbeat for STALE_AFTER as interrupted and return them.
+
+        Also ends any attempt left open by a job that ended: during a deploy, the previous
+        version's worker can still end a job without writing its attempt.
 
         Args:
             user_id: Only this user's jobs; every user's if None.
@@ -113,7 +137,9 @@ class JobDAO(BaseDAO[Job]):
         )
         if user_id is not None:
             statement = statement.where(Job.requested_by == user_id)
-        return list(self.session.scalars(statement))
+        interrupted = list(self.session.scalars(statement))
+        self.end_attempts()
+        return interrupted
 
     def requeue_if_resumable(self, job_id: int, attempt: int) -> Job | None:
         """Move the job back to queued at the next attempt, if it is resumable at this attempt.
@@ -122,7 +148,7 @@ class JobDAO(BaseDAO[Job]):
         its worker has exited (no heartbeat), or has had none for STALE_AFTER (it died). Returns
         the updated job, or None if it is not resumable or another request moved it first.
         """
-        return self.session.scalar(
+        job = self.session.scalar(
             update(Job)
             .where(
                 Job.id == job_id,
@@ -157,3 +183,89 @@ class JobDAO(BaseDAO[Job]):
             )
             .returning(Job)
         )
+        if job is not None:
+            # Callers run interrupt_stale first, which ends the attempt of every ended job, so an
+            # attempt still open here was queued and never ran.
+            self.session.execute(
+                update(JobAttempt)
+                .where(
+                    JobAttempt.job_id == job_id,
+                    JobAttempt.attempt == attempt,
+                    JobAttempt.outcome.is_(None),
+                )
+                .values(outcome=JobStatus.INTERRUPTED, ended_at=func.now())
+            )
+            self._add_attempt(job)
+        return job
+
+    def list_attempts(self, job_id: int) -> list[TimedAttempt]:
+        """Return the job's attempts in order, each with how long it ran.
+
+        A running attempt counts up to now, and one that never started counts zero.
+        """
+        ran_until = func.coalesce(JobAttempt.ended_at, func.now())
+        rows = self.session.execute(
+            select(
+                JobAttempt,
+                type_coerce(ran_until - JobAttempt.started_at, Interval),
+                type_coerce(ran_until - JobAttempt.first_batch_at, Interval),
+            )
+            .where(JobAttempt.job_id == job_id)
+            .order_by(JobAttempt.attempt)
+        )
+        return [
+            TimedAttempt(
+                attempt=attempt, ran_for=ran_for or timedelta(), processed_for=processed_for
+            )
+            for attempt, ran_for, processed_for in rows
+        ]
+
+    def start_attempt(self, job: Job) -> None:
+        """Record that the job's current attempt started, for a job just moved to running."""
+        self.session.execute(
+            update(JobAttempt)
+            .where(JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt)
+            .values(started_at=func.now())
+        )
+
+    def start_new_batches(self, job: Job) -> None:
+        """Record that the job's current attempt begins its first new batch now."""
+        self.session.execute(
+            update(JobAttempt)
+            .where(JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt)
+            .values(batches_at_start=job.progress_done, first_batch_at=func.now())
+        )
+
+    def end_attempts(self, job_id: int | None = None) -> None:
+        """Copy how and when a job ended to its current attempt, if that is still open.
+
+        Args:
+            job_id: Only this job; every job that ended if None.
+        """
+        statement = (
+            update(JobAttempt)
+            .where(
+                JobAttempt.job_id == Job.id,
+                JobAttempt.attempt == Job.attempt,
+                JobAttempt.outcome.is_(None),
+                Job.status.in_(ENDED_JOB_STATUSES),
+            )
+            .values(
+                outcome=Job.status,
+                # The previous version's worker writes a start only to the job. One before
+                # this attempt was queued belongs to an earlier attempt.
+                started_at=func.coalesce(
+                    JobAttempt.started_at,
+                    case((Job.started_at >= JobAttempt.queued_at, Job.started_at)),
+                ),
+                # An interrupted job has no finished_at: it ran until its last heartbeat.
+                ended_at=func.coalesce(Job.finished_at, Job.heartbeat_at),
+            )
+        )
+        if job_id is not None:
+            statement = statement.where(Job.id == job_id)
+        self.session.execute(statement)
+
+    def _add_attempt(self, job: Job) -> None:
+        self.session.add(JobAttempt(job_id=job.id, attempt=job.attempt, queued_at=job.queued_at))
+        self.session.flush()

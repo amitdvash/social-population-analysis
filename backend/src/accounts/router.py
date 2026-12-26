@@ -4,7 +4,12 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Respons
 from sqlalchemy.orm import Session
 
 from src.accounts import security, service
-from src.accounts.constants import SESSION_COOKIE_NAME, SESSION_COOKIE_PATH, SESSION_LIFETIME
+from src.accounts.constants import (
+    PASSWORD_RESET_FEATURE,
+    SESSION_COOKIE_NAME,
+    SESSION_COOKIE_PATH,
+    SESSION_LIFETIME,
+)
 from src.accounts.dependencies import get_current_user_allow_password_change, require_admin
 from src.accounts.models import User
 from src.accounts.schemas import (
@@ -21,6 +26,8 @@ from src.accounts.schemas import (
 )
 from src.clients.postgres import get_db
 from src.config import settings
+from src.features import status as feature_status
+from src.features.dependencies import require_feature
 from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -84,12 +91,18 @@ def change_password(
 
 
 @router.get("/options")
-def options() -> AuthOptionsOut:
-    return AuthOptionsOut(password_reset_enabled=service.is_password_reset_enabled())
+def options(db: DB) -> AuthOptionsOut:
+    return AuthOptionsOut(
+        password_reset_enabled=feature_status.is_usable(db, PASSWORD_RESET_FEATURE)
+    )
 
 
 # The email goes out after the response, so it takes as long whether or not the email exists.
-@router.post("/forgot-password", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/forgot-password",
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_feature(PASSWORD_RESET_FEATURE))],
+)
 def forgot_password(
     body: ForgotPasswordIn, request: Request, background_tasks: BackgroundTasks, db: DB
 ) -> None:
@@ -98,7 +111,11 @@ def forgot_password(
         background_tasks.add_task(service.send_password_reset_email, reset)
 
 
-@router.post("/reset-password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/reset-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_feature(PASSWORD_RESET_FEATURE))],
+)
 def reset_password_with_link(body: ResetPasswordWithLinkIn, request: Request, db: DB) -> None:
     service.reset_password_with_link(db, body.token, body.new_password, client_ip(request))
 

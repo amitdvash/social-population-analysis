@@ -4,7 +4,9 @@ Production runs on the BGU VM (`social-analysis.cis.bgu.ac.il`) with
 `docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only service exposed
 to the network; Postgres and the API listen on `127.0.0.1` only.
 
-All commands below run on the server from the repository root.
+All commands below run on the server from the repository root. To install on a new machine,
+follow [`docs/deployment.md`](../docs/deployment.md); this file is for operating a server
+that exists.
 
 ## Start or update the stack
 
@@ -24,26 +26,28 @@ deploy, the server's `.env` needs:
   `\password` prompts for the new password, so it stays out of shell history.
 - `POSTGRES_APP_USER` and `POSTGRES_APP_PASSWORD`: the role api and the workers connect
   as (below). Generate the password with `openssl rand -hex 32`.
+- The settings in Server settings, below.
 
 The backend containers (`api` and the workers) run as the unprivileged user `app`
 (uid and gid 1000, set in `backend/Dockerfile`), not as root, so a compromised app cannot
-change the container's own files. They write only to `data/`, which is a bind mount from
-the repository directory. Once, before the first deploy of this version, and again if
-`data/` is ever created by root (Docker creates a missing mount directory as root), make
-it theirs:
+change the container's own files. They write only to `data/` and, from `worker-heavy`,
+`models/`, which are bind mounts from the repository directory. Once, before the first
+deploy of this version, and again if `data/` is ever created by root (Docker creates a
+missing mount directory as root), make it theirs:
 
     sudo chown -R 1000:1000 data
 
-`deploy.sh` checks the owner of `data/` and of everything inside it, and stops before
-starting anything if one is wrong. Run the `chown` before the first deploy of this
-version: that deploy still runs the old `deploy.sh` (bash keeps reading the file it
-loaded before `git pull` replaced it), so the check applies only from the next one.
+`deploy.sh` checks the owner of `data/` and `models/` (Emotion models, below) and of
+everything inside them, and stops before starting anything if one is wrong. Run the
+`chown` before the first deploy of this version: that deploy still runs the old
+`deploy.sh` (bash keeps reading the file it loaded before `git pull` replaced it), so the
+check applies only from the next one.
 
 Then deploy with the script, which runs from any directory:
 
     ./infra/deploy.sh
 
-It runs `git pull`, then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
+It runs `git pull` (skipped on a checkout that tracks no branch), then `docker compose -f docker-compose.yml -f docker-compose.prod.yml
 up -d --build --wait`, then `docker image prune -f`, which removes the untagged images each build
 leaves behind (tagged images such as `postgres` and `redis` stay), and
 `docker builder prune -f --filter until=168h`, which removes build cache older than a
@@ -96,6 +100,75 @@ To recover, read the reason, fix it and deploy again:
 To bring the page back meanwhile, start nginx without waiting for the `api`:
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps nginx
+
+## Server settings
+
+Everything that differs from one server to another is in `.env`, and
+`docker-compose.prod.yml` refuses to start without it (`deploy.sh` checks it first, with
+a message naming what is missing). `.env.example` describes each variable.
+
+| Variable | What | Our server |
+| --- | --- | --- |
+| `SITE_DOMAIN` | The site's domain: nginx's server name and redirect, and `PUBLIC_BASE_URL` (`https://` + it) | `social-analysis.cis.bgu.ac.il` |
+| `TLS_CERT_MODE` | `letsencrypt` or `own` (HTTPS certificate, below) | `own` |
+| `LETSENCRYPT_EMAIL` | `letsencrypt` only: the contact address of the Let's Encrypt account | (not set) |
+| `TLS_CERT_DIR` | `own` only (`deploy.sh` refuses it with `letsencrypt`): the host directory with the certificate, mounted whole | `/etc/letsencrypt` |
+| `TLS_CERT_FILE` | `own` only: the full chain, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/fullchain.pem` |
+| `TLS_KEY_FILE` | `own` only: the private key, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/privkey.pem` |
+| `LIGHT_WORKERS` | Light-queue workers | `8` |
+| `HEAVY_WORKERS` | Heavy-queue workers | `1` |
+| `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
+| `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
+| `LLM_MODELS` | The models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
+
+Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
+`docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
+suggests the four from the cores and memory Docker can use. It counts memory by limits:
+4 GiB for the API, Postgres and Redis, then `OLLAMA_MEM_LIMIT` (7 GiB) if the local model
+runs, then a `6g` limit per heavy worker (what the emotion models and DuckDB need,
+`docs/adr/emotions-module.md`), at most one per 8 cores and at least one, and a light
+worker per 512 MiB of what is left, at most one per core and at least two. The cores minus
+two are shared among the heavy workers. Without the local model our server gets the values
+above; with it (as it runs) the sum says 2 light workers, but it runs 8, because the
+limits seldom peak together. The heavy limit stays `6g` either way: a smaller one would
+fail emotions even when it runs alone. Ollama is suggested from 18 GiB (the reserve, the
+model, one heavy worker and two light ones).
+
+## Installer
+
+`./setup.sh` at the repository root installs the whole system on a new machine and
+updates it later (#198). The guide for whoever installs it is
+[`docs/deployment.md`](../docs/deployment.md); this section is what a maintainer needs.
+Its first run asks the mode, the owner's settings and the first
+admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
+everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
+It refuses a first run in a folder that already has a database volume or files in
+`data/`: a new `.env` would hold new passwords, which that database refuses. The fix is to
+put the old `.env` back.
+
+- Server mode writes the settings above and deploys with `infra/deploy.sh`, telling it
+  not to pull again (`SKIP_GIT_PULL=1`).
+- Local mode runs `docker-compose.yml` with `docker-compose.local.yml`, not the
+  development override: the built images, with nginx serving the site over plain HTTP at
+  `http://localhost:<LOCAL_PORT>` (`infra/nginx/local.conf`), published on `127.0.0.1`
+  only; the API and Postgres ports are not published. Like production, containers restart
+  when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env`
+  sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`: without HTTPS a Secure
+  cookie protects nothing, and a plain one works in every browser.
+- Both modes ask whether to run the local model (Local LLM, below), suggesting yes when the
+  memory sum above fits. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
+  and questionnaires have no model until one is added there.
+- Server mode offers the nightly backup (Backups, below) and does its "Install, once"
+  steps: a first run of `infra/backup-db.sh`, then the crontab line, unless the line is
+  already there. A later run only reports whether it is scheduled.
+
+It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
+running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
+
+Every `docker compose` command with `docker-compose.prod.yml` reads them, including the
+nightly backup (`infra/backup-db.sh`, Backups below): with one missing, the backup fails
+with the same message as the deploy, and its log says which.
 
 ## Local development
 
@@ -355,32 +428,54 @@ no row. If the files are needed too, ask IT to restore them from a snapshot.
 When you are done, delete the `keep-` and `before-restore-` dumps and the
 `data/results-after-restore-*` folder: nothing deletes them automatically.
 
+## Features
+
+Questionnaires, emotions, topic modeling and password reset by email are optional features
+(#196). An admin turns each on or off in Admin › Features, and the state is kept in the
+database, not in `.env`. A feature that is off is hidden from the site, its endpoints answer 404 and
+its runs cannot start; its data stays, and turning it back on brings everything back.
+Services keep running either way. A new installation starts with every feature off; the
+migration that added them kept every feature on for installations that already had users.
+
+The same from the server, for example from an installer:
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.features.cli list
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api \
+        uv run --no-sync python -m src.features.cli enable emotions
+
+A feature can be on but not ready. Its pages and past results stay available, but no new
+run of it can start, and Admin › Features (and `list`) says why, for example password reset
+without `SMTP_HOST` (Password reset email, below), emotions before its models are
+downloaded, or questionnaires while no model in `LLM_MODELS` can answer, e.g. while Ollama
+is still downloading (Local LLM, above).
+
 ## Emotion models
 
 The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
 `multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
-folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it read-only
-at `/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU
-IT's snapshots include it, but the nightly database dump does not (Backups, above): the files
-can always be downloaded again. The worker
-never downloads; a missing file fails the emotions job with `emotions_model_unavailable`.
+folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it at
+`/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU IT's
+snapshots include it, but the nightly database dump does not (Backups, above): the files
+can always be downloaded again.
 
-Install them once, and again only when a pull request changes a pinned revision (its
-Deploy line says so). In this order: `git pull`, then the script, then the deploy:
+Turning emotions on runs its setup job on the heavy queue: it downloads each missing or
+changed file from Hugging Face, checks it against the repository's `SHA256SUMS`, and keeps
+files that already match without any network call. Admin › Features shows its progress,
+and the feature is ready once it succeeds. When a pull request changes a pinned revision,
+the feature needs setup again after the deploy: Run setup in Admin › Features (or
+`enable emotions` above) downloads the new files. If the job fails, the screen shows why,
+and Run setup tries again. The setup waits behind an emotions run
+that is already on the heavy worker.
 
-    git pull
-    ./infra/download-models.sh
-    ./infra/deploy.sh
+`models/` must be owned by uid 1000, the user the backend image runs as, and `deploy.sh`
+stops until it is. Files downloaded by hand before #196 belong to whoever ran the old
+script, so once:
 
-The deploy recreates the worker, which kills a job that is running, so check that none is.
-If `models/` already exists owned by root (Docker creates a missing
-bind-mount folder as root, for example when a deploy ran first), run
-`sudo chown -R "$(id -u):$(id -g)" models` and run the script again.
+    sudo chown -R 1000:1000 models
 
-The script downloads each missing or changed file from Hugging Face, checks it against
-the repository's `SHA256SUMS`, and keeps files that already match without any network
-call. If Hugging Face is blocked, copy the files into `models/` (same layout) from another
-machine and run the script to verify them.
+If Hugging Face is blocked, copy the files into `models/` (same layout) from another
+machine and turn the feature on: the job verifies them without downloading.
 A revision that is no longer pinned stays on disk; delete its folder to free the space.
 
 To check:
@@ -390,7 +485,7 @@ To check:
     docker compose -f docker-compose.yml -f docker-compose.prod.yml exec api ls /app/models
 
 The last one must fail: the API has no models. `git clean -x` deletes `models/` (it is
-ignored by git); run the script again.
+ignored by git); turn emotions on again to download them.
 
 ## Dataset upload and the session check
 
@@ -412,7 +507,9 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
 ## Local LLM (Ollama)
 
 Questionnaires run on a local model, so posts never leave the server. The `ollama`
-container (`docker-compose.prod.yml`) answers the workers at `http://ollama:11434`. It
+container (`docker-compose.yml`) answers the workers at `http://ollama:11434`. It is in
+the compose profile `ollama`, which `deploy.sh` turns on when `LLM_MODELS` names a model
+whose `provider` is `ollama`; a plain `up` without `--profile ollama` leaves it alone (`deploy.sh` and `setup.sh` add the profile). It
 publishes no port, so nothing outside the compose network reaches it, and it needs no API
 key.
 
@@ -444,15 +541,26 @@ To check that a worker gets an answer, and how long one takes:
     print(f"{time.monotonic() - start:.1f}s")
     PY
 
-The models are named in one place, `LLM_MODELS` in `docker-compose.prod.yml`: the API and the
-workers offer them, and the `ollama` container downloads those whose `provider` is `ollama`. To
-change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+The models are named in one place, `LLM_MODELS` in the server's `.env` (Server settings,
+above): the API and the workers offer them, and the `ollama` container downloads those whose
+`provider` is `ollama`. To change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
-The container is limited to 7 GB of memory and answers one request at a time, so
-questionnaire runs that overlap wait for each other. Both are starting values, to tune on
-the server with `docker stats`.
+The container is limited to `OLLAMA_MEM_LIMIT` of memory (7g on our server) and answers one
+request at a time, so questionnaire runs that overlap wait for each other. Both are starting
+values, to tune on the server with `docker stats`.
+
+It and `worker-heavy` have a low CPU weight (`cpu_shares: 256`; the other services keep the
+default 1024). This reserves no cores: when the CPU is busy, the API, the database and nginx
+get it first, so the site stays responsive during a long run, and when it is idle the models
+use every core. To check the weight of a container (`256` for these two, `0` means the
+default 1024):
+
+    docker inspect -f '{{.HostConfig.CpuShares}}' <container>
+
+`docker stats --no-stream` shows how much CPU each container uses, for example during a
+run.
 
 ## First admin
 
@@ -468,9 +576,9 @@ It fails, and changes nothing, if a user with that email already exists.
 ## Password reset email (Gmail)
 
 "Forgot password" sends its links from the project's own Gmail account, with an app
-password. Until `SMTP_HOST` is set, the form still answers as usual, no email goes out,
-the `api` logs a warning, and the admin reset on the Admin page is the way to give
-someone a new password.
+password. It is the `password_reset_email` feature (Features, above): until `SMTP_HOST` is
+set, or while the feature is off, the login page offers no "Forgot password?" link, and
+the admin reset on the Admin page is the way to give someone a new password.
 
 Create the app password (once, and again to rotate it):
 
@@ -502,56 +610,110 @@ app passwords page; sending stops at once, until a new one is set. Changing the
 account's Google password also revokes every app password.
 
 Reset links point at `PUBLIC_BASE_URL`, which `docker-compose.prod.yml` sets to
-`https://social-analysis.cis.bgu.ac.il`. They work once, for 1 hour.
+`https://` + `SITE_DOMAIN`. They work once, for 1 hour.
 
-## HTTPS certificate (Let's Encrypt)
+## HTTPS certificate
 
-The certificate is issued and renewed by certbot installed on the host. `bgu.ac.il`
-lists `letsencrypt.org` in its CAA records, so Let's Encrypt is an authorized issuer
-for the university's domains.
+A server always serves HTTPS: the session cookie is `Secure`, so over plain HTTP nobody
+could log in. `TLS_CERT_MODE` in `.env` picks where the certificate comes from.
 
-### First issue
+Either way, nginx (`infra/nginx/tls.sh`, run when the container starts) points at the
+certificate, enables the HTTPS server only once the certificate exists, and then checks
+the files every minute and reloads itself when they change. So a renewed certificate is
+in use within a minute, and no container needs the Docker socket. Its log says so:
 
-nginx must already serve `/.well-known/acme-challenge/` on port 80, but cannot
-start with the HTTPS server block before the certificate exists. So the first issue
-is done in order:
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh
 
-1. Check out commit `3ddec10` (from PR #42), which serves the ACME challenge on
-   port 80 but has no HTTPS server block yet, and start the stack.
-2. Install certbot and issue the certificate into the directory nginx serves:
+### Let's Encrypt (`TLS_CERT_MODE=letsencrypt`)
 
-       sudo apt install certbot
-       sudo mkdir -p /var/www/certbot
-       sudo certbot certonly --webroot -w /var/www/certbot \
-           -d social-analysis.cis.bgu.ac.il --email <maintainer email> --no-eff-email
+For a server reachable from the internet. Before the first deploy, the domain's DNS must
+point at the server and port 80 must be open to the internet; Let's Encrypt checks both.
+Choosing this mode accepts the Let's Encrypt Subscriber Agreement. If the domain has CAA
+records, they must list `letsencrypt.org`.
 
-3. Install the hook that reloads nginx after every renewal:
+Nothing is installed on the host. The `certbot` container keeps its certificates in
+`/etc/letsencrypt` on the host and answers the challenge through `/var/www/certbot`,
+which nginx serves on port 80 (the paths the certbot docs use). It runs only in this mode:
+it is in the compose profile `letsencrypt`, which `deploy.sh` turns on, so commands that
+name it need `--profile letsencrypt`.
 
-       sudo ln -s "$PWD/infra/certbot/reload-nginx.sh" /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+1. On the first deploy nginx finds no certificate and serves port 80 only.
+2. `certbot` waits until nginx serves the challenge directory, then asks for the
+   certificate. If that fails (usually DNS or port 80), it logs why and tries again an
+   hour later, so it never runs into Let's Encrypt's limit on failed attempts.
+3. Within a minute nginx sees the certificate, enables HTTPS and reloads.
+4. `certbot` then runs `certbot renew` every 12 hours; it renews 30 days before expiry.
 
-4. Check out `main` again (HTTPS server block, redirect from port 80) and run the
-   usual `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`.
-   Restarting the old container would not do: it lacks port 443 and the new mounts.
+To follow it, or to check renewal:
 
-### Renewal
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt logs -f certbot
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
 
-The Ubuntu certbot package runs `certbot renew` twice a day from a systemd timer, and
-renews certificates within 30 days of expiry. After a renewal the hook reloads nginx.
-To check that renewal works:
+Let's Encrypt no longer emails before a certificate expires, and a renewal that keeps
+failing shows only in that log. So check now and then, for example with the uptime
+monitor (Monitoring, above) if it can alert on certificate expiry, or by hand: the log
+should show no `Renewal failed`, and the expiry date should be more than 30 days away
+(certbot renews at 30):
+
+    echo | openssl s_client -connect <SITE_DOMAIN>:443 -servername <SITE_DOMAIN> 2>/dev/null \
+        | openssl x509 -noout -enddate
+
+### Own certificate (`TLS_CERT_MODE=own`)
+
+For a server reachable only inside a network or VPN, where Let's Encrypt cannot reach
+port 80, with a certificate from the organization's IT. Put the full chain (certificate
+and intermediates) and the key in one directory on the host, and set `TLS_CERT_DIR`,
+`TLS_CERT_FILE` and `TLS_KEY_FILE`. The directory is mounted whole and read-only, so
+symlinks inside it work. nginx does not start if a file is missing, and its log says so.
+To replace the certificate, replace the files; nginx reloads within a minute. Renewing
+it is the owner's job; this mode runs no `certbot` container.
+
+### Our server
+
+Our server's certificate was issued by certbot installed on the host, in
+`/etc/letsencrypt`, renewed by the Ubuntu package's systemd timer through
+`/var/www/certbot`. Until the move below it runs in own mode with those files (Server
+settings, above). nginx reloads itself after each renewal, so the old deploy hook is no
+longer needed; remove it:
+
+    sudo rm /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+To check that renewal works (`--dry-run` touches nothing):
 
     sudo certbot renew --dry-run
     systemctl list-timers certbot.timer
 
-`--dry-run` does not run deploy hooks, so check the reload hook on its own:
+### Moving our server to Let's Encrypt in a container
 
-    sudo /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+Planned after the hackathon (24/12), not before. The container uses the same host paths
+as the host's certbot, so the existing certificate, account and renewal settings carry
+over and nothing is issued again:
+
+1. Check that no renewal is due in the next hour (`sudo certbot certificates`), then stop
+   the host's certbot from renewing, and remove it:
+
+       sudo systemctl disable --now certbot.timer
+       sudo apt remove certbot
+
+2. In `.env`, set `TLS_CERT_MODE=letsencrypt` and `LETSENCRYPT_EMAIL=<maintainer
+   email>`, and delete `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE`.
+3. `./infra/deploy.sh`. It sees the mode and starts the `certbot` container too. The
+   certificate exists, so nginx serves HTTPS at once.
+4. Check: the `certbot` log ends with a `certbot renew` that found nothing due, and
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt exec certbot certbot renew --dry-run
+
+   passes. To go back, reverse steps 2 and 1, deploy, and remove the container that
+   `deploy.sh` no longer manages:
+
+       docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt rm -sf certbot
 
 ## Outbound access
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
 (topic model weights) and, in Extension 2, OpenRouter (#69), through each
 user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
-Emotion model weights are downloaded by `infra/download-models.sh` on the server (Emotion models, above), not by jobs.
+Emotion model weights are downloaded by the emotions feature's setup job, from `worker-heavy` (Emotion models, above).
 
 Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
 reachable over HTTPS.

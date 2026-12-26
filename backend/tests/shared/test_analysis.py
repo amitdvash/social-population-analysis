@@ -143,7 +143,7 @@ def _post_count(batch: Batch) -> BatchResult:
     return BatchResult(index=batch.index, table=table)
 
 
-def _no_progress(done: int, total: int | None) -> None:
+def _no_progress(done: int, total: int | None, *, starts_new_batches: bool = False) -> None:
     pass
 
 
@@ -156,6 +156,8 @@ class Run:
         self.dataset_dir = dataset_dir
         self.run_dir = run_dir
         self.progress: list[tuple[int, int | None]] = []
+        # The batches done when the first new one began, once per call that had one.
+        self.new_batches_from: list[int] = []
         self.built: list[AnalysisParams] = []
 
     def __call__(
@@ -176,8 +178,14 @@ class Run:
             provenance,
             build_processor,
             self.run_dir,
-            lambda done, total: self.progress.append((done, total)),
+            self._report,
         )
+
+    def _report(self, done: int, total: int | None, *, starts_new_batches: bool = False) -> None:
+        if starts_new_batches:
+            self.new_batches_from.append(done)
+        else:
+            self.progress.append((done, total))
 
     def parts(self) -> list[str]:
         return sorted(path.name for path in self.run_dir.glob("part-*.parquet"))
@@ -299,6 +307,7 @@ def test_a_resumed_run_skips_saved_batches_and_continues_the_progress(run: Run) 
     assert len(run.built) == 2
     assert processed == [1, 2]
     assert run.progress == [(1, 3), (2, 3), (3, 3)]
+    assert run.new_batches_from == [0, 1]
     assert run.parts() == ["part-00000.parquet", "part-00001.parquet", "part-00002.parquet"]
 
 
@@ -336,8 +345,9 @@ def test_corrupted_metadata_is_not_a_config_change(run: Run) -> None:
 
 
 def test_a_superseded_worker_stops_before_the_next_batch(run: Run) -> None:
-    def superseded(done: int, total: int | None) -> None:
-        raise JobSupersededError("a newer attempt owns the job")
+    def superseded(done: int, total: int | None, *, starts_new_batches: bool = False) -> None:
+        if done == 1:
+            raise JobSupersededError("a newer attempt owns the job")
 
     with pytest.raises(JobSupersededError):
         run_analysis(
@@ -380,10 +390,10 @@ def test_a_processor_that_fails_to_build_leaves_a_run_that_resumes(run: Run) -> 
     assert run() == RunSummary(processed=1, skipped=0)
 
 
-def test_the_first_fencing_check_comes_after_the_build_and_the_first_batch(run: Run) -> None:
-    """report_progress is the only fencing check, so the build and batch 0 run unchecked.
+def test_the_first_fencing_check_comes_after_the_build_and_before_the_first_batch(run: Run) -> None:
+    """report_progress is the only fencing check, so the build runs unchecked.
 
-    That is why ADR 0005 (decision 3) counts build_processor in the first batch's time limit.
+    That is why ADR 0005 (decision 3) applies the batch time limit to build_processor too.
     """
     events: list[str] = []
 
@@ -396,7 +406,7 @@ def test_the_first_fencing_check_comes_after_the_build_and_the_first_batch(run: 
 
         return process
 
-    def superseded(done: int, total: int | None) -> None:
+    def superseded(done: int, total: int | None, *, starts_new_batches: bool = False) -> None:
         events.append(f"check {done}")
         raise JobSupersededError("a newer attempt owns the job")
 
@@ -411,8 +421,8 @@ def test_the_first_fencing_check_comes_after_the_build_and_the_first_batch(run: 
             superseded,
         )
 
-    assert events == ["build", "process 0", "check 1"]
-    assert run.parts() == ["part-00000.parquet"]
+    assert events == ["build", "check 0"]
+    assert run.parts() == []
 
 
 class ThresholdParamsWithoutThreshold(AnalysisParams):

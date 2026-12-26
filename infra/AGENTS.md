@@ -4,6 +4,8 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
 `infra/README.md`.
 
 ## nginx
+- A location goes in `infra/nginx/site.conf`, which both the HTTPS server and local mode
+  (`local.conf`) include. Why: one copy of the site for both.
 - Every `proxy_pass` to the API is `set $api_upstream http://api:8000;` followed by
   `proxy_pass $api_upstream;`. Never `proxy_pass http://api:8000;`. Why: a plain hostname
   is resolved once at startup, so after a deploy recreates `api` nginx returns 502 until
@@ -27,3 +29,10 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
   PR.
 - The server steps a change needs (new env var, nginx restart, volume change) go in the
   PR's "Deploy" line and in `infra/README.md`.
+- A change to what an installation depends on (a `.env` variable, a service, volume or
+  port, a host requirement, a one-time server step beyond the automatic migrations, a new
+  feature or a feature's setup step, or anything else the deployment guide describes)
+  checks each of `setup.sh`, `.env.example`, `docs/deployment.md` and the `install`
+  workflow, updates the ones it affects, and names them in the PR's "Setup impact" line
+  (`AGENTS.md`). A new variable that an installation does not need goes in the allowlist
+  of `infra/check-setup-variables.py`, with the reason.

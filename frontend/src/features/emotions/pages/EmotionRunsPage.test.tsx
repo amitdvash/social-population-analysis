@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
+import { fakeApi } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
@@ -121,6 +122,29 @@ beforeEach(() => {
   vi.mocked(resumeRun).mockReset();
   vi.mocked(cancelRun).mockReset();
   vi.mocked(stopRun).mockReset();
+  fakeApi({
+    "GET /api/features": { status: 200, body: [{ key: "emotions", ready: true, reason: null }] },
+  });
+});
+
+test("while the models are not set up, the runs show and a new run can't start", async () => {
+  fakeApi({
+    "GET /api/features": {
+      status: 200,
+      body: [
+        { key: "emotions", ready: false, reason: "The emotion models are not downloaded yet." },
+      ],
+    },
+  });
+  renderPage();
+
+  expect(
+    await screen.findByText("New runs can't start yet. The emotion models are not downloaded yet."),
+  ).toBeTruthy();
+  expect(await rowOf(14)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Run emotion analysis" }).hasAttribute("disabled"),
+  ).toBe(true);
 });
 
 test("lists each run with its dataset, authors, status, progress and start", async () => {

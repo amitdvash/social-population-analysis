@@ -31,17 +31,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --tag nginx-under-test frontend
-      - name: Throwaway certificate where nginx expects the real one
+      # Through the compose file, so its mounts and variables are tested with the config.
+      - name: Production .env with a throwaway certificate (own mode)
         run: |
           mkdir "$RUNNER_TEMP/cert"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
-            -subj /CN=social-analysis.cis.bgu.ac.il \
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=analysis.example.org \
             -keyout "$RUNNER_TEMP/cert/privkey.pem" -out "$RUNNER_TEMP/cert/fullchain.pem"
-      - name: nginx -t with the production mounts
+          cp .env.example .env
+          cat >> .env <<EOF
+          SITE_DOMAIN=analysis.example.org
+          TLS_CERT_MODE=own
+          TLS_CERT_DIR=$RUNNER_TEMP/cert
+          TLS_CERT_FILE=fullchain.pem
+          TLS_KEY_FILE=privkey.pem
+          LIGHT_WORKERS=2
+          HEAVY_WORKERS=1
+          HEAVY_WORKER_MEM_LIMIT=1g
+          OMP_NUM_THREADS=1
+          LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama"}]'
+          OLLAMA_MEM_LIMIT=1g
+          EOF
+      - run: docker compose -f docker-compose.yml -f docker-compose.prod.yml build nginx
+      - name: Own certificate, nginx -T serves HTTPS for the domain
         run: |
-          docker run --rm \
-            -v "$PWD/infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro" \
-            -v "$PWD/infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro" \
-            -v "$RUNNER_TEMP/cert:/etc/letsencrypt/live/social-analysis.cis.bgu.ac.il:ro" \
-            nginx-under-test nginx -t
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+            nginx nginx -T > "$RUNNER_TEMP/own.conf"
+          grep -q 'server_name analysis.example.org;' "$RUNNER_TEMP/own.conf"
+          grep -q 'return 301 https://analysis.example.org$request_uri;' "$RUNNER_TEMP/own.conf"
+          grep -q 'listen 443 ssl;' "$RUNNER_TEMP/own.conf"
+      # A new server before its first certificate: nginx must start with port 80 only.
+      - name: Let's Encrypt with no certificate yet, nginx -T without HTTPS
+        run: |
+          TLS_CERT_MODE=letsencrypt LETSENCRYPT_EMAIL=admin@example.org TLS_CERT_DIR= \
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml run --rm --no-deps \
+            nginx nginx -T > "$RUNNER_TEMP/letsencrypt.conf"
+          grep -q 'listen 80;' "$RUNNER_TEMP/letsencrypt.conf"
+          if grep -q 'listen 443' "$RUNNER_TEMP/letsencrypt.conf"; then exit 1; fi

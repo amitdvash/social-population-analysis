@@ -26,9 +26,10 @@
 2. **`build_processor(params) -> Processor`**: יוצר פונקציה שמעבדת קבוצה אחת לטבלת תוצאה.
 3. **handler** `tasks.run(context)`: מאמת פרמטרים, מאתר את הדאטהסט וקורא ל-`run_analysis`.
 4. **שורה ב-`JOB_TYPES`**: ה-handler, התור וה-timeout.
+5. **רשומה ב-`FEATURES`** ו-`require_feature` ב-router, כדי שאפשר יהיה לכבות אותו (החלטה 9).
 
 כל השאר משותף: `run_analysis` בודק את ה-metadata, בונה את ה-processor ומריץ את `run_pipeline`. `run_job` מנהל
-סטטוס, heartbeat, fencing ו-resume. מחוץ לתיקייה שלו, מודול מוסיף רק שורה ב-`JOB_TYPES`.
+סטטוס, heartbeat, fencing ו-resume. מחוץ לתיקייה שלו, מודול מוסיף רק שורה ב-`JOB_TYPES` ורשומה ב-`FEATURES`.
 
 "חייב" ו"אסור" הם חלק מהחוזה. "מומלץ" ו"דוגמאות" לא מוסיפים דרישות.
 
@@ -70,9 +71,9 @@
    - **אותה תוצאה לכל גודל:** התוצאה של כל יחידה (פוסט או כותב) לא תלויה בגבולות הקבוצה. הבדל מספרי קטן,
      למשל מ-padding, מותר רק אם המודול מתעד אותו ובודק אותו.
    - **משך ו-fencing:** ה-fencing מבוסס על זמנים ולא על נעילה (`jobs.md`). worker שלא כתב heartbeat 5 דקות
-     נעצר רק ב-`report_progress` הבא, כלומר אחרי batch. ניסיון חדש אפשרי אחרי 15 דקות. לכן כל batch חייב
-     להסתיים בפחות מ-10 דקות. לפני ה-batch הראשון אין בדיקה, ולכן גם `build_processor` יחד עם ה-batch
-     הראשון חייבים לעמוד במגבלה. זו הנחה שנמדדת, לא משהו שהמנוע אוכף. בדרך כלל ה-heartbeat ממשיך לרוץ
+     נעצר רק ב-`report_progress` הבא: אחרי batch, או לפני ה-batch החדש הראשון (#236). ניסיון חדש אפשרי אחרי 15 דקות. לכן כל batch חייב
+     להסתיים בפחות מ-10 דקות. הבדיקה הראשונה באה אחרי `build_processor`, ולכן גם הוא חייב
+     לעמוד במגבלה. זו הנחה שנמדדת, לא משהו שהמנוע אוכף. בדרך כלל ה-heartbeat ממשיך לרוץ
      ב-thread משלו גם בזמן טעינת המודל, והמגבלה חשובה רק כשכתיבת ה-heartbeat נכשלת.
 
 4. **סכמת התוצאה מפורשת וקבועה למודול**, לכל הריצות שלו. שינוי בסכמה חייב להעלות `version`.
@@ -140,7 +141,7 @@
        provenance: dict[str, JsonValue],
        build_processor: Callable[[P], Processor],
        run_dir: Path,
-       report_progress: Callable[[int, int | None], None],
+       report_progress: ReportProgress,
    ) -> RunSummary: ...
    ```
 
@@ -149,7 +150,8 @@
    3. קורא ל-`build_processor(params)`, פעם אחת לכל ניסיון.
    4. בונה `ParquetDAO(dataset_dir, module.batch_size)` ואת המקור לפי `batch_unit`.
    5. עוטף את ה-processor בבדיקת הסכמה (החלטה 4), וקורא ל-`run_pipeline` עם
-      `on_batch_done=lambda done: report_progress(done, total)`. `total` הוא `dao.num_batches()` ב-POST, וב-AUTHOR
+      `on_batch_done=lambda done: report_progress(done, total)`. פעם אחת, לפני ה-batch הראשון שעוד לא נשמר, הוא
+      נקרא גם עם `starts_new_batches=True` (#236), כדי שהזמן שנותר יחושב רק מה-batches שהניסיון הזה עיבד. `total` הוא `dao.num_batches()` ב-POST, וב-AUTHOR
       מספר האינדקסים `author_seq // authors_per_batch` של הכותבים שמנותחים (#221), כי אינדקס בלי כותב עם פוסטים
       לא מגיע ל-batch.
 
@@ -179,6 +181,32 @@
    | `processor.py` | `build_processor(params)`: טוען מודלים או ספק | worker בלבד |
 
    אסור ש-`router.py` ו-`service.py` ייבאו את `tasks.py` או את `processor.py`, כדי שה-API לא יטען torch.
+
+9. **כל מודול הוא פיצ'ר שאפשר לכבות** (#196, נוסף ב-20/12/2026). כל מודול ניתוח, וכל פיצ'ר אופציונלי אחר,
+   חייב להירשם ב-`FEATURES` (`features/constants.py`) עם `key`, שם, תיאור, ה-job types שלו ב-`job_types`, ההגדרות
+   שהוא צריך ב-`required_settings`, בדיקת מוכנות אופציונלית ב-`ready_check` (נתיב import לפונקציה שמחזירה סיבה או
+   `None`, למשל בשאלונים: האם יש מודל שיכול לענות), ושלב הכנה אופציונלי (`FeatureSetup`: job type בלי פרויקט וגרסה). המצב נשמר
+   בטבלת `features`, ואדמין משנה אותו במסך או ב-`python -m src.features.cli`.
+   - **הכלל, זהה לכל פיצ'ר:** ה-routes, הדפים והורדת התוצאות צריכים רק שהפיצ'ר דלוק. התחלת ריצה חדשה, המשכת
+     ריצה, ו-enqueue של ה-job types שלו צריכים שהוא דלוק ומוכן. כך תוצאות ישנות נשארות קריאות כשהפיצ'ר מחכה,
+     למשל אחרי revision חדש של מודל או כשמודל השפה עוד יורד.
+   - **ה-router** של המודול מקבל `dependencies=[Depends(require_feature("<key>"))]`: כבוי מחזיר 404
+     `feature_disabled`.
+   - **`create_job` ו-`resume_job`** דוחים job type של פיצ'ר כבוי (404) או לא מוכן (409 `feature_not_ready`, עם
+     הסיבה), בלי שהמודול יעשה משהו. **`export_results`** (ההורדה הכללית של תוצאות ריצה) דוחה רק פיצ'ר כבוי.
+     **עצירה** ו**ביטול** לא בודקים את הפיצ'ר בכלל: הם רק מקטינים עבודה ולא חושפים תוצאות, ואדמין שכיבה
+     פיצ'ר באמצע ריצה חייב עדיין להיות מסוגל לעצור אותה.
+     רשימת הריצות של פרויקט ממשיכה להציג ריצות ישנות של פיצ'ר כבוי: רשימה לא חושפת תוצאות, וההיסטוריה נשארת שלמה.
+   - **פעולה אחרת שצריכה את מה שהפיצ'ר דורש** בודקת `features.status.require_usable` בעצמה, למשל שליחת מייל
+     לאיפוס סיסמה.
+   - **בממשק** פריט התפריט וה-routes של המודול נושאים את ה-`key`, ונעלמים כשהוא כבוי. כשהוא דלוק ולא מוכן, כפתור
+     הריצה החדשה מושבת ומוצגת הסיבה (`useNotReadyReason`).
+   - **כיבוי רק מסתיר.** אסור למחוק נתונים או לעצור שירותים כשמכבים. הדלקה מחזירה הכול.
+   - **שלב הכנה** רץ כ-job רגיל, וקורא בסופו ל-`features.service.record_setup_done`. ה-API לא נוגע ב-Docker.
+   - **חריג מכוון בכיוון התלויות:** הרישום ב-`features/constants.py` מייבא מהמודול את מה שההכנה מתקינה (ברגשות
+     `MODELS_VERSION` מ-`emotions/constants.py`), והמודול מייבא את `features`. כך ה-revisions מוגדרים במקום אחד.
+     אין כאן import מעגלי: `constants.py` של מודול לא מייבא את `features`.
+     כשמה שההכנה מתקינה משתנה (revision חדש של מודל), משנים את ה-`version`, והפיצ'ר חוזר ל"צריך הכנה".
 
 ## דוגמה: מודול חדש
 
@@ -305,7 +333,7 @@ RESULT_SCHEMA = pa.schema([
 - `run_analysis` נבדק מקצה לקצה דרך `run_job` עם מודול לבדיקות בלבד (`tests/jobs/analysis_example.py`), במקום
   מודול אמיתי כמו ב-AC של #13. המודול האמיתי הראשון, השאלון (#16, PR #112), מתחבר ל-`run_analysis` אחרי #13.
 
-**מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים. מזהים בגרסה בלתי משתנה,
+**מודול (#16, רגשות) מוכן כש:** הקבצים והשורה ב-`JOB_TYPES` מהחלטה 8 קיימים, והוא רשום ב-`FEATURES` (החלטה 9). מזהים בגרסה בלתי משתנה,
 ו-`model_reported` בספק חיצוני (החלטה 5). ה-endpoint בודק את הדאטהסט לפני `enqueue`. יש בדיקות ל-processor
 (עם ספק או מודל מדומה) ולרישום ב-`JOB_TYPES`. נמדד ש-`build_processor` וכל batch עומדים במגבלה של החלטה 3.
 
@@ -315,8 +343,8 @@ RESULT_SCHEMA = pa.schema([
   `parse_run_params` זורקת `RunConfigChangedError` רק כשהם זהים ל-params ב-`metadata.json` של הריצה. בכל מקרה
   אחר, כולל ריצה שעוד לא כתבה `metadata.json` ו-`metadata.json` פגום, נשארת `ValidationError` ומוצגת
   כ-`internal_error`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
-- **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("מודולריות דרך מחלקות אב" ועץ
-  הקבצים) כך שיפנה אליו.
+- **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("Adding a module, a model or
+  a provider") כך שיפנה אליו.
 - **סיכון:** שינוי בקוד שמשפיע על הפלט בלי להעלות `version`. resume יערבב אז פלטים, ובדיקת הסכמה תתפוס את
   זה רק אם הסכמה השתנתה. ההגנה היא הכלל בהחלטה 5 וה-review.
 
