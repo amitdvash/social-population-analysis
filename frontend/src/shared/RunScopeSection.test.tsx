@@ -78,6 +78,10 @@ function renderForm(routes: FakeRoutes = {}, dataset: DatasetOut = covid) {
   return { requests, ...view };
 }
 
+// The first count waits for the dataset's days and the count's delay, more than findBy's 1 s
+// on a busy test machine.
+const COUNTED = { timeout: 3000 };
+
 const runParams = () => screen.getByRole("status", { name: "Run params" }).textContent;
 const countBodies = (requests: Request[]) =>
   Promise.all(
@@ -97,7 +101,7 @@ test("any module's form can hold it: every author and post, counted by the endpo
   const { container } = renderForm();
 
   const section = screen.getByRole("region", { name: "What to analyze" });
-  expect(await within(section).findByText("Matching")).toBeTruthy();
+  expect(await within(section).findByText("Matching", {}, COUNTED)).toBeTruthy();
   expect(countValue("Matching")).toBe("4,125 authors · 812,430 posts");
   expect(countValue("Doctors")).toBe("2,310 authors · 500,000 posts");
   expect(countValue("No population")).toBe("5 authors · 430 posts");
@@ -122,7 +126,7 @@ test("dates and languages are counted and sent, and the counts shown are the end
     ],
   };
   const { requests } = renderForm({ [COUNT]: { status: 200, body: english } });
-  await screen.findByText("Matching");
+  await screen.findByText("Matching", {}, COUNTED);
 
   fireEvent.change(screen.getByRole("group", { name: "From" }).querySelector("input")!, {
     target: { value: "01 Jan 2021" },
@@ -135,7 +139,7 @@ test("dates and languages are counted and sent, and the counts shown are the end
     { kind: "date_range", first_day: "2021-01-01" },
     { kind: "languages", languages: ["en"] },
   ];
-  await waitFor(() => expect(runParams()).toBe(JSON.stringify({ post_filters: filters })));
+  await waitFor(() => expect(runParams()).toBe(JSON.stringify({ post_filters: filters })), COUNTED);
   expect((await countBodies(requests)).at(-1)).toEqual({ post_filters: filters });
   expect(countValue("Matching")).toBe("3,000 authors · 410,000 posts");
   expect(countValue("Nurses")).toBe("1,300 authors · 150,000 posts");
@@ -144,7 +148,7 @@ test("dates and languages are counted and sent, and the counts shown are the end
 test("a dataset that did not map languages has no Languages field", async () => {
   renderForm({ [POST_SCOPE]: { status: 200, body: { ...postScope, languages: null } } });
 
-  expect(await screen.findByText("Matching")).toBeTruthy();
+  expect(await screen.findByText("Matching", {}, COUNTED)).toBeTruthy();
   expect(screen.queryByRole("combobox", { name: "Languages" })).toBeNull();
 });
 
@@ -161,10 +165,12 @@ test("chosen populations are counted by name, and a sample shows its size and is
   await userEvent.type(screen.getByRole("spinbutton", { name: "How many of Doctors" }), "20");
   await userEvent.type(screen.getByRole("spinbutton", { name: "Sample seed (optional)" }), "7");
 
-  await waitFor(() =>
-    expect(runParams()).toBe(
-      JSON.stringify({ populations: [{ population: "Doctors", authors: 20 }], sample_seed: 7 }),
-    ),
+  await waitFor(
+    () =>
+      expect(runParams()).toBe(
+        JSON.stringify({ populations: [{ population: "Doctors", authors: 20 }], sample_seed: 7 }),
+      ),
+    COUNTED,
   );
   // The count takes names only: it counts before sampling.
   expect((await countBodies(requests)).at(-1)).toEqual({ populations: ["Doctors"] });
@@ -187,6 +193,8 @@ test("a sample larger than the authors with a matching post is an error next to 
   expect(
     await screen.findByText(
       "Only 1,200 of these authors have a post that matches. Enter at most 1,200.",
+      {},
+      COUNTED,
     ),
   ).toBeTruthy();
   expect(runParams()).toBe("none");
@@ -194,7 +202,7 @@ test("a sample larger than the authors with a matching post is an error next to 
 
 test("no population chosen says why, shows no count and sends nothing", async () => {
   renderForm();
-  await screen.findByText("Matching");
+  await screen.findByText("Matching", {}, COUNTED);
   await choosePerPopulation();
   for (const name of [
     "Doctors · 2,310 authors",
@@ -215,6 +223,8 @@ test("a choice no post matches says why and sends nothing", async () => {
   expect(
     await screen.findByText(
       "No posts match this choice. Choose other populations, dates or languages.",
+      {},
+      COUNTED,
     ),
   ).toBeTruthy();
   expect(countValue("Matching")).toBe("0 authors · 0 posts");
@@ -224,7 +234,9 @@ test("a choice no post matches says why and sends nothing", async () => {
 test("when the dataset's dates or the count don't load, it says so and offers to retry", async () => {
   renderForm({ [POST_SCOPE]: { status: 500 } });
 
-  expect(await screen.findByText(/The dataset's dates and languages didn't load/)).toBeTruthy();
+  expect(
+    await screen.findByText(/The dataset's dates and languages didn't load/, {}, COUNTED),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(runParams()).toBe("none");
 });
@@ -232,7 +244,9 @@ test("when the dataset's dates or the count don't load, it says so and offers to
 test("a count that fails says so and offers to retry", async () => {
   renderForm({ [COUNT]: { status: 500 } });
 
-  expect(await screen.findByText(/The matching authors and posts weren't counted/)).toBeTruthy();
+  expect(
+    await screen.findByText(/The matching authors and posts weren't counted/, {}, COUNTED),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(runParams()).toBe("none");
 });
@@ -280,13 +294,15 @@ test("another dataset is counted only with its own choice", async () => {
   );
   await choosePerPopulation();
   await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
-  await waitFor(async () =>
-    expect((await countBodies(requests)).at(-1)).toEqual({ populations: ["Doctors", null] }),
+  await waitFor(
+    async () =>
+      expect((await countBodies(requests)).at(-1)).toEqual({ populations: ["Doctors", null] }),
+    COUNTED,
   );
 
   await userEvent.click(screen.getByRole("button", { name: "Other dataset" }));
 
-  expect(await screen.findByText("905 authors · 41,000 posts")).toBeTruthy();
+  expect(await screen.findByText("905 authors · 41,000 posts", {}, COUNTED)).toBeTruthy();
   const datasetThree = requests.filter((request) =>
     request.url.endsWith("/datasets/3/selection-count"),
   );
