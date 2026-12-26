@@ -505,7 +505,6 @@ Docker Compose מרים כמה קונטיינרים ומחבר ביניהם בר
     ├── .pre-commit-config.yaml
     ├── AGENTS.md                    # repo-wide rules for AI tools
     ├── CLAUDE.md                    # imports AGENTS.md
-    ├── CONTRIBUTING.md              # team workflow, for humans
     └── README.md
 
 ### התיקיות ברמה העליונה של השרת
