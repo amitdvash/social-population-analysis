@@ -165,7 +165,7 @@ def test_a_failure_of_the_handler_is_saved_on_the_job(
 ) -> None:
     monkeypatch.setattr(jobs_tasks, "SessionLocal", tasks.SessionLocal)
     params = {**context.params, "questionnaire_id": "missing"}
-    job = jobs_service.create_job(db_session, access, MODULE.name, params)
+    job = jobs_service.create_job(db_session, access, MODULE.name, params, title="A run")
 
     run_job(job.id, job.attempt)
 

@@ -92,8 +92,11 @@ export function humanize(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** "Questionnaire · run #14"; the API has no run name, so any job type reads the same way. */
-export const runTitle = (run: Run) => `${humanize(run.type)} · run #${run.id}`;
+/** " · run #14", after a run's title: titles are not unique, so the number tells runs apart. */
+export const runNumber = (run: Run) => ` · run #${run.id}`;
+
+/** "PHQ-9 · covid_tweets · run #14". */
+export const runTitle = (run: Run) => `${run.title}${runNumber(run)}`;
 
 /** Whole percent of the run's batches finished; 0 while the total is not known. */
 export function percentDone(run: Run): number {

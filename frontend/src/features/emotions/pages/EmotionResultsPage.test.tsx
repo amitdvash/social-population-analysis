@@ -64,6 +64,7 @@ const aRun = (id: number, datasetId: number, overrides: Partial<RunDetail> = {})
   id,
   project_id: 1,
   type: "emotions",
+  title: "Emotions · covid_healthcare_workers",
   params: { dataset_id: datasetId },
   status: "succeeded",
   progress: { done: 10, total: 10 },

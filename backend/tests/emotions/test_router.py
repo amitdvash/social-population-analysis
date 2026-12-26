@@ -44,6 +44,7 @@ def test_a_member_starts_a_run_that_waits_on_the_heavy_queue(
     body = response.json()
     job = db_session.get_one(Job, body["id"])
     assert body["type"] == "emotions"
+    assert body["title"] == f"Emotions · {dataset.name}"
     assert body["params"] == {"dataset_id": dataset.id}
     assert body["status"] == "queued"
     assert body["requested_by"] == {"user_id": owner.id, "full_name": owner.full_name}

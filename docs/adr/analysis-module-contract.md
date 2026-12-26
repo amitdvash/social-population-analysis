@@ -114,7 +114,9 @@
    `resolve_dataset(session, project_id, dataset_id) -> Path`. היא קוראת ל-`DatasetDAO(session).get` ומחזירה
    `settings.data_dir / dataset.storage_dir`. אם הדאטהסט לא קיים, או שייך לפרויקט אחר, היא זורקת
    `DatasetNotFoundError`. מפרויקט אחר נחשב לא קיים, כמו `job_not_found`.
-   - **ה-endpoint** קורא לה עם ה-session של הבקשה, לפני `runner.enqueue`.
+   - **ה-endpoint** קורא עם ה-session של הבקשה, לפני `runner.enqueue`, ל-`get_dataset` (אותה בדיקה, ומחזירה את
+     שורת הדאטהסט), כי הוא צריך את השם לכותרת הריצה. הוא מעביר את הכותרת ל-`enqueue` ב-`title` (#133,
+     [`jobs.md`](../requirements/jobs.md)).
    - **ה-handler** קורא לה שוב, ב-session קצר משלו ועם `context.project_id`, כי הדאטהסט יכול להפוך ללא זמין
      עד ההרצה או עד ה-resume.
    - אסור למודול לאתר דאטהסט בדרך אחרת. `run_analysis` מקבל תיקייה, ולא פונה למסד.
@@ -176,7 +178,7 @@
    |---|---|---|
    | `constants.py` | `MODULE`, `result_schema`, revisions וגרסאות | API ו-worker |
    | `schemas.py` | `<X>RunParams(AnalysisParams)` | API ו-worker |
-   | `router.py`, `service.py` | endpoint ו-`start_run`: `resolve_dataset` ואז `runner.enqueue` | API בלבד |
+   | `router.py`, `service.py` | endpoint ו-`start_run`: `get_dataset` ואז `runner.enqueue` עם `title` | API בלבד |
    | `tasks.py` | `run(context)`: פרמטרים (`parse_run_params`), `resolve_dataset`, `run_analysis` | worker בלבד |
    | `processor.py` | `build_processor(params)`: טוען מודלים או ספק | worker בלבד |
 
@@ -232,8 +234,9 @@ MODULE = AnalysisModule(
 
 # src/example/service.py
 def start_run(session: Session, access: ProjectAccess, params: ExampleRunParams) -> Job:
-    resolve_dataset(session, access.project_id, params.dataset_id)
-    return runner.enqueue(session, access, MODULE.name, params)
+    dataset = get_dataset(session, access.project_id, params.dataset_id)
+    title = f"Example{JOB_TITLE_SEPARATOR}{dataset.name}"  # how the Runs screens name the run
+    return runner.enqueue(session, access, MODULE.name, params, title=title)
 
 # src/example/processor.py: worker only, heavy imports go here
 def build_processor(params: ExampleRunParams) -> Processor:

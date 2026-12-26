@@ -10,9 +10,10 @@ from src.accounts.models import User
 from src.clients.llm.registry import get_provider
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
-from src.datasets.service import resolve_dataset
+from src.datasets.service import get_dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
+from src.jobs.constants import JOB_TITLE_SEPARATOR
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
@@ -108,12 +109,13 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         QueueUnavailableError: Redis could not be reached.
     """
     check_model_allowed(params.provider, params.model)
-    load_questionnaire(params.questionnaire_id)
-    resolve_dataset(session, access.project_id, params.dataset_id)
+    questionnaire = load_questionnaire(params.questionnaire_id)
+    dataset = get_dataset(session, access.project_id, params.dataset_id)
     reason = get_provider(params.provider).unavailable_reason(params.model)
     if reason is not None:
         raise LLMModelUnavailableError(reason)
-    return runner.enqueue(session, access, MODULE.name, params)
+    title = f"{questionnaire.title}{JOB_TITLE_SEPARATOR}{dataset.name}"
+    return runner.enqueue(session, access, MODULE.name, params, title=title)
 
 
 def list_runs(

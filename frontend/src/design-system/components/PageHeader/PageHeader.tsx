@@ -30,7 +30,9 @@ export function PageHeader({ breadcrumbs, title, description, action }: PageHead
       }}
     >
       {/* On a phone the title takes the whole row and the action goes below it. */}
-      <Box sx={{ flex: 1, minWidth: 0, flexBasis: { xs: "100%", sm: 0 } }}>
+      <Box
+        sx={{ flex: 1, minWidth: 0, flexBasis: { xs: "100%", sm: 0 }, overflowWrap: "anywhere" }}
+      >
         {breadcrumbs && (
           <Typography
             variant="small"

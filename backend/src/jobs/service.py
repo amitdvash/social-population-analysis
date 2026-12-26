@@ -38,7 +38,12 @@ RESEARCH_ESTIMATES_NOTE = (
 
 
 def create_job(
-    session: Session, access: ProjectAccess, job_type: str, params: dict[str, Any]
+    session: Session,
+    access: ProjectAccess,
+    job_type: str,
+    params: dict[str, Any],
+    *,
+    title: str,
 ) -> Job:
     """Record a new job as queued, at attempt 1, and commit.
 
@@ -61,6 +66,7 @@ def create_job(
             requested_by=access.user.id,
             type=job_type,
             params=params,
+            title=title,
             status=JobStatus.QUEUED,
         )
     )

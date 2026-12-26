@@ -6,7 +6,7 @@ import pyarrow as pa
 from sqlalchemy.orm import Session
 
 from src.datasets.parquet_dao import ParquetDAO
-from src.datasets.service import resolve_dataset
+from src.datasets.service import get_dataset
 from src.emotions.constants import (
     AGGREGATION_RULES,
     AGGREGATION_STATUS,
@@ -36,7 +36,7 @@ from src.emotions.schemas import (
     Weighting,
 )
 from src.jobs import runner
-from src.jobs.constants import ACTIVE_JOB_STATUSES
+from src.jobs.constants import ACTIVE_JOB_STATUSES, JOB_TITLE_SEPARATOR
 from src.jobs.dao import JobDAO
 from src.jobs.models import Job
 from src.jobs.service import (
@@ -62,7 +62,7 @@ def start_run(session: Session, access: ProjectAccess, params: EmotionsRunParams
         ActiveJobLimitError: The user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
-    resolve_dataset(session, access.project_id, params.dataset_id)
+    dataset_name = get_dataset(session, access.project_id, params.dataset_id).name
     # A run whose worker died must not count as active; this commits, before the lock.
     interrupt_stale_jobs(session)
     # Held until enqueue commits the new job, so a second identical request waits here and
@@ -71,7 +71,8 @@ def start_run(session: Session, access: ProjectAccess, params: EmotionsRunParams
     same = _active_run_with_params(session, access.project_id, params)
     if same is not None:
         raise SameRunActiveError(same.id)
-    return runner.enqueue(session, access, MODULE.name, params)
+    title = f"Emotions{JOB_TITLE_SEPARATOR}{dataset_name}"
+    return runner.enqueue(session, access, MODULE.name, params, title=title)
 
 
 def _active_run_with_params(

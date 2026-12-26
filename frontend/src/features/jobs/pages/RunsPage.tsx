@@ -18,6 +18,7 @@ import {
   listRuns,
   percentDone,
   REFRESH_MS,
+  runNumber,
   runTitle,
   type Run,
 } from "../../../shared/runs";
@@ -47,7 +48,7 @@ export function RunsPage() {
       flex: 1,
       minWidth: 200,
       valueGetter: (_value, row) => runTitle(row),
-      renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
+      renderCell: ({ row }) => <StrongCell suffix={runNumber(row)}>{row.title}</StrongCell>,
     },
     {
       field: "status",
