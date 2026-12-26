@@ -32,8 +32,8 @@ function KeyAdvice() {
     <Callout>
       Before you save a key, check your account at the provider:
       <Box component="ul" sx={{ m: 0, pl: tokens.space.lg }}>
-        <li>In OpenRouter, keep prompt logging off.</li>
-        <li>Prefer providers with zero data retention, which don&apos;t keep the posts.</li>
+        <li>If you use OpenRouter, keep prompt logging off there.</li>
+        <li>Prefer services with zero data retention, which don&apos;t keep the posts.</li>
         <li>Set a credit limit on a paid key.</li>
       </Box>
     </Callout>
@@ -71,7 +71,8 @@ function KeyForm({ llmKey, onChange }: KeyCardProps) {
       <TextInputField
         label="API key"
         type="password"
-        autoComplete="off"
+        // Browsers ignore "off" on a password field and fill in the platform password.
+        autoComplete="new-password"
         placeholder={llmKey.masked_key ? "Enter a new key to replace it" : undefined}
         helperText="Stored encrypted. It is never shown again and never written to logs."
         value={apiKey}

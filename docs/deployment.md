@@ -239,7 +239,7 @@ To restore a dump, follow "Test a restore" and "Restore the database" under Back
 
 ### If `API_KEYS_SECRET` is lost or changed
 
-The LLM API keys that users saved can no longer be read. Nothing else is lost: accounts, projects, datasets and results do not depend on it. If you have an old copy of `.env`, put its `API_KEYS_SECRET` line back and run `./setup.sh`. Otherwise run `./setup.sh`, which generates a new secret when the line is missing, and ask the users to enter their keys again in Settings > LLM account. That page still shows the end of an old key until its user replaces it, because the end is stored separately.
+The LLM API keys that users saved can no longer be read. Nothing else is lost: accounts, projects, datasets and results do not depend on it. If you have an old copy of `.env`, put its `API_KEYS_SECRET` line back in place of the current one, not next to it, and run `./setup.sh`. Keys that were saved under the newer secret must then be entered again. Otherwise run `./setup.sh`, which generates a new secret when the line is missing, and ask the users to enter their keys again in Settings > LLM account. That page still shows the end of an old key until its user replaces it, because the end is stored separately.
 
 ### Local: your job
 

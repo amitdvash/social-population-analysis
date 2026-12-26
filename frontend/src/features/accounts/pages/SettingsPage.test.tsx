@@ -148,7 +148,9 @@ test("saving a key sends it once, shows only its end and empties the field", asy
   const requests = await openLlmAccount([alpha], {
     "PUT /api/llm-keys/alpha": { status: 200, body: { ...alpha, masked_key: "••••3f9a" } },
   });
-  expect(await screen.findByText("In OpenRouter, keep prompt logging off.")).toBeTruthy();
+  expect(
+    await screen.findByText("If you use OpenRouter, keep prompt logging off there."),
+  ).toBeTruthy();
   expect(screen.queryByText("Danger zone")).toBeNull();
 
   await userEvent.type(screen.getByLabelText("API key"), " sk-alpha-3f9a ");

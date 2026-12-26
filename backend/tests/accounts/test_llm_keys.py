@@ -253,7 +253,7 @@ def test_the_database_holds_the_key_only_encrypted(
     assert db_session.scalar(select(LlmApiKey.encrypted_key)) != encrypted
 
 
-def test_a_key_read_for_a_run_is_hidden_in_reprs_and_json(
+def test_a_key_read_for_a_run_is_hidden_when_printed(
     client: TestClient, db_session: Session, user: User
 ) -> None:
     save(client)
