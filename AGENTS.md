@@ -7,7 +7,8 @@ analysis and topic modeling on them.
 Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScript,
 Vite, MUI).
 
-The full plan, architecture and decisions are in `docs/team-guide.md` (Hebrew).
+Architecture, product decisions and how the team works are in `docs/team-guide.md`. Read
+the section your task touches, not the whole file.
 Side-specific rules: `backend/AGENTS.md`, `frontend/AGENTS.md` and `infra/AGENTS.md` (nginx,
 Docker and server changes). Read the one for the side you are changing before writing code.
 
@@ -24,21 +25,6 @@ Docker and server changes). Read the one for the side you are changing before wr
   frontend menu items and routes name the feature. Off hides it; it never deletes data.
 - Scores are research estimates of traits in text, never a diagnosis. UI text and
   docs must say so.
-
-## Plan and pace
-`docs/roadmap.md` (Hebrew) lists what each team member must finish in each iteration to
-reach the hackathon on 24/12. At the start of every task:
-1. Read it and find the current iteration by today's date.
-2. Find who you are working with: look up their GitHub user (`gh api user --jq .login`)
-   in the table at the top of the file. If that fails, ask.
-3. If the requested task is not among their tasks in the current iteration, say so in
-   one line, then do what they asked. This is a heads-up, not a block.
-4. If the iteration ends within three days and some of their tasks are still open, tell
-   them how many days are left and which tasks remain.
-
-Change `docs/roadmap.md` only when the user asks; the plan is updated at the sprint
-meeting (`docs/sprint-cycle.md`). When a task is done, remind the user to update its
-issue status on the project board.
 
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
@@ -96,16 +82,11 @@ as a source to copy.
 - Keep a change focused on one concern. About 400 lines is a guideline, not a hard
   limit (migrations and cross-cutting changes can be larger).
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
-- Before opening a pull request, run `/code-review` on the change.
-- A pull request description is short, about 25 lines at most, and describes behavior,
-  not code (the diff shows the code):
-  - What and why, in one to three sentences, and `Closes #N`.
-  - Changes: a few bullets, one line each.
-  - Decisions for the reviewer: only the non-obvious ones, one line each.
-  - Tested: what you ran and any manual check, in one or two lines.
-  - Deploy: the steps the server needs (migration, new env var, nginx restart), or "none".
-  - Setup impact: "none", or which of `setup.sh`, `.env.example`, `docs/deployment.md`
-    and the `install` CI job were updated (How to write code, above).
+- Before opening a pull request, run `/code-review` on the change, unless a separate review
+  agent will review the pull request.
+- A pull request description follows `.github/pull_request_template.md`: about 25 lines at
+  most, and it describes behavior, not code (the diff shows the code).
+- Change `docs/roadmap.md` only when the user asks; it is updated at the sprint meeting.
 - A requested review of someone's PR follows `.claude/skills/review-code` (code) or
   `.claude/skills/review-requirements` (requirements and ADRs).
 - An AI agent that posts a PR comment or review reply starts it with its role, for
@@ -116,15 +97,3 @@ as a source to copy.
   short name and put the number in parentheses: "nightly backup (#72)", never "#72"
   alone. Look the name up if you do not know it. Commits, branch names and `Closes #N`
   are exempt.
-
-## Environment check
-Once per session, before the first code edit, run `claude plugin list` and check
-that `pyright-langserver` is on the PATH. `.claude/settings.json` enables two project
-plugins but does not install them. If either plugin is missing or not enabled, or the
-binary is not found, stop and give the user the exact commands to run:
-
-    npm install -g pyright
-    claude plugin install pyright-lsp@claude-plugins-official --scope project
-    claude plugin install security-guidance@claude-plugins-official --scope project
-
-Then ask them to restart the session.
