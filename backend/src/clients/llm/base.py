@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import ClassVar
 
-from pydantic import JsonValue
+from pydantic import JsonValue, SecretStr
 
 
 class LLMProvider(ABC):
@@ -11,6 +11,10 @@ class LLMProvider(ABC):
     not give the model tools or function calling, so a reply can never do more than be read.
     """
 
+    # The provider's name as users see it.
+    label: ClassVar[str]
+    # Whether each user must save their own API key before using it.
+    needs_api_key: ClassVar[bool]
     # Whether posts leave the server, which researchers are told before a run starts.
     sends_posts_out: ClassVar[bool]
     # Sent with every request and able to change the reply, so runs store them.
@@ -22,8 +26,14 @@ class LLMProvider(ABC):
         return self.options.get("temperature") == 0
 
     @abstractmethod
-    def complete(self, *, model: str, system: str, user: str) -> str:
-        """Return the model's reply to one system instruction and one user message."""
+    def complete(
+        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+    ) -> str:
+        """Return the model's reply to one system instruction and one user message.
+
+        ``api_key`` is the user's own key, for a provider that needs one. It comes with each
+        request because one instance serves every user; a provider must not keep it.
+        """
 
     @abstractmethod
     def unavailable_reason(self, model: str) -> str | None:

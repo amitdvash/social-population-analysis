@@ -4,6 +4,8 @@ import json
 from collections.abc import Callable
 from typing import override
 
+from pydantic import SecretStr
+
 from src.clients.llm.base import LLMProvider
 from src.questionnaires.schemas import QuestionnaireRunParams
 
@@ -50,7 +52,9 @@ class FakeProvider(LLMProvider):
         self.calls: list[dict[str, str]] = []
 
     @override
-    def complete(self, *, model: str, system: str, user: str) -> str:
+    def complete(
+        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+    ) -> str:
         self.calls.append({"model": model, "system": system, "user": user})
         return self.respond()
 

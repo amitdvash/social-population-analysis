@@ -32,6 +32,7 @@ from tests.datasets.helpers import (
     IN_2021,
 )
 from tests.jobs.analysis_example import AUTHOR_MODULE, MODULE, ExampleRunParams
+from tests.jobs.helpers import TITLE
 
 pytestmark = pytest.mark.usefixtures("redis_server", "example_modules")
 
@@ -84,6 +85,24 @@ def job_count(session: Session) -> int:
             PopulationWithoutAuthorsError,
             id="a chosen population without a kept post",
         ),
+        pytest.param(
+            {"populations": [PopulationChoice(population="US"), PopulationChoice(population="FR")]},
+            PopulationWithoutAuthorsError,
+            id="a chosen population without authors, without filters",
+        ),
+        pytest.param(
+            {
+                "post_filters": [DateRange(first_day=date(2022, 1, 1))],
+                "populations": [PopulationChoice(population="IL", authors=1)],
+            },
+            PopulationWithoutAuthorsError,
+            id="a sample whose filters leave its population no author",
+        ),
+        pytest.param(
+            {"populations": [PopulationChoice(population="FR", authors=1)]},
+            PopulationWithoutAuthorsError,
+            id="a sample of a population without authors",
+        ),
     ],
 )
 def test_a_selection_that_reads_nothing_is_refused_before_it_is_queued(
@@ -95,10 +114,42 @@ def test_a_selection_that_reads_nothing_is_refused_before_it_is_queued(
 ) -> None:
     with pytest.raises(error):
         runner.enqueue(
-            db_session, access, MODULE.name, ExampleRunParams(dataset_id=dataset.id, **params)
+            db_session,
+            access,
+            MODULE.name,
+            ExampleRunParams(dataset_id=dataset.id, **params),
+            title=TITLE,
         )
 
     assert job_count(db_session) == 0
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({"populations": [PopulationChoice(population="US", authors=1)]}, id="sample"),
+        pytest.param(
+            {
+                "post_filters": [DateRange(first_day=date(2022, 1, 1))],
+                "populations": [PopulationChoice(population="US", authors=1)],
+            },
+            id="a sample of what the filters keep",
+        ),
+    ],
+)
+def test_a_selection_with_posts_in_every_chosen_population_is_queued(
+    db_session: Session, access: ProjectAccess, dataset: Dataset, params: dict[str, object]
+) -> None:
+    job = runner.enqueue(
+        db_session,
+        access,
+        MODULE.name,
+        ExampleRunParams(dataset_id=dataset.id, **params),
+        title=TITLE,
+    )
+
+    assert job.status == JobStatus.QUEUED
+    assert isinstance(job.params["sample_seed"], int)
 
 
 def test_languages_are_refused_for_a_dataset_that_did_not_map_lang(
@@ -107,7 +158,7 @@ def test_languages_are_refused_for_a_dataset_that_did_not_map_lang(
     params = ExampleRunParams(dataset_id=without_lang.id, post_filters=[ENGLISH])
 
     with pytest.raises(FilterColumnNotMappedError, match="lang"):
-        runner.enqueue(db_session, access, MODULE.name, params)
+        runner.enqueue(db_session, access, MODULE.name, params, title=TITLE)
 
     assert job_count(db_session) == 0
 
@@ -117,7 +168,7 @@ def test_a_date_range_is_allowed_for_a_dataset_that_did_not_map_lang(
 ) -> None:
     params = ExampleRunParams(dataset_id=without_lang.id, post_filters=[IN_2021])
 
-    job = runner.enqueue(db_session, access, MODULE.name, params)
+    job = runner.enqueue(db_session, access, MODULE.name, params, title=TITLE)
 
     assert job.status == JobStatus.QUEUED
 
@@ -128,7 +179,7 @@ def test_a_filtered_selection_of_another_project_s_dataset_is_not_found(
     params = ExampleRunParams(dataset_id=999_999, post_filters=[ENGLISH])
 
     with pytest.raises(DatasetNotFoundError):
-        runner.enqueue(db_session, access, MODULE.name, params)
+        runner.enqueue(db_session, access, MODULE.name, params, title=TITLE)
 
 
 @pytest.mark.parametrize(("module", "batches"), [(MODULE, 4), (AUTHOR_MODULE, 3)])
@@ -142,8 +193,8 @@ def test_a_filtered_run_reads_only_its_posts_and_the_list_shows_its_counts(
     batches: int,
 ) -> None:
     params = ExampleRunParams(dataset_id=dataset.id, post_filters=[ENGLISH])
-    job = runner.enqueue(db_session, access, module.name, params)
-    unstarted = runner.enqueue(db_session, access, MODULE.name, params)
+    job = runner.enqueue(db_session, access, module.name, params, title=TITLE)
+    unstarted = runner.enqueue(db_session, access, MODULE.name, params, title=TITLE)
 
     run_job(job.id, 1)
 
@@ -174,7 +225,7 @@ def test_a_run_with_an_invalid_metadata_json_is_listed_without_its_selection(
     dataset: Dataset,
 ) -> None:
     params = ExampleRunParams(dataset_id=dataset.id, post_filters=[ENGLISH])
-    job = runner.enqueue(db_session, access, MODULE.name, params)
+    job = runner.enqueue(db_session, access, MODULE.name, params, title=TITLE)
     run_job(job.id, 1)
     (run_directory(job.id) / "metadata.json").write_text('{"dataset_id": ')
     log_in(client, OWNER_EMAIL)

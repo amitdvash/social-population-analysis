@@ -83,7 +83,7 @@ for an hour. Until then it counts toward its user's active-job limit.
 
 **Given** I am a member of the job's project, or an admin
 **When** I open the job
-**Then** I get its type, parameters, status, progress, error, who started it, and its
+**Then** I get its title, type, parameters, status, progress, error, who started it, and its
 timestamps.
 
 **Given** a job belongs to project A
@@ -330,13 +330,21 @@ There is no generic "create job" endpoint. Each analysis module has its own endp
 under its project path, validates its own parameters, and calls:
 
 ```python
-job = runner.enqueue(session, access, job_type="questionnaire", params=run_params)
+job = runner.enqueue(
+    session, access, job_type="questionnaire", params=run_params, title=title
+)
 ```
 
 - `access` is the `ProjectAccess` from `get_project_member`; the job records its
   `project_id` and the requesting user.
 - `params` is the module's Pydantic model, stored as JSON. It is everything the handler
   needs, so the job can run, and be resumed, from the row alone.
+- `title` is how a researcher recognizes the run (#133). The calling module builds it, since
+  `jobs` knows nothing about datasets or questionnaires: "<questionnaire title> · <dataset
+  name>", or "Emotions · <dataset name>". It is a snapshot from the start, is not unique (the
+  screens show the run number after it) and cannot be edited. It has at most 300 characters
+  (`JOB_TITLE_MAX_LENGTH`), so a questionnaire definition's `title` has at most 197: the rest
+  is left for " · " and the longest dataset name.
 - `job_type` must be in the registry in `jobs/constants.py`, which maps each type to its
   handler (an import path string, so `jobs` never imports an analysis module), its queue
   and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
@@ -380,10 +388,12 @@ statuses are returned, and `total` counts only those, so the menu can count acti
 with one request. An unknown status is `422`; no `status` means every status. The stale
 check runs first, as for a single job.
 
-`JobOut`: `id`, `project_id`, `type`, `params`, `status`, `progress`, `error`,
+`JobOut`: `id`, `project_id`, `type`, `title`, `params`, `status`, `progress`, `error`,
 `requested_by` (`user_id`, `full_name`), `attempt`, `created_at`, `queued_at`, `started_at`,
 `finished_at`. `started_at` is the first start; a resume does not change it.
 
+- `title` is never null. A run from before #133 has none stored, so it is its type in words
+  ("emotion_analysis" -> "Emotion analysis").
 - `progress` is `{done, total}`. `done` counts finished batches, including ones skipped
   on resume. `total` is `null` until the handler knows it. An analysis run
   reports it from its first batch, AUTHOR-batched runs included (#221).
@@ -446,6 +456,7 @@ erDiagram
         int project_id FK "projects.id"
         int requested_by FK "users.id"
         string type
+        string title "nullable"
         jsonb params
         string status "queued | running | succeeded | failed | interrupted | cancelled | stopped"
         int attempt "starts at 1"

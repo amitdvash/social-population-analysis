@@ -34,6 +34,7 @@ jobs:
       REDIS_HOST: 127.0.0.1
       REDIS_PORT: "6379"
       JWT_SECRET: ci-only-placeholder-not-a-real-secret
+      API_KEYS_SECRET: ci-only-placeholder-not-a-real-key-secret
     # The migration test needs a real Postgres to migrate a throwaway database.
     services:
       postgres:

@@ -1,10 +1,11 @@
 from datetime import datetime
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.constants import Role
-from src.accounts.models import PasswordResetToken, User
+from src.accounts.models import LlmApiKey, PasswordResetToken, User
 from src.shared.dao import BaseDAO
 
 
@@ -115,4 +116,45 @@ class PasswordResetTokenDAO(BaseDAO[PasswordResetToken]):
                 PasswordResetToken.expires_at > now,
             )
             .values(expires_at=now)
+        )
+
+
+class LlmApiKeyDAO(BaseDAO[LlmApiKey]):
+    model = LlmApiKey
+
+    def last_characters_by_provider(self, user_id: int) -> dict[str, str]:
+        """Return the last characters of each of the user's keys, by provider."""
+        rows = self.session.execute(
+            select(LlmApiKey.provider, LlmApiKey.last_characters).where(
+                LlmApiKey.user_id == user_id
+            )
+        )
+        return {provider: last_characters for provider, last_characters in rows}
+
+    def get_encrypted(self, user_id: int, provider: str) -> bytes | None:
+        """Return the user's encrypted key for this provider, or None if none is saved."""
+        return self.session.scalar(
+            select(LlmApiKey.encrypted_key).where(
+                LlmApiKey.user_id == user_id, LlmApiKey.provider == provider
+            )
+        )
+
+    def save(
+        self, user_id: int, provider: str, *, encrypted_key: bytes, last_characters: str
+    ) -> None:
+        """Insert the user's key for this provider, or replace the one there.
+
+        One statement, so two first saves at the same moment do not fail on the primary key.
+        """
+        values = {"encrypted_key": encrypted_key, "last_characters": last_characters}
+        self.session.execute(
+            insert(LlmApiKey)
+            .values(user_id=user_id, provider=provider, **values)
+            .on_conflict_do_update(index_elements=["user_id", "provider"], set_=values)
+        )
+
+    def remove(self, user_id: int, provider: str) -> None:
+        """Delete the user's key for this provider, if there is one."""
+        self.session.execute(
+            delete(LlmApiKey).where(LlmApiKey.user_id == user_id, LlmApiKey.provider == provider)
         )

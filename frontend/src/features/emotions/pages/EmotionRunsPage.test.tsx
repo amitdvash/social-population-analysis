@@ -61,6 +61,7 @@ const aRun = (id: number, overrides: Partial<Run> = {}): Run => ({
   id,
   project_id: 1,
   type: "emotions",
+  title: "Emotions · covid_healthcare_workers",
   params: { dataset_id: 2 },
   status: "succeeded",
   progress: { done: 10, total: 10 },
@@ -348,7 +349,9 @@ test("Cancel asks first, then cancels the run", async () => {
   renderPage();
 
   await userEvent.click(within(await rowOf(14)).getByRole("button", { name: "Cancel" }));
-  const dialog = screen.getByRole("dialog", { name: "Cancel Emotions · run #14?" });
+  const dialog = screen.getByRole("dialog", {
+    name: "Cancel Emotions · covid_healthcare_workers · run #14?",
+  });
   expect(cancelRun).not.toHaveBeenCalled();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel run" }));
 

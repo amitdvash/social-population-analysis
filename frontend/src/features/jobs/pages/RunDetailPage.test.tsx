@@ -27,6 +27,7 @@ const run: RunDetail = {
   id: 14,
   project_id: 1,
   type: "questionnaire",
+  title: "PHQ-9 · covid_tweets",
   params: { questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
   status: "running",
   progress: { done: 10, total: 40 },
@@ -101,7 +102,7 @@ test("shows the run's title, progress, time and parameters, with a way back to R
   renderPage(answer(run));
 
   expect(
-    await screen.findByRole("heading", { level: 1, name: "Questionnaire · run #14" }),
+    await screen.findByRole("heading", { level: 1, name: "PHQ-9 · covid_tweets · run #14" }),
   ).toBeTruthy();
   expect(screen.getByText(/started today at \d\d:\d\d by Noa Tal/)).toBeTruthy();
   expect(screen.getByText("25%")).toBeTruthy();
@@ -126,7 +127,7 @@ test.each(["succeeded", "failed", "interrupted", "cancelled", "stopped"] as cons
   async (status) => {
     renderPage(answer({ ...run, status }));
 
-    await screen.findByRole("heading", { level: 1, name: "Questionnaire · run #14" });
+    await screen.findByRole("heading", { level: 1, name: "PHQ-9 · covid_tweets · run #14" });
     expect(screen.queryByRole("button", { name: "Cancel run" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop run" })).toBeNull();
   },
@@ -380,7 +381,9 @@ test("Cancel run asks first, then stops the run and shows it as cancelled", asyn
   });
 
   await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
-  const asking = await screen.findByRole("dialog", { name: "Cancel Questionnaire · run #14?" });
+  const asking = await screen.findByRole("dialog", {
+    name: "Cancel PHQ-9 · covid_tweets · run #14?",
+  });
   expect(within(asking).getByText(/Batches that already finished stay saved/)).toBeTruthy();
   expect(requests.some((request) => request.method === "POST")).toBe(false);
 

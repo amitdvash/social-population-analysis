@@ -23,7 +23,7 @@ from src.projects.models import Project, ProjectMember
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import make_user
 from tests.db import LOCK_WAIT_TIMEOUT_SECONDS, wait_until_a_connection_waits_for_a_lock
-from tests.jobs.helpers import PARAMS_JSON
+from tests.jobs.helpers import PARAMS_JSON, TITLE
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def one_job_below_the_limit(
         user = make_user(session, email="limit-lock@lab.example")
         project = projects_service.create_project(session, user, "Limit lock test")
         access = ProjectAccess(project_id=project.id, user=user, role=ProjectRole.OWNER)
-        service.create_job(session, access, "record", PARAMS_JSON)
+        service.create_job(session, access, "record", PARAMS_JSON, title=TITLE)
     try:
         yield access
     finally:
@@ -52,7 +52,7 @@ def one_job_below_the_limit(
 
 def create_in_own_session(engine: Engine, access: ProjectAccess) -> None:
     with Session(engine) as session:
-        service.create_job(session, access, "record", PARAMS_JSON)
+        service.create_job(session, access, "record", PARAMS_JSON, title=TITLE)
 
 
 def test_two_requests_at_once_cannot_both_pass_the_limit(
@@ -70,7 +70,7 @@ def test_two_requests_at_once_cannot_both_pass_the_limit(
         second_request = executor.submit(create_in_own_session, migrated_engine, access)
         wait_until_a_connection_waits_for_a_lock(migrated_engine)
 
-        service.create_job(first_request, access, "record", PARAMS_JSON)
+        service.create_job(first_request, access, "record", PARAMS_JSON, title=TITLE)
 
         with pytest.raises(ActiveJobLimitError):
             second_request.result(timeout=LOCK_WAIT_TIMEOUT_SECONDS)

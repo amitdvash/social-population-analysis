@@ -61,37 +61,30 @@ export function resetPasswordWithLink(token: string, newPassword: string): Promi
   );
 }
 
-/** The user's own OpenRouter key, as Settings shows it; the key itself never comes back. */
-export type LlmAccount = {
-  provider: "openrouter";
-  /** e.g. "sk-or-v1-…3f9a", or null when no key is saved. */
-  masked_key: string | null;
-  /** e.g. "last used today for run #14". */
-  last_used: string | null;
-};
+/**
+ * An LLM provider that needs an API key, and the user's own key for it. `masked_key` shows
+ * only its end, e.g. "••••3f9a", and is null when no key is saved; the key itself never
+ * comes back.
+ */
+export type LlmKey = components["schemas"]["LlmKeyOut"];
 
-let mockLlmAccount: LlmAccount = {
-  provider: "openrouter",
-  masked_key: "sk-or-v1-••••••••••••••••••••3f9a",
-  last_used: "last used today for run #14",
-};
-
-// Mocks of the LLM account endpoints, which come with the LLM client (#69).
-export async function getLlmAccount(): Promise<LlmAccount> {
-  return mockLlmAccount;
+/** Every provider that needs a key; empty when the installation has none. */
+export function listLlmKeys(): Promise<LlmKey[]> {
+  return unwrap(api.GET("/api/llm-keys"));
 }
 
-export async function saveLlmKey(apiKey: string): Promise<LlmAccount> {
-  mockLlmAccount = {
-    provider: "openrouter",
-    masked_key: `${apiKey.slice(0, 9)}••••••••••••••••••••${apiKey.slice(-4)}`,
-    last_used: null,
-  };
-  return mockLlmAccount;
+/** Replaces a saved key. A value that cannot be a key is a 400 `invalid_llm_key`. */
+export function saveLlmKey(provider: string, apiKey: string): Promise<LlmKey> {
+  return unwrap(
+    api.PUT("/api/llm-keys/{provider}", {
+      params: { path: { provider } },
+      body: { api_key: apiKey },
+    }),
+  );
 }
 
-export async function removeLlmKey(): Promise<void> {
-  mockLlmAccount = { provider: "openrouter", masked_key: null, last_used: null };
+export function removeLlmKey(provider: string): Promise<void> {
+  return unwrap(api.DELETE("/api/llm-keys/{provider}", { params: { path: { provider } } }));
 }
 
 /** A user as the admin's Users page shows them. */

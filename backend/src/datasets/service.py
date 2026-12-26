@@ -100,13 +100,25 @@ def list_datasets(
     return DatasetDAO(session).list_page_with_uploaders(project_id, page, page_size)
 
 
+def get_dataset(session: Session, project_id: int, dataset_id: int) -> Dataset:
+    """Return the project's dataset.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+    """
+    dataset = DatasetDAO(session).get(dataset_id)
+    if dataset is None or dataset.project_id != project_id:
+        raise DatasetNotFoundError()
+    return dataset
+
+
 def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
     """Return the folder of the project's dataset, the input of an analysis run.
 
     Raises:
         DatasetNotFoundError: no such dataset, or it belongs to another project.
     """
-    return settings.data_dir / _find_dataset(session, project_id, dataset_id).storage_dir
+    return settings.data_dir / get_dataset(session, project_id, dataset_id).storage_dir
 
 
 def count_selection(
@@ -125,7 +137,7 @@ def count_selection(
         DatasetNotFoundError: no such dataset, or it belongs to another project.
         FilterColumnNotMappedError: a filter reads a column the dataset did not map.
     """
-    dataset = _find_dataset(session, project_id, dataset_id)
+    dataset = get_dataset(session, project_id, dataset_id)
     for post_filter in post_filters:
         column = post_filter.mapped_column
         if column is not None and dataset.column_mapping["posts"].get(column) is None:
@@ -133,13 +145,6 @@ def count_selection(
     dao = ParquetDAO(settings.data_dir / dataset.storage_dir)
     count = dao.count_selection(PostSelection(post_filters=post_filters))
     return count if populations is None else count.of_populations(populations)
-
-
-def _find_dataset(session: Session, project_id: int, dataset_id: int) -> Dataset:
-    dataset = DatasetDAO(session).get(dataset_id)
-    if dataset is None or dataset.project_id != project_id:
-        raise DatasetNotFoundError()
-    return dataset
 
 
 def dataset_stats(session: Session, project_id: int, dataset_id: int) -> DatasetStatsOut:

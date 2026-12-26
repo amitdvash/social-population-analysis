@@ -14,6 +14,7 @@ const running: Run = {
   id: 14,
   project_id: 1,
   type: "questionnaire",
+  title: "PHQ-9 · covid_tweets",
   params: {},
   status: "running",
   progress: { done: 12, total: 40 },
@@ -29,16 +30,31 @@ const failed: Run = {
   ...running,
   id: 12,
   type: "emotion_analysis",
+  title: "Emotions · covid_tweets",
   status: "failed",
   progress: { done: 34, total: 103 },
   error: { code: "internal_error", message: "The job failed unexpectedly." },
 };
-const interrupted: Run = { ...failed, id: 11, type: "topic_modeling", status: "interrupted" };
-const cancelled: Run = { ...failed, id: 10, type: "emotions", status: "cancelled", error: null };
+const interrupted: Run = {
+  ...failed,
+  id: 11,
+  type: "topic_modeling",
+  title: "Topic modeling",
+  status: "interrupted",
+};
+const cancelled: Run = {
+  ...failed,
+  id: 10,
+  type: "emotions",
+  title: "Emotions",
+  status: "cancelled",
+  error: null,
+};
 const succeeded: Run = {
   ...running,
   id: 9,
   type: "topics",
+  title: "Topics",
   status: "succeeded",
   progress: { done: 5, total: 5 },
 };
@@ -83,7 +99,7 @@ function renderPage(routes: FakeRoutes) {
 }
 
 const rowOf = async (name: string) =>
-  (await screen.findByRole("gridcell", { name })).closest("[role=row]") as HTMLElement;
+  (await screen.findByTitle(name)).closest("[role=row]") as HTMLElement;
 
 afterEach(() => vi.useRealTimers());
 
@@ -99,7 +115,9 @@ test("shows each run's title, status, progress and starter, with Resume only whe
     ]),
   });
 
-  const runningRow = await rowOf("Questionnaire · run #14");
+  const runningRow = await rowOf("PHQ-9 · covid_tweets · run #14");
+  expect(within(runningRow).getByText("PHQ-9 · covid_tweets")).toBeTruthy();
+  expect(within(runningRow).getByText("run #14")).toBeTruthy();
   expect(within(runningRow).getByText("Running")).toBeTruthy();
   expect(within(runningRow).getByText("12 / 40 batches")).toBeTruthy();
   expect(within(runningRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
@@ -107,7 +125,7 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   expect(within(runningRow).getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(within(runningRow).queryByRole("button", { name: "Resume" })).toBeNull();
 
-  const failedRow = await rowOf("Emotion analysis · run #12");
+  const failedRow = await rowOf("Emotions · covid_tweets · run #12");
   expect(within(failedRow).getByText("Failed")).toBeTruthy();
   expect(within(failedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
   expect(within(failedRow).queryByRole("button", { name: "Cancel" })).toBeNull();
@@ -125,7 +143,7 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   expect(within(succeededRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("100");
   expect(within(succeededRow).queryByRole("button")).toBeNull();
 
-  const queuedRow = await rowOf("Questionnaire · run #15");
+  const queuedRow = await rowOf("PHQ-9 · covid_tweets · run #15");
   expect(within(queuedRow).getByText("Queued")).toBeTruthy();
   expect(within(queuedRow).getByText("0 batches")).toBeTruthy();
   expect(within(queuedRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("0");
@@ -136,7 +154,7 @@ test("shows each run's title, status, progress and starter, with Resume only whe
 test("a run that has waited in the queue for over an hour can be resumed", async () => {
   renderPage({ "GET /api/projects/1/jobs": runsPage([stuck]) });
 
-  const row = await rowOf("Questionnaire · run #16");
+  const row = await rowOf("PHQ-9 · covid_tweets · run #16");
   expect(within(row).getByRole("button", { name: "Resume" })).toBeTruthy();
   expect(within(row).getByRole("button", { name: "Cancel" })).toBeTruthy();
 });
@@ -145,12 +163,12 @@ test("Stop shows on a queued or running run, and a stopped run offers only Resum
   const stopped: Run = { ...failed, id: 17, status: "stopped", error: null };
   renderPage({ "GET /api/projects/1/jobs": runsPage([running, waiting, stopped]) });
 
-  for (const name of ["Questionnaire · run #14", "Questionnaire · run #15"]) {
+  for (const name of ["PHQ-9 · covid_tweets · run #14", "PHQ-9 · covid_tweets · run #15"]) {
     const row = await rowOf(name);
     expect(within(row).getByRole("button", { name: "Stop" })).toBeTruthy();
     expect(within(row).getByRole("button", { name: "Cancel" })).toBeTruthy();
   }
-  const stoppedRow = await rowOf("Emotion analysis · run #17");
+  const stoppedRow = await rowOf("Emotions · covid_tweets · run #17");
   expect(within(stoppedRow).getByText("Stopped")).toBeTruthy();
   expect(within(stoppedRow).getByRole("button", { name: "Resume" })).toBeTruthy();
   expect(within(stoppedRow).queryByRole("button", { name: "Stop" })).toBeNull();
@@ -169,7 +187,7 @@ test("Stop stops a run without opening it or asking, then shows it stopped", asy
   });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Stop" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Stop" }),
   );
 
   expect(await screen.findByText("Stopped")).toBeTruthy();
@@ -188,7 +206,7 @@ test("when Stop is refused, shows the backend's message", async () => {
   });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Stop" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Stop" }),
   );
 
   expect(await screen.findByText("Only a queued or running job can be stopped.")).toBeTruthy();
@@ -206,7 +224,7 @@ test("asks for every page of runs", async () => {
     },
   });
 
-  await rowOf("Questionnaire · run #1");
+  await rowOf("PHQ-9 · covid_tweets · run #1");
   expect(requests).toHaveLength(2);
 });
 
@@ -222,8 +240,8 @@ test("a run that moved onto the next page between two requests is listed once", 
     },
   });
 
-  await rowOf("Questionnaire · run #1");
-  expect(screen.getAllByRole("gridcell", { name: "Questionnaire · run #14" })).toHaveLength(1);
+  await rowOf("PHQ-9 · covid_tweets · run #1");
+  expect(screen.getAllByTitle("PHQ-9 · covid_tweets · run #14")).toHaveLength(1);
 });
 
 test("with no runs, says so", async () => {
@@ -260,7 +278,9 @@ test("Resume continues a failed run without opening it, then shows the run's new
   });
 
   await userEvent.click(
-    within(await rowOf("Emotion analysis · run #12")).getByRole("button", { name: "Resume" }),
+    within(await rowOf("Emotions · covid_tweets · run #12")).getByRole("button", {
+      name: "Resume",
+    }),
   );
 
   expect(await screen.findByText("Queued")).toBeTruthy();
@@ -275,7 +295,7 @@ test("a double click on Resume sends one request", async () => {
   });
 
   delayPosts(100);
-  const button = within(await rowOf("Emotion analysis · run #12")).getByRole("button", {
+  const button = within(await rowOf("Emotions · covid_tweets · run #12")).getByRole("button", {
     name: "Resume",
   });
   await userEvent.dblClick(button);
@@ -298,14 +318,17 @@ test("when Resume is refused, shows the backend's message", async () => {
   });
 
   await userEvent.click(
-    within(await rowOf("Emotion analysis · run #12")).getByRole("button", { name: "Resume" }),
+    within(await rowOf("Emotions · covid_tweets · run #12")).getByRole("button", {
+      name: "Resume",
+    }),
   );
 
   expect(await screen.findByText(/You already have 2 jobs queued or running/)).toBeTruthy();
 });
 
 const cancelEndpoint = "POST /api/projects/1/jobs/14/cancel";
-const dialog = () => screen.findByRole("dialog", { name: "Cancel Questionnaire · run #14?" });
+const dialog = () =>
+  screen.findByRole("dialog", { name: "Cancel PHQ-9 · covid_tweets · run #14?" });
 
 test("Cancel asks first, then stops the run without opening it and shows it as cancelled", async () => {
   let isCancelled = false;
@@ -319,7 +342,7 @@ test("Cancel asks first, then stops the run without opening it and shows it as c
   });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   const asking = await dialog();
   expect(within(asking).getByText(/stops after the batch it is working on/)).toBeTruthy();
@@ -338,7 +361,7 @@ test("the dialog for a queued run says it will never start", async () => {
   renderPage({ "GET /api/projects/1/jobs": runsPage([{ ...waiting, id: 14 }]) });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
 
   expect(within(await dialog()).getByText(/will never start/)).toBeTruthy();
@@ -348,7 +371,7 @@ test("Keep run closes the dialog and sends nothing", async () => {
   const requests = renderPage({ "GET /api/projects/1/jobs": runsPage([running]) });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   await userEvent.click(within(await dialog()).getByRole("button", { name: "Keep run" }));
 
@@ -364,7 +387,7 @@ test("a double click on Cancel run sends one request", async () => {
 
   delayPosts(100);
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   const confirm = within(await dialog()).getByRole("button", { name: "Cancel run" });
   await userEvent.dblClick(confirm);
@@ -386,7 +409,7 @@ test("when Cancel is refused, shows the backend's message", async () => {
   });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   await userEvent.click(within(await dialog()).getByRole("button", { name: "Cancel run" }));
 
@@ -398,7 +421,7 @@ test("the open dialog follows the run: queued wording becomes running wording wh
   let runs: Run[] = [{ ...waiting, id: 14 }];
   renderPage({ "GET /api/projects/1/jobs": () => runsPage(runs) });
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   expect(within(await dialog()).getByText(/will never start/)).toBeTruthy();
 
@@ -415,7 +438,7 @@ test("the dialog closes when the run finishes while it is open", async () => {
   let runs: Run[] = [running];
   renderPage({ "GET /api/projects/1/jobs": () => runsPage(runs) });
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   await dialog();
 
@@ -431,7 +454,7 @@ test("when Cancel fails without an answer from the API, says to check the connec
   });
 
   await userEvent.click(
-    within(await rowOf("Questionnaire · run #14")).getByRole("button", { name: "Cancel" }),
+    within(await rowOf("PHQ-9 · covid_tweets · run #14")).getByRole("button", { name: "Cancel" }),
   );
   await userEvent.click(within(await dialog()).getByRole("button", { name: "Cancel run" }));
 
@@ -443,7 +466,7 @@ test("when Cancel fails without an answer from the API, says to check the connec
 test("clicking a run opens its page", async () => {
   renderPage({ "GET /api/projects/1/jobs": runsPage([succeeded]) });
 
-  await userEvent.click(await screen.findByRole("gridcell", { name: "Topics · run #9" }));
+  await userEvent.click(await screen.findByTitle("Topics · run #9"));
 
   expect(screen.getByRole("heading", { name: "Run 9" })).toBeTruthy();
 });
@@ -452,7 +475,7 @@ test("refreshes every 5 seconds while a run is active, and stops when none is", 
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let runs = [running];
   const requests = renderPage({ "GET /api/projects/1/jobs": () => runsPage(runs) });
-  await rowOf("Questionnaire · run #14");
+  await rowOf("PHQ-9 · covid_tweets · run #14");
   expect(requests).toHaveLength(1);
 
   runs = [{ ...running, progress: { done: 20, total: 40 } }];

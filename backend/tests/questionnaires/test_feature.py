@@ -65,7 +65,11 @@ def test_while_off_a_run_can_be_neither_resumed_nor_downloaded(
     dataset: Dataset,
 ) -> None:
     job = create_job(
-        db_session, access, MODULE.name, {**PARAMS.model_dump(), "dataset_id": dataset.id}
+        db_session,
+        access,
+        MODULE.name,
+        {**PARAMS.model_dump(), "dataset_id": dataset.id},
+        title="A run",
     )
     job.status = JobStatus.FAILED
     turn_off(db_session)
@@ -88,7 +92,11 @@ def test_without_a_model_that_can_answer_its_runs_stay_readable_but_none_resumes
     provider: FakeProvider,
 ) -> None:
     job = create_job(
-        db_session, access, MODULE.name, {**PARAMS.model_dump(), "dataset_id": dataset.id}
+        db_session,
+        access,
+        MODULE.name,
+        {**PARAMS.model_dump(), "dataset_id": dataset.id},
+        title="A run",
     )
     job.status = JobStatus.FAILED
     db_session.flush()
@@ -137,7 +145,11 @@ def test_one_model_that_can_answer_makes_it_ready(
 
 def running_run(session: Session, access: ProjectAccess, dataset: Dataset) -> Job:
     job = create_job(
-        session, access, MODULE.name, {**PARAMS.model_dump(), "dataset_id": dataset.id}
+        session,
+        access,
+        MODULE.name,
+        {**PARAMS.model_dump(), "dataset_id": dataset.id},
+        title="A run",
     )
     job.status = JobStatus.RUNNING
     session.flush()

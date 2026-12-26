@@ -13,7 +13,7 @@ from src.projects.constants import ProjectRole
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from tests.auth_helpers import log_in, make_user
-from tests.jobs.helpers import PARAMS_JSON, db_now, enqueue
+from tests.jobs.helpers import PARAMS_JSON, TITLE, db_now, enqueue
 from tests.projects.helpers import add_to_project
 
 pytestmark = pytest.mark.usefixtures("job_types", "redis_server")
@@ -49,6 +49,7 @@ def test_a_member_gets_the_job(
         "id": job.id,
         "project_id": project.id,
         "type": "record",
+        "title": TITLE,
         "params": PARAMS_JSON,
         "status": "queued",
         "progress": {"done": 0, "total": None},
@@ -73,6 +74,28 @@ def test_a_member_gets_the_job(
         ],
         "running_seconds": 0,
     }
+
+
+def test_the_job_list_returns_each_run_s_title(
+    client: TestClient, project: Project, job: Job
+) -> None:
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(f"/api/projects/{project.id}/jobs").json()
+
+    assert [item["title"] for item in body["items"]] == [TITLE]
+
+
+def test_a_run_without_a_title_is_named_after_its_type(
+    client: TestClient, db_session: Session, project: Project, job: Job
+) -> None:
+    job.type, job.title = "emotion_analysis", None
+    db_session.commit()
+    log_in(client, OWNER_EMAIL)
+
+    body = client.get(job_url(project.id, job.id)).json()
+
+    assert body["title"] == "Emotion analysis"
 
 
 def test_a_failed_job_returns_its_error(

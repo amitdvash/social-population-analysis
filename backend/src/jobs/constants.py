@@ -4,6 +4,9 @@ from enum import StrEnum
 
 JOB_TYPE_MAX_LENGTH = 50
 ERROR_CODE_MAX_LENGTH = 50
+JOB_TITLE_MAX_LENGTH = 300
+# Between the parts of a title, which the module that starts a run builds.
+JOB_TITLE_SEPARATOR = " · "
 
 
 class JobStatus(StrEnum):

@@ -3,6 +3,8 @@ from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.datasets.constants import DATASET_NAME_MAX_LENGTH
+from src.jobs.constants import JOB_TITLE_MAX_LENGTH, JOB_TITLE_SEPARATOR
 from src.questionnaires.constants import NO_ANSWER
 
 # Scores are stored as int8.
@@ -35,7 +37,10 @@ class Questionnaire(BaseModel):
     questionnaire_id: str = Field(min_length=1)
     version: int = Field(ge=1)
     language: str
-    title: str
+    # A run's title adds the dataset's name, and the whole must fit the jobs table.
+    title: str = Field(
+        max_length=JOB_TITLE_MAX_LENGTH - len(JOB_TITLE_SEPARATOR) - DATASET_NAME_MAX_LENGTH
+    )
     # Each allowed score and its label.
     scale: dict[ScaleValue, str] = Field(min_length=2)
     # Posts that reveal the author's own test results, which would leak the answer.

@@ -9,6 +9,7 @@ from src.clients.postgres import Base
 from src.jobs.constants import (
     ENDED_JOB_STATUSES,
     ERROR_CODE_MAX_LENGTH,
+    JOB_TITLE_MAX_LENGTH,
     JOB_TYPE_MAX_LENGTH,
     JobStatus,
 )
@@ -36,6 +37,8 @@ class Job(Base):
     # No check constraint, so a new job type needs no migration; enqueue checks the registry.
     type: Mapped[str] = mapped_column(String(JOB_TYPE_MAX_LENGTH))
     params: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # A snapshot from when the run started. Null for system jobs and for older runs.
+    title: Mapped[str | None] = mapped_column(String(JOB_TITLE_MAX_LENGTH))
     status: Mapped[str] = mapped_column(String(20))
     # Every transition matches on it, so a worker from an earlier attempt changes nothing.
     attempt: Mapped[int] = mapped_column(server_default="1")

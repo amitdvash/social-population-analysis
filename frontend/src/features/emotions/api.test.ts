@@ -18,6 +18,7 @@ const aRun = (id: number, type: string, datasetId = 2): Run => ({
   id,
   project_id: 1,
   type,
+  title: "Emotions · covid_tweets",
   params: { dataset_id: datasetId },
   status: "succeeded",
   progress: { done: 1, total: 1 },

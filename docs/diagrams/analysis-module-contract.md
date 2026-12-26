@@ -39,7 +39,7 @@ flowchart TB
         files[("DATA_DIR<br/>datasets/uuid/*.parquet<br/>results/job_id/")]
     end
 
-    endpoint -. "resolve_dataset, then enqueue" .-> enqueue
+    endpoint -. "get_dataset, then enqueue with a title" .-> enqueue
     runjob -- "JOB_TYPES handler" --> handler
     handler --> resolve
     handler --> analysis
