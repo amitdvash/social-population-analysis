@@ -32,14 +32,14 @@ class ParquetResultStore:
         Resuming removes the temporary files that an interrupted publish left behind.
 
         Raises:
-            RunMetadataMismatchError: If metadata.json is valid but differs.
+            RunMetadataMismatchError: If metadata.json is valid but describes another run.
             ValueError: If metadata.json is invalid, or run_dir has files but no metadata.json.
         """
         run_dir.mkdir(parents=True, exist_ok=True)
         self._run_dir = run_dir
         stored = read_run_metadata(run_dir)
         if stored is not None:
-            if stored != metadata:
+            if not stored.is_same_run(metadata):
                 raise RunMetadataMismatchError(
                     f"{run_dir} belongs to another run: {stored!r}, not {metadata!r}"
                 )

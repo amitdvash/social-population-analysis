@@ -29,6 +29,7 @@ from src.jobs.types import FinishedRun, TimedAttempt
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
 from src.shared.result_store import StoredResults, read_run_metadata
+from src.shared.types import SelectionCount
 
 logger = logging.getLogger(__name__)
 
@@ -205,6 +206,12 @@ def _end_active_job(
 def run_directory(job_id: int) -> Path:
     """Return the directory of the job's results, the same on every attempt."""
     return settings.data_dir / "results" / f"job_{job_id}"
+
+
+def recorded_selection(job_id: int) -> SelectionCount | None:
+    """Return what the job's analysis run recorded it reads; None if it recorded nothing."""
+    metadata = read_run_metadata(run_directory(job_id))
+    return None if metadata is None else metadata.selection
 
 
 def find_finished_run(

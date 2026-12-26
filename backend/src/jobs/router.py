@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from src.clients.postgres import get_db
 from src.jobs import runner, service
 from src.jobs.constants import JobStatus
-from src.jobs.schemas import JobDetailOut, JobOut
+from src.jobs.schemas import JobDetailOut, JobListItemOut, JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat
@@ -23,10 +23,15 @@ def list_jobs(
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
     status: Annotated[list[JobStatus] | None, Query()] = None,
-) -> Page[JobOut]:
+) -> Page[JobListItemOut]:
     rows, total = service.list_jobs(db, access.project_id, status, params.page, params.page_size)
     return Page(
-        items=[JobOut.from_job(job, requester) for job, requester in rows],
+        items=[
+            JobListItemOut.from_job_and_selection(
+                job, requester, service.recorded_selection(job.id)
+            )
+            for job, requester in rows
+        ],
         total=total,
         page=params.page,
         page_size=params.page_size,

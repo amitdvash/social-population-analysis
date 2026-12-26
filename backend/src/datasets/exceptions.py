@@ -81,3 +81,16 @@ class DatasetNotFoundError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Dataset not found.")
+
+
+class FilterColumnNotMappedError(AppError):
+    """A post filter reads a column the dataset's upload did not map, so it holds no values."""
+
+    status_code = 422
+    code = "filter_column_not_mapped"
+
+    def __init__(self, kind: str, column: str) -> None:
+        super().__init__(
+            f"This dataset's upload did not map a {column} column, so its posts can't be "
+            f"filtered by {kind.replace('_', ' ')}. Remove that filter."
+        )

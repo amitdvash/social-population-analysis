@@ -1,6 +1,6 @@
 import os
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date
 from pathlib import Path
 from typing import BinaryIO, Literal
@@ -23,6 +23,7 @@ from src.datasets.exceptions import (
     DatasetNameTakenError,
     DatasetNotFoundError,
     FileTooLargeError,
+    FilterColumnNotMappedError,
     NoPostsKeptError,
     UnreadableCsvError,
 )
@@ -32,6 +33,8 @@ from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.schemas import DatasetStatsOut, PeriodPosts, PopulationPosts, PostCountBucket
 from src.datasets.types import ColumnMapping, IngestionReport
 from src.projects.types import ProjectAccess
+from src.shared.post_selection import PostFilterBase, PostSelection
+from src.shared.types import SelectionCount
 
 DATASETS_DIR_NAME = "datasets"
 STAGING_DIR_NAME = ".staging"
@@ -103,10 +106,40 @@ def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
     Raises:
         DatasetNotFoundError: no such dataset, or it belongs to another project.
     """
+    return settings.data_dir / _find_dataset(session, project_id, dataset_id).storage_dir
+
+
+def count_selection(
+    session: Session,
+    project_id: int,
+    dataset_id: int,
+    post_filters: Sequence[PostFilterBase],
+    populations: Sequence[str | None] | None,
+) -> SelectionCount:
+    """Return the authors and posts a run without a sample would read, in all and per population.
+
+    Args:
+        populations: The chosen ones, in this order; None counts every author's.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+        FilterColumnNotMappedError: a filter reads a column the dataset did not map.
+    """
+    dataset = _find_dataset(session, project_id, dataset_id)
+    for post_filter in post_filters:
+        column = post_filter.mapped_column
+        if column is not None and dataset.column_mapping["posts"].get(column) is None:
+            raise FilterColumnNotMappedError(post_filter.kind, column)
+    dao = ParquetDAO(settings.data_dir / dataset.storage_dir)
+    count = dao.count_selection(PostSelection(post_filters=post_filters))
+    return count if populations is None else count.of_populations(populations)
+
+
+def _find_dataset(session: Session, project_id: int, dataset_id: int) -> Dataset:
     dataset = DatasetDAO(session).get(dataset_id)
     if dataset is None or dataset.project_id != project_id:
         raise DatasetNotFoundError()
-    return settings.data_dir / dataset.storage_dir
+    return dataset
 
 
 def dataset_stats(session: Session, project_id: int, dataset_id: int) -> DatasetStatsOut:
