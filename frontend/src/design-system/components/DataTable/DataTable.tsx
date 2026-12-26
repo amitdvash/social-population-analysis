@@ -117,24 +117,11 @@ export function DataTable({
   );
 }
 
-/**
- * A cell's text in Body strong, e.g. the row's name, centred in the 37 px row. A long text is
- * cut with an ellipsis; `suffix` stays whole after it.
- */
-export function StrongCell({ children, suffix }: { children: React.ReactNode; suffix?: string }) {
+/** A cell's text in Body strong, e.g. the row's name, centred in the 37 px row. */
+export function StrongCell({ children }: { children: React.ReactNode }) {
   return (
     <Typography variant="bodyStrong" sx={{ display: "flex", alignItems: "center", height: "100%" }}>
-      <Box
-        component="span"
-        sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-      >
-        {children}
-      </Box>
-      {suffix && (
-        <Box component="span" sx={{ flexShrink: 0, whiteSpace: "pre" }}>
-          {suffix}
-        </Box>
-      )}
+      {children}
     </Typography>
   );
 }

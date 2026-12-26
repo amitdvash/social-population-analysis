@@ -336,6 +336,7 @@ the screen that uses it:
 | Emotions · Over time frame (not in the kit) | Emotions, tab Over time | Tabs Over time / Overall under the stat cards, Over time first since #225; one `LineChart` per score. Built in code under Ran's ADR 0003 exception (16/12/2026, #175); pending Omri's approval and a Figma frame |
 | Emotions · Runs list (no Figma frame) | Emotions | Laid out like the Questionnaires list, from kit parts only: `DataTable` with Run, Dataset, Authors, Status, Progress, Started, Resume, Stop and Cancel; follows the Runs frame (#225). The Runs list has Stop too, from the same shared actions; pending Omri's frame |
 | Row actions: compact buttons (not in the kit) | Emotions and Runs lists | Resume, Stop and Cancel with 8 px side padding and no minimum width, so all three fit a row at 1280 px (`useRunActions`, #225); pending Omri |
+| Run title (Runs frames out of date) | Runs list, run page, cancel dialog | One title, "<questionnaire or analysis> · <dataset>" and the run number (#133). The list shows it in one Run column, up to two lines with the number below and the full text on hover, where the frame (100:59) has separate Run and Dataset columns; the run page's heading carries the dataset, which the frame (100:332) puts in the description; the cancel dialog (141:529) asks with the same title. Pending Omri's frames |
 
 Button, Text input, Dropdown, Tabs, Progress bar and Card · Content are MUI
 components styled only by the theme (C1), as the kit's mapping table says.

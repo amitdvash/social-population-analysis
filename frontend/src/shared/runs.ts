@@ -92,11 +92,11 @@ export function humanize(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** " · run #14", after a run's title: titles are not unique, so the number tells runs apart. */
-export const runNumber = (run: Run) => ` · run #${run.id}`;
+/** Titles are not unique, so the number tells runs apart. */
+export const runNumber = (run: Run) => `run #${run.id}`;
 
 /** "PHQ-9 · covid_tweets · run #14". */
-export const runTitle = (run: Run) => `${run.title}${runNumber(run)}`;
+export const runTitle = (run: Run) => `${run.title} · ${runNumber(run)}`;
 
 /** Whole percent of the run's batches finished; 0 while the total is not known. */
 export function percentDone(run: Run): number {

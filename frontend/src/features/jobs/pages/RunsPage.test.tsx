@@ -99,7 +99,7 @@ function renderPage(routes: FakeRoutes) {
 }
 
 const rowOf = async (name: string) =>
-  (await screen.findByRole("gridcell", { name })).closest("[role=row]") as HTMLElement;
+  (await screen.findByTitle(name)).closest("[role=row]") as HTMLElement;
 
 afterEach(() => vi.useRealTimers());
 
@@ -116,6 +116,8 @@ test("shows each run's title, status, progress and starter, with Resume only whe
   });
 
   const runningRow = await rowOf("PHQ-9 · covid_tweets · run #14");
+  expect(within(runningRow).getByText("PHQ-9 · covid_tweets")).toBeTruthy();
+  expect(within(runningRow).getByText("run #14")).toBeTruthy();
   expect(within(runningRow).getByText("Running")).toBeTruthy();
   expect(within(runningRow).getByText("12 / 40 batches")).toBeTruthy();
   expect(within(runningRow).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("30");
@@ -239,9 +241,7 @@ test("a run that moved onto the next page between two requests is listed once", 
   });
 
   await rowOf("PHQ-9 · covid_tweets · run #1");
-  expect(screen.getAllByRole("gridcell", { name: "PHQ-9 · covid_tweets · run #14" })).toHaveLength(
-    1,
-  );
+  expect(screen.getAllByTitle("PHQ-9 · covid_tweets · run #14")).toHaveLength(1);
 });
 
 test("with no runs, says so", async () => {
@@ -466,7 +466,7 @@ test("when Cancel fails without an answer from the API, says to check the connec
 test("clicking a run opens its page", async () => {
   renderPage({ "GET /api/projects/1/jobs": runsPage([succeeded]) });
 
-  await userEvent.click(await screen.findByRole("gridcell", { name: "Topics · run #9" }));
+  await userEvent.click(await screen.findByTitle("Topics · run #9"));
 
   expect(screen.getByRole("heading", { name: "Run 9" })).toBeTruthy();
 });

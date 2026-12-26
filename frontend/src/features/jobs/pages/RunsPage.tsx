@@ -1,3 +1,5 @@
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useNavigate } from "react-router";
 
@@ -8,7 +10,6 @@ import {
   EmptyState,
   PageHeader,
   ProgressBar,
-  StrongCell,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
 import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
@@ -26,8 +27,37 @@ import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 
-// Fits the progress bar and the Resume button.
-const ROW_HEIGHT = 53;
+// Fits two lines of a run's title and the line with its number.
+const ROW_HEIGHT = 72;
+const TITLE_LINES = 2;
+
+/** The number has its own line, so cutting a long title never cuts it. */
+function RunTitleCell({ run }: { run: Run }) {
+  return (
+    <Box
+      title={runTitle(run)}
+      sx={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" }}
+    >
+      <Typography
+        variant="bodyStrong"
+        sx={{
+          display: "-webkit-box",
+          WebkitBoxOrient: "vertical",
+          WebkitLineClamp: TITLE_LINES,
+          overflow: "hidden",
+          // DataGrid cells do not wrap, and a dataset name can be one long word.
+          whiteSpace: "normal",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {run.title}
+      </Typography>
+      <Typography variant="small" color="text.secondary">
+        {runNumber(run)}
+      </Typography>
+    </Box>
+  );
+}
 
 /**
  * Every run in the project, with its progress; resume a failed, interrupted or stopped one,
@@ -48,12 +78,12 @@ export function RunsPage() {
       flex: 1,
       minWidth: 200,
       valueGetter: (_value, row) => runTitle(row),
-      renderCell: ({ row }) => <StrongCell suffix={runNumber(row)}>{row.title}</StrongCell>,
+      renderCell: ({ row }) => <RunTitleCell run={row} />,
     },
     {
       field: "status",
       headerName: "Status",
-      width: 140,
+      width: 120,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -63,7 +93,7 @@ export function RunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 200,
+      width: 160,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -78,7 +108,7 @@ export function RunsPage() {
     {
       field: "requested_by",
       headerName: "Started by",
-      width: 150,
+      width: 130,
       valueGetter: (_value, row) => row.requested_by.full_name,
     },
     {
