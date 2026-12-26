@@ -254,6 +254,11 @@ these once:
 - Start over: copy the same lines, then `docker compose down -v` (deletes your local
   database and Redis queue) and start again from step 3.
 
+### Compose or the backend says that `API_KEYS_SECRET` is missing
+
+Your `.env` is from before this setting existed. Copy its line from `.env.example` into
+`.env`.
+
 ### Errors about a missing table or column
 
 Your database is behind the code. From `backend/`, run `uv run alembic upgrade head`.

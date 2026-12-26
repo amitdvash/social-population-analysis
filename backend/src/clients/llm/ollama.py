@@ -3,7 +3,7 @@ import time
 from typing import Any, ClassVar, override
 
 import httpx
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, SecretStr, ValidationError
 
 from src.clients.llm.base import LLMProvider
 from src.clients.llm.exceptions import (
@@ -62,6 +62,8 @@ class TagsResponse(BaseModel):
 class OllamaProvider(LLMProvider):
     """Models that run on this machine through Ollama, so posts are not sent out."""
 
+    label = "Ollama"
+    needs_api_key = False
     sends_posts_out = False
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,
@@ -78,7 +80,9 @@ class OllamaProvider(LLMProvider):
         self._ready_models_expire_at = 0.0
 
     @override
-    def complete(self, *, model: str, system: str, user: str) -> str:
+    def complete(
+        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+    ) -> str:
         body = {
             "model": model,
             "messages": [

@@ -1,9 +1,15 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, LargeBinary, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.accounts.constants import EMAIL_MAX_LENGTH, FULL_NAME_MAX_LENGTH, Role
+from src.accounts.constants import (
+    EMAIL_MAX_LENGTH,
+    FULL_NAME_MAX_LENGTH,
+    LLM_KEY_SHOWN_CHARACTERS,
+    LLM_PROVIDER_MAX_LENGTH,
+    Role,
+)
 from src.clients.postgres import Base
 
 
@@ -43,3 +49,16 @@ class PasswordResetToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LlmApiKey(Base):
+    """A user's own API key for one LLM provider, encrypted (``security.encrypt_llm_key``)."""
+
+    __tablename__ = "llm_api_keys"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # A name in clients.llm.registry.PROVIDERS.
+    provider: Mapped[str] = mapped_column(String(LLM_PROVIDER_MAX_LENGTH), primary_key=True)
+    encrypted_key: Mapped[bytes] = mapped_column(LargeBinary)
+    # Kept in the clear, so showing the masked key does not decrypt it. Empty for a short key.
+    last_characters: Mapped[str] = mapped_column(String(LLM_KEY_SHOWN_CHARACTERS))

@@ -1,26 +1,16 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import * as api from "../api";
+import type { LlmKey } from "../api";
 import { useSession } from "../session";
 import { SessionProvider } from "../SessionProvider";
 import { SettingsPage } from "./SettingsPage";
-
-vi.mock("../api", async (importOriginal) => {
-  const actual = await importOriginal<typeof api>();
-  return {
-    ...actual,
-    getLlmAccount: vi.fn(),
-    saveLlmKey: vi.fn(),
-    removeLlmKey: vi.fn(),
-  };
-});
 
 // The route guard opens Settings only after the session has loaded.
 function AfterLogin({ children }: { children: React.ReactNode }) {
@@ -64,12 +54,6 @@ async function submitPassword(current: string, next: string) {
 
 beforeEach(() => {
   fakeApi(loggedIn);
-  vi.mocked(api.getLlmAccount).mockResolvedValue({
-    provider: "openrouter",
-    masked_key: "sk-or-v1-••••3f9a",
-    last_used: "last used today for run #14",
-  });
-  vi.mocked(api.removeLlmKey).mockReset();
 });
 
 test("the Profile tab shows the user's name, email and role", async () => {
@@ -133,15 +117,103 @@ test("a new password the API rejects shows the API's reason", async () => {
   expect(await screen.findByText("The password must not contain your email.")).toBeTruthy();
 });
 
-test("the LLM account tab shows the connected key, and Remove key asks first", async () => {
+const alpha: LlmKey = { provider: "alpha", label: "Alpha", masked_key: null };
+const beta: LlmKey = { provider: "beta", label: "Beta", masked_key: "••••77b2" };
+
+/** Answers the list with `llmKeys`, and the other calls with `routes`. */
+async function openLlmAccount(llmKeys: LlmKey[], routes: FakeRoutes = {}) {
+  const requests = fakeApi({
+    ...loggedIn,
+    "GET /api/llm-keys": { status: 200, body: llmKeys },
+    ...routes,
+  });
   renderPage();
   await userEvent.click(await screen.findByRole("tab", { name: "LLM account" }));
+  return requests;
+}
 
-  expect(await screen.findByText("Connected · last used today for run #14")).toBeTruthy();
+async function chooseProvider(label: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "Provider" }));
+  await userEvent.click(screen.getByRole("option", { name: label }));
+}
+
+test("without a provider that needs a key, the LLM account tab says there is nothing to set up", async () => {
+  await openLlmAccount([]);
+
+  expect(await screen.findByText("No API key needed")).toBeTruthy();
+  expect(screen.queryByLabelText("API key")).toBeNull();
+});
+
+test("saving a key sends it once, shows only its end and empties the field", async () => {
+  const requests = await openLlmAccount([alpha], {
+    "PUT /api/llm-keys/alpha": { status: 200, body: { ...alpha, masked_key: "••••3f9a" } },
+  });
+  expect(
+    await screen.findByText("If you use OpenRouter, keep prompt logging off there."),
+  ).toBeTruthy();
+  expect(screen.queryByText("Danger zone")).toBeNull();
+
+  await userEvent.type(screen.getByLabelText("API key"), " sk-alpha-3f9a ");
+  await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+
+  expect(await screen.findByText("Key saved: ••••3f9a")).toBeTruthy();
+  expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+  expect(screen.getByRole("button", { name: "Replace key" })).toBeTruthy();
+  expect(await requests.at(-1)?.json()).toEqual({ api_key: "sk-alpha-3f9a" });
+});
+
+test("a key the API refuses shows the API's reason", async () => {
+  await openLlmAccount([alpha], {
+    "PUT /api/llm-keys/alpha": {
+      status: 400,
+      body: { code: "invalid_llm_key", message: "The API key must be without spaces." },
+    },
+  });
+
+  await userEvent.type(await screen.findByLabelText("API key"), "two words");
+  await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+
+  expect(await screen.findByText("The API key must be without spaces.")).toBeTruthy();
+});
+
+test("each provider has its own key, and choosing another one empties the field", async () => {
+  await openLlmAccount([alpha, beta]);
+  await userEvent.type(await screen.findByLabelText("API key"), "sk-for-alpha");
+
+  await chooseProvider("Beta");
+
+  expect(screen.getByText("Key saved: ••••77b2")).toBeTruthy();
+  expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
+});
+
+test("Remove key asks first, and removes only the chosen provider's key", async () => {
+  const requests = await openLlmAccount([{ ...alpha, masked_key: "••••3f9a" }, beta], {
+    "DELETE /api/llm-keys/beta": { status: 204 },
+  });
+  await chooseProvider("Beta");
+
   await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
-  const dialog = screen.getByRole("dialog", { name: "Remove your API key?" });
+  const dialog = screen.getByRole("dialog", { name: "Remove your Beta API key?" });
+  expect(requests.some((request) => request.method === "DELETE")).toBe(false);
   await userEvent.click(within(dialog).getByRole("button", { name: "Remove key" }));
 
-  expect(api.removeLlmKey).toHaveBeenCalled();
-  expect(screen.queryByText(/Connected/)).toBeNull();
+  await waitFor(() => expect(screen.queryByText(/Key saved/)).toBeNull());
+  await chooseProvider("Alpha");
+  expect(screen.getByText("Key saved: ••••3f9a")).toBeTruthy();
+});
+
+test("a key that couldn't be removed stays, and the dialog says why", async () => {
+  await openLlmAccount([beta], {
+    "DELETE /api/llm-keys/beta": {
+      status: 500,
+      body: { code: "internal_error", message: "Something went wrong." },
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Remove key" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove your Beta API key?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove key" }));
+
+  expect(await within(dialog).findByText("Something went wrong.")).toBeTruthy();
+  expect(screen.getByText("Key saved: ••••77b2")).toBeTruthy();
 });

@@ -103,3 +103,43 @@ class InvalidResetLinkError(AppError):
 
     def __init__(self) -> None:
         super().__init__("Invalid or expired link.")
+
+
+class UnknownLlmProviderError(AppError):
+    """No LLM provider is registered under this name."""
+
+    status_code = 404
+    code = "unknown_llm_provider"
+
+    def __init__(self) -> None:
+        super().__init__("This LLM provider does not exist.")
+
+
+class LlmKeyNotNeededError(AppError):
+    """The provider works without an API key, so there is none to save, remove or read."""
+
+    status_code = 400
+    code = "llm_key_not_needed"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(f"{label} does not need an API key.")
+
+
+class InvalidLlmKeyError(AppError):
+    """The submitted value cannot be an API key; the message never quotes it."""
+
+    status_code = 400
+    code = "invalid_llm_key"
+
+
+class UnreadableLlmKeyError(AppError):
+    """A saved key does not decrypt, e.g. because ``API_KEYS_SECRET`` changed."""
+
+    status_code = 409
+    code = "unreadable_llm_key"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"Your saved {label} API key can no longer be read. "
+            "Enter it again in Settings, on the LLM account tab."
+        )

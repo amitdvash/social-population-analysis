@@ -245,7 +245,9 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   `FEATURES`. The shared code does the rest. The contract, with an example:
   [ADR 0005](adr/analysis-module-contract.md).
 - **An LLM provider** subclasses `LLMProvider` (`clients/llm/base.py`) and adds one line to
-  `PROVIDERS` (`clients/llm/registry.py`). Services do not know which one they get.
+  `PROVIDERS` (`clients/llm/registry.py`). It declares `needs_api_key`, and when that is true
+  `complete` receives the user's key with each request and Settings offers a field for it.
+  Services do not know which one they get.
 
 ### Reproducibility
 
@@ -256,7 +258,8 @@ also what makes two runs comparable.
 ## Language models
 
 The lab has no model of its own. A local model runs through Ollama on the server, so posts do
-not leave it. OpenRouter and Groq come next (#240), with each user's personal key (#239).
+not leave it. OpenRouter and Groq come next (#240), with each user's personal key (API keys,
+below).
 
 - **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
@@ -298,11 +301,17 @@ Planned (#186). Today there is one built-in questionnaire.
 
 ### API keys
 
-Planned (#239).
+Each user saves one key per provider in Settings › LLM account. The list holds every provider
+in `PROVIDERS` that declares `needs_api_key`; it is empty until OpenRouter and Groq come
+(#240), and runs do not use the keys yet. The rules are in
+[`requirements/auth.md`](requirements/auth.md#personal-llm-api-keys).
 
-- Encrypted in the database and never written to logs.
-- Never returned to the interface after saving. It shows only the end, such as `sk-...a3f9`.
-- The admin cannot see them.
+- Encrypted in the database with `API_KEYS_SECRET` from `.env`, and never written to logs,
+  job params or errors.
+- Never returned to the interface after saving. It shows only the end, such as `••••a3f9`.
+- The admin cannot see them, not even masked.
+- `accounts.service.get_llm_key` returns the decrypted key, only to pass to
+  `LLMProvider.complete`.
 
 ### Cost and quality
 
