@@ -80,7 +80,7 @@ export function FormDialog({
         },
       }}
     >
-      <Typography variant="sectionTitle" id={titleId}>
+      <Typography variant="sectionTitle" id={titleId} sx={{ overflowWrap: "anywhere" }}>
         {title}
       </Typography>
       {description && <Typography variant="body">{description}</Typography>}

@@ -1071,6 +1071,8 @@ export interface components {
       project_id: number;
       /** Type */
       type: string;
+      /** Title */
+      title: string;
       /** Params */
       params: {
         [key: string]: unknown;
@@ -1115,6 +1117,8 @@ export interface components {
       project_id: number;
       /** Type */
       type: string;
+      /** Title */
+      title: string;
       /** Params */
       params: {
         [key: string]: unknown;

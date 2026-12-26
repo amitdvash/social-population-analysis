@@ -10,7 +10,7 @@ from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 from src.shared.analysis import PopulationChoice
 from tests.jobs.analysis_example import ExampleRunParams
-from tests.jobs.helpers import PARAMS, PARAMS_JSON, queued_jobs
+from tests.jobs.helpers import PARAMS, PARAMS_JSON, TITLE, queued_jobs
 
 pytestmark = pytest.mark.usefixtures("job_types")
 
@@ -18,7 +18,7 @@ pytestmark = pytest.mark.usefixtures("job_types")
 def test_enqueue_records_a_queued_job_and_puts_run_job_on_its_queue(
     db_session: Session, access: ProjectAccess, redis_server: FakeServer
 ) -> None:
-    job = runner.enqueue(db_session, access, "record", PARAMS)
+    job = runner.enqueue(db_session, access, "record", PARAMS, title=TITLE)
 
     db_session.refresh(job)
     assert (job.project_id, job.requested_by, job.type) == (
@@ -27,6 +27,7 @@ def test_enqueue_records_a_queued_job_and_puts_run_job_on_its_queue(
         "record",
     )
     assert job.params == PARAMS_JSON
+    assert job.title == TITLE
     assert (job.status, job.attempt, job.progress_done, job.progress_total) == (
         JobStatus.QUEUED,
         1,
@@ -48,8 +49,8 @@ def test_enqueue_stores_a_sample_seed_with_an_analysis_that_samples_authors(
     )
     in_full = ExampleRunParams(dataset_id=7, populations=[PopulationChoice(population="IL")])
 
-    sampled_job = runner.enqueue(db_session, access, "record", sampled)
-    in_full_job = runner.enqueue(db_session, access, "record", in_full)
+    sampled_job = runner.enqueue(db_session, access, "record", sampled, title=TITLE)
+    in_full_job = runner.enqueue(db_session, access, "record", in_full, title=TITLE)
 
     assert isinstance(sampled_job.params["sample_seed"], int)
     assert "sample_seed" not in in_full_job.params
@@ -58,7 +59,7 @@ def test_enqueue_stores_a_sample_seed_with_an_analysis_that_samples_authors(
 def test_enqueue_puts_a_job_on_its_type_s_queue(
     db_session: Session, access: ProjectAccess, redis_server: FakeServer
 ) -> None:
-    job = runner.enqueue(db_session, access, "heavy_record", PARAMS)
+    job = runner.enqueue(db_session, access, "heavy_record", PARAMS, title=TITLE)
 
     assert queued_jobs(redis_server, JobQueue.LIGHT) == []
     [queued] = queued_jobs(redis_server, JobQueue.HEAVY)
@@ -69,7 +70,7 @@ def test_enqueue_rejects_an_unknown_job_type_without_recording_it(
     db_session: Session, access: ProjectAccess
 ) -> None:
     with pytest.raises(ValueError, match="no_such_type"):
-        runner.enqueue(db_session, access, "no_such_type", PARAMS)
+        runner.enqueue(db_session, access, "no_such_type", PARAMS, title=TITLE)
 
     assert db_session.scalar(select(func.count()).select_from(Job)) == 0
 
@@ -80,7 +81,7 @@ def test_enqueue_with_redis_unreachable_records_the_job_as_failed(
     redis_server.connected = False
 
     with pytest.raises(QueueUnavailableError):
-        runner.enqueue(db_session, access, "record", PARAMS)
+        runner.enqueue(db_session, access, "record", PARAMS, title=TITLE)
 
     job = db_session.scalars(select(Job)).one()
     db_session.refresh(job)

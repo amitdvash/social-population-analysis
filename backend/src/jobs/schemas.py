@@ -29,6 +29,8 @@ class JobOut(BaseModel):
     id: int
     project_id: int
     type: str
+    # The stored title, or for a run without one its type, e.g. "Emotion analysis".
+    title: str
     params: dict[str, Any]
     status: JobStatus
     progress: JobProgress
@@ -54,6 +56,7 @@ class JobOut(BaseModel):
             id=job.id,
             project_id=job.project_id,
             type=job.type,
+            title=job.title or job.type.replace("_", " ").capitalize(),
             params=job.params,
             status=JobStatus(job.status),
             progress=JobProgress(done=job.progress_done, total=job.progress_total),

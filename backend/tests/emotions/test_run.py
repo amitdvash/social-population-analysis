@@ -53,7 +53,8 @@ def one_post_per_batch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def start_and_run(session: Session, access: ProjectAccess, dataset: Dataset) -> Job:
-    job = runner.enqueue(session, access, MODULE.name, EmotionsRunParams(dataset_id=dataset.id))
+    params = EmotionsRunParams(dataset_id=dataset.id)
+    job = runner.enqueue(session, access, MODULE.name, params, title="Emotions · sample")
     run_job(job.id, 1)
     session.refresh(job)
     return job

@@ -97,8 +97,8 @@ def list_datasets(
     return DatasetDAO(session).list_page_with_uploaders(project_id, page, page_size)
 
 
-def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
-    """Return the folder of the project's dataset, the input of an analysis run.
+def get_dataset(session: Session, project_id: int, dataset_id: int) -> Dataset:
+    """Return the project's dataset.
 
     Raises:
         DatasetNotFoundError: no such dataset, or it belongs to another project.
@@ -106,7 +106,16 @@ def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
     dataset = DatasetDAO(session).get(dataset_id)
     if dataset is None or dataset.project_id != project_id:
         raise DatasetNotFoundError()
-    return settings.data_dir / dataset.storage_dir
+    return dataset
+
+
+def resolve_dataset(session: Session, project_id: int, dataset_id: int) -> Path:
+    """Return the folder of the project's dataset, the input of an analysis run.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+    """
+    return settings.data_dir / get_dataset(session, project_id, dataset_id).storage_dir
 
 
 def dataset_stats(session: Session, project_id: int, dataset_id: int) -> DatasetStatsOut:

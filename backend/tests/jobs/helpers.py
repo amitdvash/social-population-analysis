@@ -26,6 +26,7 @@ class RunParams(BaseModel):
 
 
 PARAMS = RunParams(dataset_id=7, questions=["Is this post political?"])
+TITLE = "Political posts · tweets"
 PARAMS_JSON = {"dataset_id": 7, "questions": ["Is this post political?"]}
 
 
@@ -36,14 +37,15 @@ def queued_jobs(server: fakeredis.FakeServer, queue: JobQueue) -> list[RQJob]:
 
 def enqueue(session: Session, access: ProjectAccess, job_type: str = "record") -> Job:
     """Start a job of a test type with PARAMS, as an analysis module's endpoint would."""
-    return runner.enqueue(session, access, job_type, PARAMS)
+    return runner.enqueue(session, access, job_type, PARAMS, title=TITLE)
 
 
 def run_module(
     session: Session, access: ProjectAccess, module: AnalysisModule, dataset_id: int
 ) -> Job:
     """Start a run of a module of analysis_example.py and run it to its end."""
-    job = runner.enqueue(session, access, module.name, ExampleRunParams(dataset_id=dataset_id))
+    params = ExampleRunParams(dataset_id=dataset_id)
+    job = runner.enqueue(session, access, module.name, params, title=TITLE)
     run_job(job.id, 1)
     session.refresh(job)
     return job

@@ -103,6 +103,7 @@ def run_scored(
             access,
             MODULE.name,
             EmotionsRunParams(dataset_id=uploaded.id, populations=populations),
+            title="Emotions · Scored",
         )
         jobs_tasks.run_job(job.id, 1)
         db_session.refresh(job)

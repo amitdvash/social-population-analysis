@@ -6,15 +6,22 @@ import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.registry import PROVIDERS
 from src.config import LLMModel, settings
 from src.datasets import service as datasets_service
+from src.datasets.constants import DATASET_NAME_MAX_LENGTH
 from src.datasets.models import Dataset
 from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMapping
-from src.jobs.constants import JobQueue, JobStatus
+from src.jobs.constants import (
+    JOB_TITLE_MAX_LENGTH,
+    JOB_TITLE_SEPARATOR,
+    JobQueue,
+    JobStatus,
+)
 from src.jobs.models import Job
 from src.jobs.service import create_job, run_directory
 from src.projects import service as projects_service
@@ -22,6 +29,7 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from src.questionnaires import service
 from src.questionnaires.constants import MODULE, RESULT_SCHEMA
+from src.questionnaires.types import Questionnaire
 from src.shared.export import ExportFormat
 from src.shared.result_store import ParquetResultStore
 from src.shared.types import BatchResult, RunMetadata
@@ -73,7 +81,7 @@ def add_run(
 ) -> Job:
     """A succeeded run with one saved batch per author."""
     params = run_body(dataset)
-    job = create_job(session, access, MODULE.name, params)
+    job = create_job(session, access, MODULE.name, params, title="A run")
     job.status = JobStatus.SUCCEEDED
     session.flush()
     metadata = RunMetadata(
@@ -201,8 +209,33 @@ def test_a_member_starts_a_run(
     job = response.json()
     assert (job["type"], job["status"]) == ("questionnaire", "queued")
     assert job["params"] == run_body(dataset)
+    assert job["title"] == "Big Five – Development Demo · Pilot tweets"
     [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
     assert queued.args == (job["id"], 1)
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_a_run_starts_with_the_longest_title_a_definition_and_a_dataset_allow(
+    client: TestClient,
+    db_session: Session,
+    project: Project,
+    dataset: Dataset,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    longest = JOB_TITLE_MAX_LENGTH - len(JOB_TITLE_SEPARATOR) - DATASET_NAME_MAX_LENGTH
+    definition = service.load_questionnaire(PARAMS.questionnaire_id).model_dump()
+    questionnaire = Questionnaire.model_validate({**definition, "title": "q" * longest})
+    monkeypatch.setattr(service, "load_questionnaire", lambda _: questionnaire)
+    dataset.name = "d" * DATASET_NAME_MAX_LENGTH
+    db_session.commit()
+    log_in(client, OWNER_EMAIL)
+
+    response = client.post(runs_url(project), json=run_body(dataset))
+
+    assert response.status_code == 201
+    assert len(response.json()["title"]) == JOB_TITLE_MAX_LENGTH
+    with pytest.raises(ValidationError):
+        Questionnaire.model_validate({**definition, "title": "q" * (longest + 1)})
 
 
 @pytest.mark.parametrize(
@@ -269,8 +302,8 @@ def test_a_dataset_of_another_project_is_not_found(
 def test_only_questionnaire_runs_are_listed(
     client: TestClient, db_session: Session, access: ProjectAccess, project: Project
 ) -> None:
-    run = create_job(db_session, access, MODULE.name, {})
-    create_job(db_session, access, "other", {})
+    run = create_job(db_session, access, MODULE.name, {}, title="A run")
+    create_job(db_session, access, "other", {}, title="A run")
     log_in(client, OWNER_EMAIL)
 
     body = client.get(runs_url(project)).json()
@@ -487,7 +520,7 @@ def test_authors_are_paged_by_id_with_their_scores(
 def test_a_run_that_has_not_succeeded_has_no_results(
     client: TestClient, db_session: Session, access: ProjectAccess, project: Project, view: str
 ) -> None:
-    job = create_job(db_session, access, MODULE.name, {})
+    job = create_job(db_session, access, MODULE.name, {}, title="A run")
     log_in(client, OWNER_EMAIL)
 
     response = client.get(f"{runs_url(project)}/{job.id}/{view}")
@@ -498,7 +531,7 @@ def test_a_run_that_has_not_succeeded_has_no_results(
 def test_a_job_of_another_type_is_not_found(
     client: TestClient, db_session: Session, access: ProjectAccess, project: Project
 ) -> None:
-    job = create_job(db_session, access, "other", {})
+    job = create_job(db_session, access, "other", {}, title="A run")
     log_in(client, OWNER_EMAIL)
 
     response = client.get(f"{runs_url(project)}/{job.id}/summary")

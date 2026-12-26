@@ -42,6 +42,7 @@ export const succeeded: QuestionnaireRun = {
   id: 12,
   project_id: 1,
   type: "questionnaire",
+  title: "Big Five · covid_tweets",
   params: {
     questionnaire_id: "big_five_demo",
     dataset_id: 2,
