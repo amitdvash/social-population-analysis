@@ -158,8 +158,10 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   and mentions replaced by a fixed token, and an LLM gets raw text. Each module defines its
   own, with the helpers in `shared/text.py`.
 - **The uploaded data never changes.**
-- Filtering before a run (dates, no retweets, minimum length) is a parameter of the run, not
-  cleaning.
+- Filtering before a run is a parameter of the run, not cleaning. Today a run can keep only
+  the posts of a range of dates and of some languages; text filters (no retweets, minimum
+  length) wait for Noa. How to add a filter:
+  [ADR 0005, the #252 addendum](adr/analysis-module-contract.md).
 
 ### Where data is stored
 
