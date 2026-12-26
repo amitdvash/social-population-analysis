@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from src.clients.postgres import get_db
 from src.jobs import runner, service
 from src.jobs.constants import JobStatus
-from src.jobs.schemas import JobOut
+from src.jobs.schemas import JobDetailOut, JobOut
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat
@@ -38,9 +38,9 @@ def get_job(
     job_id: int,
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
-) -> JobOut:
+) -> JobDetailOut:
     job, requester = service.get_job(db, access.project_id, job_id)
-    return JobOut.from_job(job, requester)
+    return JobDetailOut.from_job_and_attempts(job, requester, service.list_attempts(db, job.id))
 
 
 @router.get(

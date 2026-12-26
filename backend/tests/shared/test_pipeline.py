@@ -145,3 +145,22 @@ def test_run_pipeline_stops_before_the_next_batch_when_the_callback_raises() -> 
         run_pipeline(_batches(3), _result_for, store, stop)
 
     assert list(store.saved) == [0]
+
+
+@pytest.mark.parametrize(
+    ("completed", "reported"), [(set[int](), [0]), ({0, 1}, [2]), ({0, 1, 2}, [])]
+)
+def test_run_pipeline_reports_once_when_the_first_batch_without_a_result_begins(
+    completed: set[int], reported: list[int]
+) -> None:
+    store = InMemoryResultStore(completed=completed)
+    calls: list[tuple[int, list[int]]] = []
+
+    run_pipeline(
+        _batches(4) if reported else _batches(3),
+        _result_for,
+        store,
+        on_first_new_batch=lambda skipped: calls.append((skipped, list(store.saved))),
+    )
+
+    assert calls == [(skipped, []) for skipped in reported]

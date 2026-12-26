@@ -32,6 +32,7 @@ def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(handlers, "received", [])
     monkeypatch.setattr(handlers, "heartbeat_written", threading.Event())
     monkeypatch.setattr(handlers, "processed_batches", [])
+    monkeypatch.setattr(handlers, "during_batch", None)
     monkeypatch.setattr(handlers, "crash_at_batch", None)
     monkeypatch.setattr(handlers, "between_reports", None)
 

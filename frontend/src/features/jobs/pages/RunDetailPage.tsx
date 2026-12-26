@@ -14,7 +14,7 @@ import {
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { formatStarted } from "../../../shared/format";
+import { formatDateTime, formatStarted } from "../../../shared/format";
 import { CancelRunDialog } from "../../../shared/CancelRunDialog";
 import { Loaded } from "../../../shared/Loaded";
 import {
@@ -27,6 +27,7 @@ import {
   REFRESH_MS,
   runTitle,
   type Run,
+  type RunDetail,
 } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useCancelRun } from "../../../shared/useCancelRun";
@@ -35,7 +36,7 @@ import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
 import { useStopRun } from "../../../shared/useStopRun";
-import { formatMinutes, formatParam, runningFor, timeLeft } from "../run";
+import { formatMinutes, formatParam, runHistory, timeLeft } from "../run";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -55,7 +56,7 @@ const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
 // Resume is refused until the batch it was on is saved, so the message says so.
 const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on first.";
 
-function RunBody({ run, projectId }: { run: Run; projectId: number }) {
+function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const { stop, error: stopError, isStopping } = useStopRun(projectId);
@@ -64,14 +65,17 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
   if (isCancelDialogOpen && !isActive(run)) setIsCancelDialogOpen(false);
   const now = useNow(REFRESH_MS, isActive(run));
   const title = runTitle(run);
-  const duration = runningFor(run, now);
-  const left = timeLeft(run, now);
+  const left = timeLeft(run);
   const percent = percentDone(run);
   const { done, total } = run.progress;
   const unfinished = canResume(run, now) && run.status !== "queued";
   const parameters = Object.entries(run.params).map(([key, value]) => ({
     label: humanize(key),
     value: formatParam(value),
+  }));
+  const history = runHistory(run).map(({ at, event }) => ({
+    label: formatDateTime(at),
+    value: event,
   }));
 
   return (
@@ -124,14 +128,10 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
         />
         <StatCard
           label="Running for"
-          value={duration === null ? "Not started" : formatMinutes(duration)}
-          caption={
-            run.attempt > 1
-              ? "Since it was resumed"
-              : left === null
-                ? undefined
-                : `About ${formatMinutes(left)} left`
+          value={
+            run.started_at === null ? "Not started" : formatMinutes(run.running_seconds * 1000)
           }
+          caption={left === null ? undefined : `About ${formatMinutes(left)} left`}
         />
       </CardGrid>
       <SectionCard title="Progress">
@@ -149,12 +149,21 @@ function RunBody({ run, projectId }: { run: Run; projectId: number }) {
           finished batch, so no finished work is repeated.
         </Typography>
       </SectionCard>
-      <SectionCard
-        title="Parameters"
-        description="Saved with the run so the scores can be reproduced. Scores are research estimates, never a diagnosis."
-      >
-        <KeyValueList items={parameters} />
-      </SectionCard>
+      <CardGrid columns="repeat(2, minmax(0, 1fr))">
+        <SectionCard
+          title="Parameters"
+          description="Saved with the run so the scores can be reproduced. Scores are research estimates, never a diagnosis."
+        >
+          <KeyValueList items={parameters} />
+        </SectionCard>
+        <SectionCard title="History">
+          {history.length === 0 ? (
+            <Typography variant="body">Nothing recorded yet.</Typography>
+          ) : (
+            <KeyValueList items={history} />
+          )}
+        </SectionCard>
+      </CardGrid>
       <CancelRunDialog
         run={isCancelDialogOpen && isActive(run) ? run : null}
         onConfirm={cancel}

@@ -1,17 +1,17 @@
-from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from src.jobs.models import Job
-from src.shared.types import RunMetadata
+from src.jobs.models import Job, JobAttempt
+from src.shared.types import ReportProgress, RunMetadata
 
 
 class SystemJobContext(BaseModel):
     """What ``run_job`` passes to the handler of a system job, which has no project."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     job_id: int
     params: dict[str, Any]
@@ -19,7 +19,8 @@ class SystemJobContext(BaseModel):
     # call it after every batch, by passing it to run_pipeline as on_batch_done. It raises
     # JobSupersededError, which they must not catch, when the job was cancelled or this
     # worker may no longer write results, so the worker stops before its next batch.
-    report_progress: Callable[[int, int | None], None]
+    # starts_new_batches marks where the attempt's own batches begin, for the time left.
+    report_progress: ReportProgress
 
 
 class JobContext(SystemJobContext):
@@ -39,3 +40,15 @@ class FinishedRun(BaseModel):
     metadata: RunMetadata
     run_dir: Path
     dataset_dir: Path
+
+
+class TimedAttempt(BaseModel):
+    """An attempt of a job, and how long it has run by the database's clock."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    attempt: JobAttempt
+    # Zero for one that never started.
+    ran_for: timedelta
+    # Since its first new batch began; None before that, or if it is unknown.
+    processed_for: timedelta | None

@@ -6,7 +6,12 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.clients.postgres import Base
-from src.jobs.constants import ERROR_CODE_MAX_LENGTH, JOB_TYPE_MAX_LENGTH, JobStatus
+from src.jobs.constants import (
+    ENDED_JOB_STATUSES,
+    ERROR_CODE_MAX_LENGTH,
+    JOB_TYPE_MAX_LENGTH,
+    JobStatus,
+)
 
 
 class Job(Base):
@@ -42,7 +47,37 @@ class Job(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # Also set on every resume.
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The first attempt that ran; each attempt's own start is in job_attempts.
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Written by the running worker every HEARTBEAT_INTERVAL; null until the first run starts.
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class JobAttempt(Base):
+    """One attempt of a job: the first run, or one resume.
+
+    ``JobDAO`` writes it in the transaction of the job's own transition.
+    """
+
+    __tablename__ = "job_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            f"outcome IN ({', '.join(repr(status.value) for status in ENDED_JOB_STATUSES)})",
+            name="outcome",
+        ),
+    )
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
+    attempt: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The last heartbeat of an interrupted attempt; the job's finished_at for any other.
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The JobStatus the attempt ended in; null while it is queued or running.
+    outcome: Mapped[str | None] = mapped_column(String(20))
+    # The job's progress_done, and the time, when the attempt began its first new batch, after
+    # skipping the saved ones: its rate counts only its own batches. Null before that, and if
+    # unknown.
+    batches_at_start: Mapped[int | None]
+    first_batch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

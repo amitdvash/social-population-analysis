@@ -48,12 +48,17 @@ def context(
         "SessionLocal",
         lambda: Session(bind=db_session.connection(), join_transaction_mode="create_savepoint"),
     )
+
+    def report_progress(done: int, total: int | None, *, starts_new_batches: bool = False) -> None:
+        if not starts_new_batches:
+            progress.append((done, total))
+
     return JobContext(
         job_id=1,
         project_id=access.project_id,
         params=PARAMS.model_copy(update={"dataset_id": dataset.id}).model_dump(mode="json"),
         run_dir=data_dir / "run",
-        report_progress=lambda done, total: progress.append((done, total)),
+        report_progress=report_progress,
     )
 
 

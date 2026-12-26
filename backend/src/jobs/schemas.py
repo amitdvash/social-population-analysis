@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from src.accounts.models import User
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
+from src.jobs.types import TimedAttempt
 
 
 class JobProgress(BaseModel):
@@ -33,12 +34,12 @@ class JobOut(BaseModel):
     progress: JobProgress
     error: JobError | None
     requested_by: JobRequester
-    # Starts at 1 and goes up on every resume. `progress` carries over between attempts but
-    # `started_at` does not, so a client needs it to tell whether the two belong together.
+    # Starts at 1 and goes up on every resume.
     attempt: int
     created_at: datetime
     # When the job last became queued: on creation and on every resume.
     queued_at: datetime
+    # When the job first started; a resume does not change it.
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -63,4 +64,55 @@ class JobOut(BaseModel):
             queued_at=job.queued_at,
             started_at=job.started_at,
             finished_at=job.finished_at,
+        )
+
+
+class JobAttemptOut(BaseModel):
+    attempt: int
+    queued_at: datetime
+    # None for an attempt that has not started, or that ended while still queued.
+    started_at: datetime | None
+    # For an interrupted attempt, its last sign of life.
+    ended_at: datetime | None
+    # The job status the attempt ended in; None while it is queued or running.
+    outcome: JobStatus | None
+    # Batches already done when the attempt began its first new one; None before that, or if
+    # unknown.
+    batches_at_start: int | None
+    # Since that first new batch began, without the time spent skipping saved batches; None
+    # before it, or if unknown. For the rate of the batches this attempt processed.
+    processing_seconds: float | None
+    # Up to now for a running attempt, on the server's clock.
+    running_seconds: int
+
+    @classmethod
+    def from_attempt(cls, timed: TimedAttempt) -> Self:
+        attempt, processed_for = timed.attempt, timed.processed_for
+        return cls(
+            attempt=attempt.attempt,
+            queued_at=attempt.queued_at,
+            started_at=attempt.started_at,
+            ended_at=attempt.ended_at,
+            outcome=None if attempt.outcome is None else JobStatus(attempt.outcome),
+            batches_at_start=attempt.batches_at_start,
+            processing_seconds=None if processed_for is None else processed_for.total_seconds(),
+            running_seconds=int(timed.ran_for.total_seconds()),
+        )
+
+
+class JobDetailOut(JobOut):
+    """One job with the history of its attempts."""
+
+    # Oldest first. A job from before attempts were recorded has only its latest ones.
+    attempts: list[JobAttemptOut]
+    # The sum of the attempts, without the time between them.
+    running_seconds: int
+
+    @classmethod
+    def from_job_and_attempts(cls, job: Job, requester: User, attempts: list[TimedAttempt]) -> Self:
+        out = [JobAttemptOut.from_attempt(timed) for timed in attempts]
+        return cls(
+            **JobOut.from_job(job, requester).model_dump(),
+            attempts=out,
+            running_seconds=sum(attempt.running_seconds for attempt in out),
         )

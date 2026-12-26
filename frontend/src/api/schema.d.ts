@@ -987,6 +987,67 @@ export interface components {
         [key: string]: number;
       };
     };
+    /** JobAttemptOut */
+    JobAttemptOut: {
+      /** Attempt */
+      attempt: number;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Ended At */
+      ended_at: string | null;
+      outcome: components["schemas"]["JobStatus"] | null;
+      /** Batches At Start */
+      batches_at_start: number | null;
+      /** Processing Seconds */
+      processing_seconds: number | null;
+      /** Running Seconds */
+      running_seconds: number;
+    };
+    /**
+     * JobDetailOut
+     * @description One job with the history of its attempts.
+     */
+    JobDetailOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Type */
+      type: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+      status: components["schemas"]["JobStatus"];
+      progress: components["schemas"]["JobProgress"];
+      error: components["schemas"]["JobError"] | null;
+      requested_by: components["schemas"]["JobRequester"];
+      /** Attempt */
+      attempt: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Finished At */
+      finished_at: string | null;
+      /** Attempts */
+      attempts: components["schemas"]["JobAttemptOut"][];
+      /** Running Seconds */
+      running_seconds: number;
+    };
     /** JobError */
     JobError: {
       /** Code */
@@ -2231,7 +2292,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["JobOut"];
+          "application/json": components["schemas"]["JobDetailOut"];
         };
       };
       /** @description Error */

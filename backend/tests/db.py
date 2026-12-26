@@ -74,6 +74,14 @@ def migrate(engine: Engine, revision: str) -> None:
         command.upgrade(config, revision)
 
 
+def migrate_down(engine: Engine, revision: str) -> None:
+    """Downgrade the engine's database to the Alembic revision."""
+    with engine.begin() as connection:
+        config = Config(ALEMBIC_INI)
+        config.attributes["connection"] = connection
+        command.downgrade(config, revision)
+
+
 @contextmanager
 def rolled_back_session(engine: Engine) -> Generator[Session]:
     """Yield a session whose work, commits included, is rolled back at the end.

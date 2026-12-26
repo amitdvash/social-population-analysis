@@ -47,10 +47,14 @@ def run_job(job_id: int, attempt: int) -> None:
             return
         with Heartbeat(job_id, attempt) as heartbeat:
 
-            def report_progress(done: int, total: int | None) -> None:
+            def report_progress(
+                done: int, total: int | None, *, starts_new_batches: bool = False
+            ) -> None:
                 heartbeat.raise_if_superseded()
                 # Without this, a cancelled job would keep running until the next heartbeat.
-                if not service.record_progress(session, job_id, attempt, done, total):
+                if not service.record_progress(
+                    session, job_id, attempt, done, total, starts_new_batches=starts_new_batches
+                ):
                     raise JobSupersededError(
                         f"Job {job_id} is no longer running at attempt {attempt}"
                     )

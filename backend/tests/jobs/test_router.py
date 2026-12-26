@@ -59,6 +59,19 @@ def test_a_member_gets_the_job(
         "queued_at": job.queued_at.isoformat().replace("+00:00", "Z"),
         "started_at": None,
         "finished_at": None,
+        "attempts": [
+            {
+                "attempt": 1,
+                "queued_at": job.queued_at.isoformat().replace("+00:00", "Z"),
+                "started_at": None,
+                "ended_at": None,
+                "outcome": None,
+                "batches_at_start": None,
+                "processing_seconds": None,
+                "running_seconds": 0,
+            }
+        ],
+        "running_seconds": 0,
     }
 
 
