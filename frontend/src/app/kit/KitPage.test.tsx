@@ -25,6 +25,8 @@ test("renders every component under its Figma name", () => {
     "Status=Done with skipped",
     "Type=Error",
     "Dropdown (SelectField)",
+    "Dropdown · multiple (MultiSelectField) · not in the kit yet",
+    "Text input · Type=Date (DateField) · not in the kit yet",
     "Checkbox (CheckboxField)",
     "File upload (FileUpload)",
     "Card · Type=Stat (StatCard)",
