@@ -17,6 +17,7 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { ApiError } from "../../../api/client";
+import { describeChosenAuthors } from "../../../shared/authorsToScore";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationSeries } from "../../../shared/populations";
@@ -28,7 +29,6 @@ import {
   type RunChoices,
   type RunSummary,
 } from "../api";
-import { describeChosenAuthors } from "../authorsToScore";
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { capitalize, formatScore } from "../scores";

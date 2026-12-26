@@ -1,5 +1,6 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -28,6 +29,7 @@ import {
   type ListedRun,
   type Run,
 } from "../../../shared/runs";
+import { describeRunScope } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -38,6 +40,30 @@ import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 const ROW_HEIGHT = 53;
 // As wide as the results page's filters.
 const SEARCH_WIDTH = 320;
+// The row fits two lines of a run's scope.
+const SCOPE_LINES = 2;
+
+/** A run's scope in up to two lines, all of it on hover. */
+function ScopeCell({ scope }: { scope: string }) {
+  return (
+    <CellBox>
+      <Typography
+        variant="body"
+        title={scope}
+        sx={{
+          display: "-webkit-box",
+          WebkitBoxOrient: "vertical",
+          WebkitLineClamp: SCOPE_LINES,
+          overflow: "hidden",
+          // DataGrid cells do not wrap.
+          whiteSpace: "normal",
+        }}
+      >
+        {scope}
+      </Typography>
+    </CellBox>
+  );
+}
 
 /**
  * The runs a search finds: by number, "12" or "#12", only that run; otherwise each run
@@ -92,6 +118,18 @@ export function EmotionRunsPage() {
       flex: 1,
       minWidth: 124,
       valueGetter: (_value, row) => datasetName(row),
+    },
+    {
+      field: "scope",
+      headerName: "Scope",
+      flex: 1,
+      minWidth: 180,
+      sortable: false,
+      // Without its dataset (gone, or not loaded yet) a choice reads by population name, and
+      // the authors without one as "No population".
+      valueGetter: (_value, row) =>
+        describeRunScope(row.params, datasetOf(row)?.report.population_counts !== null),
+      renderCell: ({ value }) => <ScopeCell scope={value as string} />,
     },
     {
       field: "authors",

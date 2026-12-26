@@ -210,6 +210,22 @@ def test_a_run_of_some_populations_counts_only_their_posts(
     assert listed.post_count == 4
 
 
+def test_a_sampled_run_scores_only_its_sample_and_records_the_posts_it_scored(
+    db_session: Session, run_scored: RunScored
+) -> None:
+    job = run_scored(
+        CAMP_AUTHORS, CAMP_POSTS, populations=[PopulationChoice(population="beta", authors=1)]
+    )
+
+    listed = service.read_population_scores(db_session, job.project_id, job.id)
+    selection = jobs_service.recorded_selection(job)
+
+    assert [(row.population, row.author_count) for row in listed.items] == [("beta", 1)]
+    # "Posts analyzed" on the results page and "Posts" on the runs list.
+    assert selection is not None
+    assert (selection.authors, selection.posts) == (1, listed.post_count)
+
+
 def test_authors_come_by_population_with_the_ones_without_last_then_by_id(
     db_session: Session, camp_run: Job
 ) -> None:

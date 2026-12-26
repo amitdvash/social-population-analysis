@@ -134,3 +134,18 @@ test("without refreshAfter the data never reloads by itself", async () => {
 
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+test("while not enabled it stays loading without fetching, and loads once enabled", async () => {
+  const fetch = vi.fn(async () => "counted");
+  const { result, rerender } = renderHook(({ enabled }) => useLoad(["count"], fetch, { enabled }), {
+    wrapper,
+    initialProps: { enabled: false },
+  });
+
+  expect(result.current.load).toEqual({ state: "loading" });
+  expect(fetch).not.toHaveBeenCalled();
+
+  rerender({ enabled: true });
+
+  await waitFor(() => expect(result.current.load).toEqual({ state: "done", data: "counted" }));
+});

@@ -21,6 +21,7 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import type { PostDays } from "../../../shared/days";
 import { formatCount, formatDate, formatPeriod } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationLabel } from "../../../shared/populations";
@@ -37,7 +38,7 @@ import {
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
 import { DownloadFigure } from "../components/DownloadFigureDialog";
-import { ScoresOverTime, type PostDays } from "../components/ScoresOverTime";
+import { ScoresOverTime } from "../components/ScoresOverTime";
 import {
   formatScore,
   seriesAxisTop,
