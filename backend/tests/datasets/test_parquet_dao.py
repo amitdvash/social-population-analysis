@@ -9,6 +9,7 @@ import pytest
 from src.datasets.ingestion import build_dataset
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.types import AuthorColumnMapping, ColumnMapping, PostColumnMapping
+from src.shared.post_selection import PostSelection
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
 
@@ -56,15 +57,21 @@ def test_iter_post_batches_yields_every_post_once_in_order(dao: ParquetDAO) -> N
     assert post_seqs == [0, 1, 2]
 
 
-def test_iter_posts_for_authors_returns_only_those_authors(dao: ParquetDAO, a1_seq: int) -> None:
-    rows = [row for _, batch in dao.iter_posts_for_authors([a1_seq]) for row in batch.to_pylist()]
+def test_iter_post_batches_of_some_authors_returns_only_those_authors(
+    dao: ParquetDAO, a1_seq: int
+) -> None:
+    rows = [
+        row
+        for _, batch in dao.iter_post_batches(PostSelection(author_seqs=[a1_seq]))
+        for row in batch.to_pylist()
+    ]
 
     assert len(rows) == 2
     assert {row["author_id"] for row in rows} == {"a1"}
 
 
-def test_iter_posts_for_authors_with_no_authors_yields_nothing(dao: ParquetDAO) -> None:
-    assert list(dao.iter_posts_for_authors([])) == []
+def test_iter_post_batches_of_some_authors_with_no_authors_yields_nothing(dao: ParquetDAO) -> None:
+    assert list(dao.iter_post_batches(PostSelection(author_seqs=[]))) == []
 
 
 def test_read_post_batch_covers_every_kept_post_exactly_once(dao: ParquetDAO) -> None:
@@ -104,7 +111,7 @@ def test_every_read_returns_the_selected_columns_plus_seq_columns_in_canonical_o
 
     tables = [
         list(dao.iter_post_batches(columns=columns))[0][1],
-        list(dao.iter_posts_for_authors([a1_seq], columns=columns))[0][1],
+        list(dao.iter_post_batches(PostSelection(author_seqs=[a1_seq]), columns=columns))[0][1],
         dao.read_post_batch(0, columns=columns),
         dao.get_author_posts(a1_seq, columns=columns),
     ]
@@ -118,7 +125,7 @@ def test_every_read_with_an_empty_column_list_returns_only_the_seq_columns(
 ) -> None:
     tables = [
         list(dao.iter_post_batches(columns=[]))[0][1],
-        list(dao.iter_posts_for_authors([a1_seq], columns=[]))[0][1],
+        list(dao.iter_post_batches(PostSelection(author_seqs=[a1_seq]), columns=[]))[0][1],
         dao.read_post_batch(0, columns=[]),
         dao.get_author_posts(a1_seq, columns=[]),
     ]
@@ -129,7 +136,7 @@ def test_every_read_with_an_empty_column_list_returns_only_the_seq_columns(
 def test_every_read_returns_every_column_by_default(dao: ParquetDAO, a1_seq: int) -> None:
     tables = [
         list(dao.iter_post_batches())[0][1],
-        list(dao.iter_posts_for_authors([a1_seq]))[0][1],
+        list(dao.iter_post_batches(PostSelection(author_seqs=[a1_seq])))[0][1],
         dao.read_post_batch(0),
         dao.get_author_posts(a1_seq),
     ]
@@ -143,7 +150,7 @@ def test_every_read_rejects_an_unknown_column_when_called(dao: ParquetDAO) -> No
     with pytest.raises(ValueError, match="followers"):
         dao.iter_post_batches(columns=columns)
     with pytest.raises(ValueError, match="followers"):
-        dao.iter_posts_for_authors([0], columns=columns)
+        dao.iter_post_batches(PostSelection(author_seqs=[0]), columns=columns)
     with pytest.raises(ValueError, match="followers"):
         dao.read_post_batch(0, columns=columns)
     with pytest.raises(ValueError, match="followers"):
@@ -154,7 +161,7 @@ def test_every_read_rejects_a_single_string_instead_of_a_list(dao: ParquetDAO) -
     with pytest.raises(TypeError, match="'text'"):
         dao.iter_post_batches(columns="text")
     with pytest.raises(TypeError, match="'text'"):
-        dao.iter_posts_for_authors([0], columns="text")
+        dao.iter_post_batches(PostSelection(author_seqs=[0]), columns="text")
     with pytest.raises(TypeError, match="'text'"):
         dao.read_post_batch(0, columns="text")
     with pytest.raises(TypeError, match="'text'"):
@@ -258,13 +265,15 @@ def test_iter_post_batches_matches_read_post_batch_across_a_duckdb_partition_bou
             assert batch.equals(dao.read_post_batch(index))
 
 
-def test_iter_posts_for_authors_yields_full_batches_except_the_last(
+def test_iter_post_batches_of_some_authors_yields_full_batches_except_the_last(
     large_dataset_dir: Path,
 ) -> None:
     dao = ParquetDAO(large_dataset_dir, batch_size=1000)
     all_authors = range(LARGE_NUM_POSTS // POSTS_PER_AUTHOR)
 
-    sizes = [batch.num_rows for _, batch in dao.iter_posts_for_authors(all_authors)]
+    sizes = [
+        batch.num_rows for _, batch in dao.iter_post_batches(PostSelection(author_seqs=all_authors))
+    ]
 
     assert sum(sizes) == LARGE_NUM_POSTS
     assert all(size == 1000 for size in sizes[:-1])

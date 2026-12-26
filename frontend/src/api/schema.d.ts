@@ -468,6 +468,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/datasets/{dataset_id}/selection-count": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Count Selection */
+    post: operations["count_selection_api_projects__project_id__datasets__dataset_id__selection_count_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/questionnaires": {
     parameters: {
       query?: never;
@@ -929,6 +946,21 @@ export interface components {
       full_name: string;
     };
     /**
+     * DateRange
+     * @description Posts written from first_day to last_day, both included, in UTC; one end may be open.
+     */
+    DateRange: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "date_range";
+      /** First Day */
+      first_day?: string | null;
+      /** Last Day */
+      last_day?: string | null;
+    };
+    /**
      * EmotionsRunParams
      * @description The parameters of an emotions run: the dataset, and nothing else (ADR 0006).
      */
@@ -939,6 +971,9 @@ export interface components {
       populations?: components["schemas"]["PopulationChoice"][] | null;
       /** Sample Seed */
       sample_seed?: number | null;
+      /** Post Filters */
+      post_filters?:
+        (components["schemas"]["DateRange"] | components["schemas"]["Languages"])[] | null;
     };
     /**
      * EnabledFeatureOut
@@ -1109,6 +1144,45 @@ export interface components {
       /** Message */
       message: string;
     };
+    /**
+     * JobListItemOut
+     * @description One job in a list, with what an analysis run recorded it reads.
+     */
+    JobListItemOut: {
+      /** Id */
+      id: number;
+      /** Project Id */
+      project_id: number;
+      /** Type */
+      type: string;
+      /** Title */
+      title: string;
+      /** Params */
+      params: {
+        [key: string]: unknown;
+      };
+      status: components["schemas"]["JobStatus"];
+      progress: components["schemas"]["JobProgress"];
+      error: components["schemas"]["JobError"] | null;
+      requested_by: components["schemas"]["JobRequester"];
+      /** Attempt */
+      attempt: number;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Queued At
+       * Format: date-time
+       */
+      queued_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Finished At */
+      finished_at: string | null;
+      selection?: components["schemas"]["SelectionCount"] | null;
+    };
     /** JobOut */
     JobOut: {
       /** Id */
@@ -1165,6 +1239,19 @@ export interface components {
     JobStatus:
       "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled" | "stopped";
     JsonValue: unknown;
+    /**
+     * Languages
+     * @description Posts whose lang is one of these codes, written as the dataset writes them.
+     */
+    Languages: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      kind: "languages";
+      /** Languages */
+      languages: string[];
+    };
     /**
      * LlmKeyOut
      * @description A provider that needs an API key, and the logged-in user's own key for it, masked.
@@ -1236,6 +1323,17 @@ export interface components {
       /** Page Size */
       page_size: number;
     };
+    /** Page[JobListItemOut] */
+    Page_JobListItemOut_: {
+      /** Items */
+      items: components["schemas"]["JobListItemOut"][];
+      /** Total */
+      total: number;
+      /** Page */
+      page: number;
+      /** Page Size */
+      page_size: number;
+    };
     /** Page[JobOut] */
     Page_JobOut_: {
       /** Items */
@@ -1291,6 +1389,18 @@ export interface components {
       population: string | null;
       /** Authors */
       authors?: number | null;
+    };
+    /**
+     * PopulationCount
+     * @description The authors and posts of one population in a selection of posts.
+     */
+    PopulationCount: {
+      /** Population */
+      population: string | null;
+      /** Authors */
+      authors: number;
+      /** Posts */
+      posts: number;
     };
     /**
      * PopulationPeriodScores
@@ -1505,6 +1615,9 @@ export interface components {
       populations?: components["schemas"]["PopulationChoice"][] | null;
       /** Sample Seed */
       sample_seed?: number | null;
+      /** Post Filters */
+      post_filters?:
+        (components["schemas"]["DateRange"] | components["schemas"]["Languages"])[] | null;
       /** Questionnaire Id */
       questionnaire_id: string;
       /** Provider */
@@ -1605,6 +1718,29 @@ export interface components {
        * Format: password
        */
       api_key: string;
+    };
+    /**
+     * SelectionCount
+     * @description The authors with a selected post and the selected posts, in all and per population.
+     */
+    SelectionCount: {
+      /** Authors */
+      authors: number;
+      /** Posts */
+      posts: number;
+      /** Populations */
+      populations: components["schemas"]["PopulationCount"][];
+    };
+    /**
+     * SelectionIn
+     * @description The posts a run would read before its samples: its params' filters and populations.
+     */
+    SelectionIn: {
+      /** Post Filters */
+      post_filters?:
+        (components["schemas"]["DateRange"] | components["schemas"]["Languages"])[] | null;
+      /** Populations */
+      populations?: (string | null)[] | null;
     };
     /** TraitSummary */
     TraitSummary: {
@@ -2453,7 +2589,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Page_JobOut_"];
+          "application/json": components["schemas"]["Page_JobListItemOut_"];
         };
       };
       /** @description Error */
@@ -2734,6 +2870,44 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DatasetStatsOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  count_selection_api_projects__project_id__datasets__dataset_id__selection_count_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SelectionIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SelectionCount"];
         };
       };
       /** @description Error */

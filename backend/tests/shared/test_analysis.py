@@ -1,11 +1,14 @@
+import json
 from dataclasses import FrozenInstanceError, replace
+from datetime import date
 from pathlib import Path
+from typing import Annotated, Literal
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
-from pydantic import JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from src.datasets.ingestion import build_dataset
 from src.datasets.mapping_loader import load_mapping
@@ -22,8 +25,23 @@ from src.shared.analysis import (
 )
 from src.shared.exceptions import PopulationWithoutAuthorsError, RunConfigChangedError
 from src.shared.pipeline import Processor
+from src.shared.post_selection import (
+    DateRange,
+    Languages,
+    PostFilter,
+    PostFilterBase,
+    PostSelection,
+)
 from src.shared.result_store import RunMetadataMismatchError
-from src.shared.types import Batch, BatchResult, RunMetadata, RunSummary
+from src.shared.types import (
+    Batch,
+    BatchResult,
+    PopulationCount,
+    RunMetadata,
+    RunSummary,
+    SelectionCount,
+)
+from tests.datasets.helpers import ENGLISH, IN_2021, build_dated_dataset
 
 FIXTURES = Path(__file__).resolve().parents[1] / "data" / "datasets"
 
@@ -221,6 +239,11 @@ def test_post_module_runs_one_batch_per_dao_batch(
         batch_size=batch_size,
         processor_id="example@1",
         config={"params": {"dataset_id": 7, "threshold": 0.9}, "provenance": PROVENANCE},
+        selection=SelectionCount(
+            authors=2,
+            posts=3,
+            populations=[PopulationCount(population=None, authors=2, posts=3)],
+        ),
     )
 
 
@@ -653,3 +676,237 @@ def test_the_authors_to_draw_from_are_those_with_posts(run_with_populations: Run
     dao = ParquetDAO(run_with_populations.dataset_dir)
 
     assert [population for _, population in dao.list_author_populations()] == ["IL", "US"]
+
+
+# Post filters (#252), over the dated dataset: IL is a1 and a3, US is a2 and a4.
+
+
+@pytest.fixture
+def filtered_run(tmp_path: Path) -> Run:
+    return Run(build_dated_dataset(tmp_path), tmp_path / "run")
+
+
+def _recording(processor: Processor, seen: list[str]) -> Processor:
+    def process(batch: Batch) -> BatchResult:
+        seen.extend(batch.table["post_id"].to_pylist())
+        return processor(batch)
+
+    return process
+
+
+def _stored_selection(run: Run) -> SelectionCount | None:
+    return RunMetadata.model_validate_json((run.run_dir / "metadata.json").read_bytes()).selection
+
+
+def test_a_post_module_sees_only_the_posts_the_filters_keep(filtered_run: Run) -> None:
+    params = ThresholdParams(dataset_id=7, post_filters=[ENGLISH])
+    seen: list[str] = []
+
+    summary = filtered_run(
+        replace(POST_MODULE, batch_size=1), _recording(_text_length, seen), params
+    )
+
+    assert seen == ["p1", "p3", "p4", "p5"]
+    assert summary == RunSummary(processed=4, skipped=0)
+    assert filtered_run.progress[-1] == (4, 4)
+    stored = RunMetadata.model_validate_json((filtered_run.run_dir / "metadata.json").read_bytes())
+    assert stored.config["params"] == {
+        "dataset_id": 7,
+        "post_filters": [{"kind": "languages", "languages": ["en"]}],
+        "threshold": 0.5,
+    }
+
+
+def test_an_author_module_sees_only_the_posts_the_filters_keep(filtered_run: Run) -> None:
+    params = AnalysisParams(dataset_id=7, post_filters=[IN_2021])
+    seen: list[str] = []
+
+    summary = filtered_run(AUTHOR_MODULE, _recording(_post_count, seen), params)
+
+    assert seen == ["p2", "p3"]
+    assert summary == RunSummary(processed=2, skipped=0)
+    assert _rows(filtered_run) == [
+        {"author_id": "a1", "post_count": 1},
+        {"author_id": "a2", "post_count": 1},
+    ]
+
+
+@pytest.mark.parametrize("module", [replace(POST_MODULE, batch_size=1), AUTHOR_MODULE])
+@pytest.mark.parametrize(
+    "choice",
+    [
+        pytest.param({}, id="everything"),
+        pytest.param({"post_filters": [ENGLISH]}, id="filters"),
+        pytest.param({"populations": [_choice("US")]}, id="a population"),
+        pytest.param(
+            {
+                "populations": [_choice("IL"), _choice("US")],
+                "post_filters": [DateRange(last_day=date(2021, 6, 30))],
+            },
+            id="populations and filters",
+        ),
+        pytest.param(
+            {"populations": [_choice("IL", 1)], "sample_seed": 4, "post_filters": [ENGLISH]},
+            id="a sample and filters",
+        ),
+    ],
+)
+def test_the_total_is_the_batches_processed_and_the_count_what_was_read(
+    filtered_run: Run, module: AnalysisModule, choice: dict[str, object]
+) -> None:
+    params = ThresholdParams.model_validate({"dataset_id": 7, **choice})
+    process = _text_length if module.batch_unit == "POST" else _post_count
+    seen: list[str] = []
+
+    summary = filtered_run(module, _recording(process, seen), params)
+
+    assert filtered_run.progress[-1] == (summary.processed, summary.processed)
+    selection = _stored_selection(filtered_run)
+    assert selection is not None
+    assert selection.posts == len(seen)
+    authors = {row["author_id"] for row in _rows(filtered_run)}
+    assert selection.authors == len(authors)
+
+
+@pytest.mark.parametrize(
+    ("populations", "post_filters"),
+    [
+        pytest.param(None, [IN_2021], id="filters"),
+        pytest.param(["US", "IL"], [ENGLISH], id="populations and filters"),
+        pytest.param(["IL"], None, id="a population"),
+    ],
+)
+def test_a_run_without_a_sample_reads_what_count_selection_counts(
+    filtered_run: Run, populations: list[str] | None, post_filters: list[PostFilter] | None
+) -> None:
+    counted = ParquetDAO(filtered_run.dataset_dir).count_selection(
+        PostSelection(post_filters=post_filters or [])
+    )
+    if populations is not None:
+        counted = counted.of_populations(populations)
+    params = ThresholdParams(
+        dataset_id=7,
+        populations=None if populations is None else [_choice(name) for name in populations],
+        post_filters=post_filters,
+    )
+
+    filtered_run(params=params)
+
+    stored = _stored_selection(filtered_run)
+    assert stored is not None
+    assert (stored.authors, stored.posts) == (counted.authors, counted.posts)
+    by_population = sorted(counted.populations, key=lambda count: str(count.population))
+    assert stored.populations == by_population
+    assert len(_rows(filtered_run)) == counted.posts
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_a_sample_draws_only_authors_with_a_kept_post_and_a_resume_the_same(
+    filtered_run: Run, seed: int
+) -> None:
+    # Of IL, only a1 wrote in Hebrew.
+    params = AnalysisParams(
+        dataset_id=7,
+        populations=[_choice("IL", 1)],
+        sample_seed=seed,
+        post_filters=[Languages(languages=["he"])],
+    )
+    filtered_run(AUTHOR_MODULE, _post_count, params)
+
+    summary = filtered_run(AUTHOR_MODULE, _post_count, params)
+
+    assert summary == RunSummary(processed=0, skipped=1)
+    assert _rows(filtered_run) == [{"author_id": "a1", "post_count": 1}]
+
+
+def test_a_resume_reads_exactly_the_posts_the_first_attempt_would_have(filtered_run: Run) -> None:
+    params = ThresholdParams(dataset_id=7, post_filters=[ENGLISH])
+
+    def failing_on_batch_1(batch: Batch) -> BatchResult:
+        if batch.index == 1:
+            raise RuntimeError("processor failed")
+        return _text_length(batch)
+
+    with pytest.raises(RuntimeError, match="processor failed"):
+        filtered_run(replace(POST_MODULE, batch_size=1), failing_on_batch_1, params)
+    seen: list[str] = []
+
+    summary = filtered_run(
+        replace(POST_MODULE, batch_size=1), _recording(_text_length, seen), params
+    )
+
+    assert summary == RunSummary(processed=3, skipped=1)
+    assert seen == ["p3", "p4", "p5"]
+    assert [row["post_id"] for row in _rows(filtered_run)] == ["p1", "p3", "p4", "p5"]
+
+
+@pytest.mark.parametrize(
+    "other_filters",
+    [
+        pytest.param(None, id="none"),
+        pytest.param([IN_2021], id="other filters"),
+        pytest.param([ENGLISH, IN_2021], id="one more"),
+    ],
+)
+def test_a_run_with_other_filters_cannot_resume_it(
+    filtered_run: Run, other_filters: list[PostFilter] | None
+) -> None:
+    filtered_run(params=ThresholdParams(dataset_id=7, post_filters=[ENGLISH]))
+
+    with pytest.raises(RunConfigChangedError):
+        filtered_run(params=ThresholdParams(dataset_id=7, post_filters=other_filters))
+
+
+def test_a_run_recorded_before_its_selection_was_resumes_and_keeps_no_count(run: Run) -> None:
+    run(replace(POST_MODULE, batch_size=1), _returning(POST_MODULE.result_schema.empty_table()))
+    metadata_path = run.run_dir / "metadata.json"
+    before = json.loads(metadata_path.read_bytes())
+    del before["selection"]
+    metadata_path.write_text(json.dumps(before))
+    (run.run_dir / "part-00002.parquet").unlink()
+
+    summary = run(replace(POST_MODULE, batch_size=1))
+
+    assert summary == RunSummary(processed=1, skipped=2)
+    assert json.loads(metadata_path.read_bytes()) == before
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        '{"dataset_id":7,"threshold":0.9}',
+        '{"dataset_id":7,"populations":[{"population":"IL","authors":1}],'
+        '"sample_seed":3,"threshold":0.5}',
+    ],
+)
+def test_params_stored_before_the_filters_serialize_byte_for_byte_as_before(stored: str) -> None:
+    assert ThresholdParams.model_validate_json(stored).model_dump_json() == stored
+
+
+def test_a_new_filter_is_one_class_and_works_in_a_run(filtered_run: Run) -> None:
+    class EvenPostSeq(PostFilterBase):
+        kind: Literal["even_post_seq"] = "even_post_seq"
+
+        def predicate(self) -> tuple[str, list[object]]:
+            return "post_seq % 2 = 0", []
+
+    class EvenParams(AnalysisParams):
+        post_filters: (
+            list[Annotated[DateRange | Languages | EvenPostSeq, Field(discriminator="kind")]] | None
+        ) = None
+
+    params = EvenParams.model_validate(
+        {
+            "dataset_id": 7,
+            "post_filters": [{"kind": "even_post_seq"}, {"kind": "languages", "languages": ["en"]}],
+        }
+    )
+    seen: list[str] = []
+
+    summary = filtered_run(
+        replace(POST_MODULE, batch_size=1), _recording(_text_length, seen), params
+    )
+
+    # post_seq 0, 2 and 4 are p1, p3 and p5, all in English.
+    assert seen == ["p1", "p3", "p5"]
+    assert filtered_run.progress[-1] == (summary.processed, 3)

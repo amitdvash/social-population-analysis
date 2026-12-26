@@ -29,6 +29,19 @@ class PopulationWithoutAuthorsError(AppError):
         )
 
 
+class SelectionWithoutPostsError(AppError):
+    """A run's post filters keep no post of the authors it chose, so it has nothing to read."""
+
+    status_code = 422
+    code = "selection_without_posts"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "No post of the chosen authors matches the run's filters. Change the filters "
+            "and start the run again."
+        )
+
+
 class NotExportableToExcelError(AppError):
     """A table is over an Excel limit; the same table can be downloaded as CSV."""
 

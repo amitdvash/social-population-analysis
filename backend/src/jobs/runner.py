@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from src.accounts.models import User
 from src.clients.redis import get_queue
+from src.datasets import service as datasets_service
 from src.jobs import service
 from src.jobs.constants import JOB_TYPES, JobStatus, JobTypeConfig
 from src.jobs.exceptions import QueueUnavailableError
@@ -13,6 +14,7 @@ from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
 from src.shared.analysis import AnalysisParams, with_sample_seed
+from src.shared.exceptions import PopulationWithoutAuthorsError, SelectionWithoutPostsError
 
 logger = logging.getLogger(__name__)
 
@@ -23,13 +25,20 @@ def enqueue(
     """Record a job as queued and put it on its type's queue, for a worker to run.
 
     An analysis that samples authors gets its sample_seed here, so every attempt draws the
-    same authors. ``title`` is how a researcher recognizes the run, at most
-    ``JOB_TITLE_MAX_LENGTH`` characters.
+    same authors. An analysis that chooses populations or filters posts is checked here, so
+    every module refuses a selection with nothing to read before anything is recorded.
+    ``title`` is how a researcher recognizes the run, at most ``JOB_TITLE_MAX_LENGTH``
+    characters.
 
     Commits the session, so anything the caller added before is committed with the job.
 
     Raises:
         ValueError: ``job_type`` is not in ``JOB_TYPES``, a programming error.
+        DatasetNotFoundError: the analysis chooses populations or filters posts of a dataset
+            that is not in the project.
+        FilterColumnNotMappedError: a filter reads a column the dataset did not map.
+        SelectionWithoutPostsError, PopulationWithoutAuthorsError: the filters keep no post,
+            or a chosen population has no author with a post they keep.
         FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
             ready; nothing is recorded.
         ActiveJobLimitError: the user already has the most active jobs allowed. Nothing
@@ -43,6 +52,7 @@ def enqueue(
         raise ValueError(f"Unknown job type {job_type!r}; add it to JOB_TYPES")
     if isinstance(params, AnalysisParams):
         params = with_sample_seed(params)
+        _check_selection(session, access.project_id, params)
     # Committed before enqueueing, so a worker that picks the job up at once finds the row.
     job = service.create_job(session, access, job_type, params.model_dump(mode="json"), title=title)
     _put_on_queue(session, job, config)
@@ -87,6 +97,26 @@ def enqueue_system_job(session: Session, job: Job) -> None:
     config = JOB_TYPES[job.type]
     _put_on_queue(session, job, config)
     logger.info("System job %s enqueued on %s: type %s", job.id, config.queue, job.type)
+
+
+def _check_selection(session: Session, project_id: int, params: AnalysisParams) -> None:
+    # A run of every post of every author needs no check: a dataset without a kept post is
+    # refused at upload (NoPostsKeptError). A sample keeps at least one author of a population
+    # with authors, so checking the populations in full covers samples too.
+    if params.post_filters is None and params.populations is None:
+        return
+    populations = (
+        None if params.populations is None else [choice.population for choice in params.populations]
+    )
+    count = datasets_service.count_selection(
+        session, project_id, params.dataset_id, params.post_filters or [], populations
+    )
+    # By population first: when a run chose populations, the empty one is what to fix.
+    for population in count.populations:
+        if population.authors == 0:
+            raise PopulationWithoutAuthorsError(population.population)
+    if count.posts == 0:
+        raise SelectionWithoutPostsError()
 
 
 def _put_on_queue(session: Session, job: Job, config: JobTypeConfig) -> None:

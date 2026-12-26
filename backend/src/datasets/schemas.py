@@ -1,12 +1,13 @@
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from src.accounts.models import User
 from src.datasets.constants import DATASET_NAME_MAX_LENGTH
 from src.datasets.models import Dataset
 from src.datasets.types import IngestionReport
+from src.shared.post_selection import PostFilter
 
 # Unique within the project; the service checks that.
 DatasetName = Annotated[
@@ -80,3 +81,19 @@ class DatasetStatsOut(BaseModel):
     # Every period from the first post to the last, empty ones included.
     posts_over_time: list[PeriodPosts]
     posts_per_author: list[PostCountBucket]
+
+
+class SelectionIn(BaseModel):
+    """The posts a run would read before its samples: its params' filters and populations."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    post_filters: list[PostFilter] | None = Field(default=None, min_length=1)
+    # None: every author. A None inside the list: the authors without a population.
+    populations: list[str | None] | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def _populations_are_unique(self) -> Self:
+        if self.populations is not None and len(set(self.populations)) != len(self.populations):
+            raise ValueError("each population may be chosen only once")
+        return self

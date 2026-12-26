@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from src.jobs.types import FinishedRun, TimedAttempt
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
 from src.shared.result_store import StoredResults, read_run_metadata
+from src.shared.types import SelectionCount
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +213,22 @@ def _end_active_job(
 def run_directory(job_id: int) -> Path:
     """Return the directory of the job's results, the same on every attempt."""
     return settings.data_dir / "results" / f"job_{job_id}"
+
+
+def recorded_selection(job: Job) -> SelectionCount | None:
+    """Return what the job's analysis run recorded it reads; None if it recorded nothing.
+
+    Also None, with a warning, for an invalid metadata.json: the run's own pages report it,
+    and it must not keep the whole list from loading.
+    """
+    if job.started_at is None:
+        return None
+    try:
+        metadata = read_run_metadata(run_directory(job.id))
+    except ValidationError:
+        logger.warning("Job %s has an invalid metadata.json; listed without its selection", job.id)
+        return None
+    return None if metadata is None else metadata.selection
 
 
 def find_finished_run(

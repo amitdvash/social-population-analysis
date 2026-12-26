@@ -10,6 +10,7 @@ from src.datasets.mapping_loader import load_mapping
 from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.pipeline import run_pipeline
+from src.shared.post_selection import EVERY_POST, PostSelection
 from src.shared.types import Batch, BatchResult, RunSummary
 from tests.shared.conftest import InMemoryResultStore
 
@@ -27,7 +28,7 @@ class FakeParquetDAO(ParquetDAO):
 
     @override
     def iter_post_batches(
-        self, *, columns: Sequence[str] | None = None
+        self, selection: PostSelection = EVERY_POST, *, columns: Sequence[str] | None = None
     ) -> Iterator[tuple[int, pa.Table]]:
         for pair in self._pairs:
             self.produced += 1

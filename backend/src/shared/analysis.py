@@ -22,6 +22,7 @@ from src.datasets.parquet_dao import ParquetDAO
 from src.shared.batch_source import AuthorBatchSource, PostBatchSource
 from src.shared.exceptions import PopulationWithoutAuthorsError, RunConfigChangedError
 from src.shared.pipeline import Processor, run_pipeline
+from src.shared.post_selection import PostFilter, PostSelection
 from src.shared.result_store import (
     ParquetResultStore,
     RunMetadataMismatchError,
@@ -53,6 +54,8 @@ class AnalysisParams(BaseModel):
     populations: list[PopulationChoice] | None = Field(default=None, min_length=1)
     # Draws the samples. Set when the run is queued, so a resume draws the same authors.
     sample_seed: int | None = None
+    # None: every post of the chosen authors. Otherwise only the posts that meet every filter.
+    post_filters: list[PostFilter] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _populations_are_unique(self) -> Self:
@@ -67,7 +70,7 @@ class AnalysisParams(BaseModel):
         # Runs queued before these fields existed stored their params without them. Leaving
         # them out when unused keeps those params, which a resume compares, the same.
         data: dict[str, Any] = handler(self)
-        for name in ("populations", "sample_seed"):
+        for name in ("populations", "sample_seed", "post_filters"):
             if data.get(name) is None:
                 data.pop(name, None)
         return data
@@ -190,20 +193,31 @@ def run_analysis[P: AnalysisParams](
 ) -> RunSummary:
     """Run a module's processor over a dataset and save each batch's result in run_dir.
 
-    Reads only the posts of the authors params.populations chooses, when it chooses.
-    Resumes the run already in run_dir, skipping the batches it saved. Calls
-    build_processor once, only after run_dir accepted the run's metadata and the chosen
-    populations have authors, so a run that cannot resume, or has no one to analyze in a
-    chosen population, fails before any model or provider is loaded. Calls
-    report_progress(done, total) after every batch, and once with starts_new_batches before
-    the first batch that is not saved yet. An exception it raises stops the run before the
-    next batch.
+    Reads only the posts params.post_filters keep, of the authors params.populations
+    chooses, and records how many in the run's metadata. Resumes the run already in run_dir,
+    skipping the batches it saved. Calls build_processor once, only after the chosen
+    populations have authors and run_dir accepted the run's metadata, so a run that has no
+    one to analyze in a chosen population, or cannot resume, fails before any model or
+    provider is loaded. Calls report_progress(done, total) after every batch, and once with
+    starts_new_batches before the first batch that is not saved yet. An exception it raises
+    stops the run before the next batch.
 
     Raises:
         RunConfigChangedError: run_dir holds a run with other metadata.
-        PopulationWithoutAuthorsError: params chose a population with no author with posts.
+        PopulationWithoutAuthorsError: params chose a population with no author with a post
+            the filters keep.
         ValueError: The processor returned a table that does not match module.result_schema.
     """
+    dao = ParquetDAO(dataset_dir, module.batch_size)
+    post_filters = params.post_filters or []
+    author_seqs = (
+        None
+        if params.populations is None
+        else choose_authors(
+            dao.list_author_populations(post_filters), params.populations, params.sample_seed
+        )
+    )
+    selection = PostSelection(author_seqs, post_filters)
     metadata = RunMetadata(
         dataset_id=dataset_dir.name,
         batch_unit=module.batch_unit,
@@ -211,24 +225,19 @@ def run_analysis[P: AnalysisParams](
         authors_per_batch=module.authors_per_batch,
         processor_id=module.processor_id,
         config={"params": params.model_dump(mode="json"), "provenance": provenance},
+        selection=dao.count_selection(selection),
     )
     try:
         store = ParquetResultStore(run_dir, metadata)
     except RunMetadataMismatchError as exc:
         raise RunConfigChangedError() from exc
-    dao = ParquetDAO(dataset_dir, module.batch_size)
-    author_seqs = (
-        None
-        if params.populations is None
-        else choose_authors(dao.list_author_populations(), params.populations, params.sample_seed)
-    )
     process = build_processor(params)
     source: PostBatchSource | AuthorBatchSource
     if module.batch_unit == "POST":
-        source, total = PostBatchSource(dao, author_seqs), dao.num_batches(author_seqs)
+        source, total = PostBatchSource(dao, selection), dao.num_batches(selection)
     else:
         assert module.authors_per_batch is not None
-        source = AuthorBatchSource(dao, module.authors_per_batch, author_seqs)
+        source = AuthorBatchSource(dao, module.authors_per_batch, selection)
         total = source.num_batches()
 
     def process_and_check(batch: Batch) -> BatchResult:

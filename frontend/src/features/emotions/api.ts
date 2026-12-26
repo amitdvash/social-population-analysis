@@ -1,7 +1,7 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { DatasetOut } from "../../shared/datasets";
-import { listRuns, type Run } from "../../shared/runs";
+import { listRuns, type ListedRun, type Run } from "../../shared/runs";
 
 export type PopulationScores = components["schemas"]["PopulationScores"];
 export type PopulationScoresList = components["schemas"]["PopulationScoresList"];
@@ -28,7 +28,7 @@ export type OverTimeQuery = {
 export type DownloadLevel = "posts" | "authors" | "populations";
 
 /** The emotions runs of the project, newest first. */
-export async function listEmotionRuns(projectId: number): Promise<Run[]> {
+export async function listEmotionRuns(projectId: number): Promise<ListedRun[]> {
   return (await listRuns(projectId)).filter((run) => run.type === "emotions");
 }
 
@@ -44,11 +44,13 @@ const isPopulationChoice = (value: unknown): value is PopulationChoice =>
   (typeof value.population === "string" || value.population === null);
 
 /**
- * How many authors a run analyzes: every author of its dataset, or the populations its params
- * chose, each in full or as a sample of at most its size.
+ * How many authors a run analyzes, from its dataset's report, for a run that recorded no
+ * count: every author of its dataset, or the populations its params chose, each in full or as
+ * a sample of at most its size. Null for a run with post filters, which the report can't count.
  */
-export function runAuthorCount(run: Run, report: DatasetOut["report"]): number {
-  const { populations } = run.params;
+export function runAuthorCount(run: Run, report: DatasetOut["report"]): number | null {
+  const { populations, post_filters } = run.params;
+  if (Array.isArray(post_filters)) return null;
   if (!Array.isArray(populations)) return report.authors_kept;
   return populations.filter(isPopulationChoice).reduce((total, choice) => {
     const groupSize =

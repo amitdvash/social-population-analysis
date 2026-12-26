@@ -1,14 +1,19 @@
+from io import BytesIO
+
 import pytest
 from fakeredis import FakeServer
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from src.datasets import service as datasets_service
+from src.datasets.types import ColumnMapping
 from src.jobs import runner
 from src.jobs.constants import JobQueue, JobStatus
 from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.projects.types import ProjectAccess
 from src.shared.analysis import PopulationChoice
+from tests.datasets.helpers import DATED_AUTHORS_CSV, DATED_MAPPING_JSON, DATED_POSTS_CSV
 from tests.jobs.analysis_example import ExampleRunParams
 from tests.jobs.helpers import PARAMS, PARAMS_JSON, TITLE, queued_jobs
 
@@ -40,14 +45,21 @@ def test_enqueue_records_a_queued_job_and_puts_run_job_on_its_queue(
     assert queued.timeout == 60
 
 
-@pytest.mark.usefixtures("redis_server")
+@pytest.mark.usefixtures("redis_server", "data_dir")
 def test_enqueue_stores_a_sample_seed_with_an_analysis_that_samples_authors(
     db_session: Session, access: ProjectAccess
 ) -> None:
-    sampled = ExampleRunParams(
-        dataset_id=7, populations=[PopulationChoice(population="IL", authors=1)]
+    # A real dataset with an IL population, since enqueue checks the chosen ones have authors.
+    mapping = ColumnMapping.model_validate_json(DATED_MAPPING_JSON)
+    dataset, _ = datasets_service.upload_dataset(
+        db_session, access, "Dated", BytesIO(DATED_AUTHORS_CSV), BytesIO(DATED_POSTS_CSV), mapping
     )
-    in_full = ExampleRunParams(dataset_id=7, populations=[PopulationChoice(population="IL")])
+    sampled = ExampleRunParams(
+        dataset_id=dataset.id, populations=[PopulationChoice(population="IL", authors=1)]
+    )
+    in_full = ExampleRunParams(
+        dataset_id=dataset.id, populations=[PopulationChoice(population="IL")]
+    )
 
     sampled_job = runner.enqueue(db_session, access, "record", sampled, title=TITLE)
     in_full_job = runner.enqueue(db_session, access, "record", in_full, title=TITLE)

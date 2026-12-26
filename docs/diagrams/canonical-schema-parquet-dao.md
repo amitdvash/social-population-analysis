@@ -66,9 +66,10 @@ sequenceDiagram
         Pipeline->>Pipeline: accumulate by author_seq; when it changes,<br/>the previous author is complete, send it to processing
     end
 
-    opt partial run on specific authors
-        Pipeline->>DAO: iter_posts_for_authors(author_seqs)
-        DAO-->>Pipeline: same (batch_index, posts) stream, only those authors
+    opt a run on some authors or some posts
+        Pipeline->>DAO: iter_post_batches(selection)
+        Note over DAO: selection is a PostSelection: author_seqs<br/>and post_filters, applied in the same SELECT
+        DAO-->>Pipeline: same (batch_index, posts) stream, only the selected posts
     end
 
     alt one unit in a batch fails

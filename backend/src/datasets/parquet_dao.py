@@ -8,6 +8,8 @@ import pyarrow.parquet as pq
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
+from src.shared.post_selection import EVERY_POST, PostFilterBase, PostSelection
+from src.shared.types import PopulationCount, SelectionCount
 
 DEFAULT_BATCH_SIZE = 1000
 _POST_COLUMNS = (
@@ -31,8 +33,8 @@ class ParquetDAO:
     a whole table (column access, to_pylist()), never as table.to_batches()[0].
 
     Only posts are returned, never a join with authors; grouping posts by author is
-    the pipeline's job. Posts stream in fixed-size batches ordered by post_seq (or by
-    author_seq, post_seq for a subset of authors). Callers never see DuckDB, SQL, file
+    the pipeline's job. Posts stream in fixed-size batches ordered by post_seq, and a
+    PostSelection limits them to some authors and filters. Callers never see DuckDB, SQL, file
     paths or quoting — only dataset_dir and batch_size at construction. The exceptions
     are authors_path and posts_path, for a DuckDB query of another module that joins its
     own files with the dataset's authors or posts.
@@ -66,14 +68,9 @@ class ParquetDAO:
         """
         return "population" in pq.read_schema(self.authors_path).names
 
-    def num_batches(self, author_seqs: Sequence[int] | None = None) -> int:
-        """Return how many batches cover posts.parquet, or the posts of author_seqs only."""
-        path = quote_literal(str(self._dataset_dir / "posts.parquet"))
-        query = f"SELECT count(*) FROM read_parquet({path})"
-        params: list[object] = []
-        if author_seqs is not None:
-            query += " WHERE author_seq IN (SELECT unnest(?::BIGINT[]))"
-            params.append(list(author_seqs))
+    def num_batches(self, selection: PostSelection = EVERY_POST) -> int:
+        """Return how many batches cover the selected posts."""
+        query, params = self._selected_posts(selection, "count(*)")
         with duckdb_client.connection() as conn:
             row = conn.execute(query, params).fetchone()
         assert row is not None
@@ -81,35 +78,45 @@ class ParquetDAO:
         return math.ceil(total / self._batch_size) if total else 0
 
     def iter_post_batches(
-        self, *, columns: Sequence[str] | None = None
+        self, selection: PostSelection = EVERY_POST, *, columns: Sequence[str] | None = None
     ) -> Iterator[tuple[int, pa.Table]]:
-        """Stream every post in batches of batch_size, ordered by post_seq.
+        """Stream the selected posts in batches of batch_size, ordered by post_seq.
 
         Returns:
             An iterator of (batch_index, batch) pairs, over one connection and one scan.
         """
-        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
-        query = f"""
-            SELECT {_select_list(columns)}
-            FROM read_parquet({posts_path})
-            ORDER BY post_seq
-        """
+        query, params = self._selected_posts(selection, _select_list(columns))
         # return, not yield from: a generator would only check columns on the first next().
-        return self._stream(query, [])
+        return self._stream(f"{query} ORDER BY post_seq", params)
 
-    def iter_posts_for_authors(
-        self, author_seqs: Sequence[int], *, columns: Sequence[str] | None = None
-    ) -> Iterator[tuple[int, pa.Table]]:
-        """Stream the posts of the given authors in batches, ordered by author_seq, post_seq."""
-        posts_path = quote_literal(str(self._dataset_dir / "posts.parquet"))
-        query = f"""
-            SELECT {_select_list(columns)}
-            FROM read_parquet({posts_path})
-            WHERE author_seq IN (SELECT unnest(?::BIGINT[]))
-            ORDER BY author_seq, post_seq
+    def count_selection(self, selection: PostSelection) -> SelectionCount:
+        """Return the authors with a selected post and the selected posts, per population.
+
+        The populations come in order, the authors without one last.
         """
-        # return, not yield from: a generator would only check columns on the first next().
-        return self._stream(query, [list(author_seqs)])
+        posts, params = self._selected_posts(selection, "author_seq")
+        authors_path = quote_literal(str(self.authors_path))
+        population = "a.population" if self.has_population_column() else "NULL"
+        with duckdb_client.connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT {population}::VARCHAR AS population, count(DISTINCT p.author_seq), count(*)
+                FROM ({posts}) p
+                JOIN read_parquet({authors_path}) a USING (author_seq)
+                GROUP BY ALL
+                ORDER BY population NULLS LAST
+                """,
+                params,
+            ).fetchall()
+        populations = [
+            PopulationCount(population=name, authors=authors, posts=posts)
+            for name, authors, posts in rows
+        ]
+        return SelectionCount(
+            authors=sum(count.authors for count in populations),
+            posts=sum(count.posts for count in populations),
+            populations=populations,
+        )
 
     def read_post_batch(
         self, batch_index: int, *, columns: Sequence[str] | None = None
@@ -160,20 +167,30 @@ class ParquetDAO:
             known = authors.filter("population IS NOT NULL")
             return dict(known.project("author_id, population").fetchall())
 
-    def list_author_populations(self) -> list[tuple[int, str | None]]:
-        """Return (author_seq, population) of every author who kept a post, by author_seq.
+    def list_author_populations(
+        self, post_filters: Sequence[PostFilterBase] = ()
+    ) -> list[tuple[int, str | None]]:
+        """Return (author_seq, population) of every author with a post the filters keep.
 
-        An author without posts has nothing to analyze, so a sample drawn from this list
-        has as many authors as it asked for. The population is None for an author without
-        one, and for every author of a dataset uploaded before authors.parquet had a
-        population column.
+        By author_seq. An author without such a post has nothing to analyze, so a sample
+        drawn from this list has as many authors as it asked for. The population is None
+        for an author without one, and for every author of a dataset uploaded before
+        authors.parquet had a population column.
         """
         authors_path = quote_literal(str(self.authors_path))
         population = "population" if self.has_population_column() else "NULL::VARCHAR"
+        with_posts = "num_posts > 0"
+        params: list[object] = []
+        if post_filters:
+            posts, params = self._selected_posts(
+                PostSelection(post_filters=post_filters), "author_seq"
+            )
+            with_posts = f"author_seq IN ({posts})"
         with duckdb_client.connection() as conn:
             return conn.execute(
                 f"SELECT author_seq, {population} FROM read_parquet({authors_path}) "
-                "WHERE num_posts > 0 ORDER BY author_seq"
+                f"WHERE {with_posts} ORDER BY author_seq",
+                params,
             ).fetchall()
 
     def count_posts_by_month_and_population(self) -> list[tuple[date, str | None, int]]:
@@ -211,6 +228,27 @@ class ParquetDAO:
                 ORDER BY num_posts
                 """
             ).fetchall()
+
+    def _selected_posts(
+        self, selection: PostSelection, select_list: str
+    ) -> tuple[str, list[object]]:
+        """Return the query of select_list over the selected posts, and its parameters.
+
+        Every filter applies to posts.parquet alone, before any join, so its predicate
+        sees only the canonical post columns.
+        """
+        conditions: list[str] = []
+        params: list[object] = []
+        if selection.author_seqs is not None:
+            conditions.append("author_seq IN (SELECT unnest(?::BIGINT[]))")
+            params.append(list(selection.author_seqs))
+        for post_filter in selection.post_filters:
+            predicate, values = post_filter.predicate()
+            conditions.append(f"({predicate})")
+            params.extend(values)
+        posts_path = quote_literal(str(self.posts_path))
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        return f"SELECT {select_list} FROM read_parquet({posts_path}){where}", params
 
     def _stream(self, query: str, params: list[object]) -> Iterator[tuple[int, pa.Table]]:
         # DuckDB treats the reader's batch size as a hint and emits a short batch at

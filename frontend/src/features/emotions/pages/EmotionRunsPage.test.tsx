@@ -187,6 +187,43 @@ test("a run of chosen populations counts only their authors, a sample at most it
   expect(within(await rowOf(22)).getByText("905")).toBeTruthy();
 });
 
+test("a run that recorded what it reads shows its authors and posts", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    {
+      ...aRun(23, {
+        params: { dataset_id: 2, post_filters: [{ kind: "languages", languages: ["en"] }] },
+      }),
+      selection: {
+        authors: 1200,
+        posts: 48210,
+        populations: [{ population: "Doctors", authors: 1200, posts: 48210 }],
+      },
+    },
+  ]);
+  renderPage();
+
+  const row = await rowOf(23);
+  expect(within(row).getByText("1,200")).toBeTruthy();
+  expect(within(row).getByText("48,210")).toBeTruthy();
+});
+
+test("a filtered run that has not recorded its counts shows no author count", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    aRun(24, {
+      status: "queued",
+      progress: { done: 0, total: null },
+      params: { dataset_id: 2, post_filters: [{ kind: "languages", languages: ["en"] }] },
+      started_at: null,
+      finished_at: null,
+    }),
+  ]);
+  renderPage();
+
+  const row = await rowOf(24);
+  expect(within(row).queryByText("4,125")).toBeNull();
+  expect(within(row).getAllByText("—")).toHaveLength(2);
+});
+
 test("a run whose dataset was deleted shows its id, and no author count", async () => {
   vi.mocked(api.listEmotionRuns).mockResolvedValue([aRun(15, { params: { dataset_id: 7 } })]);
   renderPage();

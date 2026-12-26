@@ -7,6 +7,7 @@ from src.accounts.models import User
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.types import TimedAttempt
+from src.shared.types import SelectionCount
 
 
 class JobProgress(BaseModel):
@@ -68,6 +69,19 @@ class JobOut(BaseModel):
             started_at=job.started_at,
             finished_at=job.finished_at,
         )
+
+
+class JobListItemOut(JobOut):
+    """One job in a list, with what an analysis run recorded it reads."""
+
+    # None until the run starts, for a run from before runs recorded it, and for any other job.
+    selection: SelectionCount | None = None
+
+    @classmethod
+    def from_job_and_selection(
+        cls, job: Job, requester: User, selection: SelectionCount | None
+    ) -> Self:
+        return cls(**JobOut.from_job(job, requester).model_dump(), selection=selection)
 
 
 class JobAttemptOut(BaseModel):

@@ -7,6 +7,12 @@ export type RunStatus = components["schemas"]["JobStatus"];
 /** One background run of an analysis, as the API's job. */
 export type Run = components["schemas"]["JobOut"];
 
+/**
+ * One run in a list, with the authors and posts it recorded it reads when it started; null
+ * before that, and for a run from before runs recorded them.
+ */
+export type ListedRun = components["schemas"]["JobListItemOut"];
+
 /** One run with its attempts, the first run and every resume, oldest first. */
 export type RunDetail = components["schemas"]["JobDetailOut"];
 
@@ -16,7 +22,7 @@ export const REFRESH_MS = 5000;
 export const isActive = (run: Run) => run.status === "queued" || run.status === "running";
 
 /** Every run in the project, newest first. */
-export function listRuns(projectId: number): Promise<Run[]> {
+export function listRuns(projectId: number): Promise<ListedRun[]> {
   return fetchAllPages((page, pageSize) =>
     unwrap(
       api.GET("/api/projects/{project_id}/jobs", {

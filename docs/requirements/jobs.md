@@ -375,7 +375,7 @@ job `interrupted`") is stopped.
 
 | Method | Path | Who | Success |
 |---|---|---|---|
-| GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobOut]` |
+| GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobListItemOut]` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobDetailOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
@@ -400,6 +400,11 @@ check runs first, as for a single job.
 - `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
   `code` and `message`. For anything else they are `internal_error` and "The job failed
   unexpectedly.", the same rule as the API's error handler.
+
+`JobListItemOut`, the list's item, is `JobOut` plus `selection` (#252): the authors and posts an
+analysis run recorded in its `metadata.json` that it reads, in all and per population
+(`{authors, posts, populations: [{population, authors, posts}]}`). It is `null` until the run
+starts, for a run from before #252, and for a job that is not an analysis run.
 
 `JobDetailOut` is `JobOut` plus the history (#236). The list does not return it:
 

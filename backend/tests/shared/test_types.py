@@ -124,7 +124,7 @@ _AUTHOR_RUN = {
 def test_run_metadata_keeps_its_fields() -> None:
     metadata = RunMetadata.model_validate(_AUTHOR_RUN)
 
-    assert metadata.model_dump() == _AUTHOR_RUN
+    assert metadata.model_dump() == _AUTHOR_RUN | {"selection": None}
     with pytest.raises(ValidationError):
         metadata.batch_size = 1
 
