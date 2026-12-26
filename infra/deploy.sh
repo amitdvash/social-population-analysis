@@ -13,6 +13,16 @@ if ! grep -Eq '^POSTGRES_APP_PASSWORD=.' .env; then
     echo "POSTGRES_APP_PASSWORD is missing from .env; see Database roles in infra/README.md" >&2
     exit 1
 fi
+if ! grep -Eq '^API_KEYS_SECRET=.' .env; then
+    echo "API_KEYS_SECRET is missing from .env. Add a generated one by running this once, in $PWD:" >&2
+    cat >&2 <<'EOF'
+
+    printf '\nAPI_KEYS_SECRET=%s\n' "$(openssl rand -hex 48)" >> .env
+
+It encrypts the users' LLM API keys, so never change it later; see infra/README.md
+EOF
+    exit 1
+fi
 # The server's own settings (infra/README.md, "Server settings"). docker compose stops on a
 # missing one too, but it cannot tell which TLS_CERT_MODE needs which.
 require_setting() {

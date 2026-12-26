@@ -16,6 +16,14 @@ deploy, the server's `.env` needs:
 
 - `JWT_SECRET`: generate it once with `openssl rand -base64 48` and keep it out of
   git. Changing it later logs everyone out.
+- `API_KEYS_SECRET`: encrypts the LLM API keys that users save. Generate it once; a server
+  from before this setting adds it with the command below, and `deploy.sh` refuses to run
+  without it. Never change it: the saved keys could no longer be read, and users would have to
+  enter them again (nothing else is lost). A database dump does not contain it, so keep a copy
+  of `.env` too.
+
+      printf '\nAPI_KEYS_SECRET=%s\n' "$(openssl rand -hex 48)" >> .env
+
 - `POSTGRES_PASSWORD`: not the `.env.example` value (`dev`); `deploy.sh` refuses it.
   Postgres reads this variable only when its volume is first created, so on an existing
   database change the password inside Postgres first, then put the same value in `.env`:
@@ -142,7 +150,8 @@ updates it later (#198). The guide for whoever installs it is
 [`docs/deployment.md`](../docs/deployment.md); this section is what a maintainer needs.
 Its first run asks the mode, the owner's settings and the first
 admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
-everything; a later run asks nothing, keeps `.env`, runs `git pull` and starts again.
+everything; a later run asks nothing, keeps `.env` (adding `API_KEYS_SECRET` when an older
+installation lacks it), runs `git pull` and starts again.
 It refuses a first run in a folder that already has a database volume or files in
 `data/`: a new `.env` would hold new passwords, which that database refuses. The fix is to
 put the old `.env` back.

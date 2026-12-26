@@ -2,7 +2,14 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -15,7 +22,11 @@ ENV_FILE = REPO_ROOT / ".env"
 # The JWT_SECRET value in .env.example. It is public, so anyone with the repository could
 # sign an admin session with it; it is accepted only for local development over HTTP.
 EXAMPLE_JWT_SECRET = "local-development-only-not-a-real-secret"
-# The POSTGRES_APP_PASSWORD value in .env.example, public for the same reason.
+# The API_KEYS_SECRET value in .env.example. It is public, so users' keys encrypted with it
+# would be readable to anyone who gets a database dump.
+EXAMPLE_API_KEYS_SECRET = "local-development-only-not-a-real-api-keys-secret"
+API_KEYS_SECRET_MIN_LENGTH = 32
+# The POSTGRES_APP_PASSWORD value in .env.example, public for the JWT secret's reason.
 EXAMPLE_POSTGRES_APP_PASSWORD = "app"
 
 
@@ -62,6 +73,10 @@ class Settings(BaseSettings):
     # Browsers drop Secure cookies over plain HTTP, so local development turns it off.
     session_cookie_secure: bool = True
 
+    # Encrypts the users' LLM API keys (accounts/security.py). Required: the empty default only
+    # lets the validator below explain how to set it.
+    api_keys_secret: SecretStr = Field(default=SecretStr(""), validate_default=True)
+
     ollama_url: str = "http://127.0.0.1:11434"
     # In the environment, a JSON list.
     llm_models: list[LLMModel] = [
@@ -91,6 +106,17 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
 
+    @field_validator("api_keys_secret")
+    @classmethod
+    def require_api_keys_secret(cls, secret: SecretStr) -> SecretStr:
+        if len(secret.get_secret_value()) < API_KEYS_SECRET_MIN_LENGTH:
+            raise ValueError(
+                "API_KEYS_SECRET is missing or shorter than "
+                f"{API_KEYS_SECRET_MIN_LENGTH} characters; run ./setup.sh, which adds a missing "
+                "one to .env, or generate a value with `openssl rand -hex 48`"
+            )
+        return secret
+
     @model_validator(mode="after")
     def reject_development_values_in_production(self) -> Self:
         if self.environment is not Environment.PRODUCTION:
@@ -99,6 +125,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "JWT_SECRET is the public .env.example value; generate a real one with "
                 "`openssl rand -base64 48`"
+            )
+        if self.api_keys_secret.get_secret_value() == EXAMPLE_API_KEYS_SECRET:
+            raise ValueError(
+                "API_KEYS_SECRET is the public .env.example value; generate a real one with "
+                "`openssl rand -hex 48`"
             )
         if self.postgres_app_password.get_secret_value() == EXAMPLE_POSTGRES_APP_PASSWORD:
             raise ValueError(

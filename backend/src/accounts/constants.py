@@ -30,6 +30,14 @@ RESET_TOKEN_MAX_LENGTH = 100
 EMAIL_MAX_LENGTH = 254
 FULL_NAME_MAX_LENGTH = 100
 
+LLM_PROVIDER_MAX_LENGTH = 50
+# Longer than any provider's key; a longer value is something else pasted by mistake.
+LLM_KEY_MAX_LENGTH = 512
+# The mask shows the last characters only of a key at least this long, so at most a quarter
+# of a key is ever shown.
+LLM_KEY_MIN_LENGTH_TO_SHOW_END = 16
+LLM_KEY_SHOWN_CHARACTERS = 4
+
 APP_NAME = "Population Analysis"
 RESET_EMAIL_SUBJECT = f"איפוס סיסמה ב-{APP_NAME} / Reset your password"
 RESET_EMAIL_BODY = """שלום {full_name},

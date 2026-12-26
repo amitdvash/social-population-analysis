@@ -10,17 +10,23 @@ from src.accounts.constants import (
     SESSION_COOKIE_PATH,
     SESSION_LIFETIME,
 )
-from src.accounts.dependencies import get_current_user_allow_password_change, require_admin
+from src.accounts.dependencies import (
+    get_current_user,
+    get_current_user_allow_password_change,
+    require_admin,
+)
 from src.accounts.models import User
 from src.accounts.schemas import (
     AuthOptionsOut,
     ChangePasswordIn,
     CreateUserIn,
     ForgotPasswordIn,
+    LlmKeyOut,
     LoginIn,
     ProfileOut,
     ResetPasswordIn,
     ResetPasswordWithLinkIn,
+    SaveLlmKeyIn,
     UpdateUserIn,
     UserOut,
 )
@@ -32,8 +38,12 @@ from src.shared.schemas import Page, PageParams
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 admin_router = APIRouter(prefix="/api/admin/users", tags=["admin"])
+# The logged-in user's own keys only: no path or parameter names another user, so an admin
+# cannot reach anyone else's.
+llm_keys_router = APIRouter(prefix="/api/llm-keys", tags=["llm-keys"])
 
 CurrentUser = Annotated[User, Depends(get_current_user_allow_password_change)]
+ReadyUser = Annotated[User, Depends(get_current_user)]
 Admin = Annotated[User, Depends(require_admin)]
 DB = Annotated[Session, Depends(get_db)]
 
@@ -171,3 +181,21 @@ def reset_password(
     user_id: int, body: ResetPasswordIn, admin: Admin, request: Request, db: DB
 ) -> None:
     service.reset_password(db, admin, user_id, body.temporary_password, client_ip(request))
+
+
+@llm_keys_router.get("")
+def list_llm_keys(user: ReadyUser, db: DB) -> list[LlmKeyOut]:
+    return [LlmKeyOut.model_validate(key) for key in service.list_llm_keys(db, user)]
+
+
+@llm_keys_router.put("/{provider}")
+def save_llm_key(
+    provider: str, body: SaveLlmKeyIn, user: ReadyUser, request: Request, db: DB
+) -> LlmKeyOut:
+    saved = service.save_llm_key(db, user, provider, body.api_key, client_ip(request))
+    return LlmKeyOut.model_validate(saved)
+
+
+@llm_keys_router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_llm_key(provider: str, user: ReadyUser, request: Request, db: DB) -> None:
+    service.remove_llm_key(db, user, provider, client_ip(request))

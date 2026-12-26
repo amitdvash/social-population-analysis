@@ -23,6 +23,7 @@ PRODUCTION_SETTINGS = {
     "REDIS_HOST": "queue.example",
     "REDIS_PORT": "6390",
     "JWT_SECRET": "x" * 32,
+    "API_KEYS_SECRET": "k" * 32,
     "SESSION_COOKIE_SECURE": "true",
     "PUBLIC_BASE_URL": "https://analysis.example",
 }

@@ -7,6 +7,7 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from src.config import (
+    EXAMPLE_API_KEYS_SECRET,
     EXAMPLE_JWT_SECRET,
     EXAMPLE_POSTGRES_APP_PASSWORD,
     REPO_ROOT,
@@ -26,6 +27,7 @@ def load_settings(monkeypatch: pytest.MonkeyPatch, **overrides: str) -> Settings
         "REDIS_HOST": "queue.example",
         "REDIS_PORT": "6390",
         "JWT_SECRET": "x" * 32,
+        "API_KEYS_SECRET": "k" * 32,
         "SESSION_COOKIE_SECURE": "true",
         "ENVIRONMENT": "development",
         "PUBLIC_BASE_URL": "https://analysis.example",
@@ -65,10 +67,34 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
         load_settings(monkeypatch, JWT_SECRET="x" * 31)
 
 
+@pytest.mark.parametrize("secret", [None, "", "k" * 31], ids=["no line", "empty", "too short"])
+def test_a_missing_or_short_api_keys_secret_says_which_variable_and_how_to_set_it(
+    monkeypatch: pytest.MonkeyPatch, secret: str | None
+) -> None:
+    load_settings(monkeypatch)
+    if secret is None:
+        monkeypatch.delenv("API_KEYS_SECRET")
+    else:
+        monkeypatch.setenv("API_KEYS_SECRET", secret)
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+
+    message = str(error.value)
+    assert "API_KEYS_SECRET is missing or shorter than 32 characters" in message
+    assert "./setup.sh" in message
+    assert "openssl rand -hex 48" in message
+    assert "k" * 31 not in message
+
+
 @pytest.mark.parametrize(
     ("overrides", "error"),
     [
         ({"JWT_SECRET": EXAMPLE_JWT_SECRET}, "JWT_SECRET is the public .env.example value"),
+        (
+            {"API_KEYS_SECRET": EXAMPLE_API_KEYS_SECRET},
+            "API_KEYS_SECRET is the public .env.example value",
+        ),
         (
             {"POSTGRES_APP_PASSWORD": EXAMPLE_POSTGRES_APP_PASSWORD},
             "POSTGRES_APP_PASSWORD is the public .env.example value",
@@ -78,6 +104,7 @@ def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
     ],
     ids=[
         "example JWT secret",
+        "example API keys secret",
         "example app password",
         "insecure cookie",
         "http links",
@@ -113,6 +140,7 @@ def test_development_accepts_the_example_values(
     settings = load_settings(
         monkeypatch,
         JWT_SECRET=EXAMPLE_JWT_SECRET,
+        API_KEYS_SECRET=EXAMPLE_API_KEYS_SECRET,
         POSTGRES_APP_PASSWORD=EXAMPLE_POSTGRES_APP_PASSWORD,
         SESSION_COOKIE_SECURE=secure,
     )
@@ -125,6 +153,7 @@ def test_example_values_match_the_ones_in_env_example() -> None:
     env_example = (REPO_ROOT / ".env.example").read_text()
 
     assert f"JWT_SECRET={EXAMPLE_JWT_SECRET}\n" in env_example
+    assert f"API_KEYS_SECRET={EXAMPLE_API_KEYS_SECRET}\n" in env_example
     assert f"POSTGRES_APP_PASSWORD={EXAMPLE_POSTGRES_APP_PASSWORD}\n" in env_example
 
 
@@ -183,6 +212,7 @@ def test_production_compose_environment_passes_the_production_checks(
     environment = {
         **dotenv_values(REPO_ROOT / ".env.example"),
         "JWT_SECRET": "y" * 32,
+        "API_KEYS_SECRET": "z" * 32,
         "POSTGRES_APP_PASSWORD": "a-real-password",
         **service_environment,
     }

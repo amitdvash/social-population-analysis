@@ -17,6 +17,9 @@ x-backend: &backend
     # be able to read them and connect as the superuser. The app uses POSTGRES_APP_*.
     POSTGRES_USER: ""
     POSTGRES_PASSWORD: ""
+    # env_file already passes it. Named here so that compose stops on a .env without it, before
+    # it replaces running containers with ones that would refuse to start.
+    API_KEYS_SECRET: ${API_KEYS_SECRET:?add API_KEYS_SECRET to .env, see .env.example}
   volumes:
     - ./data:/app/data
   depends_on: &backend-depends-on

@@ -82,6 +82,30 @@ stop working, and I can log in with the new password.
 **When** I try to use it
 **Then** I get `400` "invalid or expired link", and nothing changes.
 
+### Personal LLM API keys
+
+**Given** the platform has an LLM provider that needs an API key
+**When** I open Settings › LLM account
+**Then** I see every such provider, each with my own key masked (`••••3f9a`) or no key.
+
+**Given** I am logged in
+**When** I save a key for a provider
+**Then** it is stored encrypted and replaces the key I had for that provider. My keys for
+other providers do not change, and the full key is never shown again.
+
+**Given** I saved a key
+**When** I remove it
+**Then** it is deleted, and my keys for other providers do not change.
+
+**Given** I am any other user, or an admin
+**When** I use the platform
+**Then** I cannot see, change or use someone else's key, and I cannot see whether they have
+one.
+
+**Given** the server's `API_KEYS_SECRET` was lost or changed
+**When** a saved key is needed
+**Then** I am told to enter it again. Nothing else is lost.
+
 ### Admin: managing users
 
 **Given** I am an admin
@@ -138,7 +162,7 @@ already exists, the command fails and changes nothing.
 
 ### Endpoints
 
-All under `/api/auth` and `/api/admin/users`. JSON in and out, errors in the shared
+All under `/api/auth`, `/api/llm-keys` and `/api/admin/users`. JSON in and out, errors in the shared
 `ErrorResponse` shape.
 
 | Method | Path | Who | Body | Success |
@@ -149,6 +173,9 @@ All under `/api/auth` and `/api/admin/users`. JSON in and out, errors in the sha
 | POST | `/api/auth/change-password` | logged in | `current_password`, `new_password` | `204` |
 | POST | `/api/auth/forgot-password` | anyone | `email` | `202`, always |
 | POST | `/api/auth/reset-password` | anyone | `token`, `new_password` | `204` |
+| GET | `/api/llm-keys` | logged in, own keys | none | `200` list of `provider`, `label`, `masked_key` (or null) |
+| PUT | `/api/llm-keys/{provider}` | logged in, own key | `api_key` | `200` the same fields for this provider |
+| DELETE | `/api/llm-keys/{provider}` | logged in, own key | none | `204`, also when none was saved |
 | GET | `/api/admin/users` | admin | query: `page`, `page_size`, `include_inactive` | `200` `Page[UserOut]` |
 | POST | `/api/admin/users` | admin | `email`, `full_name`, `role`, `temporary_password` | `201` `UserOut` |
 | PATCH | `/api/admin/users/{id}` | admin | any of `email`, `full_name`, `role`, `is_active` | `200` `UserOut` |
@@ -162,6 +189,7 @@ All under `/api/auth` and `/api/admin/users`. JSON in and out, errors in the sha
 ```mermaid
 erDiagram
     users ||--o{ password_reset_tokens : has
+    users ||--o{ llm_api_keys : has
     users {
         int id PK
         string email UK "stored lowercase"
@@ -181,6 +209,12 @@ erDiagram
         datetime expires_at
         datetime used_at "nullable"
         datetime created_at
+    }
+    llm_api_keys {
+        int user_id PK, FK
+        string provider PK
+        bytes encrypted_key "nonce + AES-256-GCM ciphertext"
+        string last_characters "for the mask; empty for a short key"
     }
 ```
 
@@ -205,6 +239,7 @@ erDiagram
 | `full_name` | Trimmed, 1–100 chars. |
 | `password` (any new one) | 10–128 chars of printable ASCII only (0x20–0x7E: English letters, digits, symbols, space), everywhere a new password is set: password change, reset link, admin temporary password, first-admin CLI. Reason: a password saved on the Hebrew keyboard layout cannot be typed on the English one. Login accepts every existing password. No other composition rules (upper/digit/symbol), per current NIST guidance; length matters more. Must differ from the email, and on a password change from the current password, so the forced change of a temporary password cannot keep it. |
 | `role` | `admin` or `user`. |
+| LLM `api_key` | Trimmed, 1–512 printable ASCII characters without spaces. Not checked with the provider. The mask shows the last 4 characters of a key of 16 or more, and none of a shorter one. |
 | Session lifetime | 12 hours from login, fixed (no sliding renewal). Decided for this version. |
 | Reset link lifetime | 1 hour, single use. Requesting a new link invalidates older unused ones. |
 | Reset token | 32 random bytes (`secrets.token_urlsafe`). Only its SHA-256 hash is stored. |
@@ -232,8 +267,13 @@ erDiagram
 - **Secrets:** `JWT_SECRET` and SMTP credentials come from environment variables,
   added to `.env.example` with local-only placeholders. Changing `JWT_SECRET` logs
   everyone out, which is the emergency "revoke all sessions" switch.
-- **Logging:** log logins, failed logins, password changes, resets and every admin
-  action, with user id and client IP. Never log passwords, tokens or reset links.
+- **LLM API keys:** encrypted with AES-256-GCM and a key derived from `API_KEYS_SECRET`,
+  which is separate from `JWT_SECRET` so that logging everyone out does not lose the keys.
+  The user id and the provider are authenticated with each key, so a row copied to another
+  user or provider does not decrypt. A key never appears in a log, an error or job params.
+- **Logging:** log logins, failed logins, password changes, resets, saved and
+  removed LLM API keys (the provider only) and every admin action, with user id and client
+  IP. Never log passwords, tokens, reset links or API keys.
 - **Client IP behind nginx:** every request reaches the API from nginx, so uvicorn
   runs with `--proxy-headers --forwarded-allow-ips='*'` to take the client IP from
   `X-Forwarded-For`. Trusting any forwarder is safe here because the API port is
@@ -252,6 +292,9 @@ erDiagram
 | Invalid field (email format, password length, role) | `422` from validation |
 | Wrong current password on change | `400` |
 | Invalid, expired, used or superseded reset token | `400`, one generic message |
+| LLM API key that breaks the rules | `400` with the reason, never the value |
+| Unknown LLM provider / one that needs no key | `404` / `400` |
+| Saved LLM API key does not decrypt | `409`, asking to enter it again |
 | Last active admin demotes or deactivates themselves | `400` |
 | Admin targets a user id that does not exist | `404` |
 | SMTP unreachable when sending a reset email | The request still returns `202` (no information leak); the failure is logged as an error. The admin reset is the fallback. |
@@ -262,6 +305,8 @@ erDiagram
 |---|---|---|---|
 | Log in, forgot/reset password | yes | yes | yes |
 | See and change own profile password, log out | — | yes | yes |
+| See (masked), save and remove own LLM API keys | — | yes | yes |
+| See or change another user's LLM API keys | — | no | no |
 | List, create, edit, deactivate users, reset their passwords | — | no | yes |
 
 Implemented once as FastAPI dependencies in `accounts/dependencies.py`:
@@ -282,7 +327,7 @@ a valid owner.
 - Login via university SSO, Google, or any external identity provider.
 - Two-factor authentication.
 - Users editing their own email or name (admin does it).
-- Personal LLM API keys (`accounts/security.py` will encrypt them later; extension 2).
+- Using the saved LLM API keys in runs (#240).
 - Frontend screens. This doc covers the API; the React screens come in sprint 3.
 
 ## Dependencies and open questions
