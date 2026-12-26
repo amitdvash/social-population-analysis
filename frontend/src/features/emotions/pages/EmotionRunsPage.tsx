@@ -25,6 +25,7 @@ import {
   isActive,
   percentDone,
   REFRESH_MS,
+  type ListedRun,
   type Run,
 } from "../../../shared/runs";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
@@ -78,7 +79,7 @@ export function EmotionRunsPage() {
         : `/projects/${projectId}/runs/${run.id}`,
     );
 
-  const columns: GridColDef<Run>[] = [
+  const columns: GridColDef<ListedRun>[] = [
     {
       field: "id",
       headerName: "Run",
@@ -97,10 +98,19 @@ export function EmotionRunsPage() {
       headerName: "Authors",
       width: 104,
       valueGetter: (_value, row) => {
+        if (row.selection) return row.selection.authors;
         const dataset = datasetOf(row);
         return dataset ? runAuthorCount(row, dataset.report) : null;
       },
       valueFormatter: (value: number | null) => (value === null ? "—" : formatCount(value)),
+    },
+    {
+      field: "posts",
+      headerName: "Posts",
+      width: 104,
+      // Recorded when a run starts; blank before, and for runs from before runs recorded it.
+      valueGetter: (_value, row) => row.selection?.posts ?? null,
+      valueFormatter: (value: number | null) => (value === null ? "" : formatCount(value)),
     },
     {
       field: "status",
