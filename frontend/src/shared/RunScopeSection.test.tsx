@@ -236,3 +236,59 @@ test("a count that fails says so and offers to retry", async () => {
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(runParams()).toBe("none");
 });
+
+test("another dataset is counted only with its own choice", async () => {
+  const unnamed: DatasetOut = {
+    ...covid,
+    id: 3,
+    report: { ...covid.report, population_counts: null, authors_without_population: null },
+  };
+  const unnamedCount = {
+    authors: 905,
+    posts: 41000,
+    populations: [{ population: null, authors: 905, posts: 41000 }],
+  };
+  const requests = fakeApi({
+    [POST_SCOPE]: { status: 200, body: postScope },
+    [COUNT]: { status: 200, body: everyPost },
+    "GET /api/projects/1/datasets/3/post-scope": { status: 200, body: postScope },
+    "POST /api/projects/1/datasets/3/selection-count": { status: 200, body: unnamedCount },
+  });
+  function SwitchingForm() {
+    const [dataset, setDataset] = useState(covid);
+    const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
+    return (
+      <>
+        <button
+          onClick={() => {
+            setDataset(unnamed);
+            setScope(WHOLE_DATASET);
+          }}
+        >
+          Other dataset
+        </button>
+        <RunScopeSection dataset={dataset} value={scope} onChange={setScope} />
+      </>
+    );
+  }
+  render(
+    <ThemeProvider theme={theme}>
+      <TestQueryProvider>
+        <SwitchingForm />
+      </TestQueryProvider>
+    </ThemeProvider>,
+  );
+  await choosePerPopulation();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+  await waitFor(async () =>
+    expect((await countBodies(requests)).at(-1)).toEqual({ populations: ["Doctors", null] }),
+  );
+
+  await userEvent.click(screen.getByRole("button", { name: "Other dataset" }));
+
+  expect(await screen.findByText("905 authors · 41,000 posts")).toBeTruthy();
+  const datasetThree = requests.filter((request) =>
+    request.url.endsWith("/datasets/3/selection-count"),
+  );
+  expect(await Promise.all(datasetThree.map((request) => request.clone().json()))).toEqual([{}]);
+});

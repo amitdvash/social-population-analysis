@@ -107,12 +107,23 @@ export function useRunScope(dataset: DatasetOut | undefined, scope: RunScope): R
     !scope.everyone && groups.every((group) => !(scope.picks[group.key] ?? WHOLE_GROUP).checked);
   const countable = days !== null && !dates.from && !dates.to && !noPopulation;
 
-  const request = countable ? JSON.stringify(countParams(groups, scope, days)) : "";
+  // The dataset goes into the debounced text with its params, so a count right after choosing
+  // another dataset never sends the new dataset the previous one's choice.
+  const request = countable
+    ? JSON.stringify([projectId, datasetId, countParams(groups, scope, days)])
+    : "";
   const counted = useDebounced(request, COUNT_DELAY_MS);
   const count = useLoad(
-    ["selectionCount", projectId, datasetId, counted],
-    () => countSelection(projectId, datasetId, JSON.parse(counted) as ScopeParams),
-    { enabled: dataset !== undefined && counted !== "" },
+    ["selectionCount", counted],
+    () => {
+      const [countedProject, countedDataset, params] = JSON.parse(counted) as [
+        number,
+        number,
+        ScopeParams,
+      ];
+      return countSelection(countedProject, countedDataset, params);
+    },
+    { enabled: counted !== "" },
   );
   const isCurrent = request !== "" && counted === request;
   const currentCount = isCurrent && count.load.state === "done" ? count.load.data : null;
