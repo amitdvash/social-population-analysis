@@ -343,8 +343,8 @@ RESULT_SCHEMA = pa.schema([
   `parse_run_params` זורקת `RunConfigChangedError` רק כשהם זהים ל-params ב-`metadata.json` של הריצה. בכל מקרה
   אחר, כולל ריצה שעוד לא כתבה `metadata.json` ו-`metadata.json` פגום, נשארת `ValidationError` ומוצגת
   כ-`internal_error`. תיקיית ריצה שנדחתה נשארת על הדיסק, בלי ניקוי ב-#13.
-- **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("מודולריות דרך מחלקות אב" ועץ
-  הקבצים) כך שיפנה אליו.
+- **#73** מתעד את המסמך כמדריך למודול חדש, ומעדכן את `docs/team-guide.md` ("Adding a module, a model or
+  a provider") כך שיפנה אליו.
 - **סיכון:** שינוי בקוד שמשפיע על הפלט בלי להעלות `version`. resume יערבב אז פלטים, ובדיקת הסכמה תתפוס את
   זה רק אם הסכמה השתנתה. ההגנה היא הכלל בהחלטה 5 וה-review.
 

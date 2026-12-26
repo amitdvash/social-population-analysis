@@ -5,10 +5,10 @@ job belongs to a project; access only through `get_project_member`) and on
 [ADR 0003](../adr/result-store-resume.md) (`ParquetResultStore`, which lets a run
 continue without redoing finished batches).
 
-Decisions already taken in `docs/team-guide.md` ("משימות רקע וטבלת jobs", "תור המשימות:
-RQ") and not reopened here: RQ on Redis, worker containers built from the `api` image,
-Redis persisted with AOF, a `job_timeout` per job type, and a crashed job is marked
-interrupted and resumed by the user, never automatically.
+Decisions already taken in `docs/team-guide.md` ("Background jobs") and not reopened
+here: RQ on Redis, worker containers built from the `api` image, Redis persisted with
+AOF, a `job_timeout` per job type, and a crashed job is marked interrupted and resumed by
+the user, never automatically.
 
 ## Summary
 

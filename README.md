@@ -3,7 +3,7 @@
 Research platform for a Ben-Gurion University lab: upload social-media datasets and
 run LLM questionnaires, emotion analysis and topic modeling on them.
 
-Plan, architecture and team workflow: [`docs/team-guide.md`](docs/team-guide.md) (Hebrew).
+Architecture, product decisions and team workflow: [`docs/team-guide.md`](docs/team-guide.md).
 
 ## Use it
 
