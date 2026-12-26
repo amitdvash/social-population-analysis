@@ -36,32 +36,41 @@ import { useProjectId } from "../../../shared/useProjectId";
 import { listEmotionRuns, runAuthorCount, runDatasetId } from "../api";
 import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 
-// Fits the progress bar and the Resume button, as on Runs.
-const ROW_HEIGHT = 53;
+// Fits a dataset's name and two lines of the run's scope, as Runs fits a title and a number.
+const ROW_HEIGHT = 72;
 // As wide as the results page's filters.
 const SEARCH_WIDTH = 320;
-// The row fits two lines of a run's scope.
 const SCOPE_LINES = 2;
 
-/** A run's scope in up to two lines, all of it on hover. */
-function ScopeCell({ scope }: { scope: string }) {
+/**
+ * The run's dataset, and below it what the run chose to analyze in up to two lines; all of
+ * both on hover. One column for both, so the list fits a 1280 px screen.
+ */
+function DatasetAndScopeCell({ dataset, scope }: { dataset: string; scope: string }) {
   return (
-    <CellBox>
+    <Box
+      title={`${dataset}\n${scope}`}
+      sx={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" }}
+    >
+      <Typography variant="body" noWrap>
+        {dataset}
+      </Typography>
       <Typography
-        variant="body"
-        title={scope}
+        variant="small"
         sx={{
+          color: "text.secondary",
           display: "-webkit-box",
           WebkitBoxOrient: "vertical",
           WebkitLineClamp: SCOPE_LINES,
           overflow: "hidden",
-          // DataGrid cells do not wrap.
+          // DataGrid cells do not wrap, and a dataset or population name can be one long word.
           whiteSpace: "normal",
+          overflowWrap: "anywhere",
         }}
       >
         {scope}
       </Typography>
-    </CellBox>
+    </Box>
   );
 }
 
@@ -109,32 +118,30 @@ export function EmotionRunsPage() {
     {
       field: "id",
       headerName: "Run",
-      width: 72,
+      width: 64,
       renderCell: ({ value }) => <StrongCell>#{value}</StrongCell>,
     },
     {
       field: "dataset",
-      headerName: "Dataset",
+      headerName: "Dataset and scope",
       flex: 1,
-      minWidth: 124,
+      // With the other columns' widths this makes 964 px, inside the 968 px a 1280 px screen
+      // leaves next to the menu.
+      minWidth: 140,
       valueGetter: (_value, row) => datasetName(row),
-    },
-    {
-      field: "scope",
-      headerName: "Scope",
-      flex: 1,
-      minWidth: 180,
-      sortable: false,
-      // Without its dataset (gone, or not loaded yet) a choice reads by population name, and
-      // the authors without one as "No population".
-      valueGetter: (_value, row) =>
-        describeRunScope(row.params, datasetOf(row)?.report.population_counts !== null),
-      renderCell: ({ value }) => <ScopeCell scope={value as string} />,
+      renderCell: ({ row, value }) => (
+        <DatasetAndScopeCell
+          dataset={value as string}
+          // Without its dataset (gone, or not loaded yet) a choice reads by population name,
+          // and the authors without one as "No population".
+          scope={describeRunScope(row.params, datasetOf(row)?.report.population_counts !== null)}
+        />
+      ),
     },
     {
       field: "authors",
       headerName: "Authors",
-      width: 104,
+      width: 80,
       valueGetter: (_value, row) => {
         if (row.selection) return row.selection.authors;
         const dataset = datasetOf(row);
@@ -145,7 +152,8 @@ export function EmotionRunsPage() {
     {
       field: "posts",
       headerName: "Posts",
-      width: 104,
+      // Room for a count in the millions.
+      width: 96,
       // Recorded when a run starts; blank before, and for runs from before runs recorded it.
       valueGetter: (_value, row) => row.selection?.posts ?? null,
       valueFormatter: (value: number | null) => (value === null ? "" : formatCount(value)),
@@ -153,7 +161,7 @@ export function EmotionRunsPage() {
     {
       field: "status",
       headerName: "Status",
-      width: 128,
+      width: 120,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -163,7 +171,7 @@ export function EmotionRunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 180,
+      width: 140,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -178,7 +186,7 @@ export function EmotionRunsPage() {
     {
       field: "started_at",
       headerName: "Started",
-      width: 114,
+      width: 100,
       valueFormatter: (value: Run["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {

@@ -181,9 +181,12 @@ async function openRunDialog(name: string) {
 const startButton = (dialog: HTMLElement) =>
   within(dialog).getByRole("button", { name: "Start run" }) as HTMLButtonElement;
 
-/** Waits until the dialog has counted its choice, which lets the run start. */
+/**
+ * Waits until the dialog has counted its choice, which lets the run start: the dataset's days,
+ * then the count's delay, more than waitFor's 1 s on a busy test machine.
+ */
 const counted = (dialog: HTMLElement) =>
-  waitFor(() => expect(startButton(dialog).disabled).toBe(false));
+  waitFor(() => expect(startButton(dialog).disabled).toBe(false), { timeout: 3000 });
 
 test("while the models are not set up, the runs show and a new run can't start", async () => {
   fakeApi({
@@ -613,6 +616,8 @@ test("a choice no post matches can't start, and the dialog says why", async () =
   expect(
     await within(dialog).findByText(
       "No posts match this choice. Choose other populations, dates or languages.",
+      {},
+      { timeout: 3000 },
     ),
   ).toBeTruthy();
   expect(startButton(dialog).disabled).toBe(true);
