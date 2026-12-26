@@ -31,6 +31,13 @@ export const tokens = {
     errorDark: "#b3261e",
     chartAccentLight: "#fbc483",
     chartGrid: "#eef1f3",
+    // Population colours (#234): each at least 3:1 on white, apart under protanopia,
+    // deuteranopia and tritanopia, and about 9 L* apart, so they stay apart in grayscale too.
+    chartPopulation1: "#c05800",
+    chartPopulation2: "#15325f",
+    chartPopulation3: "#2a6b45",
+    chartPopulation4: "#702c7e",
+    unassignedPopulation: "#8c8c8c",
   },
   space: {
     xs: "4px",
@@ -51,14 +58,13 @@ export const tokens = {
   },
 } as const;
 
-// The site's own colours, as in the Figma charts, and a population keeps its colour on every
-// chart. Neighbours differ in lightness, so they stay apart under colour blindness. Authors
-// without a population use `surfaceSecondary`; a chart not split by population uses `accent`.
+// A population keeps its colour on every chart. Authors without a population use
+// `unassignedPopulation`; a chart not split by population uses `accent`.
 export const POPULATION_COLORS = [
-  tokens.color.accent,
-  tokens.color.heading,
-  tokens.color.chartAccentLight,
-  tokens.color.border,
+  tokens.color.chartPopulation1,
+  tokens.color.chartPopulation2,
+  tokens.color.chartPopulation3,
+  tokens.color.chartPopulation4,
 ] as const;
 
 // Phone sizes, applied below the `md` breakpoint. The kit has no mobile frames, so these

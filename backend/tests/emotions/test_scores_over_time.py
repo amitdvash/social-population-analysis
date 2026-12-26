@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from src.emotions import service
 from src.emotions.constants import AGGREGATION_RULES, AGGREGATION_STATUS, SCORE_COLUMNS
-from src.emotions.schemas import PeriodParams, PopulationPeriodScores, Resolution
+from src.emotions.schemas import PeriodParams, PopulationPeriodScores, Resolution, Weighting
 from src.jobs.constants import JobStatus
 from src.jobs.exceptions import JobNotFoundError, JobNotSucceededError
 from src.jobs.models import Job
@@ -315,7 +315,7 @@ def test_the_response_states_the_aggregation_version_the_models_and_the_note(
         db_session, example_run.project_id, example_run.id, period("day")
     )
 
-    assert response.aggregation_version == "2"
+    assert response.aggregation_version == "3"
     assert response.provenance == EXPECTED_PROVENANCE
     assert response.note.startswith("The scores are research estimates")
 
@@ -383,22 +383,25 @@ def test_the_about_sheet_states_the_run_the_rules_and_the_periods(
     assert about["Job id"] == str(example_run.id)
     assert json.loads(about["Provenance"]) == EXPECTED_PROVENANCE
     assert about["Note"].startswith("The scores are research estimates")
-    assert about["Aggregation version"] == "2"
-    assert about["Aggregation rules"] == AGGREGATION_RULES
+    assert about["Aggregation version"] == "3"
+    assert about["Weighting"] == "Each author counts once"
+    assert about["Aggregation rules"] == AGGREGATION_RULES[Weighting.AUTHOR]
     assert about["Aggregation status"] == AGGREGATION_STATUS
     assert (about["Resolution"], about["From"], about["To"]) == ("week", stated_from, stated_to)
     assert about["Time zone"] == "UTC; a week starts on Monday, a year on 1 January"
 
 
 @pytest.mark.parametrize("export_format", list(ExportFormat))
-def test_the_file_name_states_the_resolution(
+def test_the_file_name_states_the_resolution_and_the_weighting(
     db_session: Session, example_run: Job, export_format: ExportFormat
 ) -> None:
     filename, _ = service.export_population_scores_over_time(
         db_session, example_run.project_id, example_run.id, period("month"), export_format
     )
 
-    assert filename == f"job-{example_run.id}-emotions-populations-by-month.{export_format}"
+    assert filename == (
+        f"job-{example_run.id}-emotions-populations-by-month-author-weighted.{export_format}"
+    )
 
 
 @pytest.mark.parametrize("export_format", list(ExportFormat))

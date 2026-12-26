@@ -8,7 +8,7 @@ from typing import Literal
 
 import pyarrow as pa
 
-from src.emotions.schemas import EmotionsRunParams
+from src.emotions.schemas import EmotionsRunParams, Weighting
 from src.shared.analysis import AnalysisModule
 
 # The weights file inside each model repository.
@@ -172,14 +172,28 @@ EKMAN_MAPPING: dict[str, tuple[str, ...]] = {
 
 # The rules that turn stored post scores into author and population scores, applied on read
 # (ADR 0006, decision 10 and its addendum on periods). Raise the version whenever a rule changes.
-AGGREGATION_VERSION = "2"
-AGGREGATION_RULES = (
+AGGREGATION_VERSION = "3"
+AUTHOR_RULES = (
     "In each post, an Ekman group scores the highest of its labels and polarity is positive "
-    "minus negative; an author scores the mean of their posts; a population scores the mean of "
-    "its authors, each counted once; authors without a population form a group of their own. "
-    "Over time, periods are UTC days, weeks from Monday, months or years, and in each period "
-    "only the authors with a post in it count, each with the mean of their posts in it."
+    "minus negative; an author scores the mean of their posts."
 )
+_PERIODS = "Over time, periods are UTC days, weeks from Monday, months or years, and in each period"
+AGGREGATION_RULES: dict[Weighting, str] = {
+    Weighting.AUTHOR: (
+        f"{AUTHOR_RULES} A population scores the mean of its authors, each author counted once; "
+        f"authors without a population form a group of their own. {_PERIODS} only the authors "
+        "with a post in it count, each with the mean of their posts in it."
+    ),
+    Weighting.POST: (
+        f"{AUTHOR_RULES} A population scores the mean of its posts, each post counted once, so "
+        "an author with more posts weighs more; authors without a population form a group of "
+        f"their own. {_PERIODS} only the posts in it count."
+    ),
+}
+WEIGHTING_NAMES: dict[Weighting, str] = {
+    Weighting.AUTHOR: "Each author counts once",
+    Weighting.POST: "Each post counts once",
+}
 AGGREGATION_STATUS = "Provisional: these rules are pending research validation."
 
 EKMAN_COLUMNS = tuple(f"ekman_{group}" for group in EKMAN_MAPPING)

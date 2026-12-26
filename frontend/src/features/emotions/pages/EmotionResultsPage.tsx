@@ -1,9 +1,10 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import LinearProgress from "@mui/material/LinearProgress";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import { useId, useMemo, useState } from "react";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useParams, useSearchParams } from "react-router";
 
 import { ApiError } from "../../../api/client";
 import {
@@ -15,22 +16,40 @@ import {
   PageHeader,
   SectionCard,
   SelectField,
+  shownSeries,
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
-import { formatCount, formatDate } from "../../../shared/format";
+import { formatCount, formatDate, formatPeriod } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
-import { populationLabel, populationSeries } from "../../../shared/populations";
+import { populationLabel } from "../../../shared/populations";
 import { getRun, type Run } from "../../../shared/runs";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { getPopulationScores, runDatasetId, type PopulationScoresList } from "../api";
+import {
+  getPopulationScores,
+  getPostDays,
+  runDatasetId,
+  type PopulationScoresList,
+  type Weighting,
+} from "../api";
 import { AuthorsAndDownloads } from "../components/AuthorsAndDownloads";
 import { ChooseEmotionsDialog } from "../components/ChooseEmotionsDialog";
-import { ScoresOverTime } from "../components/ScoresOverTime";
+import { DownloadFigure } from "../components/DownloadFigureDialog";
+import { ScoresOverTime, type PostDays } from "../components/ScoresOverTime";
+import {
+  formatScore,
+  seriesAxisTop,
+  type ChartSpec,
+  type Figure,
+  type SpecSeries,
+} from "../figures/chartSpec";
+import { detailsLine, ESTIMATES_NOTE, weightingSubtitle } from "../figures/figureText";
+import { datasetPopulations, stablePopulationSeries } from "../populationColors";
 import {
   SCORE_VIEWS,
+  WEIGHTINGS,
   chartKeys,
   defaultEmotions,
   emotionKeys,
@@ -42,6 +61,8 @@ import {
 
 // The filter dropdowns' width in the Figma screen.
 const FILTER_WIDTH = 320;
+// The address's ?weighting=post; without it each author counts once.
+const WEIGHTING_PARAM = "weighting";
 const TABS = ["Over time", "Overall"] as const;
 type ResultsTab = (typeof TABS)[number];
 
@@ -80,22 +101,34 @@ type ResultsProps = {
   dataset: DatasetOut;
   run: Run;
   scores: PopulationScoresList;
+  /** The run's first and last post day, which bound the dates; null for a run without posts. */
+  postDays: PostDays | null;
   view: ScoreView;
   chosenEmotions: string[];
 };
 
-function Results({ projectId, dataset, run, scores, view, chosenEmotions }: ResultsProps) {
+function Results({
+  projectId,
+  dataset,
+  run,
+  scores,
+  postDays,
+  view,
+  chosenEmotions,
+}: ResultsProps) {
   const [tab, setTab] = useState<ResultsTab>("Over time");
   // Overall loads its authors the first time it opens, not with the page.
   const [overallOpened, setOverallOpened] = useState(false);
+  // The populations unticked in the Overall chart's legend, which its figure leaves out too.
+  const [hiddenPopulations, setHiddenPopulations] = useState<ReadonlySet<string>>(new Set());
   const tabsId = useId();
   const tabId = (label: ResultsTab) => `${tabsId}-tab-${TABS.indexOf(label)}`;
   const panelId = (label: ResultsTab) => `${tabsId}-panel-${TABS.indexOf(label)}`;
   const populations = scores.items;
-  const named = populations.filter((population) => population.population !== null);
   // From the dataset, not the run: a run limited to the authors without a population
-  // still shows them as "No population".
-  const hasPopulations = Object.keys(dataset.report.population_counts ?? {}).length > 0;
+  // still shows them as "No population", and a population keeps its colour in every run.
+  const datasetOrder = useMemo(() => datasetPopulations(dataset.report), [dataset.report]);
+  const hasPopulations = datasetOrder.length > 0;
   const populationOrder = useMemo(
     () => populations.map((population) => population.population),
     [populations],
@@ -109,6 +142,45 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
     [view, chosenEmotions, populations],
   );
   const models = modelNames(scores.provenance);
+  const runLabel = `Run #${run.id} · ${dataset.name}`;
+  const viewLabel = SCORE_VIEWS.find((option) => option.value === view)?.label ?? view;
+  const bars: SpecSeries[] = populations.map((population) => ({
+    ...stablePopulationSeries(population.population, datasetOrder, hasPopulations),
+    // A missing score is no bar, not a bar at 0.
+    values: chartScoreKeys.map((key) => population.scores[key] ?? null),
+  }));
+  const shownBars = shownSeries(bars, hiddenPopulations);
+  // The figure's chart: the populations the screen shows, on the axis BarChart finds for them.
+  const overall: ChartSpec = {
+    kind: "bar",
+    key: "overall",
+    title: viewLabel,
+    categories: chartScoreKeys.map(scoreLabel),
+    categoryTitles: chartScoreKeys.map(scoreLabel),
+    series: shownBars,
+    min: 0,
+    max: seriesAxisTop(shownBars, bars),
+  };
+  const overallFigure = (charts: ChartSpec[], withDetails: boolean): Figure => ({
+    charts,
+    legend: shownBars.map(({ label, color, pattern }) => ({ label, color, pattern })),
+    subtitle: weightingSubtitle(scores.weighting),
+    notes: [
+      ...(postDays
+        ? [
+            `All posts, ${formatPeriod(postDays.first, "day")} – ${formatPeriod(postDays.last, "day")} (UTC).`,
+          ]
+        : []),
+      ESTIMATES_NOTE,
+    ],
+    details: withDetails
+      ? detailsLine({
+          run: runLabel,
+          view: viewLabel,
+          aggregationVersion: scores.aggregation_version,
+        })
+      : null,
+  });
 
   return (
     <>
@@ -157,14 +229,22 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           view={view}
           keys={chartScoreKeys}
           populations={populationOrder}
+          datasetOrder={datasetOrder}
           hasPopulations={hasPopulations}
+          weighting={scores.weighting}
+          postDays={postDays}
+          runLabel={runLabel}
         />
       </TabPanel>
       {overallOpened && (
         <TabPanel id={panelId("Overall")} tabId={tabId("Overall")} hidden={tab !== "Overall"}>
           <SectionCard
             title="Scores by population"
-            description={`Each bar is the mean score of a population's authors, each counted once. Scores run from 0 to 1; the axis ends just above the highest bar shown.${
+            description={`${
+              scores.weighting === "post"
+                ? "Each bar is the mean score of a population's posts, each counted once, so authors with more posts weigh more."
+                : "Each bar is the mean score of a population's authors, each counted once."
+            } Scores run from 0 to 1; the axis ends just above the highest bar shown.${
               view === "ekman"
                 ? " Compare a group between populations, not one group with another."
                 : ""
@@ -172,16 +252,19 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
           >
             <BarChart
               label="Mean scores by population"
-              categories={chartScoreKeys.map(scoreLabel)}
-              series={populations.map((population) => ({
-                ...populationSeries(
-                  population.population,
-                  named.indexOf(population),
-                  hasPopulations,
-                ),
-                values: chartScoreKeys.map((key) => population.scores[key] ?? 0),
-              }))}
-              min={0}
+              categories={overall.categories}
+              series={bars}
+              min={overall.min}
+              valueFormat={formatScore}
+              rotateLabels
+              hidden={hiddenPopulations}
+              onHiddenChange={setHiddenPopulations}
+            />
+            <DownloadFigure
+              charts={[overall]}
+              figureOf={overallFigure}
+              description="The chart as it is on screen, in one file."
+              fileName={`job-${run.id}-emotions-overall-${scores.weighting}-weighted`}
             />
           </SectionCard>
           <AuthorsAndDownloads
@@ -193,6 +276,7 @@ function Results({ projectId, dataset, run, scores, view, chosenEmotions }: Resu
             postCount={scores.post_count}
             populationCount={populations.length}
             hasPopulations={hasPopulations}
+            weighting={scores.weighting}
           />
         </TabPanel>
       )}
@@ -207,10 +291,38 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
   const [view, setView] = useState<ScoreView>("emotions");
   const [emotionChoice, setEmotionChoice] = useState<string[] | null>(null);
   const [isChoosingEmotions, setIsChoosingEmotions] = useState(false);
-  const populations = useLoad(["emotionPopulations", projectId, run.id], () =>
-    getPopulationScores(projectId, run.id),
+  const [searchParams, setSearchParams] = useSearchParams();
+  const weighting: Weighting = searchParams.get(WEIGHTING_PARAM) === "post" ? "post" : "author";
+  const populations = useLoad(["emotionPopulations", projectId, run.id, weighting], () =>
+    getPopulationScores(projectId, run.id, weighting),
   );
-  const scores = populations.load.state === "done" ? populations.load.data : null;
+  // Once per run, not per weighting: reading them scans every post.
+  const postDaysLoad = useLoad(["emotionPostDays", projectId, run.id], () =>
+    getPostDays(projectId, run.id),
+  );
+  const { first_post_day: first, last_post_day: last } =
+    postDaysLoad.load.state === "done"
+      ? postDaysLoad.load.data
+      : { first_post_day: null, last_post_day: null };
+  const postDays = useMemo(() => (first && last ? { first, last } : null), [first, last]);
+  // The results on screen stay, with their tab, resolution and dates, while the other
+  // weighting loads; only the current weighting's answer replaces them.
+  const [scores, setScores] = useState<PopulationScoresList | null>(null);
+  if (populations.load.state === "done" && populations.load.data !== scores) {
+    setScores(populations.load.data);
+  }
+
+  function chooseWeighting(value: Weighting) {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === "post") next.set(WEIGHTING_PARAM, value);
+        else next.delete(WEIGHTING_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }
   const chosenEmotions = useMemo(
     () => emotionChoice ?? (scores ? defaultEmotions(scores.items) : []),
     [emotionChoice, scores],
@@ -239,28 +351,53 @@ function RunResults({ projectId, run, dataset }: RunResultsProps) {
             helperText={SCORE_VIEWS.find((option) => option.value === view)?.description}
           />
         </Box>
+        <Box sx={{ width: FILTER_WIDTH, maxWidth: "100%" }}>
+          <SelectField
+            label="Weighting"
+            value={weighting}
+            onChange={(value) => chooseWeighting(value as Weighting)}
+            options={WEIGHTINGS}
+            helperText={WEIGHTINGS.find((option) => option.value === weighting)?.description}
+          />
+        </Box>
         {view === "emotions" && scores && (
           <Button variant="outlined" onClick={() => setIsChoosingEmotions(true)}>
             Choose emotions · {chosenEmotions.length} shown
           </Button>
         )}
       </Box>
-      <Loaded
-        load={populations.load}
-        onRetry={populations.retry}
-        errorMessage="The emotion scores didn't load."
-      >
-        {(data) => (
+      {scores === null || populations.load.state === "error" ? (
+        <Loaded
+          load={populations.load}
+          onRetry={populations.retry}
+          errorMessage="The emotion scores didn't load."
+        >
+          {() => null}
+        </Loaded>
+      ) : postDaysLoad.load.state !== "done" ? (
+        <Loaded
+          load={postDaysLoad.load}
+          onRetry={postDaysLoad.retry}
+          errorMessage="The run's dates didn't load."
+        >
+          {() => null}
+        </Loaded>
+      ) : (
+        <>
+          {populations.load.state === "loading" && (
+            <LinearProgress aria-label="Loading the scores with the other weighting" />
+          )}
           <Results
             projectId={projectId}
             dataset={dataset}
             run={run}
-            scores={data}
+            scores={scores}
+            postDays={postDays}
             view={view}
             chosenEmotions={chosenEmotions}
           />
-        )}
-      </Loaded>
+        </>
+      )}
       {isChoosingEmotions && (
         <ChooseEmotionsDialog
           emotions={scores ? emotionKeys(scores.items) : []}

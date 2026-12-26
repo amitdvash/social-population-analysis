@@ -28,7 +28,7 @@ from src.emotions.constants import (
     SCORE_COLUMNS,
     SENTIMENT_COLUMNS,
 )
-from src.emotions.schemas import Resolution
+from src.emotions.schemas import Resolution, Weighting
 
 # The first key of the two-key advisory lock on starting emotions runs, the second being the
 # dataset's id. No other code takes a two-key advisory lock, so it cannot collide.
@@ -79,6 +79,17 @@ def _post_scores() -> dict[str, str]:
 
 _POST_SCORES = ", ".join(f"{expression} AS {name}" for name, expression in _post_scores().items())
 _MEANS = ", ".join(f"avg({name}) AS {name}" for name in SCORE_COLUMNS)
+# A population's mean over its authors' rows. By post, each author's mean is weighted by their
+# post count: Σ n·m / Σ n is the mean of the posts themselves, as every post has every score.
+_POPULATION_MEANS = {
+    Weighting.AUTHOR: _MEANS,
+    Weighting.POST: ", ".join(
+        f"sum({name} * post_count) / sum(post_count) AS {name}" for name in SCORE_COLUMNS
+    ),
+}
+# Read as UTC whatever the session's time zone, so every day and period is a UTC one, as
+# created_at is stored.
+_UTC_TIME = "timezone('UTC', posts.created_at)"
 
 
 def _author_scores(results: str, keys: str) -> str:
@@ -102,9 +113,10 @@ def _author_scores(results: str, keys: str) -> str:
 class EmotionScoresDAO:
     """Reads one emotions run's scores per author and per population.
 
-    An author's score is the mean over their posts, a population's the mean over its
-    authors, each counted once. Authors without a population, or every author of a dataset
-    without a population column, are in the population None.
+    An author's score is the mean over their posts. A population's is, by author, the mean
+    over its authors, each counted once, or, by post, the mean over its posts. Authors without
+    a population, or every author of a dataset without a population column, are in the
+    population None.
     """
 
     def __init__(self, part_files: Sequence[Path], dataset: ParquetDAO) -> None:
@@ -149,8 +161,8 @@ class EmotionScoresDAO:
             for batch in reader:
                 yield pa.Table.from_batches([batch]).cast(AUTHOR_SCHEMA)
 
-    def read_population_scores(self) -> tuple[pa.Table, int]:
-        """Return every population with its authors' mean scores, and the run's post count.
+    def read_population_scores(self, weighting: Weighting) -> tuple[pa.Table, int]:
+        """Return every population with its mean scores, and the run's post count.
 
         By population, None last. The post count is every post the run scored, from the same
         read of the part files.
@@ -159,7 +171,7 @@ class EmotionScoresDAO:
             table = conn.sql(
                 f"""
                 SELECT population, count(*) AS author_count, sum(post_count) AS post_count,
-                    {_MEANS}
+                    {_POPULATION_MEANS[weighting]}
                 FROM author_scores
                 GROUP BY population
                 ORDER BY population NULLS LAST
@@ -168,30 +180,46 @@ class EmotionScoresDAO:
         post_count = int(pc.sum(table["post_count"]).as_py() or 0)
         return table.drop_columns("post_count").cast(POPULATION_SCHEMA), post_count
 
+    def read_post_days(self) -> tuple[date | None, date | None]:
+        """Return the UTC dates of the first and last post the run scored, or None twice.
+
+        Reads only the post ids of the part files and the ids and times of the posts.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""
+                SELECT min({_UTC_TIME})::DATE, max({_UTC_TIME})::DATE
+                FROM (SELECT post_id FROM stored_results)
+                JOIN {self._post_times()} USING (post_id)
+                """
+            ).fetchone()
+        assert row is not None
+        return row[0], row[1]
+
     def read_population_scores_over_time(
-        self, resolution: Resolution, first_day: date | None, last_day: date | None
+        self,
+        resolution: Resolution,
+        first_day: date | None,
+        last_day: date | None,
+        weighting: Weighting,
     ) -> pa.Table:
         """Return every population in every period it has a post in.
 
-        In a period, an author's score is the mean of their posts in it, and a population's
-        the mean over its authors with a post in it, each counted once. By period, then
-        population, None last.
+        In a period, an author's score is the mean of their posts in it. A population's is, by
+        author, the mean over its authors with a post in it, each counted once, or, by post,
+        the mean of its posts in it. By period, then population, None last.
 
         Args:
             first_day: The first UTC date of the posts read, or None for the earliest post.
             last_day: The last UTC date of the posts read, or None for the latest post.
         """
-        posts_path = quote_literal(str(self._dataset.posts_path))
-        # Read as UTC whatever the session's time zone, so every period is a UTC one, as
-        # created_at is stored. date_trunc's week starts on Monday.
-        utc_time = "timezone('UTC', posts.created_at)"
+        # date_trunc's week starts on Monday.
         dated_results = f"""
             (
-                SELECT date_trunc($resolution, {utc_time})::DATE AS period_start, stored_results.*
+                SELECT date_trunc($resolution, {_UTC_TIME})::DATE AS period_start, stored_results.*
                 FROM stored_results
-                JOIN (SELECT post_id, created_at FROM read_parquet({posts_path})) posts
-                    USING (post_id)
-                WHERE {utc_time}::DATE BETWEEN coalesce($first_day::DATE, '-infinity'::DATE)
+                JOIN {self._post_times()} USING (post_id)
+                WHERE {_UTC_TIME}::DATE BETWEEN coalesce($first_day::DATE, '-infinity'::DATE)
                     AND coalesce($last_day::DATE, 'infinity'::DATE)
             )
         """
@@ -204,7 +232,7 @@ class EmotionScoresDAO:
                         population,
                         sum(post_count)::BIGINT AS post_count,
                         count(*) AS author_count,
-                        {_MEANS}
+                        {_POPULATION_MEANS[weighting]}
                     FROM ({_author_scores(dated_results, "period_start, author_id")})
                     GROUP BY period_start, population
                     ORDER BY period_start, population NULLS LAST
@@ -218,6 +246,10 @@ class EmotionScoresDAO:
                 .to_arrow_table()
                 .cast(POPULATION_PERIOD_SCHEMA)
             )
+
+    def _post_times(self) -> str:
+        posts_path = quote_literal(str(self._dataset.posts_path))
+        return f"(SELECT post_id, created_at FROM read_parquet({posts_path})) posts"
 
     @staticmethod
     def _count_authors(conn: duckdb.DuckDBPyConnection) -> int:

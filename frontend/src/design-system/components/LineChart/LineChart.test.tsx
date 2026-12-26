@@ -187,3 +187,17 @@ test("when both of two labels are moved inside the plot and would overlap, the f
 
   expect(shownLabels()).toEqual(["a"]);
 });
+
+test("a series with a dash draws its line dashed; without one the line is solid", () => {
+  renderChart({
+    series: [
+      { label: "Doctors", color: "blue", values: [0.1, 0.2, 0.3], dash: "dashed" },
+      { label: "Nurses", color: "green", values: [0.2, 0.1, 0.2] },
+    ],
+  });
+
+  const dashOf = (series: string) =>
+    document.querySelector(`[data-series="${series}"] path`)?.getAttribute("stroke-dasharray");
+  expect(dashOf("Doctors")).toBe("6 4");
+  expect(dashOf("Nurses")).toBeNull();
+});

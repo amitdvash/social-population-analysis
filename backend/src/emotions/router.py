@@ -12,6 +12,8 @@ from src.emotions.schemas import (
     PeriodParams,
     PopulationScoresList,
     PopulationScoresOverTime,
+    PostDays,
+    Weighting,
 )
 from src.features.dependencies import require_feature
 from src.jobs.schemas import JobOut
@@ -53,8 +55,18 @@ def read_population_scores(
     job_id: int,
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> PopulationScoresList:
-    return service.read_population_scores(db, access.project_id, job_id)
+    return service.read_population_scores(db, access.project_id, job_id, weighting)
+
+
+@router.get("/runs/{job_id}/post-days")
+def read_post_days(
+    job_id: int,
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> PostDays:
+    return service.read_post_days(db, access.project_id, job_id)
 
 
 @router.get("/runs/{job_id}/populations/over-time")
@@ -63,8 +75,11 @@ def read_population_scores_over_time(
     period: Annotated[PeriodParams, Query()],
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> PopulationScoresOverTime:
-    return service.read_population_scores_over_time(db, access.project_id, job_id, period)
+    return service.read_population_scores_over_time(
+        db, access.project_id, job_id, period, weighting
+    )
 
 
 @router.get(
@@ -92,9 +107,10 @@ def download_population_scores(
     export_format: Annotated[ExportFormat, Query(alias="format")],
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> StreamingResponse:
     filename, content = service.export_population_scores(
-        db, access.project_id, job_id, export_format
+        db, access.project_id, job_id, export_format, weighting
     )
     return file_response(filename, content, export_format)
 
@@ -112,8 +128,9 @@ def download_population_scores_over_time(
     export_format: Annotated[ExportFormat, Query(alias="format")],
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> StreamingResponse:
     filename, content = service.export_population_scores_over_time(
-        db, access.project_id, job_id, period, export_format
+        db, access.project_id, job_id, period, export_format, weighting
     )
     return file_response(filename, content, export_format)

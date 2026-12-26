@@ -1,5 +1,5 @@
 import { fitsRowsAndCells } from "../../shared/excel";
-import type { DownloadLevel, PopulationScores, Resolution } from "./api";
+import type { DownloadLevel, PopulationScores, Resolution, Weighting } from "./api";
 
 export const POLARITY_KEY = "polarity";
 const NEUTRAL_KEY = "emotion_neutral";
@@ -27,6 +27,25 @@ export const SCORE_VIEWS: { value: ScoreView; label: string; description: string
       "Negative, neutral and positive; in each post they add up to 1. Polarity is positive minus negative.",
   },
 ];
+
+/** How a population's score weighs its posts, each with what that means, in one line. */
+export const WEIGHTINGS: { value: Weighting; label: string; description: string }[] = [
+  {
+    value: "author",
+    label: "Each author counts once",
+    description: "A population's score is the mean of its authors' means; each author counts once.",
+  },
+  {
+    value: "post",
+    label: "Each post counts once",
+    description:
+      "A population's score is the mean of its posts; authors with more posts weigh more.",
+  },
+];
+
+/** "Each author counts once" or "Each post counts once". */
+export const weightingLabel = (weighting: Weighting) =>
+  WEIGHTINGS.find((option) => option.value === weighting)?.label ?? weighting;
 
 /** How many emotions show before the researcher chooses. */
 const DEFAULT_EMOTION_COUNT = 8;

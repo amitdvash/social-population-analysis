@@ -46,6 +46,16 @@ export type { CardGridProps } from "./components/CardGrid/CardGrid";
 export { BarChart } from "./components/BarChart/BarChart";
 export type { BarChartProps, BarSeries } from "./components/BarChart/BarChart";
 export { LineChart } from "./components/LineChart/LineChart";
+export { barPatternStyle, DASH_ARRAYS, PATTERN_INK_OPACITY } from "./chartStyles";
+export type { BarPattern, LineDash } from "./chartStyles";
+export {
+  barAxisTop,
+  linePath,
+  lonePoints,
+  roundAxisMax,
+  shownSeries,
+  tickFormatFor,
+} from "./chartScale";
 export type { LineChartProps, LineSeries } from "./components/LineChart/LineChart";
 export { Toast, ToastProvider } from "./components/Toast/Toast";
 export type { ToastProps } from "./components/Toast/Toast";

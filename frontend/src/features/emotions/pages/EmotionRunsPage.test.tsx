@@ -431,3 +431,70 @@ test("a run identical to an active one links to that run instead", async () => {
   await userEvent.click(within(dialog).getByRole("link", { name: "Open run #14" }));
   expect(await screen.findByRole("heading", { name: "Progress of run 14" })).toBeTruthy();
 });
+
+const findRun = () => screen.findByRole("textbox", { name: "Find a run" });
+const listedRuns = () =>
+  screen.getAllByRole("gridcell").filter((cell) => /^#\d+$/.test(cell.textContent ?? ""));
+
+test.each(["13", "#13", " #13 "])("finding %j leaves only run #13", async (text) => {
+  renderPage();
+  await rowOf(14);
+
+  await userEvent.type(await findRun(), text);
+
+  expect(listedRuns().map((cell) => cell.textContent)).toEqual(["#13"]);
+});
+
+test("a dataset's name finds its runs, in any case", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    running,
+    aRun(15, { params: { dataset_id: 3 } }),
+    succeeded,
+  ]);
+  renderPage();
+  await rowOf(14);
+
+  await userEvent.type(await findRun(), "PANDORA");
+
+  expect(listedRuns().map((cell) => cell.textContent)).toEqual(["#15"]);
+});
+
+test("Enter opens the one run found; an unfinished one opens its progress", async () => {
+  renderPage();
+  await rowOf(14);
+
+  await userEvent.type(await findRun(), "14{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "Progress of run 14" })).toBeTruthy();
+});
+
+test("Enter opens a finished run's scores", async () => {
+  renderPage();
+  await rowOf(13);
+
+  await userEvent.type(await findRun(), "#13{Enter}");
+
+  expect(await screen.findByRole("heading", { name: "Scores of run 13" })).toBeTruthy();
+});
+
+test("Enter with several runs found opens none", async () => {
+  renderPage();
+  await rowOf(14);
+
+  await userEvent.type(await findRun(), "covid{Enter}");
+
+  expect(listedRuns()).toHaveLength(3);
+  expect(screen.queryByRole("heading", { name: /of run/ })).toBeNull();
+});
+
+test("a search that finds nothing says so, and Clear search lists every run again", async () => {
+  renderPage();
+  await rowOf(14);
+
+  await userEvent.type(await findRun(), "99");
+
+  expect(screen.getByText('No run matches "99"')).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  expect(listedRuns()).toHaveLength(3);
+  expect(((await findRun()) as HTMLInputElement).value).toBe("");
+});

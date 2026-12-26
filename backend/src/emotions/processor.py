@@ -17,7 +17,7 @@ from src.emotions.constants import (
     SENTIMENT_MODEL,
     ModelSpec,
 )
-from src.emotions.exceptions import ModelUnavailableError
+from src.emotions.exceptions import ModelUnavailableError, NonFiniteScoreError
 from src.shared.analysis import AnalysisParams
 from src.shared.pipeline import Processor
 from src.shared.text import preprocess
@@ -124,6 +124,19 @@ def build_processor(params: AnalysisParams) -> Processor:
             columns[f"sentiment_{label}"] = sentiment_scores[:, i]
         for i, label in enumerate(EMOTIONS_MODEL.labels):
             columns[f"emotion_{label}"] = emotion_scores[:, i]
+        _refuse_non_finite(batch.index, sentiment_scores, emotion_scores)
         return BatchResult(index=batch.index, table=pa.table(columns, schema=RESULT_SCHEMA))
 
     return process
+
+
+def _refuse_non_finite(index: int, *scores: np.ndarray) -> None:
+    """Fail the batch, before it is saved, if a score is NaN or infinite.
+
+    A population's post-weighted mean divides by its post count (ADR 0006, decision 10), so
+    every stored post must have every score.
+    """
+    for values in scores:
+        if not np.isfinite(values).all():
+            logger.error("Batch %d has a NaN or infinite score", index)
+            raise NonFiniteScoreError()
