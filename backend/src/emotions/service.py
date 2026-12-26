@@ -11,7 +11,9 @@ from src.emotions.constants import (
     AGGREGATION_RULES,
     AGGREGATION_STATUS,
     AGGREGATION_VERSION,
+    AUTHOR_RULES,
     MODULE,
+    WEIGHTING_NAMES,
 )
 from src.emotions.dao import (
     AUTHOR_SCHEMA,
@@ -30,6 +32,8 @@ from src.emotions.schemas import (
     PopulationScores,
     PopulationScoresList,
     PopulationScoresOverTime,
+    PostDays,
+    Weighting,
 )
 from src.jobs import runner
 from src.jobs.constants import ACTIVE_JOB_STATUSES
@@ -134,8 +138,10 @@ def read_author_scores(
     )
 
 
-def read_population_scores(session: Session, project_id: int, job_id: int) -> PopulationScoresList:
-    """Return every population of a finished emotions run, with its authors' mean scores.
+def read_population_scores(
+    session: Session, project_id: int, job_id: int, weighting: Weighting = Weighting.AUTHOR
+) -> PopulationScoresList:
+    """Return every population of a finished emotions run, with its mean scores by weighting.
 
     Raises:
         JobNotFoundError: no such job in the project, or it is not an emotions run.
@@ -144,7 +150,8 @@ def read_population_scores(session: Session, project_id: int, job_id: int) -> Po
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    table, post_count = _scores_dao(run).read_population_scores()
+    dao = _scores_dao(run)
+    table, post_count = dao.read_population_scores(weighting)
     rows = table.to_pylist()
     return PopulationScoresList(
         post_count=post_count,
@@ -154,12 +161,31 @@ def read_population_scores(session: Session, project_id: int, job_id: int) -> Po
             )
             for row in rows
         ],
+        weighting=weighting,
         **_scores_source(run),
     )
 
 
+def read_post_days(session: Session, project_id: int, job_id: int) -> PostDays:
+    """Return the UTC dates of a finished emotions run's first and last scored post.
+
+    Raises:
+        JobNotFoundError: no such job in the project, or it is not an emotions run.
+        JobNotSucceededError: the job has not succeeded.
+        DatasetNotFoundError: the run's dataset no longer exists in the project.
+    """
+    run = _find_emotions_run(session, project_id, job_id)
+    session.commit()
+    first_post_day, last_post_day = _scores_dao(run).read_post_days()
+    return PostDays(first_post_day=first_post_day, last_post_day=last_post_day)
+
+
 def read_population_scores_over_time(
-    session: Session, project_id: int, job_id: int, period: PeriodParams
+    session: Session,
+    project_id: int,
+    job_id: int,
+    period: PeriodParams,
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> PopulationScoresOverTime:
     """Return every population of a finished emotions run in every period it has a post in.
 
@@ -170,7 +196,7 @@ def read_population_scores_over_time(
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    rows = _read_periods(run, period).to_pylist()
+    rows = _read_periods(run, period, weighting).to_pylist()
     return PopulationScoresOverTime(
         items=[
             PopulationPeriodScores(
@@ -182,6 +208,7 @@ def read_population_scores_over_time(
             )
             for row in rows
         ],
+        weighting=weighting,
         **_scores_source(run),
     )
 
@@ -206,12 +233,16 @@ def export_author_scores(
     if export_format is ExportFormat.CSV:
         return filename, iter_csv(AUTHOR_SCHEMA, dao.iter_author_scores())
     with closing(dao.iter_author_scores()) as tables:
-        workbook = build_xlsx(AUTHOR_SCHEMA, tables, dao.count_authors(), _about(run))
+        workbook = build_xlsx(AUTHOR_SCHEMA, tables, dao.count_authors(), _about(run, None))
     return filename, iter_file(workbook)
 
 
 def export_population_scores(
-    session: Session, project_id: int, job_id: int, export_format: ExportFormat
+    session: Session,
+    project_id: int,
+    job_id: int,
+    export_format: ExportFormat,
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> tuple[str, Iterator[bytes]]:
     """Return the file name and the content of every population's scores, as the API's.
 
@@ -223,9 +254,10 @@ def export_population_scores(
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    table, _ = _scores_dao(run).read_population_scores()
-    filename = _filename(run, "populations", export_format)
-    return filename, _export_table(POPULATION_SCHEMA, table, export_format, _about(run))
+    table, _ = _scores_dao(run).read_population_scores(weighting)
+    filename = _filename(run, f"populations-{weighting}-weighted", export_format)
+    about = _about(run, weighting)
+    return filename, _export_table(POPULATION_SCHEMA, table, export_format, about)
 
 
 def export_population_scores_over_time(
@@ -234,6 +266,7 @@ def export_population_scores_over_time(
     job_id: int,
     period: PeriodParams,
     export_format: ExportFormat,
+    weighting: Weighting = Weighting.AUTHOR,
 ) -> tuple[str, Iterator[bytes]]:
     """Return the file name and the content of the populations over time, as the API's.
 
@@ -245,10 +278,12 @@ def export_population_scores_over_time(
     """
     run = _find_emotions_run(session, project_id, job_id)
     session.commit()
-    table = _read_periods(run, period)
-    filename = _filename(run, f"populations-by-{period.resolution}", export_format)
+    table = _read_periods(run, period, weighting)
+    filename = _filename(
+        run, f"populations-by-{period.resolution}-{weighting}-weighted", export_format
+    )
     about = [
-        *_about(run),
+        *_about(run, weighting),
         ("Resolution", period.resolution),
         ("From", period.from_.isoformat() if period.from_ else "The earliest post"),
         ("To", period.to.isoformat() if period.to else "The latest post"),
@@ -265,9 +300,9 @@ def _scores_dao(run: FinishedRun) -> EmotionScoresDAO:
     return EmotionScoresDAO(list_part_files(run.run_dir), ParquetDAO(run.dataset_dir))
 
 
-def _read_periods(run: FinishedRun, period: PeriodParams) -> pa.Table:
+def _read_periods(run: FinishedRun, period: PeriodParams, weighting: Weighting) -> pa.Table:
     return _scores_dao(run).read_population_scores_over_time(
-        period.resolution, period.from_, period.to
+        period.resolution, period.from_, period.to, weighting
     )
 
 
@@ -290,11 +325,18 @@ def _scores_source(run: FinishedRun) -> dict[str, Any]:
     }
 
 
-def _about(run: FinishedRun) -> list[tuple[str, str]]:
+def _about(run: FinishedRun, weighting: Weighting | None) -> list[tuple[str, str]]:
+    """The About sheet's rows; weighting None for the authors, whom no weighting changes."""
+    rules = [("Aggregation rules", AUTHOR_RULES)]
+    if weighting is not None:
+        rules = [
+            ("Weighting", WEIGHTING_NAMES[weighting]),
+            ("Aggregation rules", AGGREGATION_RULES[weighting]),
+        ]
     return [
         *describe_run(run),
         ("Aggregation version", AGGREGATION_VERSION),
-        ("Aggregation rules", AGGREGATION_RULES),
+        *rules,
         ("Aggregation status", AGGREGATION_STATUS),
     ]
 

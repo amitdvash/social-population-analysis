@@ -40,3 +40,21 @@ test("with a toggle, each series is a box ticked while it is shown", () => {
   expect(doctors.disabled).toBe(true);
   expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Nurses" }).checked).toBe(false);
 });
+
+test("a series with a dash gets a line swatch, one with a pattern a patterned swatch", () => {
+  render(
+    <ChartLegend
+      series={[
+        { label: "Doctors", color: "orange", dash: "dotted" },
+        { label: "Nurses", color: "grey", pattern: "dots" },
+        { label: "Others", color: "blue" },
+      ]}
+    />,
+  );
+
+  expect(
+    document.querySelector('[data-swatch-dash="dotted"] line')?.getAttribute("stroke-dasharray"),
+  ).toBe("0.1 4");
+  expect(document.querySelector('[data-swatch-pattern="dots"]')).toBeTruthy();
+  expect(document.querySelectorAll("[data-swatch-dash], [data-swatch-pattern]")).toHaveLength(2);
+});

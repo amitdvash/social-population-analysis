@@ -604,6 +604,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/emotions/runs/{job_id}/post-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read Post Days */
+    get: operations["read_post_days_api_projects__project_id__emotions_runs__job_id__post_days_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/emotions/runs/{job_id}/populations/over-time": {
     parameters: {
       query?: never;
@@ -1226,10 +1243,10 @@ export interface components {
     };
     /**
      * PopulationPeriodScores
-     * @description One population's mean of its authors' scores in one period.
+     * @description One population's mean scores in one period, weighted as the response says.
      *
-     *     Only the authors with a post in the period count, each once, with the mean of their
-     *     posts in it.
+     *     Only the posts in the period count: by author, each author with a post in it once, with
+     *     the mean of their posts in it; by post, each of its posts once.
      */
     PopulationPeriodScores: {
       /**
@@ -1257,7 +1274,7 @@ export interface components {
     };
     /**
      * PopulationScores
-     * @description One population's mean of its authors' scores, each author counted once.
+     * @description One population's mean scores, weighted as the response says.
      */
     PopulationScores: {
       /** Population */
@@ -1279,6 +1296,7 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      weighting: components["schemas"]["Weighting"];
       /** Post Count */
       post_count: number;
       /** Items */
@@ -1296,6 +1314,7 @@ export interface components {
       provenance: components["schemas"]["JsonValue"];
       /** Note */
       note: string;
+      weighting: components["schemas"]["Weighting"];
       /** Items */
       items: components["schemas"]["PopulationPeriodScores"][];
     };
@@ -1343,6 +1362,18 @@ export interface components {
       max_posts: number | null;
       /** Authors */
       authors: number;
+    };
+    /**
+     * PostDays
+     * @description The UTC dates of an emotions run's first and last scored post; None for a run without posts.
+     *
+     *     Apart from the scores, so a page reads them once per run, not on every weighting switch.
+     */
+    PostDays: {
+      /** First Post Day */
+      first_post_day: string | null;
+      /** Last Post Day */
+      last_post_day: string | null;
     };
     /**
      * ProfileOut
@@ -1564,6 +1595,12 @@ export interface components {
       /** Last Login At */
       last_login_at: string | null;
     };
+    /**
+     * Weighting
+     * @description How a population's score weighs its authors' posts (ADR 0006, decision 10).
+     * @enum {string}
+     */
+    Weighting: "author" | "post";
   };
   responses: never;
   parameters: never;
@@ -2902,7 +2939,9 @@ export interface operations {
   };
   read_population_scores_api_projects__project_id__emotions_runs__job_id__populations_get: {
     parameters: {
-      query?: never;
+      query?: {
+        weighting?: components["schemas"]["Weighting"];
+      };
       header?: never;
       path: {
         job_id: number;
@@ -2934,12 +2973,47 @@ export interface operations {
       };
     };
   };
+  read_post_days_api_projects__project_id__emotions_runs__job_id__post_days_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostDays"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   read_population_scores_over_time_api_projects__project_id__emotions_runs__job_id__populations_over_time_get: {
     parameters: {
       query: {
         resolution: components["schemas"]["Resolution"];
         from?: string | null;
         to?: string | null;
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {
@@ -3013,6 +3087,7 @@ export interface operations {
     parameters: {
       query: {
         format: components["schemas"]["ExportFormat"];
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {
@@ -3053,6 +3128,7 @@ export interface operations {
         from?: string | null;
         to?: string | null;
         format: components["schemas"]["ExportFormat"];
+        weighting?: components["schemas"]["Weighting"];
       };
       header?: never;
       path: {

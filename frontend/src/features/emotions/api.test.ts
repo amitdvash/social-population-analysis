@@ -7,6 +7,7 @@ import {
   getAuthorScores,
   getPopulationScores,
   getPopulationScoresOverTime,
+  getPostDays,
   listEmotionRuns,
   overTimeDownloadUrl,
   runDatasetId,
@@ -63,7 +64,7 @@ test("startEmotionRun posts the dataset to the project's emotions runs", async (
   expect(await requests[0].json()).toEqual({ dataset_id: 2 });
 });
 
-test("getPopulationScores reads the run's populations", async () => {
+test("getPopulationScores reads the run's populations with their weighting", async () => {
   const requests = fakeApi({
     "GET /api/projects/1/emotions/runs/13/populations": {
       status: 200,
@@ -71,8 +72,19 @@ test("getPopulationScores reads the run's populations", async () => {
     },
   });
 
-  await getPopulationScores(1, 13);
+  await getPopulationScores(1, 13, "post");
 
+  expect(requests).toHaveLength(1);
+  expect(new URL(requests[0].url).searchParams.get("weighting")).toBe("post");
+});
+
+test("getPostDays reads the run's first and last post day", async () => {
+  const days = { first_post_day: "2025-01-03", last_post_day: "2026-11-18" };
+  const requests = fakeApi({
+    "GET /api/projects/1/emotions/runs/13/post-days": { status: 200, body: days },
+  });
+
+  expect(await getPostDays(1, 13)).toEqual(days);
   expect(requests).toHaveLength(1);
 });
 
@@ -102,14 +114,17 @@ test("getAuthorScores asks for the page by its number from 1, 25 to a page", asy
 test("a post download is the run's results, and the others are the emotions downloads", () => {
   const origin = window.location.origin;
 
-  expect(downloadUrl(1, 13, "posts", "csv")).toBe(
+  expect(downloadUrl(1, 13, "posts", "csv", "post")).toBe(
     `${origin}/api/projects/1/jobs/13/results?format=csv`,
   );
-  expect(downloadUrl(1, 13, "authors", "xlsx")).toBe(
+  expect(downloadUrl(1, 13, "authors", "xlsx", "post")).toBe(
     `${origin}/api/projects/1/emotions/runs/13/authors/download?format=xlsx`,
   );
-  expect(downloadUrl(1, 13, "populations", "csv")).toBe(
-    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=csv`,
+  expect(downloadUrl(1, 13, "populations", "csv", "post")).toBe(
+    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=csv&weighting=post`,
+  );
+  expect(downloadUrl(1, 13, "populations", "xlsx", "author")).toBe(
+    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=xlsx&weighting=author`,
   );
 });
 
@@ -119,22 +134,32 @@ test("getPopulationScoresOverTime asks for the resolution and only the dates it 
     "GET /api/projects/1/emotions/runs/13/populations/over-time": { status: 200, body },
   });
 
-  await getPopulationScoresOverTime(1, 13, { resolution: "week", from: "2026-12-01" });
+  await getPopulationScoresOverTime(1, 13, {
+    resolution: "week",
+    from: "2026-12-01",
+    weighting: "post",
+  });
 
   const query = new URL(requests[0].url).searchParams;
   expect(query.get("resolution")).toBe("week");
   expect(query.get("from")).toBe("2026-12-01");
   expect(query.has("to")).toBe(false);
+  expect(query.get("weighting")).toBe("post");
 });
 
-test("the over-time download carries its format, resolution and dates", () => {
+test("the over-time download carries its format, resolution, dates and weighting", () => {
   const origin = window.location.origin;
   const path = `${origin}/api/projects/1/emotions/runs/13/populations/over-time/download`;
 
-  expect(overTimeDownloadUrl(1, 13, { resolution: "month" }, "csv")).toBe(
-    `${path}?format=csv&resolution=month`,
+  expect(overTimeDownloadUrl(1, 13, { resolution: "month", weighting: "author" }, "csv")).toBe(
+    `${path}?format=csv&resolution=month&weighting=author`,
   );
   expect(
-    overTimeDownloadUrl(1, 13, { resolution: "day", from: "2026-12-01", to: "2026-12-31" }, "xlsx"),
-  ).toBe(`${path}?format=xlsx&resolution=day&from=2026-12-01&to=2026-12-31`);
+    overTimeDownloadUrl(
+      1,
+      13,
+      { resolution: "day", from: "2026-12-01", to: "2026-12-31", weighting: "post" },
+      "xlsx",
+    ),
+  ).toBe(`${path}?format=xlsx&resolution=day&from=2026-12-01&to=2026-12-31&weighting=post`);
 });

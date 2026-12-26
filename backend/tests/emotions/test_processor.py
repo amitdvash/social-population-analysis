@@ -9,7 +9,7 @@ import pytest
 from src.config import settings
 from src.emotions import processor as processor_module
 from src.emotions.constants import EMOTIONS_MODEL, RESULT_SCHEMA, SENTIMENT_MODEL, ModelSpec
-from src.emotions.exceptions import ModelUnavailableError
+from src.emotions.exceptions import ModelUnavailableError, NonFiniteScoreError
 from src.emotions.processor import build_processor
 from src.shared.analysis import AnalysisParams
 from src.shared.text import preprocess
@@ -227,3 +227,32 @@ def test_the_thread_setting_reaches_the_session_options(
 
     # 0 is onnxruntime's own choice.
     assert [(o.intra_op_num_threads, o.inter_op_num_threads) for o in seen] == [(intra_op, 1)] * 2
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf], ids=["nan", "inf", "-inf"])
+@pytest.mark.parametrize("model", [SENTIMENT_MODEL, EMOTIONS_MODEL], ids=["sentiment", "emotions"])
+def test_a_batch_with_a_non_finite_score_fails_before_it_is_returned(
+    fake_models: tuple[FakeModel, FakeModel],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    bad: float,
+    model: ModelSpec,
+) -> None:
+    real_score = processor_module._ModelScorer.score
+
+    def score_with_one_bad_value(
+        scorer: processor_module._ModelScorer, texts: list[str]
+    ) -> np.ndarray:
+        scores = real_score(scorer, texts)
+        if scorer.spec is model:
+            scores[1, -1] = bad
+        return scores
+
+    monkeypatch.setattr(processor_module._ModelScorer, "score", score_with_one_bad_value)
+    process = build_processor(PARAMS)
+
+    with pytest.raises(NonFiniteScoreError) as error:
+        process(make_batch(TEXTS, index=4))
+
+    assert error.value.message.endswith("Contact an administrator.")
+    assert "Batch 4 has a NaN or infinite score" in caplog.text

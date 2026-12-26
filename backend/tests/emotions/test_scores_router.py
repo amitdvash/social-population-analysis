@@ -21,6 +21,8 @@ from tests.emotions.helpers import MISSING_JOB_ID
 from tests.projects.helpers import add_to_project
 
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# The authors' file has no weighting; a population file names its own.
+FILE_NAMES = {"authors": "authors", "populations": "populations-author-weighted"}
 URLS = [
     "authors",
     "populations",
@@ -31,6 +33,7 @@ URLS = [
     "populations/over-time?resolution=week",
     "populations/over-time/download?resolution=week&format=csv",
     "populations/over-time/download?resolution=week&format=xlsx",
+    "post-days",
 ]
 
 
@@ -55,7 +58,7 @@ def test_a_member_reads_a_page_of_authors(
     assert body["items"][1]["post_count"] == 2
     assert body["items"][1]["scores"]["emotion_joy"] == pytest.approx(0.6, abs=1e-6)
     assert (body["total"], body["page"], body["page_size"]) == (5, 2, 2)
-    assert body["aggregation_version"] == "2"
+    assert body["aggregation_version"] == "3"
     assert body["provenance"]["models"] == {
         "Horizon-Labs/multilingual-sentiment-base": "527798bdff86b0e3edf1df2a61361879ca41e7ec",
         "Horizon-Labs/multilingual-emotions-base": "e45e74a580a979d0be0fa6e2576da93e3ce759d2",
@@ -78,7 +81,7 @@ def test_a_member_reads_every_population(
         (None, 2),
     ]
     assert body["post_count"] == 8
-    assert body["aggregation_version"] == "2"
+    assert body["aggregation_version"] == "3"
     assert "models" in body["provenance"]
     assert body["note"].startswith("The scores are research estimates")
 
@@ -96,7 +99,7 @@ def test_a_csv_download_matches_the_api(
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="job-{camp_run.id}-emotions-{table}.csv"'
+        == f'attachment; filename="job-{camp_run.id}-emotions-{FILE_NAMES[table]}.csv"'
     )
     rows = list(csv.DictReader(io.StringIO(response.text, newline="")))
     keys = ["author_id", "population"] if table == "authors" else ["population"]
@@ -123,7 +126,7 @@ def test_a_member_downloads_a_workbook(
     assert response.headers["content-type"] == XLSX_MEDIA_TYPE
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="job-{camp_run.id}-emotions-{table}.xlsx"'
+        == f'attachment; filename="job-{camp_run.id}-emotions-{FILE_NAMES[table]}.xlsx"'
     )
 
 
@@ -159,7 +162,7 @@ def test_a_member_reads_the_populations_over_time(
         for row in body["items"]
     ] == [("2026-11-30", "beta", 4, 2), ("2026-11-30", None, 2, 2)]
     assert body["items"][0]["scores"]["emotion_joy"] == pytest.approx(0.5, abs=1e-6)
-    assert body["aggregation_version"] == "2"
+    assert body["aggregation_version"] == "3"
     assert "models" in body["provenance"]
     assert body["note"].startswith("The scores are research estimates")
 
@@ -220,7 +223,8 @@ def test_a_csv_download_over_time_matches_the_api(
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="job-{dated_camp_run.id}-emotions-populations-by-day.csv"'
+        == f'attachment; filename="job-{dated_camp_run.id}-emotions-populations-by-day-'
+        'author-weighted.csv"'
     )
     rows = list(csv.DictReader(io.StringIO(response.text, newline="")))
     items = listed.json()["items"]
@@ -249,7 +253,8 @@ def test_a_member_downloads_a_workbook_over_time(
     assert response.headers["content-type"] == XLSX_MEDIA_TYPE
     assert (
         response.headers["content-disposition"]
-        == f'attachment; filename="job-{dated_camp_run.id}-emotions-populations-by-month.xlsx"'
+        == f'attachment; filename="job-{dated_camp_run.id}-emotions-populations-by-month-'
+        'author-weighted.xlsx"'
     )
 
 

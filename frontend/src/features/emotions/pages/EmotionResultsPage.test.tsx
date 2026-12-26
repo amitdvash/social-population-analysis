@@ -2,16 +2,17 @@ import { ThemeProvider } from "@mui/material/styles";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
-import { theme } from "../../../design-system/theme";
+import { POPULATION_COLORS, theme, tokens } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockElementWidths } from "../../../shared/mockElementWidths";
 import { getRun, type RunDetail } from "../../../shared/runs";
 import { useLoad } from "../../../shared/useLoad";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
+import * as png from "../figures/png";
 import { EmotionResultsPage } from "./EmotionResultsPage";
 
 vi.mock("../../../shared/datasets", () => ({ listDatasets: vi.fn() }));
@@ -19,11 +20,21 @@ vi.mock("../../../shared/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/runs")>()),
   getRun: vi.fn(),
 }));
+vi.mock("../figures/png", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../figures/png")>();
+  return {
+    ...actual,
+    fitsInCanvas: vi.fn(actual.fitsInCanvas),
+    // jsdom draws no images, so the PNG is checked on its own, in png.test.ts.
+    svgToPng: vi.fn(async () => new Blob(["png"], { type: "image/png" })),
+  };
+});
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof api>();
   return {
     ...actual,
     getPopulationScores: vi.fn(),
+    getPostDays: vi.fn(),
     getAuthorScores: vi.fn(),
     getPopulationScoresOverTime: vi.fn(),
   };
@@ -92,6 +103,7 @@ const scoresOf = (scores: Record<string, number>) => ({
 
 const populationScores: api.PopulationScoresList = {
   aggregation_version: "1",
+  weighting: "author",
   post_count: 18240,
   provenance: {
     models: {
@@ -172,6 +184,7 @@ const period = (
 });
 const overTime = (items: api.PopulationPeriodScores[]): api.PopulationScoresOverTime => ({
   aggregation_version: "2",
+  weighting: "author",
   provenance: {},
   note: "Provisional.",
   items,
@@ -189,11 +202,11 @@ const weekly = overTime([
   period("2026-12-07", "Doctors", { emotion_fear: 0.3 }),
 ]);
 
-function renderPage(runId = 13) {
+function renderPage(runId = 13, search = "") {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter initialEntries={[`/projects/1/emotions/${runId}`]}>
+        <MemoryRouter initialEntries={[`/projects/1/emotions/${runId}${search}`]}>
           <Routes>
             <Route path="projects/:projectId/emotions" element={<h1>Emotion runs</h1>} />
             <Route path="projects/:projectId/emotions/:runId" element={<EmotionResultsPage />} />
@@ -218,16 +231,21 @@ beforeEach(() => {
   vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, pandora]);
   vi.mocked(getRun).mockReset().mockResolvedValue(newestRun);
   vi.mocked(api.getPopulationScores).mockReset().mockResolvedValue(populationScores);
+  vi.mocked(api.getPostDays)
+    .mockReset()
+    .mockResolvedValue({ first_post_day: "2025-01-01", last_post_day: "2027-01-31" });
   vi.mocked(api.getAuthorScores)
     .mockReset()
     .mockImplementation(async (_projectId, _runId, page) => authorsPage(60, page));
   vi.mocked(api.getPopulationScoresOverTime).mockReset().mockResolvedValue(monthly);
+  vi.mocked(png.svgToPng).mockClear();
+  vi.mocked(png.fitsInCanvas).mockClear();
 });
 
 test("draws each population, and the authors without one, as a series of the chart", async () => {
   await openOverall();
 
-  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "Doctors" })).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "Nurses" })).toBeTruthy();
   expect(within(overallPanel()).getByRole("checkbox", { name: "No population" })).toBeTruthy();
@@ -281,7 +299,7 @@ test("a dataset without populations shows its authors as All authors", async () 
   });
   await openOverall();
 
-  expect(await barLabel("Fear: 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: 0.10")).toBeTruthy();
   expect(screen.getByText("905 All authors")).toBeTruthy();
   expect(await screen.findByText("u_102")).toBeTruthy();
   expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
@@ -306,7 +324,7 @@ test("a link to a run opens that run's scores, with breadcrumbs back to the list
 
   expect(await screen.findByText("u_101")).toBeTruthy();
   expect(getRun).toHaveBeenCalledWith(1, 9);
-  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 9);
+  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 9, "author");
   expect(api.getAuthorScores).toHaveBeenCalledWith(1, 9, 1, 25);
   expect(screen.getByRole("heading", { name: "covid_healthcare_workers" })).toBeTruthy();
   expect(screen.getByText("Run #9 · finished 1 Dec 2026")).toBeTruthy();
@@ -427,7 +445,7 @@ test("the Sentiment view draws the sentiment classes, and its table adds polarit
   await userEvent.click(screen.getByRole("combobox", { name: "Scores" }));
   await userEvent.click(screen.getByRole("option", { name: "Sentiment" }));
 
-  expect(await barLabel("Negative: Doctors 0.5, Nurses 0.6, No population 0.3")).toBeTruthy();
+  expect(await barLabel("Negative: Doctors 0.50, Nurses 0.60, No population 0.30")).toBeTruthy();
   expect(screen.getByRole("columnheader", { name: "Polarity" })).toBeTruthy();
   expect(screen.getByText("+0.34")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Choose emotions/ })).toBeNull();
@@ -502,10 +520,10 @@ test("six download links, a CSV and an Excel file for posts, authors and populat
     `${origin}/api/projects/1/emotions/runs/13/authors/download?format=xlsx`,
   );
   expect(href("Download populations as CSV")).toBe(
-    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=csv`,
+    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=csv&weighting=author`,
   );
   expect(href("Download populations as Excel")).toBe(
-    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=xlsx`,
+    `${origin}/api/projects/1/emotions/runs/13/populations/download?format=xlsx&weighting=author`,
   );
 });
 
@@ -543,12 +561,28 @@ async function chooseResolution(name: string) {
   await userEvent.click(screen.getByRole("option", { name }));
 }
 
-const setDate = (label: "From" | "To", value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** The date field's input, which holds the date as the field writes it. */
+const dateInput = (label: "From" | "To") =>
+  screen.getByRole("group", { name: label }).querySelector("input") as HTMLInputElement;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/**
+ * Types YYYY-MM-DD as the field writes it, "2026-03-01" as "01 Mar 2026", even a day that
+ * doesn't exist; other text as it is.
+ */
+const setDate = (label: "From" | "To", text: string) => {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const value = parts ? `${parts[3]} ${MONTHS[Number(parts[2]) - 1]} ${parts[1]}` : text;
+  fireEvent.change(dateInput(label), { target: { value } });
+};
 /** Longer than the pause after which the dates typed apply. */
 const afterDatesApply = () => act(() => new Promise((resolve) => setTimeout(resolve, 700)));
-const lastOverTimeQuery = (query: api.OverTimeQuery) =>
-  waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
+const lastOverTimeQuery = (query: Omit<api.OverTimeQuery, "weighting">) =>
+  waitFor(() =>
+    expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, {
+      ...query,
+      weighting: "author",
+    }),
+  );
 
 test("Over time is the first tab and loads with the page, by month, a line per population", async () => {
   await openOverTime();
@@ -562,7 +596,10 @@ test("Over time is the first tab and loads with the page, by month, a line per p
     "Fear: Doctors, Nurses, No population, Oct 2026 to Dec 2026",
   );
   expect(chart.querySelectorAll("[data-series]")).toHaveLength(3);
-  expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, { resolution: "month" });
+  expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, {
+    resolution: "month",
+    weighting: "author",
+  });
   expect(screen.queryByRole("heading", { name: "Scores by population" })).toBeNull();
   expect(screen.getByText(/Periods are in UTC, and weeks start on Monday/)).toBeTruthy();
 });
@@ -580,7 +617,7 @@ test("Overall loads its authors only when its tab opens", async () => {
 
 test("the Overall axis ends just above the highest bar shown, not at 1", async () => {
   await openOverall();
-  await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1");
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
 
   expect(within(overallPanel()).getByText("0.4")).toBeTruthy();
   expect(within(overallPanel()).queryByText("1")).toBeNull();
@@ -626,7 +663,7 @@ test("the Overall tab is unchanged, and comes back as it was", async () => {
 
   await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
 
-  expect(await barLabel("Fear: Doctors 0.2, Nurses 0.4, No population 0.1")).toBeTruthy();
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
   expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
 });
 
@@ -635,7 +672,10 @@ test("resolution, From and To load again with them", async () => {
   await fearChart();
 
   await chooseResolution("Week");
-  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "week" });
+  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, {
+    resolution: "week",
+    weighting: "author",
+  });
   setDate("From", "2026-12-01");
   await lastOverTimeQuery({ resolution: "week", from: "2026-12-01" });
   setDate("To", "2026-12-31");
@@ -757,7 +797,7 @@ test("while new periods load, the previous charts stay with a loading line", asy
   expect(screen.getByRole("img", { name: /^Fear:.*Oct 2026 to Dec 2026$/ })).toBeTruthy();
 });
 
-test("dates with no posts say so, and Clear dates shows every period again", async () => {
+test("dates with no posts say so, and Reset to all dates shows every period again", async () => {
   vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
     async (_projectId, _runId, query) => (query.from ? overTime([]) : monthly),
   );
@@ -769,10 +809,11 @@ test("dates with no posts say so, and Clear dates shows every period again", asy
 
   expect(await screen.findByText("No posts between 1 Dec 2026 and 31 Dec 2026")).toBeTruthy();
   await userEvent.click(
-    within(screen.getByRole("status")).getByRole("button", { name: "Clear dates" }),
+    within(screen.getByRole("status")).getByRole("button", { name: "Reset to all dates" }),
   );
   expect(await fearChart()).toBeTruthy();
-  expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("");
+  expect(dateValue("From")).toBe("01 Jan 2025");
+  expect(dateValue("To")).toBe("31 Jan 2027");
 });
 
 test("a run with no posts at all says so", async () => {
@@ -804,10 +845,10 @@ test("the downloads hold the resolution and dates on screen, and say they hold e
   const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
   const path = `${window.location.origin}/api/projects/1/emotions/runs/13/populations/over-time/download`;
   expect(href("Download scores over time as CSV")).toBe(
-    `${path}?format=csv&resolution=week&from=2026-12-01`,
+    `${path}?format=csv&resolution=week&from=2026-12-01&weighting=author`,
   );
   expect(href("Download scores over time as Excel")).toBe(
-    `${path}?format=xlsx&resolution=week&from=2026-12-01`,
+    `${path}?format=xlsx&resolution=week&from=2026-12-01&weighting=author`,
   );
   expect(screen.getByText(/Holds every score and every population/)).toBeTruthy();
 });
@@ -837,7 +878,10 @@ test("switching tabs keeps each one as it was: the resolution, the authors' page
   await userEvent.click(screen.getByRole("tab", { name: "Over time" }));
 
   expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toBe("Year");
-  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, { resolution: "year" });
+  expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, {
+    resolution: "year",
+    weighting: "author",
+  });
   await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
   expect(screen.getByText("u_201")).toBeTruthy();
   expect(api.getAuthorScores).toHaveBeenLastCalledWith(1, 13, 2, 25);
@@ -861,28 +905,17 @@ test("From and To set the axis, so months without posts at either end are gaps",
   );
 });
 
-test("a far-off From, as a year read while it is typed, leaves the axis on the posts", async () => {
-  vi.mocked(api.getPopulationScoresOverTime).mockImplementation(
-    async (_projectId, _runId, query) =>
-      query.from
-        ? overTime([
-            period("2026-12-01", "Doctors", { emotion_fear: 0.2 }),
-            period("2026-12-03", "Doctors", { emotion_fear: 0.3 }),
-          ])
-        : weekly,
-  );
+test("a date outside the run's data says so and asks for nothing", async () => {
   await openOverTime();
-  await chooseResolution("Day");
   await fearChart();
+  const calls = overTimeCalls().length;
 
-  setDate("From", "0002-01-01");
-  await lastOverTimeQuery({ resolution: "day", from: "0002-01-01" });
+  setDate("From", "2024-12-31");
 
-  await waitFor(async () =>
-    expect((await fearChart()).getAttribute("aria-label")).toBe(
-      "Fear: Doctors, 1 Dec 2026 to 3 Dec 2026",
-    ),
-  );
+  expect(screen.getByText("Choose a date from 1 Jan 2025 to 31 Jan 2027.")).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /^Fear:/ })).toBeNull();
+  await afterDatesApply();
+  expect(overTimeCalls()).toHaveLength(calls);
 });
 
 test("a period cut by From is marked partial", async () => {
@@ -955,3 +988,530 @@ test("days name their year only when the chart spans more than one", async () =>
     expect(axisLabels(await fearChart())).toEqual(["31 Dec 2025", "1 Jan 2026"]),
   );
 });
+
+const postWeighted: api.PopulationScoresList = {
+  ...populationScores,
+  aggregation_version: "3",
+  weighting: "post",
+  items: populationScores.items.map((item) => ({
+    ...item,
+    scores: { ...item.scores, emotion_fear: item.scores.emotion_fear + 0.05 },
+  })),
+};
+
+async function chooseWeighting(name: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "Weighting" }));
+  await userEvent.click(screen.getByRole("option", { name }));
+}
+
+test("each author counts once by default, and the address can ask for each post", async () => {
+  renderPage();
+  const weighting = await screen.findByRole("combobox", { name: "Weighting" });
+  expect(weighting.textContent).toBe("Each author counts once");
+  expect(screen.getByText(/the mean of its authors' means; each author counts once/)).toBeTruthy();
+  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 13, "author");
+});
+
+test("?weighting=post loads each post counting once, on both tabs", async () => {
+  vi.mocked(api.getPopulationScores).mockResolvedValue(postWeighted);
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue({ ...monthly, weighting: "post" });
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  renderPage(13, "?weighting=post");
+
+  expect((await screen.findByRole("combobox", { name: "Weighting" })).textContent).toBe(
+    "Each post counts once",
+  );
+  await fearChart();
+  expect(api.getPopulationScores).toHaveBeenCalledWith(1, 13, "post");
+  expect(api.getPopulationScoresOverTime).toHaveBeenCalledWith(1, 13, {
+    resolution: "month",
+    weighting: "post",
+  });
+  expect(within(overTimePanel()).getByText(/of a population's posts in that period/)).toBeTruthy();
+  expect(screen.getByText(/provisional \(version 3\)/)).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+  expect(await barLabel("Fear: Doctors 0.25, Nurses 0.45, No population 0.15")).toBeTruthy();
+  expect(within(overallPanel()).getByText(/mean score of a population's posts/)).toBeTruthy();
+});
+
+test("switching the weighting reloads both tabs and keeps the resolution", async () => {
+  vi.mocked(api.getPopulationScores).mockImplementation(async (_projectId, _runId, weighting) =>
+    weighting === "post" ? postWeighted : populationScores,
+  );
+  await openOverTime();
+  await fearChart();
+  await chooseResolution("Year");
+
+  await chooseWeighting("Each post counts once");
+
+  await lastOverTimeQueryWith({ resolution: "year", weighting: "post" });
+  expect(api.getPopulationScores).toHaveBeenLastCalledWith(1, 13, "post");
+  expect(screen.getByRole("combobox", { name: "Resolution" }).textContent).toBe("Year");
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+  expect(await barLabel("Fear: Doctors 0.25, Nurses 0.45, No population 0.15")).toBeTruthy();
+
+  await chooseWeighting("Each author counts once");
+  expect(await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10")).toBeTruthy();
+});
+
+test("the run's post days load once, not again on each weighting switch", async () => {
+  vi.mocked(api.getPopulationScores).mockImplementation(async (_projectId, _runId, weighting) =>
+    weighting === "post" ? postWeighted : populationScores,
+  );
+  await openOverTime();
+  await fearChart();
+
+  await chooseWeighting("Each post counts once");
+  await waitFor(() => expect(api.getPopulationScores).toHaveBeenLastCalledWith(1, 13, "post"));
+  await chooseWeighting("Each author counts once");
+  await lastOverTimeQueryWith({ resolution: "month", weighting: "author" });
+
+  expect(api.getPostDays).toHaveBeenCalledTimes(1);
+  expect(api.getPostDays).toHaveBeenCalledWith(1, 13);
+  expect(screen.getByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
+});
+
+test("when the run's post days don't load, the page says so and can retry", async () => {
+  vi.mocked(api.getPostDays).mockRejectedValueOnce(new Error("down"));
+  renderPage();
+
+  expect(await screen.findByText(/The run's dates didn't load/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
+});
+
+const lastOverTimeQueryWith = (query: api.OverTimeQuery) =>
+  waitFor(() => expect(api.getPopulationScoresOverTime).toHaveBeenLastCalledWith(1, 13, query));
+
+test("the download links carry the weighting on screen", async () => {
+  vi.mocked(api.getPopulationScores).mockResolvedValue(postWeighted);
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue({ ...monthly, weighting: "post" });
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  renderPage(13, "?weighting=post");
+  await fearChart();
+
+  const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+  expect(href("Download scores over time as CSV")).toMatch(/&weighting=post$/);
+  await userEvent.click(screen.getByRole("tab", { name: "Overall" }));
+  await screen.findByText("u_101");
+  expect(href("Download populations as CSV")).toMatch(
+    /populations\/download\?format=csv&weighting=post$/,
+  );
+  expect(href("Download authors as CSV")).not.toMatch(/weighting/);
+  expect(screen.getByText("Each population's mean of its posts, each counted once")).toBeTruthy();
+});
+
+test("a population keeps its colour in a run limited to some populations", async () => {
+  mockElementWidths((element) => (element.hasAttribute("data-axis-probe") ? 40 : 600));
+  const { unmount } = renderPage();
+  const fullRun = await fearChart();
+  const nurses = lineColor(fullRun, "Nurses");
+  const nobody = lineColor(fullRun, "No population");
+  const doctors = lineColor(fullRun, "Doctors");
+  unmount();
+
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: [populationScores.items[1], populationScores.items[2]],
+  });
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(
+    overTime([
+      period("2026-12-01", "Nurses", { emotion_fear: 0.3 }),
+      period("2026-12-01", null, {}),
+    ]),
+  );
+  renderPage();
+  const limitedRun = await fearChart();
+
+  expect(lineColor(limitedRun, "Nurses")).toBe(nurses);
+  expect(lineColor(limitedRun, "No population")).toBe(nobody);
+  expect(nurses).not.toBe(doctors);
+});
+
+test("five or more populations all have a colour", async () => {
+  const names = ["A1", "B2", "C3", "D4", "E5", "F6"];
+  vi.mocked(listDatasets).mockResolvedValue([
+    {
+      ...covid,
+      report: {
+        ...covid.report,
+        population_counts: Object.fromEntries(names.map((name) => [name, 1])),
+      },
+    },
+  ]);
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: names.map((name) => ({ ...populationScores.items[0], population: name })),
+  });
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(
+    overTime(names.map((name) => period("2026-12-01", name, { emotion_fear: 0.2 }))),
+  );
+  await openOverTime();
+  const chart = await fearChart();
+
+  for (const name of names) expect(lineColor(chart, name)).toMatch(/^#/);
+  expect(lineColor(chart, "E5")).toBe(lineColor(chart, "A1"));
+});
+
+test("a missing score draws no bar, not a bar at 0", async () => {
+  const [doctors, ...others] = populationScores.items;
+  const withoutFear = Object.fromEntries(
+    Object.entries(doctors.scores).filter(([key]) => key !== "emotion_fear"),
+  );
+  vi.mocked(api.getPopulationScores).mockResolvedValue({
+    ...populationScores,
+    items: [{ ...doctors, scores: withoutFear }, ...others],
+  });
+  await openOverall();
+
+  expect(await barLabel("Fear: Doctors no value, Nurses 0.40, No population 0.10")).toBeTruthy();
+});
+
+const dateValue = (label: "From" | "To") => dateInput(label).value;
+
+test("the dates start as the run's first and last post day, and ask for every period", async () => {
+  await openOverTime();
+  await fearChart();
+
+  expect([dateValue("From"), dateValue("To")]).toEqual(["01 Jan 2025", "31 Jan 2027"]);
+  expect(screen.getByText("Run data: 1 Jan 2025 – 31 Jan 2027 (UTC)")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "From" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Reset to all dates" })).toBeNull();
+  expect(overTimeCalls().map(([, , query]) => query)).toEqual([
+    { resolution: "month", weighting: "author" },
+  ]);
+});
+
+test("a date that is the run's own first or last day is not sent", async () => {
+  await openOverTime();
+  await fearChart();
+
+  setDate("To", "2026-12-31");
+  await lastOverTimeQuery({ resolution: "month", to: "2026-12-31" });
+  setDate("To", "2027-01-31");
+  await lastOverTimeQuery({ resolution: "month" });
+});
+
+test.each(["2026-1-01", "01/12/2026", "2026-02-30", "next week"])(
+  "%j is not a date, and the field says how to write one",
+  async (text) => {
+    await openOverTime();
+    await fearChart();
+    const calls = overTimeCalls().length;
+
+    setDate("To", text);
+
+    expect(screen.getByText("Enter a date as DD MMM YYYY, e.g. 01 Mar 2026.")).toBeTruthy();
+    await afterDatesApply();
+    expect(overTimeCalls()).toHaveLength(calls);
+  },
+);
+
+test("Reset to all dates puts back the run's days after a change", async () => {
+  await openOverTime();
+  await fearChart();
+  setDate("From", "2026-12-10");
+  setDate("To", "2026-12-01");
+
+  await userEvent.click(screen.getByRole("button", { name: "Reset to all dates" }));
+
+  expect([dateValue("From"), dateValue("To")]).toEqual(["01 Jan 2025", "31 Jan 2027"]);
+  expect(screen.queryByText("Choose a date on or after From.")).toBeNull();
+  await lastOverTimeQuery({ resolution: "month" });
+});
+
+test.each(["Day", "Week", "Month", "Year"])("the dates apply by %s too", async (name) => {
+  await openOverTime();
+  await fearChart();
+  await chooseResolution(name);
+
+  setDate("From", "2026-03-04");
+
+  await lastOverTimeQuery({ resolution: name.toLowerCase() as api.Resolution, from: "2026-03-04" });
+});
+
+test("a run without posts has no dates to choose", async () => {
+  vi.mocked(api.getPopulationScores).mockResolvedValue({ ...populationScores, items: [] });
+  vi.mocked(api.getPostDays).mockResolvedValue({ first_post_day: null, last_post_day: null });
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(overTime([]));
+  await openOverTime();
+
+  expect(await screen.findByText("No posts in this run")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Choose From" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByText(/Run data:/)).toBeNull();
+});
+
+/** The files the page saves, with their names, as the browser would get them. */
+function captureDownloads() {
+  const saved: { name: string; blob: Blob }[] = [];
+  const blobs = new Map<string, Blob>();
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    const url = `blob:${blobs.size}`;
+    blobs.set(url, blob);
+    return url;
+  });
+  URL.revokeObjectURL = vi.fn();
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    const blob = blobs.get(this.href);
+    if (blob) saved.push({ name: this.download, blob });
+  });
+  onTestFinished(() => click.mockRestore());
+  return saved;
+}
+
+async function downloadFigure(panel: HTMLElement, format: "PNG" | "SVG") {
+  await userEvent.click(within(panel).getByRole("button", { name: "Download figure" }));
+  const dialog = await screen.findByRole("dialog", { name: "Download figure" });
+  if (format === "SVG") {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Format" }));
+    await userEvent.click(screen.getByRole("option", { name: "SVG, vector" }));
+  }
+  return dialog;
+}
+
+/** The SVG's text, line by line, and as one string with wrapped lines joined. */
+async function svgText(blob: Blob) {
+  const svg = new DOMParser().parseFromString(await blob.text(), "image/svg+xml");
+  const lines = Array.from(svg.querySelectorAll("text"), (text) => text.textContent ?? "");
+  return { lines, text: lines.join(" ") };
+}
+
+test("the Overall figure is the bars on screen, with the run's details, as an SVG", async () => {
+  const saved = captureDownloads();
+  await openOverall();
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
+
+  const dialog = await downloadFigure(overallPanel(), "SVG");
+  expect(within(dialog).queryByRole("group", { name: "Charts" })).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-overall-author-weighted.svg");
+  const { text } = await svgText(saved[0].blob);
+  expect(text).toMatch(/\(a\) Emotions/);
+  expect(text).toContain("Doctors");
+  expect(text).toMatch(/Each author counts once: a population's score is the mean/);
+  expect(text).toContain("All posts, 1 Jan 2025 – 31 Jan 2027 (UTC).");
+  // The version the scores were computed with, as the response says.
+  expect(text).toContain(
+    `Run #13 · covid_healthcare_workers · Emotions · Aggregation version ${populationScores.aggregation_version}.`,
+  );
+  expect(text).toMatch(/Research estimates, not a diagnosis/);
+  expect(text).not.toMatch(/Each post counts once/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a population hidden in the Overall legend is left out of its figure, on the screen's axis", async () => {
+  const saved = captureDownloads();
+  await openOverall();
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
+  await userEvent.click(within(overallPanel()).getByRole("checkbox", { name: "Nurses" }));
+  // Without Nurses the screen's axis ends at 0.3.
+  expect(within(overallPanel()).getByText("0.3")).toBeTruthy();
+
+  const dialog = await downloadFigure(overallPanel(), "SVG");
+  expect(within(dialog).getByText("The chart as it is on screen, in one file.")).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const { lines } = await svgText(saved[0].blob);
+  expect(lines).toContain("Doctors");
+  expect(lines).toContain("No population");
+  expect(lines).not.toContain("Nurses");
+  expect(lines).toContain("0.3");
+  expect(lines).not.toContain("0.4");
+});
+
+test("an Over time figure stacks the ticked charts, says each post counts once, and can leave out the details", async () => {
+  const saved = captureDownloads();
+  vi.mocked(api.getPopulationScores).mockResolvedValue(postWeighted);
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue({ ...monthly, weighting: "post" });
+  renderPage(13, "?weighting=post");
+  await userEvent.click(await screen.findByRole("tab", { name: "Over time" }));
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "SVG");
+  const charts = within(dialog).getByRole("group", { name: "Charts" });
+  const boxes = within(charts).getAllByRole("checkbox") as HTMLInputElement[];
+  expect(boxes.every((box) => box.checked)).toBe(true);
+  await userEvent.click(within(charts).getByRole("checkbox", { name: "Fear" }));
+  await userEvent.click(within(dialog).getByRole("checkbox", { name: /Include run details/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-over-time-by-month-post-weighted.svg");
+  const { lines, text } = await svgText(saved[0].blob);
+  const titles = lines.filter((line) => /^\([a-z]+\) /.test(line));
+  expect(titles).toHaveLength(boxes.length - 1);
+  expect(titles[0]).toMatch(/^\(a\) /);
+  expect(titles.some((title) => title.endsWith(" Fear"))).toBe(false);
+  expect(text).toMatch(/Each post counts once: a population's score is the mean/);
+  // Without the details, the dates, periods and the note still show; the run does not.
+  expect(text).toContain("Dates: 1 Jan 2025 – 31 Jan 2027. Monthly periods, UTC.");
+  expect(text).not.toMatch(/weeks from Monday/);
+  expect(text).toMatch(/Research estimates, not a diagnosis/);
+  expect(text).not.toMatch(/Run #13|Aggregation version/);
+});
+
+test("a weekly figure says its weeks start on Monday", async () => {
+  const saved = captureDownloads();
+  vi.mocked(api.getPopulationScoresOverTime).mockResolvedValue(weekly);
+  await openOverTime();
+  await chooseResolution("Week");
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "SVG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download SVG" }));
+
+  await waitFor(() => expect(saved).toHaveLength(1));
+  const { text } = await svgText(saved[0].blob);
+  expect(text).toContain("Weekly periods, UTC, weeks from Monday.");
+});
+
+test("a PNG figure is saved at 300 DPI, and the button says it is preparing", async () => {
+  const saved = captureDownloads();
+  let finish: (blob: Blob) => void = () => {};
+  vi.mocked(png.svgToPng).mockImplementationOnce(
+    () => new Promise<Blob>((resolve) => (finish = resolve)),
+  );
+  await openOverall();
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
+
+  const dialog = await downloadFigure(overallPanel(), "PNG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
+
+  const preparing = await within(dialog).findByRole("button", { name: "Preparing… (1 chart)" });
+  expect((preparing as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finish(new Blob(["png"], { type: "image/png" })));
+  await waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].name).toBe("job-13-emotions-overall-author-weighted.png");
+  // 3.5 inches at 300 DPI.
+  expect(vi.mocked(png.svgToPng).mock.calls[0][1].width).toBe(1050);
+});
+
+test("a figure too tall for one PNG says so, and saves nothing", async () => {
+  const saved = captureDownloads();
+  vi.mocked(png.fitsInCanvas).mockReturnValueOnce(false);
+  await openOverall();
+  await barLabel("Fear: Doctors 0.20, Nurses 0.40, No population 0.10");
+
+  const dialog = await downloadFigure(overallPanel(), "PNG");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Download PNG" }));
+
+  expect(
+    await within(dialog).findByText(
+      "This many charts is too tall for one PNG. Choose fewer charts, or download SVG.",
+    ),
+  ).toBeTruthy();
+  expect(saved).toHaveLength(0);
+  expect(png.svgToPng).not.toHaveBeenCalled();
+});
+
+test("with no chart ticked there is nothing to download", async () => {
+  await openOverTime();
+  await fearChart();
+
+  const dialog = await downloadFigure(overTimePanel(), "PNG");
+  for (const box of within(within(dialog).getByRole("group", { name: "Charts" })).getAllByRole(
+    "checkbox",
+  )) {
+    await userEvent.click(box);
+  }
+
+  expect(
+    (within(dialog).getByRole("button", { name: "Download PNG" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+});
+
+async function chooseScores(name: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "Scores" }));
+  await userEvent.click(screen.getByRole("option", { name }));
+}
+
+/** The figure's drawn rectangles, without the background and the patterns' own tiles. */
+const drawnRects = (root: Document) =>
+  Array.from(root.querySelectorAll("rect"))
+    .filter((rect) => !rect.closest("defs"))
+    .slice(1);
+
+test.each(["Emotions", "Ekman groups", "Sentiment"])(
+  "the %s Overall figure draws the screen's bars, ticks, labels and population styles",
+  async (scores) => {
+    const saved = captureDownloads();
+    await openOverall();
+    await chooseScores(scores);
+    const list = await within(overallPanel()).findByRole("list", {
+      name: "Mean scores by population",
+    });
+    const categories = within(list)
+      .getAllByRole("listitem")
+      .map((bar) => bar.getAttribute("aria-label")?.split(":")[0] ?? "");
+    const ticks = Array.from(
+      // The axis is beside the plot, which holds the list in a box that can scroll.
+      list.parentElement?.parentElement?.previousElementSibling?.children ?? [],
+      (tick) => tick.textContent,
+    );
+
+    await downloadFigure(overallPanel(), "SVG");
+    await userEvent.click(screen.getByRole("button", { name: "Download SVG" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    const svg = await saved[0].blob.text();
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const { lines } = await svgText(saved[0].blob);
+    expect(ticks).toHaveLength(3);
+    for (const text of [...categories, ...ticks, "Doctors", "Nurses", "No population"]) {
+      expect(lines).toContain(text);
+    }
+    // Three legend swatches, then a bar per population per category: every score has a value.
+    const rects = drawnRects(root);
+    expect(rects).toHaveLength(3 + categories.length * 3);
+    const fills = new Set(rects.map((rect) => rect.getAttribute("fill")));
+    expect(fills).toEqual(
+      new Set([
+        POPULATION_COLORS[0],
+        `url(#pattern-stripes-${POPULATION_COLORS[1].slice(1)})`,
+        `url(#pattern-horizontal-${tokens.color.unassignedPopulation.slice(1)})`,
+      ]),
+    );
+  },
+);
+
+test.each(["Emotions", "Ekman groups", "Sentiment"])(
+  "the %s Over time figure draws the screen's charts with each population's dash",
+  async (scores) => {
+    const saved = captureDownloads();
+    await openOverTime();
+    await fearChart();
+    await chooseScores(scores);
+    const titles = within(overTimePanel())
+      .getAllByRole("heading", { level: 3 })
+      .map((heading) => heading.textContent);
+
+    await downloadFigure(overTimePanel(), "SVG");
+    await userEvent.click(screen.getByRole("button", { name: "Download SVG" }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+
+    const svg = await saved[0].blob.text();
+    const root = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const { lines } = await svgText(saved[0].blob);
+    const figureTitles = lines
+      .filter((line) => /^\([a-z]+\) /.test(line))
+      .map((line) => line.replace(/^\([a-z]+\) /, ""));
+    expect(figureTitles).toEqual(titles);
+    // On screen and in the figure, Doctors' line is solid, Nurses' dashed, No population's long.
+    const screenDashes = Array.from(
+      overTimePanel().querySelectorAll('[data-series] path[stroke-dasharray="6 4"]'),
+    );
+    expect(screenDashes.length).toBeGreaterThan(0);
+    const dashes = new Set(
+      Array.from(root.querySelectorAll("[stroke-dasharray]"), (path) =>
+        path.getAttribute("stroke"),
+      ),
+    );
+    expect(dashes).toEqual(new Set([POPULATION_COLORS[1], tokens.color.unassignedPopulation]));
+  },
+);

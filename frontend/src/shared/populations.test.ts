@@ -10,10 +10,10 @@ test("in a dataset without populations the authors are All authors, in the accen
   });
 });
 
-test("in a dataset with populations the authors left out are No population, in grey", () => {
+test("in a dataset with populations the authors left out are No population, in the unassigned grey", () => {
   expect(populationSeries(null, 2, true)).toEqual({
     label: "No population",
-    color: tokens.color.surfaceSecondary,
+    color: tokens.color.unassignedPopulation,
   });
   expect(populationSeries("Nurses", 1, true)).toEqual({
     label: "Nurses",
