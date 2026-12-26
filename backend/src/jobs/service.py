@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
 
+from pydantic import ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -208,9 +209,19 @@ def run_directory(job_id: int) -> Path:
     return settings.data_dir / "results" / f"job_{job_id}"
 
 
-def recorded_selection(job_id: int) -> SelectionCount | None:
-    """Return what the job's analysis run recorded it reads; None if it recorded nothing."""
-    metadata = read_run_metadata(run_directory(job_id))
+def recorded_selection(job: Job) -> SelectionCount | None:
+    """Return what the job's analysis run recorded it reads; None if it recorded nothing.
+
+    Also None, with a warning, for an invalid metadata.json: the run's own pages report it,
+    and it must not keep the whole list from loading.
+    """
+    if job.started_at is None:
+        return None
+    try:
+        metadata = read_run_metadata(run_directory(job.id))
+    except ValidationError:
+        logger.warning("Job %s has an invalid metadata.json; listed without its selection", job.id)
+        return None
     return None if metadata is None else metadata.selection
 
 

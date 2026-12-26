@@ -71,7 +71,7 @@ class JobOut(BaseModel):
 class JobListItemOut(JobOut):
     """One job in a list, with what an analysis run recorded it reads."""
 
-    # None until the run starts, for a run recorded before it was, and for any other job.
+    # None until the run starts, for a run from before runs recorded it, and for any other job.
     selection: SelectionCount | None = None
 
     @classmethod

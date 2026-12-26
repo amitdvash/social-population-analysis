@@ -27,9 +27,7 @@ def list_jobs(
     rows, total = service.list_jobs(db, access.project_id, status, params.page, params.page_size)
     return Page(
         items=[
-            JobListItemOut.from_job_and_selection(
-                job, requester, service.recorded_selection(job.id)
-            )
+            JobListItemOut.from_job_and_selection(job, requester, service.recorded_selection(job))
             for job, requester in rows
         ],
         total=total,

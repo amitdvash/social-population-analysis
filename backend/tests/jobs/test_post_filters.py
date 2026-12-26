@@ -16,6 +16,7 @@ from src.datasets.types import ColumnMapping
 from src.jobs import runner
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
+from src.jobs.service import run_directory
 from src.jobs.tasks import run_job
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
@@ -163,3 +164,23 @@ def test_a_filtered_run_reads_only_its_posts_and_the_list_shows_its_counts(
     counted = datasets_service.count_selection(db_session, project.id, dataset.id, [ENGLISH], None)
     assert by_id[job.id]["selection"] == counted.model_dump()
     assert by_id[unstarted.id]["selection"] is None
+
+
+def test_a_run_with_an_invalid_metadata_json_is_listed_without_its_selection(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    dataset: Dataset,
+) -> None:
+    params = ExampleRunParams(dataset_id=dataset.id, post_filters=[ENGLISH])
+    job = runner.enqueue(db_session, access, MODULE.name, params)
+    run_job(job.id, 1)
+    (run_directory(job.id) / "metadata.json").write_text('{"dataset_id": ')
+    log_in(client, OWNER_EMAIL)
+
+    response = client.get(f"/api/projects/{project.id}/jobs")
+
+    assert response.status_code == 200
+    [item] = response.json()["items"]
+    assert item["selection"] is None
