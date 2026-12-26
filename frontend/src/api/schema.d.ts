@@ -1265,7 +1265,7 @@ export interface components {
     };
     /**
      * Languages
-     * @description Posts whose lang is one of these codes, written as the dataset writes them.
+     * @description Posts whose lang is one of these codes, ignoring whitespace around the dataset's value.
      */
     Languages: {
       /**
