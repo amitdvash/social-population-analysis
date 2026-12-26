@@ -1,7 +1,7 @@
 # Copilot instructions
 
 Follow the rules in `AGENTS.md` (repo root) and in `backend/AGENTS.md` for backend
-work. The full plan is in `docs/team-guide.md`. The most important rules:
+work. Architecture and decisions are in `docs/team-guide.md`. The most important rules:
 
 - Search `shared/`, `clients/` and other modules before writing new code.
   If the same code exists in another feature, propose moving it to `shared/`.
