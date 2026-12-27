@@ -1,6 +1,7 @@
 import Button from "@mui/material/Button";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
+import Typography from "@mui/material/Typography";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
@@ -66,6 +67,20 @@ function describeUnscored({ authors_total, authors_by_outcome }: AuthorsSummary)
     ([outcome, reason]) => `${formatCount(authors_by_outcome[outcome])} ${reason}`,
   );
   return [`of ${formatCount(authors_total)}`, ...reasons].join(" · ");
+}
+
+/** Says that a finished run scored no one, which its "Done" status does not show. */
+function NoScoresCallout({ authors_total, authors_by_outcome }: AuthorsSummary) {
+  const tooLittleText = authors_by_outcome.not_enough_data;
+  return (
+    <Callout tone="warning">
+      <Typography variant="bodyStrong" component="div">
+        No author got a score, so the score chart below is empty.
+      </Typography>
+      {tooLittleText > 0 &&
+        `${formatCount(tooLittleText)} of ${formatCount(authors_total)} authors had too little text. Check which column was chosen as the post text when the dataset was uploaded. If it is the right one, run again with more posts per author.`}
+    </Callout>
+  );
 }
 
 type TraitRow = {
@@ -146,6 +161,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           </Button>
         }
       />
+      {summary.authors_by_outcome.scored === 0 && <NoScoresCallout {...summary} />}
       <Callout>
         Scores are research estimates of traits in the authors&apos; posts, never a diagnosis.
       </Callout>
