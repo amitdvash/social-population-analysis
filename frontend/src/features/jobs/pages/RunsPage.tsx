@@ -12,7 +12,7 @@ import {
   ProgressBar,
 } from "../../../design-system";
 import { Loaded } from "../../../shared/Loaded";
-import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
+import { runActionsWidth, useRunActions } from "../../../shared/useRunActions";
 import {
   describeProgress,
   isActive,
@@ -83,7 +83,8 @@ export function RunsPage() {
     {
       field: "status",
       headerName: "Status",
-      width: 120,
+      // Fits the longest label, "Interrupted".
+      width: 128,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -114,7 +115,7 @@ export function RunsPage() {
     {
       field: "actions",
       headerName: "",
-      width: RUN_ACTIONS_WIDTH,
+      width: runActionsWidth(load.state === "done" ? load.data : []),
       sortable: false,
       align: "right",
       renderCell: ({ row }) => <CellBox>{buttonsFor(row)}</CellBox>,

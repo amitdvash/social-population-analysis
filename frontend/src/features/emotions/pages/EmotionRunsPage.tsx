@@ -20,7 +20,7 @@ import { useNotReadyReason } from "../../../shared/features";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NotReadyCallout } from "../../../shared/NotReadyCallout";
-import { RUN_ACTIONS_WIDTH, useRunActions } from "../../../shared/useRunActions";
+import { runActionsWidth, useRunActions } from "../../../shared/useRunActions";
 import {
   describeProgress,
   isActive,
@@ -114,6 +114,12 @@ export function EmotionRunsPage() {
         : `/projects/${projectId}/runs/${run.id}`,
     );
 
+  const shownRuns = runs.load.state === "done" ? findRuns(runs.load.data, search, datasetName) : [];
+
+  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 646 px and
+  // the actions 50 to 224 px, so Dataset and scope gets 270 px with no button and 173 px with
+  // Stop and Cancel, enough for its header; on a run queued for over an hour it gets 96 px and
+  // its text is cut short.
   const columns: GridColDef<ListedRun>[] = [
     {
       field: "id",
@@ -125,9 +131,7 @@ export function EmotionRunsPage() {
       field: "dataset",
       headerName: "Dataset and scope",
       flex: 1,
-      // With the other columns' widths this makes 964 px, inside the 968 px a 1280 px screen
-      // leaves next to the menu.
-      minWidth: 140,
+      minWidth: 90,
       valueGetter: (_value, row) => datasetName(row),
       renderCell: ({ row, value }) => (
         <DatasetAndScopeCell
@@ -141,7 +145,7 @@ export function EmotionRunsPage() {
     {
       field: "authors",
       headerName: "Authors",
-      width: 80,
+      width: 98,
       valueGetter: (_value, row) => {
         if (row.selection) return row.selection.authors;
         const dataset = datasetOf(row);
@@ -161,7 +165,8 @@ export function EmotionRunsPage() {
     {
       field: "status",
       headerName: "Status",
-      width: 120,
+      // Fits the longest label, "Interrupted".
+      width: 128,
       renderCell: ({ row }) => (
         <CellBox>
           <RunStatusBadge status={row.status} />
@@ -171,7 +176,8 @@ export function EmotionRunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      width: 140,
+      // Fits "1 / 1 batches" beside "100%".
+      width: 148,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
@@ -186,13 +192,14 @@ export function EmotionRunsPage() {
     {
       field: "started_at",
       headerName: "Started",
-      width: 100,
+      // Fits "Today 09:34".
+      width: 112,
       valueFormatter: (value: Run["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {
       field: "actions",
       headerName: "",
-      width: RUN_ACTIONS_WIDTH,
+      width: runActionsWidth(shownRuns),
       sortable: false,
       align: "right",
       renderCell: ({ row }) => <CellBox>{buttonsFor(row)}</CellBox>,
@@ -262,8 +269,7 @@ export function EmotionRunsPage() {
                 sx={{ width: SEARCH_WIDTH, maxWidth: "100%" }}
                 onSubmit={(event: React.FormEvent) => {
                   event.preventDefault();
-                  const found = findRuns(loadedRuns, search, datasetName);
-                  if (found.length === 1) openRun(found[0]);
+                  if (shownRuns.length === 1) openRun(shownRuns[0]);
                 }}
               >
                 <TextInputField
@@ -283,7 +289,7 @@ export function EmotionRunsPage() {
                 </Callout>
               )}
               {feedback(loadedRuns)}
-              {findRuns(loadedRuns, search, datasetName).length === 0 ? (
+              {shownRuns.length === 0 ? (
                 <EmptyState
                   title={`No run matches "${search.trim()}"`}
                   description="Search by run number, like 12 or #12, or by part of a dataset's name."
@@ -295,7 +301,7 @@ export function EmotionRunsPage() {
                 />
               ) : (
                 <DataTable
-                  rows={findRuns(loadedRuns, search, datasetName)}
+                  rows={shownRuns}
                   columns={columns}
                   rowHeight={ROW_HEIGHT}
                   onRowClick={({ row }) => openRun(row)}

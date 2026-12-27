@@ -356,6 +356,20 @@ test("a queued run has not started", async () => {
   expect(within(row).getByText("—")).toBeTruthy();
 });
 
+test.each([
+  ["no button", [succeeded], "50px"],
+  ["Stop and Cancel", [running, succeeded, failed], "147px"],
+])("the actions column fits %s", async (_buttons, runs, width) => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue(runs);
+  renderPage();
+
+  await rowOf(13);
+  const header = document.querySelector<HTMLElement>(
+    '.MuiDataGrid-columnHeader[data-field="actions"]',
+  );
+  expect(header?.style.width).toBe(width);
+});
+
 test("a finished run opens its scores", async () => {
   renderPage();
 
