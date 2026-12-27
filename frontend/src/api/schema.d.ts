@@ -485,6 +485,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/datasets/{dataset_id}/post-scope": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Post Scope */
+    get: operations["post_scope_api_projects__project_id__datasets__dataset_id__post_scope_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/questionnaires": {
     parameters: {
       query?: never;
@@ -1239,9 +1256,16 @@ export interface components {
     JobStatus:
       "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled" | "stopped";
     JsonValue: unknown;
+    /** LanguagePosts */
+    LanguagePosts: {
+      /** Language */
+      language: string;
+      /** Posts */
+      posts: number;
+    };
     /**
      * Languages
-     * @description Posts whose lang is one of these codes, written as the dataset writes them.
+     * @description Posts whose lang is one of these codes, ignoring whitespace around the dataset's value.
      */
     Languages: {
       /**
@@ -1535,6 +1559,24 @@ export interface components {
       first_post_day: string | null;
       /** Last Post Day */
       last_post_day: string | null;
+    };
+    /**
+     * PostScopeOut
+     * @description What a run's post filters choose from: the days and the languages of the dataset's posts.
+     */
+    PostScopeOut: {
+      /**
+       * First Post Day
+       * Format: date
+       */
+      first_post_day: string;
+      /**
+       * Last Post Day
+       * Format: date
+       */
+      last_post_day: string;
+      /** Languages */
+      languages: components["schemas"]["LanguagePosts"][] | null;
     };
     /**
      * ProfileOut
@@ -2908,6 +2950,40 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["SelectionCount"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  post_scope_api_projects__project_id__datasets__dataset_id__post_scope_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        dataset_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostScopeOut"];
         };
       };
       /** @description Error */

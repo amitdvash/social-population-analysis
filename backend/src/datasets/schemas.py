@@ -83,6 +83,22 @@ class DatasetStatsOut(BaseModel):
     posts_per_author: list[PostCountBucket]
 
 
+class LanguagePosts(BaseModel):
+    language: str
+    posts: int
+
+
+class PostScopeOut(BaseModel):
+    """What a run's post filters choose from: the days and the languages of the dataset's posts."""
+
+    # UTC days of created_at, as the date_range filter reads them.
+    first_post_day: date
+    last_post_day: date
+    # By posts, most first, as the languages filter compares them: trimmed, without empty values
+    # or ones too long to choose. None when the dataset did not map lang.
+    languages: list[LanguagePosts] | None
+
+
 class SelectionIn(BaseModel):
     """The posts a run would read before its samples: its params' filters and populations."""
 

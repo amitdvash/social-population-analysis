@@ -8,7 +8,12 @@ import pyarrow.parquet as pq
 
 from src.clients import duckdb as duckdb_client
 from src.clients.duckdb import quote_literal
-from src.shared.post_selection import EVERY_POST, PostFilterBase, PostSelection
+from src.shared.post_selection import (
+    EVERY_POST,
+    LANGUAGE_CODE_MAX_LENGTH,
+    PostFilterBase,
+    PostSelection,
+)
 from src.shared.types import PopulationCount, SelectionCount
 
 DEFAULT_BATCH_SIZE = 1000
@@ -215,6 +220,36 @@ class ParquetDAO:
                 ORDER BY month, population NULLS LAST
                 """
             ).fetchall()
+
+    def read_post_scope(self) -> tuple[date, date, list[tuple[str, int]]]:
+        """Return the UTC days of the first and last post, and (lang, posts) of every language.
+
+        The languages come by posts, most first, each as the languages filter compares it:
+        without surrounding whitespace. An empty or blank lang is none, and one longer than the
+        filter takes is left out, since a run could not choose it.
+        """
+        posts_path = quote_literal(str(self.posts_path))
+        with duckdb_client.connection() as conn:
+            # One scan: the empty grouping set is every post, the other one each language.
+            rows = conn.execute(
+                f"""
+                SELECT GROUPING(lang), lang, min(day), max(day), count(*)
+                FROM (
+                    SELECT
+                        timezone('UTC', created_at)::DATE AS day,
+                        CASE WHEN length(trim(lang)) <= ? THEN NULLIF(trim(lang), '') END AS lang
+                    FROM read_parquet({posts_path})
+                )
+                GROUP BY GROUPING SETS ((), (lang))
+                """,
+                [LANGUAGE_CODE_MAX_LENGTH],
+            ).fetchall()
+        first_day, last_day = next((first, last) for total, _, first, last, _ in rows if total)
+        languages = sorted(
+            ((lang, posts) for total, lang, _, _, posts in rows if not total and lang is not None),
+            key=lambda language: (-language[1], language[0]),
+        )
+        return first_day, last_day, languages
 
     def count_authors_by_num_posts(self) -> list[tuple[int, int]]:
         """Return (posts written, authors who wrote that many) for every count that occurs."""

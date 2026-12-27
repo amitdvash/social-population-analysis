@@ -1,6 +1,7 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { DatasetOut } from "../../shared/datasets";
+import { isPopulationChoice } from "../../shared/runScope";
 import { listRuns, type ListedRun, type Run } from "../../shared/runs";
 
 export type PopulationScores = components["schemas"]["PopulationScores"];
@@ -11,7 +12,7 @@ export type PopulationPeriodScores = components["schemas"]["PopulationPeriodScor
 export type Resolution = components["schemas"]["Resolution"];
 export type Weighting = components["schemas"]["Weighting"];
 export type PostDaysResponse = components["schemas"]["PostDays"];
-type PopulationChoice = components["schemas"]["PopulationChoice"];
+export type EmotionsRunParams = components["schemas"]["EmotionsRunParams"];
 
 /**
  * Which periods: their length, and optional first and last days (YYYY-MM-DD, in UTC), and how
@@ -37,12 +38,6 @@ export function runDatasetId(run: Run): number | null {
   return typeof run.params.dataset_id === "number" ? run.params.dataset_id : null;
 }
 
-const isPopulationChoice = (value: unknown): value is PopulationChoice =>
-  typeof value === "object" &&
-  value !== null &&
-  "population" in value &&
-  (typeof value.population === "string" || value.population === null);
-
 /**
  * How many authors a run analyzes, from its dataset's report, for a run that recorded no
  * count: every author of its dataset, or the populations its params chose, each in full or as
@@ -66,15 +61,16 @@ export function runAuthorCount(run: Run, report: DatasetOut["report"]): number |
 }
 
 /**
- * Starts the run in the background. A 404 `dataset_not_found`, a 409
- * `active_job_limit_reached`, a 409 `same_run_active` naming the identical run still active
- * in `details.run_id`, or a 503 `queue_unavailable`.
+ * Starts the run in the background. A 404 `dataset_not_found`; a 409
+ * `active_job_limit_reached`, or `same_run_active` naming the identical run still active in
+ * `details.run_id`; a 422 `selection_without_posts`, `population_without_authors` or
+ * `filter_column_not_mapped`; or a 503 `queue_unavailable`.
  */
-export function startEmotionRun(projectId: number, datasetId: number): Promise<Run> {
+export function startEmotionRun(projectId: number, params: EmotionsRunParams): Promise<Run> {
   return unwrap(
     api.POST("/api/projects/{project_id}/emotions/runs", {
       params: { path: { project_id: projectId } },
-      body: { dataset_id: datasetId },
+      body: params,
     }),
   );
 }

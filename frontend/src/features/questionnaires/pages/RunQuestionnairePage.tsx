@@ -14,6 +14,13 @@ import {
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
+import {
+  authorGroups,
+  chooseAuthors,
+  isValidChoice,
+  type GroupPick,
+} from "../../../shared/authorsToScore";
+import { AuthorsToScoreField } from "../../../shared/AuthorsToScoreField";
 import { useNotReadyReason } from "../../../shared/features";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
@@ -22,8 +29,6 @@ import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
-import { authorGroups, chooseAuthors, isValidChoice, type GroupPick } from "../authorsToScore";
-import { AuthorsToScoreField } from "../components/AuthorsToScoreField";
 import { estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
 

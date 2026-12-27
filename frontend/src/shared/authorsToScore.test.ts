@@ -6,12 +6,23 @@ import {
   describeChosenAuthors,
   isValidChoice,
 } from "./authorsToScore";
-import { dataset } from "./testData";
+import type { IngestionReport } from "./authorsToScore";
+
+const report: IngestionReport = {
+  authors_read: 4200,
+  authors_kept: 4120,
+  posts_read: 90000,
+  posts_kept: 88000,
+  rejected_authors: {},
+  rejected_posts: {},
+  population_counts: { Doctors: 2310, Nurses: 1810 },
+  authors_without_population: 0,
+};
 
 const withPopulations = (
   population_counts: Record<string, number> | null,
   authors_without_population: number | null,
-) => ({ ...dataset.report, population_counts, authors_without_population });
+) => ({ ...report, population_counts, authors_without_population });
 
 test("a dataset's groups are its populations by name, then the authors without one", () => {
   const groups = authorGroups(withPopulations({ Nurses: 1810, Doctors: 2310 }, 14));

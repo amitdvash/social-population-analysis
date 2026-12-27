@@ -30,7 +30,14 @@ from src.datasets.exceptions import (
 from src.datasets.ingestion import build_dataset
 from src.datasets.models import Dataset
 from src.datasets.parquet_dao import ParquetDAO
-from src.datasets.schemas import DatasetStatsOut, PeriodPosts, PopulationPosts, PostCountBucket
+from src.datasets.schemas import (
+    DatasetStatsOut,
+    LanguagePosts,
+    PeriodPosts,
+    PopulationPosts,
+    PostCountBucket,
+    PostScopeOut,
+)
 from src.datasets.types import ColumnMapping, IngestionReport
 from src.projects.types import ProjectAccess
 from src.shared.post_selection import PostFilterBase, PostSelection
@@ -140,11 +147,36 @@ def count_selection(
     dataset = get_dataset(session, project_id, dataset_id)
     for post_filter in post_filters:
         column = post_filter.mapped_column
-        if column is not None and dataset.column_mapping["posts"].get(column) is None:
+        if column is not None and not _maps_post_column(dataset, column):
             raise FilterColumnNotMappedError(post_filter.kind, column)
     dao = ParquetDAO(settings.data_dir / dataset.storage_dir)
     count = dao.count_selection(PostSelection(post_filters=post_filters))
     return count if populations is None else count.of_populations(populations)
+
+
+def post_scope(session: Session, project_id: int, dataset_id: int) -> PostScopeOut:
+    """Return the first and last post day and the languages a run's post filters choose from.
+
+    Read from posts.parquet, so a dataset uploaded before this endpoint has them too.
+
+    Raises:
+        DatasetNotFoundError: no such dataset, or it belongs to another project.
+    """
+    dataset = get_dataset(session, project_id, dataset_id)
+    dao = ParquetDAO(settings.data_dir / dataset.storage_dir)
+    first_day, last_day, languages = dao.read_post_scope()
+    return PostScopeOut(
+        first_post_day=first_day,
+        last_post_day=last_day,
+        languages=[LanguagePosts(language=language, posts=posts) for language, posts in languages]
+        if _maps_post_column(dataset, "lang")
+        else None,
+    )
+
+
+def _maps_post_column(dataset: Dataset, column: str) -> bool:
+    # An optional column the upload did not map holds only nulls in posts.parquet.
+    return dataset.column_mapping["posts"].get(column) is not None
 
 
 def dataset_stats(session: Session, project_id: int, dataset_id: int) -> DatasetStatsOut:

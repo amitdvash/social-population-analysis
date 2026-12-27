@@ -6,7 +6,10 @@ import { ApiError } from "../../../api/client";
 import { Callout, FormDialog, SelectField } from "../../../design-system";
 import type { DatasetOut } from "../../../shared/datasets";
 import { formatCount } from "../../../shared/format";
+import { WHOLE_DATASET, type RunScope } from "../../../shared/runScope";
+import { RunScopeSection } from "../../../shared/RunScopeSection";
 import { useReloadAfterChange } from "../../../shared/useLoad";
+import { useRunScope } from "../../../shared/useRunScope";
 import { startEmotionRun } from "../api";
 
 const RUN_ERRORS: Record<string, string> = {
@@ -15,6 +18,12 @@ const RUN_ERRORS: Record<string, string> = {
   queue_unavailable: "The server can't take a new run right now. Try again in a few minutes.",
   dataset_not_found:
     "This dataset is no longer in the project. Close this dialog and choose another.",
+  selection_without_posts:
+    "No posts match this choice. Choose other populations, dates or languages, then try again.",
+  population_without_authors:
+    "A chosen population has no author with a post in these dates and languages. Untick it, or choose other dates or languages.",
+  filter_column_not_mapped:
+    "This dataset has no language column, so it can't be limited by language. Clear Languages, then try again.",
 };
 
 /** The run a `same_run_active` refusal names, which is still going. */
@@ -47,12 +56,21 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
   const navigate = useNavigate();
   const reloadAfterChange = useReloadAfterChange();
   const [datasetId, setDatasetId] = useState("");
+  const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
   const [runError, setRunError] = useState("");
   const [sameRunId, setSameRunId] = useState<number | null>(null);
+  const dataset = datasets.find((candidate) => String(candidate.id) === datasetId);
+  const { params } = useRunScope(dataset, scope);
+
+  function clearRunError() {
+    setRunError("");
+    setSameRunId(null);
+  }
 
   async function startRun() {
+    if (!dataset || !params) return;
     try {
-      const started = await startEmotionRun(projectId, Number(datasetId));
+      const started = await startEmotionRun(projectId, { dataset_id: dataset.id, ...params });
       navigate(`/projects/${projectId}/runs/${started.id}`);
       // The run page and the menu's count need fresh data; this page is already left.
       void reloadAfterChange();
@@ -67,9 +85,9 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
     <FormDialog
       open
       title="Run emotion analysis"
-      description="Scores every post with a sentiment model and an emotion model, then averages the scores per author and per population. It runs in the background."
+      description="Scores the chosen posts with a sentiment model and an emotion model, then averages the scores per author and per population. It runs in the background."
       confirmLabel="Start run"
-      confirmDisabled={datasetId === ""}
+      confirmDisabled={params === null}
       onConfirm={startRun}
       onCancel={onClose}
     >
@@ -79,15 +97,26 @@ export function RunEmotionsDialog({ projectId, datasets, onClose }: RunEmotionsD
         value={datasetId}
         onChange={(value) => {
           setDatasetId(value);
-          setRunError("");
-          setSameRunId(null);
+          // Another dataset has other populations, days and languages.
+          setScope(WHOLE_DATASET);
+          clearRunError();
         }}
-        error={runError}
         options={datasets.map((candidate) => ({
           value: String(candidate.id),
           label: `${candidate.name} · ${formatCount(candidate.report.posts_kept)} posts`,
         }))}
       />
+      {dataset && (
+        <RunScopeSection
+          dataset={dataset}
+          value={scope}
+          onChange={(value) => {
+            setScope(value);
+            clearRunError();
+          }}
+        />
+      )}
+      {runError && <Callout tone="warning">{runError}</Callout>}
       {sameRunId !== null && (
         <Callout tone="warning">
           The same emotion analysis is already queued or running on this dataset. Open it to follow

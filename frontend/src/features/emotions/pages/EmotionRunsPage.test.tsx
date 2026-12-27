@@ -1,13 +1,14 @@
 import { ThemeProvider } from "@mui/material/styles";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
-import { fakeApi } from "../../../api/fakeApi";
+import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { mockScreenWidth } from "../../../shared/mockScreenWidth";
 import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
@@ -116,6 +117,43 @@ function renderPage() {
 const rowOf = async (id: number) =>
   (await screen.findByRole("gridcell", { name: `#${id}` })).closest("[role=row]") as HTMLElement;
 
+const COVID_COUNT = "POST /api/projects/1/datasets/2/selection-count";
+const everyCovidPost = {
+  authors: 4125,
+  posts: 812430,
+  populations: [
+    { population: "Doctors", authors: 2310, posts: 500000 },
+    { population: "Nurses", authors: 1810, posts: 312000 },
+    { population: null, authors: 5, posts: 430 },
+  ],
+};
+
+/** The features, and each dataset's days, languages and count, for the run dialog. */
+function answerApi(routes: FakeRoutes = {}): Request[] {
+  const days = { first_post_day: "2020-03-01", last_post_day: "2021-12-31" };
+  return fakeApi({
+    "GET /api/features": { status: 200, body: [{ key: "emotions", ready: true, reason: null }] },
+    "GET /api/projects/1/datasets/2/post-scope": {
+      status: 200,
+      body: { ...days, languages: [{ language: "en", posts: 600000 }] },
+    },
+    "GET /api/projects/1/datasets/3/post-scope": {
+      status: 200,
+      body: { ...days, languages: null },
+    },
+    [COVID_COUNT]: { status: 200, body: everyCovidPost },
+    "POST /api/projects/1/datasets/3/selection-count": {
+      status: 200,
+      body: {
+        authors: 905,
+        posts: 41000,
+        populations: [{ population: null, authors: 905, posts: 41000 }],
+      },
+    },
+    ...routes,
+  });
+}
+
 beforeEach(() => {
   vi.mocked(listDatasets).mockReset().mockResolvedValue([covid, unnamed]);
   vi.mocked(api.listEmotionRuns).mockReset().mockResolvedValue([running, succeeded, failed]);
@@ -123,10 +161,33 @@ beforeEach(() => {
   vi.mocked(resumeRun).mockReset();
   vi.mocked(cancelRun).mockReset();
   vi.mocked(stopRun).mockReset();
-  fakeApi({
-    "GET /api/features": { status: 200, body: [{ key: "emotions", ready: true, reason: null }] },
-  });
+  answerApi();
 });
+
+/**
+ * Renders the page, opens the run dialog and chooses a dataset whose name starts with `name`.
+ * No run is active, so the list doesn't reload under the dialog every REFRESH_MS.
+ */
+async function openRunDialog(name: string) {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([succeeded, failed]);
+  renderPage();
+  await rowOf(13);
+  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
+  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
+  await userEvent.click(screen.getByRole("option", { name: new RegExp(`^${name}`) }));
+  return dialog;
+}
+
+const startButton = (dialog: HTMLElement) =>
+  within(dialog).getByRole("button", { name: "Start run" }) as HTMLButtonElement;
+
+/**
+ * Waits until the dialog has counted its choice, which lets the run start: the dataset's days,
+ * then the count's delay, more than waitFor's 1 s on a busy test machine.
+ */
+const counted = (dialog: HTMLElement) =>
+  waitFor(() => expect(startButton(dialog).disabled).toBe(false), { timeout: 3000 });
 
 test("while the models are not set up, the runs show and a new run can't start", async () => {
   fakeApi({
@@ -207,6 +268,51 @@ test("a run that recorded what it reads shows its authors and posts", async () =
   expect(within(row).getByText("48,210")).toBeTruthy();
 });
 
+test("each run shows its scope next to its recorded authors and posts", async () => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([
+    aRun(30),
+    {
+      ...aRun(31, {
+        params: {
+          dataset_id: 2,
+          populations: [
+            { population: "Doctors", authors: 20 },
+            { population: "Nurses", authors: null },
+          ],
+          sample_seed: 7,
+          post_filters: [
+            { kind: "date_range", first_day: "2021-01-01", last_day: "2021-12-31" },
+            { kind: "languages", languages: ["en", "he"] },
+          ],
+        },
+      }),
+      selection: {
+        authors: 1830,
+        posts: 98000,
+        populations: [
+          { population: "Doctors", authors: 20, posts: 900 },
+          { population: "Nurses", authors: 1810, posts: 97100 },
+        ],
+      },
+    },
+    aRun(32, { params: { dataset_id: 3, populations: [{ population: null, authors: 40 }] } }),
+  ]);
+  renderPage();
+
+  expect(within(await rowOf(30)).getByText("All authors, all posts")).toBeTruthy();
+  const scoped = await rowOf(31);
+  expect(
+    within(scoped).getByText(
+      "Doctors: a random sample of 20 · Nurses: all · Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he",
+    ),
+  ).toBeTruthy();
+  expect(within(scoped).getByText("1,830")).toBeTruthy();
+  expect(within(scoped).getByText("98,000")).toBeTruthy();
+  expect(
+    within(await rowOf(32)).getByText("A random sample of 40 authors, all posts"),
+  ).toBeTruthy();
+});
+
 test("a filtered run that has not recorded its counts shows no author count", async () => {
   vi.mocked(api.listEmotionRuns).mockResolvedValue([
     aRun(24, {
@@ -249,6 +355,38 @@ test("a queued run has not started", async () => {
   expect(within(row).getByText("Queued")).toBeTruthy();
   expect(within(row).getByText("0 batches")).toBeTruthy();
   expect(within(row).getByText("—")).toBeTruthy();
+});
+
+test.each([
+  ["no button", [succeeded], "50px"],
+  ["Stop and Cancel", [running, succeeded, failed], "147px"],
+])("the actions column fits %s", async (_buttons, runs, width) => {
+  vi.mocked(api.listEmotionRuns).mockResolvedValue(runs);
+  renderPage();
+
+  await rowOf(13);
+  const header = document.querySelector<HTMLElement>(
+    '.MuiDataGrid-columnHeader[data-field="actions"]',
+  );
+  expect(header?.style.width).toBe(width);
+});
+
+test("on a phone the dataset column keeps the table's readable width", async () => {
+  // DataGrid measures its box, which jsdom doesn't lay out: a table as wide as the phone.
+  const spies = [
+    ...(["clientWidth", "offsetWidth"] as const).map((size) =>
+      vi.spyOn(HTMLElement.prototype, size, "get").mockReturnValue(358),
+    ),
+    vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 358, 600)),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  mockScreenWidth(390);
+  renderPage();
+
+  await rowOf(13);
+  expect(screen.getByRole("columnheader", { name: "Dataset and scope" }).style.width).toBe("160px");
 });
 
 test("a finished run opens its scores", async () => {
@@ -417,6 +555,7 @@ test("when the datasets don't load, the runs still show and the datasets can be 
 
 test("Run emotion analysis starts a run on the chosen dataset and opens it", async () => {
   vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, { status: "queued" }));
+  vi.mocked(api.listEmotionRuns).mockResolvedValue([succeeded, failed]);
   renderPage();
   await rowOf(13);
 
@@ -424,28 +563,138 @@ test("Run emotion analysis starts a run on the chosen dataset and opens it", asy
   const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
   expect(within(dialog).getByText(/Posts do not leave the server/)).toBeTruthy();
   expect(within(dialog).queryByRole("combobox", { name: "Model" })).toBeNull();
+  expect(startButton(dialog).disabled).toBe(true);
   await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
   await userEvent.click(
     screen.getByRole("option", { name: "covid_healthcare_workers · 812,430 posts" }),
   );
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+  await counted(dialog);
+  await userEvent.click(startButton(dialog));
 
-  expect(api.startEmotionRun).toHaveBeenCalledWith(1, 2);
+  // Every author and every post: the params are the dataset's alone, as before.
+  expect(api.startEmotionRun).toHaveBeenCalledWith(1, { dataset_id: 2 });
   expect(await screen.findByRole("heading", { name: "Progress of run 15" })).toBeTruthy();
+});
+
+test("a run of one population's sample sends it, with the sample's size by the counts", async () => {
+  vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, { status: "queued" }));
+  const doctors = {
+    authors: 2310,
+    posts: 500000,
+    populations: [{ population: "Doctors", authors: 2310, posts: 500000 }],
+  };
+  const requests = answerApi({ [COVID_COUNT]: { status: 200, body: doctors } });
+  const dialog = await openRunDialog("covid_healthcare_workers");
+
+  await userEvent.click(await within(dialog).findByRole("combobox", { name: "Authors to score" }));
+  await userEvent.click(screen.getByRole("option", { name: "Choose per population" }));
+  await userEvent.click(within(dialog).getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+  await userEvent.click(
+    within(dialog).getByRole("checkbox", { name: "No population · 5 authors" }),
+  );
+  await userEvent.type(
+    within(dialog).getByRole("spinbutton", { name: "How many of Doctors" }),
+    "20",
+  );
+  await counted(dialog);
+
+  const matching = within(dialog).getByText("Doctors", { selector: "dt" }).nextElementSibling;
+  expect(matching?.textContent).toBe("2,310 authors · 500,000 posts · a sample of 20 authors");
+  const counts = requests.filter((request) => request.url.endsWith("/selection-count"));
+  expect(await counts.at(-1)?.clone().json()).toEqual({ populations: ["Doctors"] });
+  await userEvent.click(startButton(dialog));
+
+  // No seed was set, so the server draws a new one.
+  expect(api.startEmotionRun).toHaveBeenCalledWith(1, {
+    dataset_id: 2,
+    populations: [{ population: "Doctors", authors: 20 }],
+  });
+});
+
+test("a run of some dates and a language sends them, counted as the endpoint says", async () => {
+  vi.mocked(api.startEmotionRun).mockResolvedValue(aRun(15, { status: "queued" }));
+  const inEnglish = { ...everyCovidPost, authors: 3000, posts: 410000 };
+  const requests = answerApi({ [COVID_COUNT]: { status: 200, body: inEnglish } });
+  const dialog = await openRunDialog("covid_healthcare_workers");
+
+  fireEvent.change(
+    (await within(dialog).findByRole("group", { name: "To" })).querySelector("input")!,
+    { target: { value: "30 Jun 2021" } },
+  );
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Languages" }));
+  await userEvent.click(screen.getByRole("option", { name: "en · 600,000 posts" }));
+  await userEvent.keyboard("{Escape}");
+  await counted(dialog);
+
+  const matching = within(dialog).getByText("Matching", { selector: "dt" }).nextElementSibling;
+  expect(matching?.textContent).toBe("3,000 authors · 410,000 posts");
+  const postFilters = [
+    { kind: "date_range", last_day: "2021-06-30" },
+    { kind: "languages", languages: ["en"] },
+  ];
+  const counts = requests.filter((request) => request.url.endsWith("/selection-count"));
+  expect(await counts.at(-1)?.clone().json()).toEqual({ post_filters: postFilters });
+  await userEvent.click(startButton(dialog));
+
+  expect(api.startEmotionRun).toHaveBeenCalledWith(1, {
+    dataset_id: 2,
+    post_filters: postFilters,
+  });
+});
+
+test("a choice no post matches can't start, and the dialog says why", async () => {
+  answerApi({ [COVID_COUNT]: { status: 200, body: { authors: 0, posts: 0, populations: [] } } });
+  const dialog = await openRunDialog("covid_healthcare_workers");
+
+  expect(
+    await within(dialog).findByText(
+      "No posts match this choice. Choose other populations, dates or languages.",
+      {},
+      { timeout: 3000 },
+    ),
+  ).toBeTruthy();
+  expect(startButton(dialog).disabled).toBe(true);
+});
+
+test("a run with no population chosen can't start, and the dialog says why", async () => {
+  const dialog = await openRunDialog("covid_healthcare_workers");
+  await counted(dialog);
+
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Authors to score" }));
+  await userEvent.click(screen.getByRole("option", { name: "Choose per population" }));
+  for (const name of [
+    "Doctors · 2,310 authors",
+    "Nurses · 1,810 authors",
+    "No population · 5 authors",
+  ]) {
+    await userEvent.click(within(dialog).getByRole("checkbox", { name }));
+  }
+
+  expect(within(dialog).getByText("Choose at least one population to analyze.")).toBeTruthy();
+  expect(startButton(dialog).disabled).toBe(true);
+});
+
+test.each([
+  ["selection_without_posts", /No posts match this choice/],
+  ["population_without_authors", /A chosen population has no author with a post/],
+  ["filter_column_not_mapped", /This dataset has no language column/],
+])("a run refused as %s says how to fix it", async (code, message) => {
+  vi.mocked(api.startEmotionRun).mockRejectedValue(new ApiError(422, { code, message: "No." }));
+  const dialog = await openRunDialog("pandora_v1");
+  await counted(dialog);
+
+  await userEvent.click(startButton(dialog));
+
+  expect(await within(dialog).findByText(message)).toBeTruthy();
 });
 
 test("a run refused because too many are active says so in the dialog", async () => {
   vi.mocked(api.startEmotionRun).mockRejectedValue(
     new ApiError(409, { code: "active_job_limit_reached", message: "Too many." }),
   );
-  renderPage();
-  await rowOf(13);
-
-  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
-  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
-  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
-  await userEvent.click(screen.getByRole("option", { name: /^pandora_v1/ }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+  const dialog = await openRunDialog("pandora_v1");
+  await counted(dialog);
+  await userEvent.click(startButton(dialog));
 
   expect(await within(dialog).findByText(/Too many runs are active/)).toBeTruthy();
 });
@@ -458,14 +707,9 @@ test("a run identical to an active one links to that run instead", async () => {
       details: { run_id: 14 },
     }),
   );
-  renderPage();
-  await rowOf(13);
-
-  await userEvent.click(screen.getByRole("button", { name: "Run emotion analysis" }));
-  const dialog = screen.getByRole("dialog", { name: "Run emotion analysis" });
-  await userEvent.click(within(dialog).getByRole("combobox", { name: "Dataset" }));
-  await userEvent.click(screen.getByRole("option", { name: /^covid_healthcare_workers/ }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Start run" }));
+  const dialog = await openRunDialog("covid_healthcare_workers");
+  await counted(dialog);
+  await userEvent.click(startButton(dialog));
 
   expect(await within(dialog).findByText(/already queued or running on this dataset/)).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("link", { name: "Open run #14" }));

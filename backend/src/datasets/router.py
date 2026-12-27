@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from src.clients.postgres import get_db
 from src.datasets import service
-from src.datasets.schemas import DatasetName, DatasetOut, DatasetStatsOut, SelectionIn
+from src.datasets.schemas import (
+    DatasetName,
+    DatasetOut,
+    DatasetStatsOut,
+    PostScopeOut,
+    SelectionIn,
+)
 from src.datasets.types import ColumnMapping
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
@@ -61,3 +67,8 @@ def count_selection(
     return service.count_selection(
         db, access.project_id, dataset_id, selection.post_filters or [], selection.populations
     )
+
+
+@router.get("/{dataset_id}/post-scope")
+def post_scope(dataset_id: int, access: MemberAccess, db: DB) -> PostScopeOut:
+    return service.post_scope(db, access.project_id, dataset_id)

@@ -14,6 +14,8 @@ type LoadOptions<T> = {
    * to stop. It is not called before the first load succeeds.
    */
   refreshAfter?: (data: T) => number | false;
+  /** False waits, showing loading, until what the fetch needs is known, e.g. a chosen dataset. */
+  enabled?: boolean;
 };
 
 /**
@@ -24,10 +26,11 @@ type LoadOptions<T> = {
  * `isFetching` is true while a request is out, also when cached data is already on screen.
  */
 export function useLoad<T>(key: QueryKey, fetch: () => Promise<T>, options: LoadOptions<T> = {}) {
-  const { refreshAfter } = options;
+  const { refreshAfter, enabled } = options;
   const query = useQuery({
     queryKey: key,
     queryFn: fetch,
+    enabled,
     refetchInterval: ({ state }) =>
       refreshAfter && state.data !== undefined ? refreshAfter(state.data) : false,
   });

@@ -73,6 +73,8 @@ can upload again.
 |---|---|---|---|---|
 | POST | `/api/projects/{project_id}/datasets` | project member | `multipart/form-data`, below | `201` `DatasetOut` |
 | GET | `/api/projects/{project_id}/datasets` | project member | query: `page`, `page_size` | `200` `Page[DatasetOut]` |
+| POST | `/api/projects/{project_id}/datasets/{dataset_id}/selection-count` | project member | `SelectionIn`: `post_filters`, `populations` | `200` `SelectionCount`, added in #252 |
+| GET | `/api/projects/{project_id}/datasets/{dataset_id}/post-scope` | project member | | `200` `PostScopeOut`: first and last post day, languages by posts (`null` without `lang`), added in #253 |
 
 The project comes from the path, not from a form field or a query parameter:
 `get_project_member` reads `project_id` from the path and returns the project access

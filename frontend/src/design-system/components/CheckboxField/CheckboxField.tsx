@@ -16,7 +16,8 @@ export type CheckboxFieldProps = {
   disabled?: boolean;
 };
 
-function CheckboxSquare({ checked }: { checked: boolean }) {
+/** The kit's checkbox square, also drawn in a MultiSelectField's options. */
+export function CheckboxSquare({ checked }: { checked: boolean }) {
   return (
     <Box
       sx={{

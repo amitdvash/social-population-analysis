@@ -25,7 +25,8 @@ export type SelectFieldProps = {
   disabled?: boolean;
 };
 
-function Chevron(props: SvgIconProps) {
+/** The kit's Dropdown chevron, also MultiSelectField's. */
+export function Chevron(props: SvgIconProps) {
   return (
     <SvgIcon {...props} sx={{ fontSize: CHEVRON_SIZE }}>
       <path d="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />

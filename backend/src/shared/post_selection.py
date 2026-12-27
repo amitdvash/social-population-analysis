@@ -6,7 +6,11 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-LanguageCode = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=35)]
+LANGUAGE_CODE_MAX_LENGTH = 35
+LanguageCode = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=LANGUAGE_CODE_MAX_LENGTH),
+]
 
 
 class PostFilterBase(BaseModel, ABC):
@@ -57,14 +61,15 @@ class DateRange(PostFilterBase):
 
 
 class Languages(PostFilterBase):
-    """Posts whose lang is one of these codes, written as the dataset writes them."""
+    """Posts whose lang is one of these codes, ignoring whitespace around the dataset's value."""
 
     kind: Literal["languages"] = "languages"
     mapped_column: ClassVar[str | None] = "lang"
     languages: list[LanguageCode] = Field(min_length=1)
 
     def predicate(self) -> tuple[str, list[object]]:
-        return "lang IN (SELECT unnest(?::VARCHAR[]))", [self.languages]
+        # The codes are stripped too (LanguageCode), so "en " in the data matches "en".
+        return "trim(lang) IN (SELECT unnest(?::VARCHAR[]))", [self.languages]
 
 
 PostFilter = Annotated[DateRange | Languages, Field(discriminator="kind")]

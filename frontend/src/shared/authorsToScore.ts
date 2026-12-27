@@ -1,8 +1,9 @@
-import { formatCount } from "../../shared/format";
-import { NO_POPULATION } from "../../shared/populations";
-import type { PopulationChoice, RunChoices } from "./api";
+import type { components } from "../api/schema";
+import { formatCount } from "./format";
+import { NO_POPULATION } from "./populations";
 
-type Report = RunChoices["datasets"][number]["report"];
+export type IngestionReport = components["schemas"]["IngestionReport"];
+export type PopulationChoice = components["schemas"]["PopulationChoice"];
 
 /** A group of a dataset's authors the run form offers: one population, or every author. */
 export type AuthorGroup = {
@@ -20,7 +21,7 @@ export type GroupPick = { checked: boolean; count: string };
 export const WHOLE_GROUP: GroupPick = { checked: true, count: "" };
 
 /** The groups of a dataset, by name; one group of every author when it has no populations. */
-export function authorGroups(report: Report): AuthorGroup[] {
+export function authorGroups(report: IngestionReport): AuthorGroup[] {
   if (report.population_counts === null) {
     return [{ key: "", population: null, label: "All authors", authors: report.authors_kept }];
   }

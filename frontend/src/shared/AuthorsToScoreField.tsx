@@ -1,9 +1,9 @@
 import Box from "@mui/material/Box";
 
-import { CheckboxField, SelectField, TextInputField } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
-import { formatCount } from "../../../shared/format";
-import { WHOLE_GROUP, type AuthorGroup, type GroupPick } from "../authorsToScore";
+import { CheckboxField, SelectField, TextInputField } from "../design-system";
+import { tokens } from "../design-system/theme";
+import { WHOLE_GROUP, type AuthorGroup, type GroupPick } from "./authorsToScore";
+import { formatCount } from "./format";
 
 export type AuthorsToScoreFieldProps = {
   /** Empty until a dataset is chosen. */

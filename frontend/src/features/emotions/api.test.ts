@@ -54,15 +54,21 @@ test("runDatasetId reads the dataset from the run's params", () => {
   expect(runDatasetId({ ...aRun(1, "emotions"), params: {} })).toBeNull();
 });
 
-test("startEmotionRun posts the dataset to the project's emotions runs", async () => {
+test("startEmotionRun posts the dataset and its scope to the project's emotions runs", async () => {
   const requests = fakeApi({
     "POST /api/projects/1/emotions/runs": { status: 201, body: aRun(15, "emotions") },
   });
+  const params = {
+    dataset_id: 2,
+    populations: [{ population: "Doctors", authors: 20 }],
+    sample_seed: 7,
+    post_filters: [{ kind: "languages" as const, languages: ["en"] }],
+  };
 
-  const run = await startEmotionRun(1, 2);
+  const run = await startEmotionRun(1, params);
 
   expect(run.id).toBe(15);
-  expect(await requests[0].json()).toEqual({ dataset_id: 2 });
+  expect(await requests[0].json()).toEqual(params);
 });
 
 test("getPopulationScores reads the run's populations with their weighting", async () => {

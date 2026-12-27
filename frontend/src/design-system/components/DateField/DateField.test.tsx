@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
-import { theme } from "../../../design-system/theme";
+import { theme } from "../../theme";
 import { DateField, NOT_A_DAY, type DateFieldProps } from "./DateField";
 
 function renderField(props: Partial<DateFieldProps> = {}) {

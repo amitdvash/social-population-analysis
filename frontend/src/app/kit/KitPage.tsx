@@ -7,6 +7,7 @@ import {
   BarChart,
   CheckboxField,
   DataTable,
+  DateField,
   EmptyState,
   ErrorState,
   FileUpload,
@@ -14,6 +15,7 @@ import {
   FormWizard,
   LineChart,
   LoadingState,
+  MultiSelectField,
   PageHeader,
   SelectField,
   StatCard,
@@ -185,6 +187,33 @@ function SelectExample() {
       placeholder="Choose a questionnaire"
       helperText="Private and public questionnaires."
     />
+  );
+}
+
+const LANGUAGES = [
+  { value: "en", label: "en · 600,000 posts" },
+  { value: "he", label: "he · 212,000 posts" },
+  { value: "ar", label: "ar · 4,300 posts" },
+];
+
+function MultiSelectExample() {
+  const [value, setValue] = useState<string[]>([]);
+  return (
+    <MultiSelectField
+      label="Languages"
+      value={value}
+      options={LANGUAGES}
+      onChange={setValue}
+      placeholder="All languages"
+      helperText="Once you choose a language, posts without one are left out."
+    />
+  );
+}
+
+function DateExample() {
+  const [value, setValue] = useState("2021-03-01");
+  return (
+    <DateField label="From" value={value} onChange={setValue} min="2020-03-01" max="2021-12-31" />
   );
 }
 
@@ -362,6 +391,64 @@ export function KitPage() {
                 helperText="Private and public questionnaires."
                 disabled
               />
+            </Example>
+          </Box>
+        </Section>
+
+        <Section title="Dropdown · multiple (MultiSelectField) · not in the kit yet">
+          <Box sx={{ width: FIELD_WIDTH }}>
+            <Example name="Nothing chosen (click it to choose several)">
+              <MultiSelectExample />
+            </Example>
+            <Example name="Two chosen">
+              <MultiSelectField
+                label="Languages"
+                value={["en", "he"]}
+                options={LANGUAGES}
+                onChange={() => undefined}
+                placeholder="All languages"
+              />
+            </Example>
+            <Example name="State=Error">
+              <MultiSelectField
+                label="Languages"
+                value={[]}
+                options={LANGUAGES}
+                onChange={() => undefined}
+                placeholder="All languages"
+                error="This dataset has no language column. Clear Languages."
+              />
+            </Example>
+            <Example name="State=Disabled">
+              <MultiSelectField
+                label="Languages"
+                value={[]}
+                options={LANGUAGES}
+                onChange={() => undefined}
+                placeholder="All languages"
+                disabled
+              />
+            </Example>
+          </Box>
+        </Section>
+
+        <Section title="Text input · Type=Date (DateField) · not in the kit yet">
+          <Box sx={{ width: FIELD_WIDTH }}>
+            <Example name="A day, its calendar bounded by the first and last post day">
+              <DateExample />
+            </Example>
+            <Example name="State=Error">
+              <DateField
+                label="To"
+                value="2022-01-15"
+                onChange={() => undefined}
+                min="2020-03-01"
+                max="2021-12-31"
+                error="Choose a date from 1 Mar 2020 to 31 Dec 2021."
+              />
+            </Example>
+            <Example name="State=Disabled">
+              <DateField label="From" value="" onChange={() => undefined} disabled />
             </Example>
           </Box>
         </Section>
