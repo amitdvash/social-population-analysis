@@ -182,6 +182,37 @@ test("says how many authors had not enough evidence for any item", async () => {
   ).toBeTruthy();
 });
 
+test("a run that scored no one says so, and what to check when the authors had too little text", async () => {
+  const outcomes = { ...summary.authors_by_outcome, scored: 0, not_enough_data: 6 };
+  renderPage({ ...summary, authors_by_outcome: outcomes });
+
+  expect(await screen.findByText(/No author got a score/)).toBeTruthy();
+  expect(
+    screen.getByText(/6 of 6 authors had too little text\. Check which column was chosen/),
+  ).toBeTruthy();
+});
+
+test("a run that scored no one for another reason does not blame the text", async () => {
+  const outcomes = {
+    ...summary.authors_by_outcome,
+    scored: 0,
+    not_enough_data: 0,
+    invalid_response: 6,
+  };
+  renderPage({ ...summary, authors_by_outcome: outcomes });
+
+  expect(await screen.findByText(/No author got a score/)).toBeTruthy();
+  expect(screen.getByText("of 6 · 6 with no valid answer")).toBeTruthy();
+  expect(screen.queryByText(/Check which column/)).toBeNull();
+});
+
+test("a run that scored some of its authors has no such warning", async () => {
+  renderPage();
+
+  expect(await screen.findByText("of 6 · 2 with too little text")).toBeTruthy();
+  expect(screen.queryByText(/No author got a score/)).toBeNull();
+});
+
 test("shows the questionnaire as it was in the run, not as it is now", async () => {
   renderPage({ ...summary, questionnaire: { ...bigFive, title: "Older title", version: 7 } });
 
