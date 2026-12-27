@@ -14,10 +14,10 @@ import { useStopRun } from "./useStopRun";
 const COMPACT_BUTTON = { px: tokens.space.sm, minWidth: 0 };
 
 // The compact buttons' widths, measured from Open Sans SemiBold 14 px with their padding and
-// border, the gap between them (space.xs) and the cell's padding (space.md on each side).
+// border. The gap is the buttons' row gap, and the padding the table cell's on both sides.
 const BUTTON_WIDTHS = { resume: 73, stop: 49, cancel: 62 };
-const BUTTON_GAP = 4;
-const CELL_PADDING = 32;
+const BUTTON_GAP = Number.parseInt(tokens.space.xs, 10);
+const CELL_PADDING = 2 * Number.parseInt(tokens.space.md, 10);
 // DataGrid's smallest column, for a list whose runs show no button.
 const NO_ACTIONS_WIDTH = 50;
 

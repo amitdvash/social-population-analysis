@@ -2,12 +2,13 @@ import { ThemeProvider } from "@mui/material/styles";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { ApiError } from "../../../api/client";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
+import { mockScreenWidth } from "../../../shared/mockScreenWidth";
 import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
@@ -368,6 +369,24 @@ test.each([
     '.MuiDataGrid-columnHeader[data-field="actions"]',
   );
   expect(header?.style.width).toBe(width);
+});
+
+test("on a phone the dataset column keeps the table's readable width", async () => {
+  // DataGrid measures its box, which jsdom doesn't lay out: a table as wide as the phone.
+  const spies = [
+    ...(["clientWidth", "offsetWidth"] as const).map((size) =>
+      vi.spyOn(HTMLElement.prototype, size, "get").mockReturnValue(358),
+    ),
+    vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 358, 600)),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  mockScreenWidth(390);
+  renderPage();
+
+  await rowOf(13);
+  expect(screen.getByRole("columnheader", { name: "Dataset and scope" }).style.width).toBe("160px");
 });
 
 test("a finished run opens its scores", async () => {

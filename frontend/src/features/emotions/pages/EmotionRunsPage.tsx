@@ -116,10 +116,10 @@ export function EmotionRunsPage() {
 
   const shownRuns = runs.load.state === "done" ? findRuns(runs.load.data, search, datasetName) : [];
 
-  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 646 px and
-  // the actions 50 to 224 px, so Dataset and scope gets 270 px with no button and 173 px with
-  // Stop and Cancel, enough for its header; on a run queued for over an hour it gets 96 px and
-  // its text is cut short.
+  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 668 px and
+  // the actions 50 to 224 px, so Dataset and scope gets 248 px with no button, 193 px with
+  // Resume, 151 px with Stop and Cancel and 74 px on a run queued for over an hour; its text is
+  // cut short below about 172 px.
   const columns: GridColDef<ListedRun>[] = [
     {
       field: "id",
@@ -131,7 +131,6 @@ export function EmotionRunsPage() {
       field: "dataset",
       headerName: "Dataset and scope",
       flex: 1,
-      minWidth: 90,
       valueGetter: (_value, row) => datasetName(row),
       renderCell: ({ row, value }) => (
         <DatasetAndScopeCell
@@ -176,8 +175,8 @@ export function EmotionRunsPage() {
     {
       field: "progress",
       headerName: "Progress",
-      // Fits "1 / 1 batches" beside "100%".
-      width: 148,
+      // Fits "400 / 400 batches" beside "100%".
+      width: 170,
       sortable: false,
       renderCell: ({ row }) => (
         <CellBox>
