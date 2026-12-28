@@ -190,8 +190,8 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   offers it. OpenRouter requests always go only to companies that do not train on the posts or
   routinely store them, from a fixed list in `clients/llm/openrouter.py`. The list leaves out
   companies that may keep posts to prevent abuse ("Safety Retention"), and a new model needs its
-  companies added there. If a listed company starts doing that, only the user's account setting
-  "ZDR only" for "All other models" excludes it.
+  companies added there. If a listed company starts doing that, only the user's account there
+  excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209).
 - **Git:** data never enters the repository, not even as an example.
