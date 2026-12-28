@@ -125,6 +125,7 @@ def complete(
                 "provider": {
                     "data_collection": "deny",
                     "zdr": True,
+                    "ignore": ["google-vertex", "azure", "openai"],
                     "require_parameters": True,
                 },
             },

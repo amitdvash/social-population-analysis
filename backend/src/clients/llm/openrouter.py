@@ -26,11 +26,14 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         "reasoning": {"effort": "low", "exclude": True},
         "provider": {
             # Only companies that do not train on the posts and do not routinely store them.
-            # The first alone still allows one that stores them and does not train. Neither
-            # excludes "Safety Retention" companies, which may keep them to prevent abuse: only
-            # the user's account setting does, so Settings and docs/deployment.md advise it.
+            # The first alone still allows one that stores them and does not train.
             "data_collection": "deny",
             "zdr": True,
+            # Neither excludes "Safety Retention" companies, which may keep posts to prevent
+            # abuse. These are all of them in openrouter.ai/api/v1/endpoints/zdr on 28/12/2026.
+            # Only the user's account setting excludes one that is added later, so Settings and
+            # docs/deployment.md advise it.
+            "ignore": ["google-vertex", "azure", "openai"],
             # Only companies that apply every option above, instead of ignoring one.
             "require_parameters": True,
         },
