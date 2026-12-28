@@ -2,8 +2,15 @@ from typing import ClassVar
 
 from pydantic import JsonValue
 
-from src.clients.llm.openai_compatible import MAX_REPLY_TOKENS, OpenAICompatibleProvider
-from src.clients.llm.types import ModelPrice, RecommendedModel
+from src.clients.llm.openai_compatible import OpenAICompatibleProvider
+from src.clients.llm.types import FreePlanLimits, ModelPrice, RecommendedModel
+
+# Of the reasoning and the reply together. More than Groq gets, whose free plan limits tokens:
+# GLM always reasons, and a reply that is cut off is lost.
+MAX_REPLY_TOKENS = 8192
+# What openrouter.ai/docs/api/reference/limits allows an account that bought under 10 credits,
+# over all its ":free" models, read on 28/12/2026. With more it is 1,000 a day.
+FREE_PLAN = FreePlanLimits(requests_per_minute=20, requests_per_day=50)
 
 
 class OpenRouterProvider(OpenAICompatibleProvider):
@@ -28,6 +35,16 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         },
     }
     recommended_models = (
+        # On 28/12/2026 the only free text model in openrouter.ai/api/v1/endpoints/zdr that
+        # takes every option above. Its one company may leave that list at any time, and runs
+        # then stop with no_host_message.
+        RecommendedModel(
+            model_id="glm-5.3",
+            model="z-ai/glm-5.3:free",
+            label="GLM 5.3",
+            price=ModelPrice.FREE,
+            free_plan=FREE_PLAN,
+        ),
         RecommendedModel(
             model_id="gpt-oss-120b",
             model="openai/gpt-oss-120b",

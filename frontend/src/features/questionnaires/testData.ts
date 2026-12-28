@@ -39,6 +39,17 @@ export const groqModel: RunChoices["models"][number] = {
   unavailable_code: null,
   unavailable_reason: null,
 };
+export const freeModel: RunChoices["models"][number] = {
+  ...groqModel,
+  provider: "openrouter",
+  provider_label: "OpenRouter",
+  model: "z-ai/glm-5.3:free",
+  model_id: "glm-5.3",
+  label: "GLM 5.3",
+  price: "free",
+  free_requests_per_day: 50,
+  free_tokens_per_day: null,
+};
 export const lockedModel: RunChoices["models"][number] = {
   ...groqModel,
   provider: "openrouter",

@@ -57,7 +57,7 @@ class ModelOut(BaseModel):
     model_id: str
     label: str
     price: ModelPrice
-    # About what the provider's free plan allows one account; None when it has none.
+    # About what the provider allows one free account; None when it has no such limit.
     free_requests_per_day: int | None
     free_tokens_per_day: int | None
     # The run form warns about this before the run starts.

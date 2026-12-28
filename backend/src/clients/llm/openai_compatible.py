@@ -23,7 +23,7 @@ from src.clients.llm.exceptions import (
     PromptTooLongError,
 )
 from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
-from src.clients.llm.types import LLMReply
+from src.clients.llm.types import FreePlanLimits, LLMReply
 
 logger = logging.getLogger(__name__)
 
@@ -103,8 +103,8 @@ class OpenAICompatibleProvider(LLMProvider):
     }
 
     base_url: ClassVar[str]
-    # The response header with the account's tokens per minute. More than free_plan allows
-    # means a paid plan, whose limits are not known here.
+    # The response header with the account's tokens per minute. More than the free plan
+    # allows means a paid plan, whose limits are not known here.
     tokens_per_minute_header: ClassVar[str | None] = None
     # For a provider that passes requests on: what to tell users when no company may take one.
     no_host_message: ClassVar[str | None] = None
@@ -132,7 +132,10 @@ class OpenAICompatibleProvider(LLMProvider):
         """
         if api_key is None:
             raise LLMKeyMissingError(self.label)
-        limiter = KeyRateLimiter(self.label, api_key, self.free_plan)
+        free_plan = next(
+            (item.free_plan for item in self.recommended_models if item.model == model), None
+        )
+        limiter = KeyRateLimiter(self.label, api_key, free_plan)
         started = time.monotonic()
         prompt_bytes = len(system.encode()) + len(user.encode())
         body = {
@@ -152,7 +155,7 @@ class OpenAICompatibleProvider(LLMProvider):
             time.sleep(wait)
             time_left = started + MAX_CALL_SECONDS - time.monotonic()
             answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
-            if self._is_paid_plan(answer.headers):
+            if self._is_paid_plan(free_plan, answer.headers):
                 limiter.record_paid_plan()
             if answer.reply is not None:
                 return answer.reply
@@ -178,11 +181,11 @@ class OpenAICompatibleProvider(LLMProvider):
     def model_revision(self, model: str) -> str | None:
         return None
 
-    def _is_paid_plan(self, headers: Mapping[str, str]) -> bool:
-        if self.free_plan is None or self.tokens_per_minute_header is None:
+    def _is_paid_plan(self, plan: FreePlanLimits | None, headers: Mapping[str, str]) -> bool:
+        if plan is None or plan.tokens_per_minute is None or self.tokens_per_minute_header is None:
             return False
         limit = headers.get(self.tokens_per_minute_header, "")
-        return limit.isdecimal() and int(limit) > self.free_plan.tokens_per_minute
+        return limit.isdecimal() and int(limit) > plan.tokens_per_minute
 
     def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
         failure: LLMRequestError

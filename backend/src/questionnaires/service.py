@@ -77,7 +77,7 @@ def list_models(session: Session, user: User) -> list[ModelOut]:
         else:
             reason = provider.unavailable_reason(model.model)
             code = None if reason is None else "not_ready"
-        free_plan = provider.free_plan
+        free_plan = model.free_plan
         models.append(
             ModelOut(
                 provider=name,

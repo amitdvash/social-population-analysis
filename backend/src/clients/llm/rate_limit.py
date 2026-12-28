@@ -70,7 +70,8 @@ class KeyRateLimiter:
         Reserves nothing when the wait is longer than ``max_wait``.
         """
         limits = self._limits
-        max_tokens = limits.tokens_per_minute if limits else 0
+        # Without a limit on tokens every request counts as 0 of them, which always fits.
+        max_tokens = (limits.tokens_per_minute if limits else None) or 0
         script = redis_client.get_redis().register_script(_RESERVE)
         wait = script(
             keys=[self._slots, self._paused_until, self._paid_plan],

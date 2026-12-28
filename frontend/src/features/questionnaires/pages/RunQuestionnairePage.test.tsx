@@ -7,7 +7,15 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { choicesRoutes, dataset, groqModel, localModel, lockedModel, succeeded } from "../testData";
+import {
+  choicesRoutes,
+  dataset,
+  freeModel,
+  groqModel,
+  localModel,
+  lockedModel,
+  succeeded,
+} from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
@@ -232,6 +240,26 @@ test("a run over a free account's daily requests or tokens says it takes more th
   await userEvent.clear(posts);
   await userEvent.type(posts, "80");
   expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+});
+
+test("a free outside model says how many requests a day it allows", async () => {
+  renderPage(withModels(freeModel));
+  await fillForm();
+  await choose("LLM", "GLM 5.3 · OpenRouter · free, about 50 requests a day");
+
+  expect(screen.getByText(/This model is free/).textContent).toContain(
+    "about 50 requests a day to its free models",
+  );
+  expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+
+  await choose("Authors to score", "Choose per population");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+  await userEvent.type(screen.getByLabelText("How many of Doctors"), "50");
+  // However many tokens they take: only the requests are limited.
+  const posts = screen.getByLabelText("Posts per author");
+  await userEvent.clear(posts);
+  await userEvent.type(posts, "80");
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
 });
 
 test("a paid model says who pays, and has no daily limit", async () => {

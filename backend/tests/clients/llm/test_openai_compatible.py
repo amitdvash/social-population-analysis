@@ -11,7 +11,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from src.clients.llm import openai_compatible
+from src.clients.llm import openai_compatible, openrouter
 from src.clients.llm.exceptions import (
     LLMKeyMissingError,
     LLMKeyRejectedError,
@@ -23,7 +23,7 @@ from src.clients.llm.exceptions import (
     PostsRefusedError,
     PromptTooLongError,
 )
-from src.clients.llm.groq import GroqProvider
+from src.clients.llm.groq import FREE_PLAN, GroqProvider
 from src.clients.llm.openai_compatible import (
     BYTES_PER_TOKEN,
     MAX_CALL_SECONDS,
@@ -120,7 +120,7 @@ def complete(
             OpenRouterProvider,
             "https://openrouter.ai/api/v1/chat/completions",
             {
-                "max_tokens": MAX_REPLY_TOKENS,
+                "max_tokens": openrouter.MAX_REPLY_TOKENS,
                 "reasoning": {"effort": "low", "exclude": True},
                 "provider": {
                     "data_collection": "deny",
@@ -537,5 +537,31 @@ def test_the_longest_prompt_and_its_reply_fit_in_groqs_free_minute() -> None:
 
     prompt_tokens = len((system + user).encode()) / BYTES_PER_TOKEN
 
-    assert GroqProvider.free_plan is not None
-    assert prompt_tokens + MAX_REPLY_TOKENS < GroqProvider.free_plan.tokens_per_minute
+    assert FREE_PLAN.tokens_per_minute is not None
+    assert prompt_tokens + MAX_REPLY_TOKENS < FREE_PLAN.tokens_per_minute
+
+
+def test_only_openrouters_free_model_is_held_to_its_requests_a_minute(clock: Clock) -> None:
+    server = Server(success())
+    provider = OpenRouterProvider(httpx.MockTransport(server))
+
+    def ask(model: str) -> None:
+        for _ in range(21):
+            provider.complete(model=model, system="", user="", api_key=SecretStr(KEY))
+
+    ask("openai/gpt-oss-20b")
+    assert clock.sleeps == []
+    ask("z-ai/glm-5.3:free")
+    assert clock.sleeps == [WINDOW]
+    sent = json.loads(server.requests[-1].content)
+    assert (sent["model"], sent["provider"]["zdr"]) == ("z-ai/glm-5.3:free", True)
+
+
+def test_openrouters_daily_free_limit_stops_the_run_and_says_when_it_ends(clock: Clock) -> None:
+    resets_at = str(int((NOW + 3 * 3600) * 1000))
+    server = Server(failure(429, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": resets_at}))
+    provider = OpenRouterProvider(httpx.MockTransport(server))
+
+    with pytest.raises(LLMQuotaUsedUpError, match="Resume the run after 15 Jan 2027, 11:00 UTC"):
+        provider.complete(model="z-ai/glm-5.3:free", system="", user="", api_key=SecretStr(KEY))
+    assert len(server.requests) == 1

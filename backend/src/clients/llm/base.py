@@ -3,7 +3,7 @@ from typing import ClassVar
 
 from pydantic import JsonValue, SecretStr
 
-from src.clients.llm.types import FreePlanLimits, LLMReply, RecommendedModel
+from src.clients.llm.types import LLMReply, RecommendedModel
 
 
 class LLMProvider(ABC):
@@ -24,8 +24,6 @@ class LLMProvider(ABC):
     # Offered wherever the provider is allowed. A local provider has none: its models are the
     # ones the installation downloads, in settings.llm_models.
     recommended_models: ClassVar[tuple[RecommendedModel, ...]] = ()
-    # None when nothing is free, or nothing is limited.
-    free_plan: ClassVar[FreePlanLimits | None] = None
 
     @property
     def repeats_replies(self) -> bool:

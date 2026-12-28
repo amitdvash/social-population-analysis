@@ -272,10 +272,12 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 - **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
   authors; thousands would take days.
-- **Outside:** GPT-OSS 120B and 20B, on the user's own account. OpenRouter is paid. Groq is free
-  up to a daily limit, or paid, depending on the account; the free plan was about 100 requests
-  and 200,000 tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and
-  whoever resumes it uses theirs from there.
+- **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
+  GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
+  On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
+  it, so it may disappear. Groq is free up to a daily limit, or paid, depending on the account;
+  the free plan was about 100 requests and 200,000 tokens a day on 28/12/2026. Whoever starts a
+  run uses their account for it, and whoever resumes it uses theirs from there.
 - **The user picks a model for each run,** from the local ones in `LLM_MODELS` and the ones each
   allowed provider recommends in code. An outside model is never chosen for them.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local

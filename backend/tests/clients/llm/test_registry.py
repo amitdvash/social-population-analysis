@@ -50,6 +50,7 @@ def test_the_same_model_has_one_id_at_every_provider(monkeypatch: pytest.MonkeyP
         ("ollama", "ollama/gpt-oss:20b"),
         ("groq", "gpt-oss-120b"),
         ("groq", "gpt-oss-20b"),
+        ("openrouter", "glm-5.3"),
         ("openrouter", "gpt-oss-120b"),
         ("openrouter", "gpt-oss-20b"),
     ]
