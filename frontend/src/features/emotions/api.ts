@@ -1,7 +1,5 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
-import type { DatasetOut } from "../../shared/datasets";
-import { isPopulationChoice } from "../../shared/runScope";
 import { listRuns, type ListedRun, type Run } from "../../shared/runs";
 
 export type PopulationScores = components["schemas"]["PopulationScores"];
@@ -36,28 +34,6 @@ export async function listEmotionRuns(projectId: number): Promise<ListedRun[]> {
 /** The dataset an emotions run scored, or null when its params don't say. */
 export function runDatasetId(run: Run): number | null {
   return typeof run.params.dataset_id === "number" ? run.params.dataset_id : null;
-}
-
-/**
- * How many authors a run analyzes, from its dataset's report, for a run that recorded no
- * count: every author of its dataset, or the populations its params chose, each in full or as
- * a sample of at most its size. Null for a run with post filters, which the report can't count.
- */
-export function runAuthorCount(run: Run, report: DatasetOut["report"]): number | null {
-  const { populations, post_filters } = run.params;
-  if (Array.isArray(post_filters)) return null;
-  if (!Array.isArray(populations)) return report.authors_kept;
-  return populations.filter(isPopulationChoice).reduce((total, choice) => {
-    const groupSize =
-      choice.population === null
-        ? // In a dataset without populations, its authors are one group without a name.
-          report.population_counts === null
-          ? report.authors_kept
-          : (report.authors_without_population ?? 0)
-        : (report.population_counts?.[choice.population] ?? 0);
-    const sample = typeof choice.authors === "number" ? choice.authors : groupSize;
-    return total + Math.min(sample, groupSize);
-  }, 0);
 }
 
 /**

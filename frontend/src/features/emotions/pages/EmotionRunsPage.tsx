@@ -29,11 +29,11 @@ import {
   type ListedRun,
   type Run,
 } from "../../../shared/runs";
-import { describeRunScope } from "../../../shared/runScope";
+import { describeRunScope, runAuthorCount } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { listEmotionRuns, runAuthorCount, runDatasetId } from "../api";
+import { listEmotionRuns, runDatasetId } from "../api";
 import { RunEmotionsDialog } from "../components/RunEmotionsDialog";
 
 // Fits a dataset's name and two lines of the run's scope, as Runs fits a title and a number.

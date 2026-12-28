@@ -8,6 +8,7 @@ import { tokens } from "../../../design-system/theme";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runs";
+import { runAuthorCount } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -30,7 +31,8 @@ type Row = {
 };
 
 /** A run keeps only ids, and what they point to may be gone by now, e.g. a model off the list. */
-function toRow({ id, params, status, started_at }: QuestionnaireRun, choices: RunChoices): Row {
+function toRow(run: QuestionnaireRun, choices: RunChoices): Row {
+  const { id, params, status, started_at } = run;
   const questionnaire = choices.questionnaires.find(
     (candidate) => candidate.questionnaire_id === params.questionnaire_id,
   );
@@ -39,7 +41,7 @@ function toRow({ id, params, status, started_at }: QuestionnaireRun, choices: Ru
     id,
     questionnaire: questionnaire?.title ?? params.questionnaire_id,
     dataset: dataset?.name ?? `Dataset #${params.dataset_id}`,
-    authors: dataset?.report.authors_kept ?? null,
+    authors: dataset ? runAuthorCount(run, dataset.report) : null,
     model: describeRunModel(params, choices.models),
     status,
     started_at,
