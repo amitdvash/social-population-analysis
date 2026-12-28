@@ -11,6 +11,7 @@ from src.accounts.constants import (
     Role,
 )
 from src.accounts.service import validate_full_name, validate_new_email, validate_password_format
+from src.clients.llm.types import QuotaUnit
 from src.exceptions import AppError
 
 
@@ -121,3 +122,39 @@ class LlmKeyOut(BaseModel):
 class SaveLlmKeyIn(BaseModel):
     # Checked by the service, which returns 400 with the reason, as on a password change.
     api_key: SecretStr
+
+
+class LlmModelNameOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    model: str
+    label: str
+
+
+class LlmQuotaOut(BaseModel):
+    """How much of one limit is left on the user's account at the provider."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    # The ``model`` of each one that shares the limit.
+    models: list[str]
+    unit: QuotaUnit
+    # Both null: the provider says that no limit is set.
+    limit: float | None
+    remaining: float | None
+    # When the whole limit is available again, or null when it never is.
+    resets_at: datetime | None
+    # When an earlier reply gave the numbers, or null when they were read just now.
+    read_at: datetime | None
+
+
+class LlmUsageOut(BaseModel):
+    """What a provider reports about the logged-in user's own account there."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    # Every model the provider offers; one in no quota has an unknown amount left.
+    models: list[LlmModelNameOut]
+    quotas: list[LlmQuotaOut]
+    # Null when it is not known.
+    is_paid: bool | None

@@ -49,6 +49,12 @@ return string.format('%.3f', wait)
 """
 
 
+def redis_name(provider: str, api_key: SecretStr) -> str:
+    """Return the prefix of everything kept in Redis about this key: a hash, never the key."""
+    digest = sha256(f"{provider}:{api_key.get_secret_value()}".encode()).hexdigest()
+    return f"llm-limit:{digest}"
+
+
 class KeyRateLimiter:
     """Shares one API key's per-minute limits between every run that uses the key.
 
@@ -57,8 +63,7 @@ class KeyRateLimiter:
     """
 
     def __init__(self, provider: str, api_key: SecretStr, limits: FreePlanLimits | None) -> None:
-        digest = sha256(f"{provider}:{api_key.get_secret_value()}".encode()).hexdigest()
-        name = f"llm-limit:{digest}"
+        name = redis_name(provider, api_key)
         self._slots = f"{name}:slots"
         self._paused_until = f"{name}:paused-until"
         self._paid_plan = f"{name}:paid-plan"

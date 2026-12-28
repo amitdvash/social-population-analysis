@@ -23,7 +23,8 @@ from src.clients.llm.exceptions import (
     PromptTooLongError,
 )
 from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
-from src.clients.llm.types import FreePlanLimits, LLMReply
+from src.clients.llm.reply_usage import read_reply_usage, save_reply_usage
+from src.clients.llm.types import FreePlanLimits, LLMReply, LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +107,9 @@ class OpenAICompatibleProvider(LLMProvider):
     # The response header with the account's tokens per minute. More than the free plan
     # allows means a paid plan, whose limits are not known here.
     tokens_per_minute_header: ClassVar[str | None] = None
+    # Whether every reply's x-ratelimit-*-requests headers count the model's requests of the
+    # day. Elsewhere they may count those of a minute, so a provider has to say so.
+    reports_daily_requests: ClassVar[bool] = False
     # For a provider that passes requests on: what to tell users when no company may take one.
     no_host_message: ClassVar[str | None] = None
 
@@ -155,8 +159,11 @@ class OpenAICompatibleProvider(LLMProvider):
             time.sleep(wait)
             time_left = started + MAX_CALL_SECONDS - time.monotonic()
             answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
-            if self._is_paid_plan(free_plan, answer.headers):
+            is_paid = self._is_paid_plan(free_plan, answer.headers)
+            if is_paid:
                 limiter.record_paid_plan()
+            if self.reports_daily_requests:
+                save_reply_usage(self.label, api_key, model, answer.headers, is_paid)
             if answer.reply is not None:
                 return answer.reply
             if not _is_limit(answer):
@@ -187,19 +194,41 @@ class OpenAICompatibleProvider(LLMProvider):
     def model_revision(self, model: str) -> str | None:
         return None
 
-    def _is_paid_plan(self, plan: FreePlanLimits | None, headers: Mapping[str, str]) -> bool:
+    @override
+    def usage(self, api_key: SecretStr) -> LLMUsage:
+        """See ``LLMProvider.usage``. Here it is what the last replies said."""
+        if not self.reports_daily_requests:
+            return LLMUsage()
+        models = [item.model for item in self.recommended_models]
+        return read_reply_usage(self.label, api_key, models)
+
+    def _is_paid_plan(self, plan: FreePlanLimits | None, headers: Mapping[str, str]) -> bool | None:
+        """Return whether the account pays, or None if the headers do not tell."""
         if plan is None or plan.tokens_per_minute is None or self.tokens_per_minute_header is None:
-            return False
+            return None
         limit = headers.get(self.tokens_per_minute_header, "")
-        return limit.isdecimal() and int(limit) > plan.tokens_per_minute
+        return int(limit) > plan.tokens_per_minute if limit.isdecimal() else None
 
     def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
+        return self._read(*self._request("POST", "/chat/completions", api_key, seconds, body))
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        api_key: SecretStr,
+        seconds: float,
+        body: dict[str, Any] | None = None,
+    ) -> tuple[httpx.Response, bytes]:
+        """Return the response and its content, or raise when they take over ``seconds``."""
         failure: LLMRequestError
         # httpx limits only each wait for the next bytes, so the whole exchange has a thread of
         # its own, which is left behind when the time is over.
         executor = ThreadPoolExecutor(max_workers=1)
         try:
-            return executor.submit(self._exchange, body, api_key, seconds).result(timeout=seconds)
+            return executor.submit(self._exchange, method, path, api_key, seconds, body).result(
+                timeout=seconds
+            )
         except (httpx.ReadTimeout, TimeoutError):
             failure = LLMTimeoutError(f"{self.label} took too long to answer.")
         except httpx.RequestError:
@@ -210,12 +239,19 @@ class OpenAICompatibleProvider(LLMProvider):
         # headers have the key, and would be chained.
         raise failure
 
-    def _exchange(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
+    def _exchange(
+        self,
+        method: str,
+        path: str,
+        api_key: SecretStr,
+        seconds: float,
+        body: dict[str, Any] | None,
+    ) -> tuple[httpx.Response, bytes]:
         ends = time.monotonic() + seconds
         content = bytearray()
         with self._client.stream(
-            "POST",
-            "/chat/completions",
+            method,
+            path,
             json=body,
             headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
             timeout=httpx.Timeout(seconds, connect=min(CONNECT_SECONDS, seconds)),
@@ -226,7 +262,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 # thread that nobody waits for any more.
                 if time.monotonic() > ends:
                     raise httpx.ReadTimeout("")
-        return self._read(response, bytes(content))
+        return response, bytes(content)
 
     def _read(self, response: httpx.Response, content: bytes) -> _Answer:
         answer = _Answer(status=response.status_code, headers=dict(response.headers))

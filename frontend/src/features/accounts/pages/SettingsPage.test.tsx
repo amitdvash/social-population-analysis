@@ -8,6 +8,7 @@ import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import type { LlmUsage } from "../../../shared/llmUsage";
 import type { LlmKey } from "../api";
 import { useSession } from "../session";
 import { SessionProvider } from "../SessionProvider";
@@ -176,7 +177,10 @@ test("saving a key sends it once, shows only its end and empties the field", asy
   expect(await screen.findByText("Key saved: ••••3f9a")).toBeTruthy();
   expect((screen.getByLabelText("API key") as HTMLInputElement).value).toBe("");
   expect(screen.getByRole("button", { name: "Replace key" })).toBeTruthy();
-  expect(await requests.at(-1)?.json()).toEqual({ api_key: "sk-alpha-3f9a" });
+  const saves = requests.filter((request) => request.method === "PUT");
+  expect(await Promise.all(saves.map((request) => request.json()))).toEqual([
+    { api_key: "sk-alpha-3f9a" },
+  ]);
 });
 
 test("a key the API refuses shows the API's reason", async () => {
@@ -233,4 +237,79 @@ test("a key that couldn't be removed stays, and the dialog says why", async () =
 
   expect(await within(dialog).findByText("Something went wrong.")).toBeTruthy();
   expect(screen.getByText("Key saved: ••••77b2")).toBeTruthy();
+});
+
+const betaUsage = (remaining: number): LlmUsage => ({
+  models: [
+    { model: "beta/a", label: "Model A" },
+    { model: "beta/b", label: "Model B" },
+    { model: "beta/c", label: "Model C" },
+  ],
+  quotas: [
+    {
+      models: ["beta/a", "beta/b"],
+      unit: "daily_requests",
+      limit: 50,
+      remaining,
+      resets_at: "2031-05-10T12:00:00Z",
+      read_at: null,
+    },
+  ],
+  is_paid: false,
+});
+
+const valueOf = async (label: string) =>
+  (await screen.findByText(label, { selector: "dt" })).nextElementSibling?.textContent;
+
+test("a saved key's provider shows what is left, when it is back, and the kind of account", async () => {
+  const requests = await openLlmAccount([alpha, beta], {
+    "GET /api/llm-keys/beta/usage": { status: 200, body: betaUsage(37) },
+  });
+  await screen.findByLabelText("API key");
+  // Alpha has no key, so there is nothing to ask.
+  expect(screen.queryByText(/^Left on your/)).toBeNull();
+  await chooseProvider("Beta");
+
+  expect(await screen.findByText("Left on your Beta account")).toBeTruthy();
+  expect(await valueOf("Account")).toBe("Free");
+  expect(await valueOf("Model A, Model B")).toMatch(
+    /^37 of 50 requests left today, back to 50 by 10 May 2031, \d\d:\d\d$/,
+  );
+  expect(await valueOf("Model C")).toBe("How much is left is unknown until Beta reports it.");
+  expect(requests.some(({ url }) => url.includes("/alpha/usage"))).toBe(false);
+});
+
+test("a provider that rejects the key says so, and a new key asks it again", async () => {
+  let isSaved = false;
+  await openLlmAccount([beta], {
+    "PUT /api/llm-keys/beta": () => {
+      isSaved = true;
+      return { status: 200, body: { ...beta, masked_key: "••••3f9a" } };
+    },
+    "GET /api/llm-keys/beta/usage": () =>
+      isSaved
+        ? { status: 200, body: betaUsage(12) }
+        : { status: 409, body: { code: "llm_key_rejected", message: "Rejected." } },
+  });
+  expect(await screen.findByText(/^Beta rejected your API key\./)).toBeTruthy();
+
+  await userEvent.type(screen.getByLabelText("API key"), "sk-beta-3f9a");
+  await userEvent.click(screen.getByRole("button", { name: "Replace key" }));
+
+  expect(await valueOf("Model A, Model B")).toContain("12 of 50 requests left today");
+  expect(screen.queryByText(/rejected your API key/)).toBeNull();
+});
+
+test("a provider that is down leaves the rest of the tab as it is", async () => {
+  await openLlmAccount([beta], {
+    "GET /api/llm-keys/beta/usage": {
+      status: 502,
+      body: { code: "llm_request_failed", message: "Beta could not be reached." },
+    },
+  });
+
+  expect(
+    await screen.findByText("How much is left is unknown now: it could not be read from Beta."),
+  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Replace key" })).toBeTruthy();
 });

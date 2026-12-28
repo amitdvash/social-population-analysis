@@ -210,6 +210,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-keys/{provider}/usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Llm Usage */
+    get: operations["get_llm_usage_api_llm_keys__provider__usage_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/features": {
     parameters: {
       query?: never;
@@ -1289,6 +1306,42 @@ export interface components {
       /** Masked Key */
       masked_key: string | null;
     };
+    /** LlmModelNameOut */
+    LlmModelNameOut: {
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+    };
+    /**
+     * LlmQuotaOut
+     * @description How much of one limit is left on the user's account at the provider.
+     */
+    LlmQuotaOut: {
+      /** Models */
+      models: string[];
+      unit: components["schemas"]["QuotaUnit"];
+      /** Limit */
+      limit: number | null;
+      /** Remaining */
+      remaining: number | null;
+      /** Resets At */
+      resets_at: string | null;
+      /** Read At */
+      read_at: string | null;
+    };
+    /**
+     * LlmUsageOut
+     * @description What a provider reports about the logged-in user's own account there.
+     */
+    LlmUsageOut: {
+      /** Models */
+      models: components["schemas"]["LlmModelNameOut"][];
+      /** Quotas */
+      quotas: components["schemas"]["LlmQuotaOut"][];
+      /** Is Paid */
+      is_paid: boolean | null;
+    };
     /** LoginIn */
     LoginIn: {
       /** Email */
@@ -1690,6 +1743,12 @@ export interface components {
        */
       posts_per_author: number;
     };
+    /**
+     * QuotaUnit
+     * @description What a quota counts.
+     * @enum {string}
+     */
+    QuotaUnit: "daily_requests" | "usd";
     /**
      * RejectionReason
      * @description Why a row was dropped during ingestion.
@@ -2313,6 +2372,39 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_llm_usage_api_llm_keys__provider__usage_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmUsageOut"];
+        };
       };
       /** @description Error */
       default: {

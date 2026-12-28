@@ -15,6 +15,8 @@ const dateTimeFormat = new Intl.DateTimeFormat("en-GB", {
 });
 const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
+const usdFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
 const HOUR_MS = 3600_000;
 
 type Resolution = components["schemas"]["Resolution"];
@@ -31,6 +33,9 @@ const utcDayOfYear = utcFormat({ day: "numeric", month: "short" });
 /** 3104552 -> "3,104,552". */
 export const formatCount = (count: number) => count.toLocaleString("en-US");
 
+/** 17.5 -> "$17.50". */
+export const formatUsd = (amount: number) => usdFormat.format(amount);
+
 /** "12 Nov 2026". */
 export const formatDate = (iso: string) => dateFormat.format(new Date(iso));
 
@@ -41,6 +46,15 @@ function daysBefore(date: Date, now: Date): number {
 
 /** "12 Nov 2026, 09:12". */
 export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(iso));
+
+/** A time close to now, inside a sentence: "14:05", "yesterday 22:10", "tomorrow 02:00". */
+export function formatMoment(iso: string, now = new Date()): string {
+  const days = daysBefore(new Date(iso), now);
+  const time = timeFormat.format(new Date(iso));
+  if (days === 0) return time;
+  if (days === 1) return `yesterday ${time}`;
+  return days === -1 ? `tomorrow ${time}` : formatDateTime(iso);
+}
 
 /** How long ago, as the lists say it: "2 hours ago", "Yesterday", or the date. */
 export function formatSince(iso: string, now = new Date()): string {
