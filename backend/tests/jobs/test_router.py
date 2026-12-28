@@ -74,6 +74,7 @@ def test_a_member_gets_the_job(
             }
         ],
         "running_seconds": 0,
+        "can_delete": False,
     }
 
 

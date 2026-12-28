@@ -15,6 +15,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
 import { Loaded } from "../../../shared/Loaded";
+import { llmUsageKey } from "../../../shared/llmUsage";
 import { useLoad } from "../../../shared/useLoad";
 import {
   CONNECTION_FAILURE_MESSAGE,
@@ -23,6 +24,7 @@ import {
   saveLlmKey,
   type LlmKey,
 } from "../api";
+import { LlmUsageCard } from "./LlmUsageCard";
 
 const LLM_KEYS = ["llmKeys"];
 
@@ -179,6 +181,7 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
         {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
         <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
       </SectionCard>
+      {llmKey.masked_key && <LlmUsageCard llmKey={llmKey} />}
       {llmKey.masked_key && (
         <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
       )}
@@ -195,6 +198,10 @@ export function LlmAccountTab() {
     queryClient.setQueryData<LlmKey[]>(LLM_KEYS, (llmKeys) =>
       llmKeys?.map((llmKey) => (llmKey.provider === changed.provider ? changed : llmKey)),
     );
+    // The numbers belong to the key that was there before.
+    if (changed.masked_key)
+      void queryClient.resetQueries({ queryKey: llmUsageKey(changed.provider) });
+    else queryClient.removeQueries({ queryKey: llmUsageKey(changed.provider) });
   }
 
   return (

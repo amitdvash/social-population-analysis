@@ -21,6 +21,7 @@ import { describeChosenAuthors } from "../../../shared/authorsToScore";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationSeries } from "../../../shared/populations";
+import { datasetLabel } from "../../../shared/runScope";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -117,7 +118,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
   // As it was when the run started, so a later change to it does not show here.
   const { questionnaire } = summary;
   const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
-  const datasetName = dataset?.name ?? `Dataset #${params.dataset_id}`;
+  const datasetName = datasetLabel(dataset, params.dataset_id);
   const title = `${questionnaire.title} · ${datasetName}`;
   const { scale } = questionnaire;
   const lowest = Math.min(...Object.keys(scale).map(Number));

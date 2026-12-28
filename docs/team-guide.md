@@ -193,15 +193,16 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   companies added there. If a listed company starts doing that, only the user's account there
   excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
-  dataset is not built yet (#209).
+  dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
+  with its results, by a project owner, an admin or the member who started it (#208).
 - **Git:** data never enters the repository, not even as an example.
 
 ## Projects and permissions
 
 - **Every dataset, run and result belongs to a project.** Members work on the same data
   without copying it.
-- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views). A project
-  can have several owners.
+- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views, deletes
+  the runs they started). A project can have several owners.
 - **An admin sees everything except API keys.** Only an admin creates users.
 
 Details: [`projects.md`](requirements/projects.md) and [`auth.md`](requirements/auth.md).
@@ -260,7 +261,9 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   `complete` receives the user's key with each request and Settings offers a field for it.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
   `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
-  and its free limits. An outside provider is also added to `OUTSIDE_LLM_PROVIDERS` in
+  and its free limits. A provider that can tell how much of an account's quota is left also
+  implements `usage`, and the run form and Settings then show it. An outside provider is also
+  added to `OUTSIDE_LLM_PROVIDERS` in
   `setup.sh`.
 
 ### Reproducibility
@@ -292,6 +295,10 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
   resumes it. So is a busy company behind OpenRouter, which is not a limit of the user's account.
+- **What is left of a quota** comes only from the provider, for the user's own key, and is
+  "unknown" when it does not say. OpenRouter is asked live. Groq reports it only in its replies,
+  so the last one per model is kept in Redis, with its time, until that limit is full again; the
+  daily tokens left are never known. A run that needs more gets a warning and may still start.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation
@@ -337,7 +344,7 @@ use it. The rules are in
 - Never returned to the interface after saving. It shows only the end, such as `••••a3f9`.
 - The admin cannot see them, not even masked.
 - `accounts.service.get_llm_key` returns the decrypted key, only to pass to
-  `LLMProvider.complete`.
+  `LLMProvider.complete` or `usage`.
 
 ### Cost and quality
 

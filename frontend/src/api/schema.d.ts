@@ -210,6 +210,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-keys/{provider}/usage": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Llm Usage */
+    get: operations["get_llm_usage_api_llm_keys__provider__usage_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/features": {
     parameters: {
       query?: never;
@@ -359,7 +376,8 @@ export interface paths {
     get: operations["get_job_api_projects__project_id__jobs__job_id__get"];
     put?: never;
     post?: never;
-    delete?: never;
+    /** Delete Job */
+    delete: operations["delete_job_api_projects__project_id__jobs__job_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1173,6 +1191,8 @@ export interface components {
       attempts: components["schemas"]["JobAttemptOut"][];
       /** Running Seconds */
       running_seconds: number;
+      /** Can Delete */
+      can_delete: boolean;
     };
     /** JobError */
     JobError: {
@@ -1307,6 +1327,42 @@ export interface components {
       label: string;
       /** Masked Key */
       masked_key: string | null;
+    };
+    /** LlmModelNameOut */
+    LlmModelNameOut: {
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+    };
+    /**
+     * LlmQuotaOut
+     * @description How much of one limit is left on the user's account at the provider.
+     */
+    LlmQuotaOut: {
+      /** Models */
+      models: string[];
+      unit: components["schemas"]["QuotaUnit"];
+      /** Limit */
+      limit: number | null;
+      /** Remaining */
+      remaining: number | null;
+      /** Resets At */
+      resets_at: string | null;
+      /** Read At */
+      read_at: string | null;
+    };
+    /**
+     * LlmUsageOut
+     * @description What a provider reports about the logged-in user's own account there.
+     */
+    LlmUsageOut: {
+      /** Models */
+      models: components["schemas"]["LlmModelNameOut"][];
+      /** Quotas */
+      quotas: components["schemas"]["LlmQuotaOut"][];
+      /** Is Paid */
+      is_paid: boolean | null;
     };
     /** LoginIn */
     LoginIn: {
@@ -1709,6 +1765,12 @@ export interface components {
        */
       posts_per_author: number;
     };
+    /**
+     * QuotaUnit
+     * @description What a quota counts.
+     * @enum {string}
+     */
+    QuotaUnit: "daily_requests" | "usd";
     /**
      * RejectionReason
      * @description Why a row was dropped during ingestion.
@@ -2381,6 +2443,39 @@ export interface operations {
       };
     };
   };
+  get_llm_usage_api_llm_keys__provider__usage_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmUsageOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   list_enabled_features_api_features_get: {
     parameters: {
       query?: never;
@@ -2743,6 +2838,38 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["JobDetailOut"];
         };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  delete_job_api_projects__project_id__jobs__job_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Error */
       default: {

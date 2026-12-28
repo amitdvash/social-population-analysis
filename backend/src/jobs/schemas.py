@@ -160,12 +160,17 @@ class JobDetailOut(JobOut):
     attempts: list[JobAttemptOut]
     # The sum of the attempts, without the time between them.
     running_seconds: int
+    # Whether the current user may delete the job in its current status.
+    can_delete: bool
 
     @classmethod
-    def from_job_and_attempts(cls, job: Job, requester: User, attempts: list[TimedAttempt]) -> Self:
+    def from_job_and_attempts(
+        cls, job: Job, requester: User, attempts: list[TimedAttempt], *, can_delete: bool
+    ) -> Self:
         out = [JobAttemptOut.from_attempt(timed) for timed in attempts]
         return cls(
             **JobOut.from_job(job, requester).model_dump(),
             attempts=out,
             running_seconds=sum(attempt.running_seconds for attempt in out),
+            can_delete=can_delete,
         )

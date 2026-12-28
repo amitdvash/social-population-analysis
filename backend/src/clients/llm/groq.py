@@ -44,3 +44,5 @@ class GroqProvider(OpenAICompatibleProvider):
         ),
     )
     tokens_per_minute_header = "x-ratelimit-limit-tokens"
+    # The tokens left today are in no header: the -tokens ones count a minute.
+    reports_daily_requests = True

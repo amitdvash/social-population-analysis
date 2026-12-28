@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,21 @@ def get_job(
     db: Annotated[Session, Depends(get_db)],
 ) -> JobDetailOut:
     job, requester = service.get_job(db, access.project_id, job_id)
-    return JobDetailOut.from_job_and_attempts(job, requester, service.list_attempts(db, job.id))
+    return JobDetailOut.from_job_and_attempts(
+        job,
+        requester,
+        service.list_attempts(db, job.id),
+        can_delete=service.can_delete_job(access, job),
+    )
+
+
+@router.delete("/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_job(
+    job_id: int,
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> None:
+    service.delete_job(db, access, job_id)
 
 
 @router.get(

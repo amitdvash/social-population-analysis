@@ -14,6 +14,7 @@ import {
   StatCard,
 } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
+import { listDatasets } from "../../../shared/datasets";
 import { formatDateTime, formatStarted } from "../../../shared/format";
 import { CancelRunDialog } from "../../../shared/CancelRunDialog";
 import { Loaded } from "../../../shared/Loaded";
@@ -29,6 +30,7 @@ import {
   type Run,
   type RunDetail,
 } from "../../../shared/runs";
+import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
@@ -36,7 +38,9 @@ import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
 import { useStopRun } from "../../../shared/useStopRun";
+import { DeleteRunButton } from "../components/DeleteRunButton";
 import { formatMinutes, formatParam, runHistory, timeLeft, withLocalTimes } from "../run";
+import { useDeleteRun } from "../useDeleteRun";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -67,10 +71,36 @@ function describeUnfinished(run: Run): string {
   return `${error ?? reason} Resume continues from the last finished batch.`;
 }
 
+// The params every analysis takes that the card words itself instead of showing as stored.
+const WORDED_PARAMS = ["dataset_id", "populations", "post_filters"];
+
+/** The run's dataset and whom it analyzed in words, then its other params. */
+function useParameters(run: Run, projectId: number) {
+  const { load } = useLoad(["datasets", projectId], () => listDatasets(projectId));
+  const dataset =
+    load.state === "done"
+      ? load.data.find((candidate) => candidate.id === run.params.dataset_id)
+      : undefined;
+  // The scope's wording depends on the dataset too, so both wait rather than change on screen.
+  const worded = (value: string) => (load.state === "loading" ? "Loading…" : value);
+  return [
+    { label: "Dataset", value: worded(datasetLabel(dataset, run.params.dataset_id)) },
+    {
+      label: "Analyzed",
+      // Without its dataset (gone, or not loaded) a choice reads by population name.
+      value: worded(describeRunChoice(run.params, dataset?.report.population_counts !== null)),
+    },
+    ...Object.entries(run.params)
+      .filter(([key]) => !WORDED_PARAMS.includes(key))
+      .map(([key, value]) => ({ label: humanize(key), value: formatParam(value) })),
+  ];
+}
+
 function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
   const { resume, error: resumeError, isResuming, resumeDialog } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const { stop, error: stopError, isStopping } = useStopRun(projectId);
+  const { remove, error: deleteError } = useDeleteRun(run);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   // A run that finished while the dialog was open closes it, and it must not reopen later.
   if (isCancelDialogOpen && !isActive(run)) setIsCancelDialogOpen(false);
@@ -80,10 +110,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
   const percent = percentDone(run);
   const { done, total } = run.progress;
   const unfinished = canResume(run, now) && run.status !== "queued";
-  const parameters = Object.entries(run.params).map(([key, value]) => ({
-    label: humanize(key),
-    value: formatParam(value),
-  }));
+  const parameters = useParameters(run, projectId);
   const history = runHistory(run).map(({ at, event }) => ({
     label: formatDateTime(at),
     value: event,
@@ -96,7 +123,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
         title={title}
         description={describeStartAndRequester(run)}
         action={
-          (canResume(run) || isActive(run)) && (
+          (canResume(run) || isActive(run) || run.can_delete) && (
             <Box sx={{ display: "flex", gap: tokens.space.sm }}>
               {canResume(run) && (
                 <Button variant="outlined" disabled={isResuming} onClick={() => void resume(run)}>
@@ -117,6 +144,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
                   Cancel run
                 </Button>
               )}
+              {run.can_delete && <DeleteRunButton run={run} onDelete={remove} />}
             </Box>
           )
         }
@@ -125,6 +153,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
       {cancelError && <Callout tone="warning">{cancelError}</Callout>}
       {stopError && <Callout tone="warning">{stopError}</Callout>}
+      {deleteError && <Callout tone="warning">{deleteError}</Callout>}
       <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Progress" value={`${percent}%`} />
         <StatCard

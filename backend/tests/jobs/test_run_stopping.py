@@ -62,5 +62,5 @@ def test_a_run_that_a_user_ended_first_keeps_what_the_user_chose(
 
     db_session.refresh(job)
     assert (job.status, job.error_code) == (status, None)
-    # A stopped one can be resumed at once, since its worker wrote nothing more.
-    assert (job.heartbeat_at is None) == (status == JobStatus.STOPPED)
+    # The worker writes nothing more, so a stopped job can be resumed and a cancelled one deleted.
+    assert job.heartbeat_at is None

@@ -182,6 +182,7 @@ All under `/api/auth`, `/api/llm-keys` and `/api/admin/users`. JSON in and out, 
 | GET | `/api/llm-keys` | logged in, own keys | none | `200` list of `provider`, `label`, `masked_key` (or null) |
 | PUT | `/api/llm-keys/{provider}` | logged in, own key | `api_key` | `200` the same fields for this provider |
 | DELETE | `/api/llm-keys/{provider}` | logged in, own key | none | `204`, also when none was saved |
+| GET | `/api/llm-keys/{provider}/usage` | logged in, own key | none | `200` what the provider reports is left on my account, or `409` without a key or with a rejected one |
 | GET | `/api/admin/users` | admin | query: `page`, `page_size`, `include_inactive` | `200` `Page[UserOut]` |
 | POST | `/api/admin/users` | admin | `email`, `full_name`, `role`, `temporary_password` | `201` `UserOut` |
 | PATCH | `/api/admin/users/{id}` | admin | any of `email`, `full_name`, `role`, `is_active` | `200` `UserOut` |

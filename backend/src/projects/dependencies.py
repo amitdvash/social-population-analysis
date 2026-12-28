@@ -3,12 +3,10 @@ from typing import Annotated
 from fastapi import Depends, Path
 from sqlalchemy.orm import Session
 
-from src.accounts.constants import Role
 from src.accounts.dependencies import get_current_user
 from src.accounts.models import User
 from src.clients.postgres import get_db
 from src.projects import service
-from src.projects.constants import ProjectRole
 from src.projects.exceptions import ProjectOwnerRequiredError
 from src.projects.types import ProjectAccess
 
@@ -29,6 +27,6 @@ def require_project_owner(
     access: Annotated[ProjectAccess, Depends(get_project_member)],
 ) -> ProjectAccess:
     """Return the current user's access to the path's project, if they own it or are admin."""
-    if access.role != ProjectRole.OWNER and access.user.role != Role.ADMIN:
+    if not access.is_owner_or_admin:
         raise ProjectOwnerRequiredError()
     return access

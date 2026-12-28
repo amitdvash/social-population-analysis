@@ -3,7 +3,7 @@ from typing import ClassVar
 
 from pydantic import JsonValue, SecretStr
 
-from src.clients.llm.types import LLMReply, RecommendedModel
+from src.clients.llm.types import LLMReply, LLMUsage, RecommendedModel
 
 
 class LLMProvider(ABC):
@@ -47,3 +47,15 @@ class LLMProvider(ABC):
     @abstractmethod
     def model_revision(self, model: str) -> str | None:
         """Return what identifies the model's exact weights, or None if the provider hides it."""
+
+    def usage(self, api_key: SecretStr) -> LLMUsage:
+        """Return what is left on the account behind this key.
+
+        A page waits for the answer, so it must come within a few seconds. A provider that
+        reports nothing keeps this default.
+
+        Raises:
+            LLMKeyRejectedError: the provider does not accept the key.
+            LLMUnavailableError: the provider did not answer, or not with its usage.
+        """
+        return LLMUsage()
