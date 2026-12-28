@@ -17,8 +17,10 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         "response_format": {"type": "json_object"},
         "reasoning": {"effort": "low", "exclude": True},
         "provider": {
-            # Only companies that do not train on the posts, and do not store them. The first
-            # alone still allows one that stores them and does not train.
+            # Only companies that do not train on the posts and do not routinely store them.
+            # The first alone still allows one that stores them and does not train. Neither
+            # excludes "Safety Retention" companies, which may keep them to prevent abuse: only
+            # the user's account setting does, so Settings and docs/deployment.md advise it.
             "data_collection": "deny",
             "zdr": True,
             # Only companies that apply every option above, instead of ignoring one.
@@ -41,7 +43,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     )
     no_host_message = (
         "No company that OpenRouter works with can run this model now under the platform's rules: "
-        "it must not store the posts or train on them, and must support the run's settings. "
+        "it must not train on the posts or routinely store them, and must support the run's "
+        "settings. "
         "Check the privacy settings of your OpenRouter account, try again later, or start a "
         "run with another model."
     )

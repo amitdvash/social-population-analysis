@@ -271,7 +271,7 @@ def test_a_failure_that_waiting_cannot_fix_is_not_retried(
 def test_openrouter_says_when_no_company_meets_the_platforms_rules(
     status: int, error: type[LLMRequestError]
 ) -> None:
-    with pytest.raises(error, match="must not store the posts or train on them"):
+    with pytest.raises(error, match="must not train on the posts or routinely store them"):
         complete(OpenRouterProvider, Server(failure(status)))
 
 
@@ -301,7 +301,7 @@ def test_no_error_or_log_holds_the_key_or_the_posts(
     assert (error.__cause__, error.__context__) == (None, None)
     written = "".join(traceback.format_exception(error)) + repr(vars(error)) + caplog.text
     assert KEY not in written
-    for own_words in ("the posts or train", "refused the posts"):
+    for own_words in ("the posts or routinely", "refused the posts"):
         written = written.replace(own_words, "")
     assert "the posts" not in written
 

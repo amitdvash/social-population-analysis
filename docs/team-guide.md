@@ -187,8 +187,9 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   a provider in `LLM_PROVIDERS`, which is empty by default. Then a run on an outside model sends
   the posts and the questionnaire items to it, through the user's own key. Noa approved this.
   Guideline for every account: no prompt logging, and zero data retention where the provider
-  offers it. OpenRouter requests always go only to companies that do not store the posts or
-  train on them.
+  offers it. OpenRouter requests always go only to companies that do not train on the posts or
+  routinely store them. Companies that may keep them to prevent abuse ("Safety Retention") are
+  excluded only when the user's account there is set to "ZDR only" for "All other models".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209).
 - **Git:** data never enters the repository, not even as an example.

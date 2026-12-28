@@ -192,7 +192,7 @@ Each user adds their own API key in Settings > LLM account, and pays the provide
 
 | Provider | Models | Cost | To set in your account there |
 | --- | --- | --- | --- |
-| OpenRouter | GPT-OSS 120B and 20B | Paid, from the credit in the user's account | Keep prompt logging off. The platform asks only for companies that do not store the posts or train on them. |
+| OpenRouter | GPT-OSS 120B and 20B | Paid, from the credit in the user's account | Keep prompt logging off. In the [privacy settings](https://openrouter.ai/settings/privacy), choose "ZDR only" for "All other models". The platform always asks for companies that do not train on the posts or routinely store them, but a personal account by default also allows "Safety Retention" companies, which may keep posts and replies to prevent abuse. Only this setting excludes them. |
 | Groq | GPT-OSS 120B and 20B | The account decides: a free plan with a daily limit, or paid | Turn on Zero Data Retention in the data controls. |
 
 On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. A questionnaire takes one request per author. When the limit is used up, the run fails with a message that says when to try again, if Groq gave a time, and a project member can then resume it.
