@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import type { DatasetOut } from "../../../shared/datasets";
 import type { RunDetail } from "../../../shared/runs";
 import { RunDetailPage } from "./RunDetailPage";
 
@@ -28,7 +29,7 @@ const run: RunDetail = {
   project_id: 1,
   type: "questionnaire",
   title: "PHQ-9 · covid_tweets",
-  params: { questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
+  params: { dataset_id: 7, questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
   status: "running",
   progress: { done: 10, total: 40 },
   error: null,
@@ -72,13 +73,48 @@ const historyOf = (card: HTMLElement) =>
     .queryAllByRole("definition")
     .map((event) => [event.previousElementSibling?.textContent, event.textContent]);
 
-async function findHistory() {
-  const title = await screen.findByRole("heading", { level: 2, name: "History" });
+async function findRows(card: string) {
+  const title = await screen.findByRole("heading", { level: 2, name: card });
   return historyOf(title.closest("section") as HTMLElement);
 }
 
-function renderPage(routes: FakeRoutes) {
-  const requests = fakeApi(routes);
+const findHistory = () => findRows("History");
+
+const tweets: DatasetOut = {
+  id: 7,
+  project_id: 1,
+  name: "tweets_data",
+  uploaded_by: { user_id: 1, full_name: "Noa Tal" },
+  created_at: "2026-12-01T10:00:00Z",
+  report: {
+    authors_read: 40,
+    authors_kept: 40,
+    posts_read: 3200,
+    posts_kept: 3200,
+    rejected_authors: {},
+    rejected_posts: {},
+    population_counts: null,
+    authors_without_population: null,
+  },
+};
+
+const datasetsEndpoint = "GET /api/projects/1/datasets";
+
+const datasetsAnswer = (items: DatasetOut[]) => ({
+  [datasetsEndpoint]: { status: 200, body: { items, total: items.length } },
+});
+
+/** `holdDatasets` leaves the datasets request without an answer. */
+function renderPage(routes: FakeRoutes, { holdDatasets = false } = {}) {
+  const requests = fakeApi({ ...datasetsAnswer([tweets]), ...routes });
+  if (holdDatasets) {
+    const reply = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      (input as Request).url.includes("/datasets")
+        ? new Promise<Response>(() => undefined)
+        : reply(input, init),
+    );
+  }
   render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
@@ -489,16 +525,17 @@ test("a run that doesn't exist shows the error state", async () => {
 test("refreshes every 5 seconds while the run is active, and stops when it ends", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
   let current = run;
-  const requests = renderPage({
+  const allRequests = renderPage({
     "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }),
   });
+  const runRequests = () => allRequests.filter((request) => request.url.endsWith("/jobs/14"));
   await screen.findByText("10 / 40");
-  expect(requests).toHaveLength(1);
+  expect(runRequests()).toHaveLength(1);
 
   current = { ...run, progress: { done: 20, total: 40 } };
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(await screen.findByText("20 / 40")).toBeTruthy();
-  expect(requests).toHaveLength(2);
+  expect(runRequests()).toHaveLength(2);
 
   current = {
     ...run,
@@ -508,10 +545,10 @@ test("refreshes every 5 seconds while the run is active, and stops when it ends"
   };
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(await screen.findByText("Done")).toBeTruthy();
-  expect(requests).toHaveLength(3);
+  expect(runRequests()).toHaveLength(3);
 
   await act(() => vi.advanceTimersByTimeAsync(60_000));
-  expect(requests).toHaveLength(3);
+  expect(runRequests()).toHaveLength(3);
 });
 
 test("the time the run has been running comes from the server at every refresh", async () => {
@@ -524,4 +561,92 @@ test("the time the run has been running comes from the server at every refresh",
   await act(() => vi.advanceTimersByTimeAsync(5000));
 
   expect(await screen.findByText("1 h 5 min")).toBeTruthy();
+});
+
+const sampled: RunDetail = {
+  ...run,
+  params: {
+    dataset_id: 7,
+    populations: [{ authors: 20, population: null }],
+    sample_seed: 927626178,
+    posts_per_author: 80,
+  },
+};
+
+const findParameters = () => findRows("Parameters");
+
+test("the parameters name the dataset and word the sample, and keep the other params", async () => {
+  renderPage(answer(sampled));
+
+  await screen.findByText("tweets_data");
+  expect(await findParameters()).toEqual([
+    ["Dataset", "tweets_data"],
+    ["Authors and posts", "A random sample of 20 authors, all posts"],
+    ["Sample seed", "927626178"],
+    ["Posts per author", "80"],
+  ]);
+});
+
+test("a run on the whole dataset says all authors, all posts", async () => {
+  renderPage(answer(run));
+
+  expect(await screen.findByText("All authors, all posts")).toBeTruthy();
+});
+
+test("populations, dates and languages are one line in words", async () => {
+  renderPage({
+    ...answer({
+      ...run,
+      params: {
+        dataset_id: 7,
+        populations: [
+          { authors: 20, population: "Doctors" },
+          { authors: null, population: "Nurses" },
+        ],
+        post_filters: [
+          { kind: "date_range", first_day: "2021-01-01", last_day: "2021-12-31" },
+          { kind: "languages", languages: ["en", "he"] },
+        ],
+      },
+    }),
+    ...datasetsAnswer([
+      { ...tweets, report: { ...tweets.report, population_counts: { Doctors: 30, Nurses: 10 } } },
+    ]),
+  });
+
+  await screen.findByText("tweets_data");
+  expect(await findParameters()).toEqual([
+    ["Dataset", "tweets_data"],
+    [
+      "Authors and posts",
+      "Doctors: a random sample of 20 · Nurses: all · " +
+        "Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he",
+    ],
+  ]);
+});
+
+test("the page shows without waiting for the datasets", async () => {
+  renderPage(answer(sampled), { holdDatasets: true });
+
+  expect(await screen.findByText("10 / 40")).toBeTruthy();
+  expect(await findParameters()).toEqual([
+    ["Dataset", "Loading…"],
+    ["Authors and posts", "Loading…"],
+    ["Sample seed", "927626178"],
+    ["Posts per author", "80"],
+  ]);
+});
+
+test.each([
+  [
+    "the datasets don't load",
+    { [datasetsEndpoint]: { status: 500, body: { code: "error", message: "Failed." } } },
+  ],
+  ["the dataset is gone", datasetsAnswer([])],
+])("when %s, the parameters show the dataset's number", async (_, datasets) => {
+  renderPage({ ...answer(sampled), ...datasets });
+
+  expect(await screen.findByText("Dataset #7")).toBeTruthy();
+  expect(screen.getByText("No population: a random sample of 20, all posts")).toBeTruthy();
+  expect(screen.getByText("10 / 40")).toBeTruthy();
 });

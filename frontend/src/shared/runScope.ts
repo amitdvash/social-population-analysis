@@ -135,6 +135,10 @@ const isPostFilter = (value: unknown): value is PostFilter =>
   "kind" in value &&
   (value.kind === "date_range" || value.kind === "languages");
 
+/** A run keeps only its dataset's id, and the dataset may be gone by now. */
+export const datasetLabel = (dataset: { name: string } | undefined, datasetId: unknown) =>
+  dataset?.name ?? `Dataset #${datasetId}`;
+
 const formatDay = (day: string) => formatPeriod(day, "day");
 
 function describeFilter(filter: PostFilter): string {
