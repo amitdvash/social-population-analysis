@@ -616,6 +616,26 @@ test.each(["failed", "cancelled"] as const)(
   },
 );
 
+test("deleting a run that is already gone opens the Runs list and says so", async () => {
+  const gone = { status: 404, body: { code: "job_not_found", message: "Job not found." } };
+  renderPage({
+    ...answer(finishedRun),
+    "GET /api/projects/1/jobs": {
+      status: 200,
+      body: { items: [], total: 0, page: 1, page_size: 100 },
+    },
+    [deleteEndpoint]: gone,
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByText("No runs yet")).toBeTruthy();
+  expect(screen.getByText("PHQ-9 · covid_tweets · run #14 was already deleted.")).toBeTruthy();
+  expect(screen.queryByText("Job not found.")).toBeNull();
+});
+
 test("when Delete is refused, shows the backend's message and stays on the run", async () => {
   const message =
     "The run is finishing the batch it was on. Try deleting it again in a few minutes.";

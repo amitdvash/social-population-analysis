@@ -325,7 +325,8 @@ files that belong to no job. Then, in this order:
 
 A failure at any point leaves the row, so deleting again continues from there. A resume or a
 second delete that arrives meanwhile waits for the lock and then finds no job. A queue entry of
-a deleted job does nothing, like that of a cancelled one.
+a deleted job does nothing, like that of a cancelled one. A results download in progress does
+not hold the lock, so it breaks off.
 
 ## Queues
 
@@ -699,4 +700,6 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
    cancel it.
 9. **The files are deleted before the rows (#208).** The other order could leave files that no
    job points to and nobody can find or delete. This way a failure leaves a run that is still
-   listed, without results, and can be deleted again.
+   listed, without results, and can be deleted again. The cost: a `failed` run left that way can
+   still be resumed instead, and then it starts again from the first batch, repeating its LLM
+   calls, while its progress stays at the old number until it passes it.

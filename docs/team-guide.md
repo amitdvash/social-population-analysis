@@ -201,8 +201,8 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
 
 - **Every dataset, run and result belongs to a project.** Members work on the same data
   without copying it.
-- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views). A project
-  can have several owners.
+- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views, deletes
+  the runs they started). A project can have several owners.
 - **An admin sees everything except API keys.** Only an admin creates users.
 
 Details: [`projects.md`](requirements/projects.md) and [`auth.md`](requirements/auth.md).
