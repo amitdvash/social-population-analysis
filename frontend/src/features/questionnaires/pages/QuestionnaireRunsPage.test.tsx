@@ -4,19 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { expect, test } from "vitest";
 
-import { fakeApi } from "../../../api/fakeApi";
+import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { QuestionnaireRun } from "../api";
-import { choicesRoutes, runsRoute, succeeded } from "../testData";
+import { choicesRoutes, groqModel, lockedModel, runsRoute, succeeded } from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 
 function Opened({ page }: { page: string }) {
   return <h1>{`${page} ${useParams().runId}`}</h1>;
 }
 
-function renderPage(runs: QuestionnaireRun[]) {
-  fakeApi({ ...choicesRoutes, ...runsRoute(runs) });
+function renderPage(runs: QuestionnaireRun[], routes: FakeRoutes = {}) {
+  fakeApi({ ...choicesRoutes, ...runsRoute(runs), ...routes });
   render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
@@ -44,7 +44,7 @@ test("lists each run with the names of its questionnaire, dataset and LLM", asyn
   const row = await rowOf("Big Five");
   expect(within(row).getByText("covid_healthcare_workers")).toBeTruthy();
   expect(within(row).getByText("4,120")).toBeTruthy();
-  expect(within(row).getByText("Llama 3.1 8B (local)")).toBeTruthy();
+  expect(within(row).getByText("Llama 3.1 8B (local) on Ollama")).toBeTruthy();
   expect(within(row).getByText("Done")).toBeTruthy();
   expect(within(row).getByText("29 Nov 2026")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Run questionnaire" }).getAttribute("href")).toBe(
@@ -52,12 +52,26 @@ test("lists each run with the names of its questionnaire, dataset and LLM", asyn
   );
 });
 
+test("one model at two providers shows as two", async () => {
+  const runs = [groqModel, lockedModel].map(({ provider, model }, index) => ({
+    ...succeeded,
+    id: index + 1,
+    params: { ...succeeded.params, provider, model },
+  }));
+  renderPage(runs, {
+    "GET /api/questionnaires/models": { status: 200, body: [groqModel, lockedModel] },
+  });
+
+  expect(await screen.findByText("GPT-OSS 120B on Groq")).toBeTruthy();
+  expect(screen.getByText("GPT-OSS 120B on OpenRouter")).toBeTruthy();
+});
+
 test("a run whose dataset and model are gone still shows what it ran on", async () => {
   renderPage([{ ...succeeded, params: { ...succeeded.params, dataset_id: 9, model: "old:1b" } }]);
 
   const row = await rowOf("Big Five");
   expect(within(row).getByText("Dataset #9")).toBeTruthy();
-  expect(within(row).getByText("old:1b")).toBeTruthy();
+  expect(within(row).getByText("old:1b on ollama")).toBeTruthy();
 });
 
 test.each([

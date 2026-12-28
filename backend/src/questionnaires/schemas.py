@@ -77,6 +77,7 @@ AuthorOutcome = Literal[
     "invalid_response",
     "posts_too_long",
     "timed_out",
+    "posts_refused",
 ]
 
 

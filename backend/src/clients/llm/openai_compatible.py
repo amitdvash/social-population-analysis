@@ -2,6 +2,7 @@ import logging
 import re
 import time
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, ClassVar, override
@@ -18,6 +19,7 @@ from src.clients.llm.exceptions import (
     LLMRequestError,
     LLMTimeoutError,
     LLMUnavailableError,
+    PostsRefusedError,
     PromptTooLongError,
 )
 from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
@@ -33,8 +35,9 @@ BYTES_PER_TOKEN = 3
 # Seconds one call may wait for a limit, from its start. Two runs on one free key, whose
 # prompts each fill a minute, take turns, so each waits up to two windows.
 MAX_WAIT = 2 * WINDOW
-# Seconds one call may take in all. A questionnaire makes up to 4 calls for an author, with 40
-# seconds between them, and a batch must end within 10 minutes (ADR 0005).
+# Seconds one call may take in all, whatever the provider does. A questionnaire makes up to 4
+# calls for an author, with 40 seconds between them, and a batch must end within 10 minutes
+# (ADR 0005).
 MAX_CALL_SECONDS = 139
 REQUEST_SECONDS = 60
 CONNECT_SECONDS = 10
@@ -42,10 +45,17 @@ CONNECT_SECONDS = 10
 FIRST_BACKOFF = 5
 # An epoch time over this is in milliseconds.
 _LATEST_EPOCH_SECONDS = 10**11
+# What OpenRouter's 403 has in its metadata when it is about the prompt and not the key: the
+# reasons of a moderation flag, the patterns a guardrail found, or one of these error types.
+_REFUSED_PROMPT_KEYS = {"reasons", "patterns"}
+_REFUSED_PROMPT_TYPES = ("content_policy_violation", "refusal")
 
 
 class _Error(BaseModel):
-    """The part of an error that is read; never its message, which may quote the posts."""
+    """The part of an error that is read; never its message, which may quote the posts.
+
+    The metadata may quote them too, so no value of it is logged or shown.
+    """
 
     code: int | str | None = None
     metadata: dict[str, Any] | None = None
@@ -102,6 +112,12 @@ class OpenAICompatibleProvider(LLMProvider):
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         self._client = httpx.Client(base_url=self.base_url, transport=transport)
 
+    @property
+    @override
+    def repeats_replies(self) -> bool:
+        """See ``LLMProvider.repeats_replies``. The version or the host may change at any time."""
+        return False
+
     @override
     def complete(
         self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
@@ -112,6 +128,7 @@ class OpenAICompatibleProvider(LLMProvider):
             LLMKeyMissingError, LLMKeyRejectedError: there is no key, or it is not accepted.
             LLMQuotaUsedUpError: a limit needs a longer wait.
             LLMNoCreditError: the account or the key has no credit left.
+            PostsRefusedError: a content filter refused this prompt.
         """
         if api_key is None:
             raise LLMKeyMissingError(self.label)
@@ -126,9 +143,8 @@ class OpenAICompatibleProvider(LLMProvider):
             ],
             **self.options,
         }
-        wait = limiter.reserve(
-            time.time(), prompt_bytes // BYTES_PER_TOKEN + MAX_REPLY_TOKENS, MAX_WAIT
-        )
+        tokens = prompt_bytes // BYTES_PER_TOKEN + MAX_REPLY_TOKENS
+        wait = limiter.reserve(time.time(), tokens, MAX_WAIT)
         backoff = FIRST_BACKOFF
         while True:
             if time.monotonic() - started + wait > MAX_WAIT:
@@ -150,6 +166,9 @@ class OpenAICompatibleProvider(LLMProvider):
                     self.label, None if stated_wait is None else _time_after(stated_wait)
                 )
             limiter.pause(time.time(), wait)
+            # A new place, after the pause: the runs on this key then stay in step with the
+            # provider, which counts the retry when it arrives.
+            wait = limiter.reserve(time.time(), tokens, MAX_WAIT - (time.monotonic() - started))
 
     @override
     def unavailable_reason(self, model: str) -> str | None:
@@ -166,31 +185,39 @@ class OpenAICompatibleProvider(LLMProvider):
         return limit.isdecimal() and int(limit) > self.free_plan.tokens_per_minute
 
     def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
-        ends = time.monotonic() + seconds
-        content = bytearray()
         failure: LLMRequestError
+        # httpx limits only each wait for the next bytes, so the whole exchange has a thread of
+        # its own, which is left behind when the time is over.
+        executor = ThreadPoolExecutor(max_workers=1)
         try:
-            with self._client.stream(
-                "POST",
-                "/chat/completions",
-                json=body,
-                headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
-                timeout=httpx.Timeout(seconds, connect=min(CONNECT_SECONDS, seconds)),
-            ) as response:
-                # httpx limits only the wait for the next bytes, and a provider may send
-                # blanks for as long as the model works.
-                for chunk in response.iter_bytes():
-                    content += chunk
-                    if time.monotonic() > ends:
-                        raise httpx.ReadTimeout("")
-            return self._read(response, bytes(content))
-        except httpx.ReadTimeout:
+            return executor.submit(self._exchange, body, api_key, seconds).result(timeout=seconds)
+        except (httpx.ReadTimeout, TimeoutError):
             failure = LLMTimeoutError(f"{self.label} took too long to answer.")
         except httpx.RequestError:
             failure = LLMUnavailableError(f"{self.label} could not be reached.")
+        finally:
+            executor.shutdown(wait=False)
         # Raised here, outside the except blocks: httpx's errors hold the request, whose
         # headers have the key, and would be chained.
         raise failure
+
+    def _exchange(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
+        ends = time.monotonic() + seconds
+        content = bytearray()
+        with self._client.stream(
+            "POST",
+            "/chat/completions",
+            json=body,
+            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+            timeout=httpx.Timeout(seconds, connect=min(CONNECT_SECONDS, seconds)),
+        ) as response:
+            for chunk in response.iter_bytes():
+                content += chunk
+                # A provider may send blanks for as long as the model works. This ends the
+                # thread that nobody waits for any more.
+                if time.monotonic() > ends:
+                    raise httpx.ReadTimeout("")
+        return self._read(response, bytes(content))
 
     def _read(self, response: httpx.Response, content: bytes) -> _Answer:
         answer = _Answer(status=response.status_code, headers=dict(response.headers))
@@ -225,8 +252,13 @@ class OpenAICompatibleProvider(LLMProvider):
         logger.warning("%s answered %s", self.label, status)
         if status == httpx.codes.UNAUTHORIZED:
             return LLMKeyRejectedError(self.label)
-        if status == httpx.codes.PAYMENT_REQUIRED:
+        # OpenRouter's 403 for a budget the user set there says which limit it is.
+        if status == httpx.codes.PAYMENT_REQUIRED or (
+            status == httpx.codes.FORBIDDEN and "limit_source" in (answer.error.metadata or {})
+        ):
             return LLMNoCreditError(self.label)
+        if status == httpx.codes.FORBIDDEN and _is_about_the_prompt(answer.error):
+            return PostsRefusedError(f"A content filter of {self.label} refused the posts.")
         if status == httpx.codes.FORBIDDEN:
             return LLMRequestError(
                 f"{self.label} did not allow the request. Check in your account there that your "
@@ -251,6 +283,14 @@ def _is_limit(answer: _Answer) -> bool:
     source = (answer.error.metadata or {}).get("limit_source")
     return answer.status == httpx.codes.TOO_MANY_REQUESTS or (
         answer.status == httpx.codes.PAYMENT_REQUIRED and source == "openrouter_in_flight_budget"
+    )
+
+
+def _is_about_the_prompt(error: _Error) -> bool:
+    metadata = error.metadata or {}
+    return (
+        not _REFUSED_PROMPT_KEYS.isdisjoint(metadata)
+        or metadata.get("error_type") in _REFUSED_PROMPT_TYPES
     )
 
 

@@ -12,6 +12,7 @@ from src.clients.llm.exceptions import (
     LLMRequestError,
     LLMTimeoutError,
     LLMUnavailableError,
+    PostsRefusedError,
     PromptTooLongError,
 )
 from src.clients.llm.registry import get_provider
@@ -351,12 +352,21 @@ def test_every_row_says_which_provider_and_model_answered(
     }
 
 
-def test_an_author_whose_posts_do_not_fit_does_not_stop_the_batch(provider: FakeProvider) -> None:
-    provider.respond = answer_in_turn(PromptTooLongError("too long"), reply())
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (PromptTooLongError("too long"), "posts_too_long"),
+        (PostsRefusedError("refused"), "posts_refused"),
+    ],
+)
+def test_an_author_whose_posts_are_not_taken_does_not_stop_the_batch(
+    provider: FakeProvider, error: LLMRequestError, status: str
+) -> None:
+    provider.respond = answer_in_turn(error, reply())
 
     rows = processor_for(PARAMS)(author_batch(a1=["hello"], a2=["hi"])).table.to_pylist()
 
-    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"posts_too_long"}
+    assert {row["status"] for row in rows if row["author_id"] == "a1"} == {status}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 

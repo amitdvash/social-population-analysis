@@ -1,5 +1,8 @@
 import json
 import logging
+import socketserver
+import threading
+import time
 import traceback
 from collections.abc import Callable, Iterator
 from string import ascii_letters
@@ -17,6 +20,7 @@ from src.clients.llm.exceptions import (
     LLMRequestError,
     LLMTimeoutError,
     LLMUnavailableError,
+    PostsRefusedError,
     PromptTooLongError,
 )
 from src.clients.llm.groq import GroqProvider
@@ -28,6 +32,7 @@ from src.clients.llm.openai_compatible import (
     OpenAICompatibleProvider,
 )
 from src.clients.llm.openrouter import OpenRouterProvider
+from src.clients.llm.rate_limit import WINDOW
 from src.clients.llm.types import LLMReply
 from src.questionnaires.constants import MAX_POSTS_BYTES
 from src.questionnaires.processor import (
@@ -117,7 +122,11 @@ def complete(
             {
                 "max_tokens": MAX_REPLY_TOKENS,
                 "reasoning": {"effort": "low", "exclude": True},
-                "provider": {"data_collection": "deny", "require_parameters": True},
+                "provider": {
+                    "data_collection": "deny",
+                    "zdr": True,
+                    "require_parameters": True,
+                },
             },
         ),
         (
@@ -193,6 +202,31 @@ def test_without_a_key_nothing_is_sent(provider: Provider) -> None:
             "no credit left",
         ),
         (failure(403), LLMRequestError, "did not allow"),
+        (
+            failure(403, metadata={"error_type": "permission_denied"}),
+            LLMRequestError,
+            "did not allow",
+        ),
+        (
+            failure(403, metadata={"limit_source": "openrouter_workspace_budget"}),
+            LLMNoCreditError,
+            "no credit left",
+        ),
+        (
+            failure(403, metadata={"reasons": ["self-harm"], "flagged_input": "the posts"}),
+            PostsRefusedError,
+            "refused the posts",
+        ),
+        (
+            failure(403, metadata={"patterns": ["the posts"]}),
+            PostsRefusedError,
+            "refused the posts",
+        ),
+        (
+            failure(200, code=403, metadata={"error_type": "content_policy_violation"}),
+            PostsRefusedError,
+            "refused the posts",
+        ),
         (failure(413), PromptTooLongError, "too long"),
         (failure(400), LLMRequestError, "could not run"),
         (failure(500), LLMUnavailableError, "not available now"),
@@ -247,6 +281,7 @@ def test_openrouter_says_when_no_company_meets_the_platforms_rules(
     [
         failure(401),
         failure(429, {"retry-after": "9000"}),
+        failure(403, metadata={"reasons": [KEY], "flagged_input": f"the posts {KEY}"}),
         failure(500),
         httpx.Response(200, text=f"not JSON {KEY}"),
         httpx.ConnectError("refused"),
@@ -266,7 +301,9 @@ def test_no_error_or_log_holds_the_key_or_the_posts(
     assert (error.__cause__, error.__context__) == (None, None)
     written = "".join(traceback.format_exception(error)) + repr(vars(error)) + caplog.text
     assert KEY not in written
-    assert "the posts" not in written.replace("the posts or train", "")
+    for own_words in ("the posts or train", "refused the posts"):
+        written = written.replace(own_words, "")
+    assert "the posts" not in written
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -319,14 +356,23 @@ def test_a_limit_with_a_long_wait_is_a_used_up_quota(provider: Provider, clock: 
     assert (len(server.requests), clock.sleeps) == (1, [])
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
-def test_a_limit_that_does_not_end_is_a_used_up_quota(provider: Provider, clock: Clock) -> None:
+@pytest.mark.parametrize(
+    ("provider", "sleeps"),
+    [
+        (OpenRouterProvider, [5, 10, 20, 40]),
+        # Three of its requests fill a free minute, so the fourth waits for the next one.
+        (GroqProvider, [5, 10, WINDOW - 15, 40]),
+    ],
+)
+def test_a_limit_that_does_not_end_is_a_used_up_quota(
+    provider: Provider, clock: Clock, sleeps: list[float]
+) -> None:
     server = Server(failure(429))
 
     with pytest.raises(LLMQuotaUsedUpError, match="Resume the run later"):
         complete(provider, server)
 
-    assert clock.sleeps == [5, 10, 20, 40]
+    assert clock.sleeps == pytest.approx(sleeps)
     assert sum(clock.sleeps) <= MAX_WAIT
 
 
@@ -356,6 +402,30 @@ def test_a_limit_of_one_run_also_holds_back_the_others_on_the_key(clock: Clock) 
     complete(OpenRouterProvider, limited_once)
 
     assert waited == [0, 30]
+
+
+def test_a_retry_takes_a_new_place_behind_the_other_runs(clock: Clock) -> None:
+    # Each prompt fills a free minute, so only one request may leave in each.
+    long = "x" * 5_000 * BYTES_PER_TOKEN
+    server = Server(failure(429, {"retry-after": "2"}), success())
+
+    complete(GroqProvider, server, long)
+
+    # Not after 2 seconds: the refused request may count, so the retry waits for its own minute.
+    assert clock.sleeps == [pytest.approx(WINDOW)]
+
+
+def test_a_retry_whose_new_place_is_too_far_is_a_used_up_quota(clock: Clock) -> None:
+    long = "x" * 5_000 * BYTES_PER_TOKEN
+    complete(GroqProvider, Server(success()), long)
+    server = Server(failure(429, {"retry-after": "2"}))
+
+    with pytest.raises(LLMQuotaUsedUpError):
+        complete(GroqProvider, server, long)
+
+    # The place after the first request, then one more.
+    assert clock.sleeps == [pytest.approx(WINDOW)] * 2
+    assert len(server.requests) == 2
 
 
 def test_groqs_free_limit_is_kept_until_it_reports_a_paid_plan(clock: Clock) -> None:
@@ -390,6 +460,51 @@ def test_a_reply_that_trickles_in_does_not_outlast_the_time_of_a_call(clock: Clo
     assert len(sent) == 7
 
 
+@pytest.mark.parametrize(
+    "parts",
+    [
+        # The headers and one byte arrive late, then nothing.
+        [b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n", b" "],
+        # The headers themselves never end.
+        [b"HTTP/1.1 200 OK\r\n", *[b"X-Wait: 1\r\n"] * 20],
+    ],
+)
+def test_a_call_ends_on_time_however_the_provider_stalls(
+    monkeypatch: pytest.MonkeyPatch, parts: list[bytes]
+) -> None:
+    limit = 0.5
+    monkeypatch.setattr(openai_compatible, "time", time)
+    monkeypatch.setattr(openai_compatible, "REQUEST_SECONDS", limit)
+    is_over = threading.Event()
+
+    class Stall(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            self.request.recv(65536)
+            for part in parts:
+                if is_over.wait(limit * 0.8):
+                    return
+                self.request.sendall(part)
+            is_over.wait()
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Stall) as server:
+        threading.Thread(target=server.serve_forever).start()
+
+        class Stalling(OpenAICompatibleProvider):
+            label = "Stalling"
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+
+        started = time.monotonic()
+        try:
+            with pytest.raises(LLMTimeoutError):
+                Stalling().complete(model="m", system="s", user="u", api_key=SecretStr(KEY))
+            seconds = time.monotonic() - started
+        finally:
+            is_over.set()
+            server.shutdown()
+
+    assert seconds < limit * 1.5
+
+
 def test_a_batch_ends_within_ten_minutes_even_when_every_call_is_slow() -> None:
     # An outage after the last delay ends the run, so the most calls are one per delay and one
     # per late reply.
@@ -407,6 +522,11 @@ def test_a_batch_ends_within_ten_minutes_even_when_every_call_is_slow() -> None:
 )
 def test_a_reply_that_is_not_json_goes_back_as_an_empty_one(answer: httpx.Response) -> None:
     assert complete(GroqProvider, Server(answer)).text == ""
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_an_outside_model_may_answer_differently_the_next_time(provider: Provider) -> None:
+    assert not provider(httpx.MockTransport(Server(success()))).repeats_replies
 
 
 def test_the_longest_prompt_and_its_reply_fit_in_groqs_free_minute() -> None:

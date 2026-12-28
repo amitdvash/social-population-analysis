@@ -31,6 +31,7 @@ import {
 } from "../api";
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
+import { describeRunModel } from "../runModel";
 import { capitalize, formatScore } from "../scores";
 
 const TABS = ["Scores", "Per item", "Authors"] as const;
@@ -58,6 +59,7 @@ const UNSCORED = [
   ["invalid_response", "with no valid answer"],
   ["posts_too_long", "with posts too long for the model"],
   ["timed_out", "the model was too slow for"],
+  ["posts_refused", "whose posts the provider refused"],
 ] as const;
 
 /** "of 4,120 · 18 with too little text". */
@@ -115,12 +117,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
   // As it was when the run started, so a later change to it does not show here.
   const { questionnaire } = summary;
   const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
-  const model = choices.models.find(
-    (candidate) => candidate.provider === params.provider && candidate.model === params.model,
-  );
   const datasetName = dataset?.name ?? `Dataset #${params.dataset_id}`;
-  const modelName = model?.label ?? params.model;
-  const providerName = model?.provider_label ?? params.provider;
   const title = `${questionnaire.title} · ${datasetName}`;
   const { scale } = questionnaire;
   const lowest = Math.min(...Object.keys(scale).map(Number));
@@ -137,7 +134,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         title={title}
         description={[
           `Run #${run.id}`,
-          `${modelName} on ${providerName}`,
+          describeRunModel(params, choices.models),
           ...(summary.models_reported.length > 0
             ? [`answered by ${summary.models_reported.join(", ")}`]
             : []),

@@ -297,6 +297,7 @@ def _summarize_authors(
             "invalid_response": by_outcome.get("invalid_response", 0),
             "posts_too_long": by_outcome.get("posts_too_long", 0),
             "timed_out": by_outcome.get("timed_out", 0),
+            "posts_refused": by_outcome.get("posts_refused", 0),
         },
         traits=[TraitSummary(name=name, **traits[name]._asdict()) for name in questionnaire.traits],
         items=[

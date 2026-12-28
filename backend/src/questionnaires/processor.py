@@ -10,7 +10,12 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
-from src.clients.llm.exceptions import LLMTimeoutError, LLMUnavailableError, PromptTooLongError
+from src.clients.llm.exceptions import (
+    LLMTimeoutError,
+    LLMUnavailableError,
+    PostsRefusedError,
+    PromptTooLongError,
+)
 from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
 from src.questionnaires.constants import (
@@ -85,6 +90,16 @@ def build_processor(
                     author_id,
                     questionnaire,
                     AnswerStatus.POSTS_TOO_LONG,
+                    post_ids,
+                    params.provider,
+                )
+            except PostsRefusedError:
+                # One author's posts, e.g. about self-harm; a resume would meet them again.
+                logger.warning("The provider of model %s refused an author's posts", params.model)
+                return unscored_rows(
+                    author_id,
+                    questionnaire,
+                    AnswerStatus.POSTS_REFUSED,
                     post_ids,
                     params.provider,
                 )

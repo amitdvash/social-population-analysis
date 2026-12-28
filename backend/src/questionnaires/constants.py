@@ -26,6 +26,7 @@ class AnswerStatus(StrEnum):
     INVALID_RESPONSE = "invalid_response"
     POSTS_TOO_LONG = "posts_too_long"
     TIMED_OUT = "timed_out"
+    POSTS_REFUSED = "posts_refused"
 
 
 # One row per author and item, so questionnaires of every length share one schema.

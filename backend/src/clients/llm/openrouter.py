@@ -17,8 +17,10 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         "response_format": {"type": "json_object"},
         "reasoning": {"effort": "low", "exclude": True},
         "provider": {
-            # Only companies that do not store the posts or train on them.
+            # Only companies that do not train on the posts, and do not store them. The first
+            # alone still allows one that stores them and does not train.
             "data_collection": "deny",
+            "zdr": True,
             # Only companies that apply every option above, instead of ignoring one.
             "require_parameters": True,
         },

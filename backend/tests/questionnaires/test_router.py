@@ -392,6 +392,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "invalid_response": 1,
         "posts_too_long": 0,
         "timed_out": 0,
+        "posts_refused": 0,
     }
     traits = {trait["name"]: trait for trait in body["traits"]}
     assert list(traits) == TRAITS
@@ -416,6 +417,7 @@ def test_the_summary_scores_traits_and_counts_answers(
         "invalid_response": 1,
         "posts_too_long": 0,
         "timed_out": 0,
+        "posts_refused": 0,
     }
 
 
@@ -469,6 +471,7 @@ def test_the_summary_compares_populations(
         "invalid_response": 0,
         "posts_too_long": 0,
         "timed_out": 0,
+        "posts_refused": 0,
     }
     assert [trait["name"] for trait in left["traits"]] == TRAITS
     # a2 is the only scored author of left, and a1 of right.

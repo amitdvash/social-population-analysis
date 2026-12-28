@@ -22,6 +22,10 @@ class PromptTooLongError(LLMRequestError):
     """The prompt does not fit in the model's context window; other prompts may."""
 
 
+class PostsRefusedError(LLMRequestError):
+    """A content filter refused this prompt; other prompts may pass."""
+
+
 class LLMQuotaUsedUpError(LLMRequestError):
     """The user's account at the provider reached a limit that a short wait does not lift."""
 

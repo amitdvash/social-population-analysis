@@ -29,6 +29,7 @@ const itemsWith = (answers: Record<string, number>) =>
       invalid_response: 0,
       posts_too_long: 0,
       timed_out: 0,
+      posts_refused: 0,
       ...answers,
     },
   }));
@@ -43,6 +44,7 @@ const doctors: Population = {
     invalid_response: 0,
     posts_too_long: 0,
     timed_out: 0,
+    posts_refused: 0,
   },
   traits: [
     { name: "extraversion", authors: 4, mean: 2.5, std: 0.5 },
@@ -61,6 +63,7 @@ const withoutPopulation: Population = {
     invalid_response: 0,
     posts_too_long: 0,
     timed_out: 0,
+    posts_refused: 0,
   },
   traits: [
     { name: "extraversion", authors: 0, mean: null, std: null },
@@ -83,6 +86,7 @@ const summary: RunSummary = {
     invalid_response: 0,
     posts_too_long: 0,
     timed_out: 0,
+    posts_refused: 0,
   },
   traits: doctors.traits,
   populations: [doctors, withoutPopulation],
@@ -204,6 +208,13 @@ test("says how many authors had not enough evidence for any item", async () => {
   expect(
     await screen.findByText("of 6 · 1 with not enough evidence · 1 with too little text"),
   ).toBeTruthy();
+});
+
+test("says how many authors' posts the provider refused", async () => {
+  const outcomes = { ...summary.authors_by_outcome, posts_refused: 2, not_enough_data: 0 };
+  renderPage({ ...summary, authors_by_outcome: outcomes });
+
+  expect(await screen.findByText("of 6 · 2 whose posts the provider refused")).toBeTruthy();
 });
 
 test("shows the questionnaire as it was in the run, not as it is now", async () => {

@@ -860,7 +860,8 @@ export interface components {
         | "not_enough_data"
         | "invalid_response"
         | "posts_too_long"
-        | "timed_out";
+        | "timed_out"
+        | "posts_refused";
       /** Scores */
       scores: {
         [key: string]: number | null;
