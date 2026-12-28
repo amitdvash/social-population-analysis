@@ -60,7 +60,9 @@ const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on firs
 function describeUnfinished(run: Run): string {
   const error = run.error && withLocalTimes(run.error.message);
   if (run.status === "stopped" && error)
-    return `${error} Finished so far: ${describeProgress(run)}. Resume continues after them.`;
+    return run.progress.done === 0
+      ? `${error} No batch was finished yet.`
+      : `${error} Finished so far: ${describeProgress(run)}. Resume continues after them.`;
   const reason = run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE;
   return `${error ?? reason} Resume continues from the last finished batch.`;
 }

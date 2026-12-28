@@ -341,6 +341,28 @@ def test_a_member_without_a_key_is_sent_to_settings(
     assert "Settings > LLM account" in refused.json()["message"]
 
 
+def test_a_key_that_can_no_longer_be_read_stops_the_run_and_refuses_the_resume(
+    client: TestClient,
+    db_session: Session,
+    project: Project,
+    run: Job,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "api_keys_secret", SecretStr("another secret" * 4))
+    work(db_session, run)
+    log_in(client, OWNER_EMAIL)
+
+    options = client.get(f"{resume_url(project, run)}-options").json()
+    refused = client.post(resume_url(project, run))
+
+    assert (run.status, run.error_code) == (JobStatus.STOPPED, "unreadable_llm_key")
+    assert {option["unavailable_code"] for option in options} == {"missing_key"}
+    assert "Enter it again" in options[0]["unavailable_reason"]
+    assert (refused.status_code, refused.json()["code"]) == (409, "unreadable_llm_key")
+    db_session.refresh(run)
+    assert (run.status, run.attempt) == (JobStatus.STOPPED, 1)
+
+
 def test_a_run_on_a_local_model_resumes_only_on_that_model(
     db_session: Session,
     access: ProjectAccess,

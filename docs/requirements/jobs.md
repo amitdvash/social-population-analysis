@@ -637,6 +637,7 @@ erDiagram
 | Resume with a model the run did not start with, or a provider not offered | `409` `resume_model_not_allowed` (#241) |
 | Resume without a choice when the last provider no longer offers the model | `409` `resume_provider_gone` (#241) |
 | Resume on a provider for which the user saved no key | `409` `llm_key_missing` (#241) |
+| Resume on a provider whose saved key no longer decrypts | `409` `unreadable_llm_key` (#241) |
 | Resume on a model that is not ready | `503` `llm_model_unavailable`, with the reason (#241) |
 | Resume with a provider, for a job type that has none to choose | `422` `resume_choice_not_supported` (#241) |
 | Cancel a job that is not `queued` or `running` | `409` `job_not_cancellable` (#104) |

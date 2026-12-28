@@ -20,7 +20,7 @@ export function MissingKeysCallout({ models }: { models: Model[] }) {
       <MuiLink component={Link} to="/settings?tab=llm-account" color="inherit">
         Settings › LLM account
       </MuiLink>
-      .
+      . If a key is already saved there, enter it again.
     </Callout>
   );
 }

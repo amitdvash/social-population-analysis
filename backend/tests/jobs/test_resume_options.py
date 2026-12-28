@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
 from src.clients.llm.types import ModelPrice
+from src.config import settings
 from src.exceptions import AppError
 from src.jobs import runner, service
 from src.jobs.constants import JobStatus
@@ -43,6 +44,11 @@ def option(llm: LLMChoice, **changes: object) -> ResumeOption:
         **changes,
     }
     return ResumeOption.model_validate(fields)
+
+
+@pytest.fixture(autouse=True)
+def allowed_providers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "llm_providers", [FIRST.provider, SECOND.provider])
 
 
 @pytest.fixture

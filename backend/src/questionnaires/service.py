@@ -8,6 +8,7 @@ from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from src.accounts import service as accounts_service
+from src.accounts.exceptions import UnreadableLlmKeyError
 from src.accounts.models import User
 from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
 from src.clients.llm.registry import available_models, get_provider, provider_label
@@ -64,16 +65,15 @@ def list_questionnaires() -> list[Questionnaire]:
 
 def list_models(session: Session, user: User) -> list[ModelOut]:
     """Return the models the installation offers, and whether each is ready for this user."""
-    has_key = {
-        key.provider for key in accounts_service.list_llm_keys(session, user) if key.masked_key
-    }
+    offered = available_models()
+    key_problems = {name: _key_problem(session, user, name) for name, _ in offered}
     models = []
-    for name, model in available_models():
+    for name, model in offered:
         provider = get_provider(name)
         code: Literal["missing_key", "not_ready"] | None
-        reason: str | None
-        if provider.needs_api_key and name not in has_key:
-            code, reason = "missing_key", LLMKeyMissingError(provider.label).message
+        reason = key_problems[name]
+        if reason is not None:
+            code = "missing_key"
         else:
             reason = provider.unavailable_reason(model.model)
             code = None if reason is None else "not_ready"
@@ -94,6 +94,21 @@ def list_models(session: Session, user: User) -> list[ModelOut]:
             )
         )
     return models
+
+
+def _key_problem(session: Session, user: User, provider_name: str) -> str | None:
+    """Return why the user has no key the provider can use, in words, or None if it needs none.
+
+    A saved key that no longer decrypts counts as missing: the user must enter it again.
+    """
+    provider = get_provider(provider_name)
+    if not provider.needs_api_key:
+        return None
+    try:
+        api_key = accounts_service.get_llm_key(session, user.id, provider_name)
+    except UnreadableLlmKeyError as exc:
+        return exc.message
+    return LLMKeyMissingError(provider.label).message if api_key is None else None
 
 
 def list_resume_options(

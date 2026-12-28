@@ -366,6 +366,20 @@ test("a run that stopped by itself says why and how much it finished", async () 
   expect(screen.queryByText(/It saves the batch it was on first/)).toBeNull();
 });
 
+test("a run that stopped by itself before its first batch says that nothing was finished", async () => {
+  const message = "This model needs your own Groq API key.";
+  renderPage(
+    answer({
+      ...run,
+      status: "stopped",
+      progress: { done: 0, total: null },
+      error: { code: "llm_key_missing", message },
+    }),
+  );
+
+  expect(await screen.findByText(`${message} No batch was finished yet.`)).toBeTruthy();
+});
+
 test("the history says which provider each attempt asked", async () => {
   const [first, second] = resumedRun.attempts;
   renderPage(

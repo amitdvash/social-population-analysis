@@ -211,6 +211,9 @@ test("Remove key asks first, and removes only the chosen provider's key", async 
 
   await userEvent.click(screen.getByRole("button", { name: "Remove key" }));
   const dialog = screen.getByRole("dialog", { name: "Remove your Beta API key?" });
+  expect(
+    within(dialog).getByText(/Runs that use this key stop before their next author/),
+  ).toBeTruthy();
   expect(requests.some((request) => request.method === "DELETE")).toBe(false);
   await userEvent.click(within(dialog).getByRole("button", { name: "Remove key" }));
 

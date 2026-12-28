@@ -1,4 +1,4 @@
-from src.exceptions import AppError
+from src.exceptions import AppError, RunStoppingError
 
 
 class InvalidCredentialsError(AppError):
@@ -132,7 +132,7 @@ class InvalidLlmKeyError(AppError):
     code = "invalid_llm_key"
 
 
-class UnreadableLlmKeyError(AppError):
+class UnreadableLlmKeyError(RunStoppingError):
     """A saved key does not decrypt, e.g. because ``API_KEYS_SECRET`` changed."""
 
     status_code = 409

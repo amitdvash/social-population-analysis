@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
+from src.accounts.service import get_llm_key
 from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
@@ -163,6 +164,7 @@ def resume_job(
         ResumeModelNotAllowedError: the choice is not one of the options.
         ResumeProviderGoneError: what the last attempt used is no longer an option.
         LLMKeyMissingError: the provider needs this user's own API key, and they saved none.
+        UnreadableLlmKeyError: their saved key does not decrypt.
         LLMModelUnavailableError: the model cannot answer now.
     """
     interrupt_stale_jobs(session)
@@ -171,14 +173,16 @@ def resume_job(
     if job.status in (JobStatus.RUNNING, JobStatus.SUCCEEDED, JobStatus.CANCELLED):
         raise JobNotResumableError()
     # Before the lock, since it may ask the provider whether it is ready.
-    llm = _choose_llm(_resume_options(session, access.user, job), choice)
+    option = _choose_option(_resume_options(session, access.user, job), choice)
+    if option is not None:
+        _require_ready(session, access.user, option)
     # The job counts toward the user who started it, so their limit applies, under the same
     # lock as create_job. A change to the job after this read fails the attempt condition.
     UserDAO(session).get_for_update(requester.id)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
         _check_active_job_limit(session, requester.id)
-    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id, llm)
+    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id, option)
     if resumed is None and job.status == JobStatus.STOPPED:
         raise JobStillStoppingError()
     if resumed is None:
@@ -551,23 +555,33 @@ def _resume_options(session: Session, user: User, job: Job) -> list[ResumeOption
     return list_options(session, user, job, _llm_of(JobDAO(session).get_attempt(job)))
 
 
-def _choose_llm(options: list[ResumeOption] | None, choice: LLMChoice | None) -> LLMChoice | None:
-    """Return what the next attempt asks, or raise why it cannot; see ``resume_job``."""
+def _choose_option(
+    options: list[ResumeOption] | None, choice: LLMChoice | None
+) -> ResumeOption | None:
+    """Return what the next attempt asks, or raise why there is none; see ``resume_job``."""
     if options is None:
         if choice is not None:
             raise ResumeChoiceNotSupportedError()
         return None
     for option in options:
-        llm = LLMChoice(provider=option.provider, model=option.model)
-        if option.is_current if choice is None else llm == choice:
-            break
-    else:
-        raise ResumeProviderGoneError() if choice is None else ResumeModelNotAllowedError()
+        is_chosen = (
+            option.is_current
+            if choice is None
+            else (option.provider, option.model) == (choice.provider, choice.model)
+        )
+        if is_chosen:
+            return option
+    raise ResumeProviderGoneError() if choice is None else ResumeModelNotAllowedError()
+
+
+def _require_ready(session: Session, user: User, option: ResumeOption) -> None:
+    """Raise why this user cannot run the option now, if they cannot; see ``resume_job``."""
     if option.unavailable_code == "missing_key":
+        # Raises its own error for a saved key that does not decrypt.
+        get_llm_key(session, user.id, option.provider)
         raise LLMKeyMissingError(option.provider_label)
     if option.unavailable_reason is not None:
         raise LLMModelUnavailableError(option.unavailable_reason)
-    return llm
 
 
 def _check_active_job_limit(session: Session, user_id: int) -> None:
