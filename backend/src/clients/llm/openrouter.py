@@ -30,10 +30,22 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             "data_collection": "deny",
             "zdr": True,
             # Neither excludes "Safety Retention" companies, which may keep posts to prevent
-            # abuse. These are all of them in openrouter.ai/api/v1/endpoints/zdr on 28/12/2026.
-            # Only the user's account setting excludes one that is added later, so Settings and
-            # docs/deployment.md advise it.
-            "ignore": ["google-vertex", "azure", "openai"],
+            # abuse, so this names every company allowed: the ones without it for the models
+            # below, in openrouter.ai/api/v1/endpoints/zdr on 28/12/2026. If one of them starts
+            # keeping posts that way, only the user's account setting excludes it, so Settings
+            # and docs/deployment.md advise it.
+            "only": [
+                "baseten",
+                "cerebras",
+                "coreweave",
+                "crusoe",
+                "decart",
+                "deepinfra",
+                "groq",
+                "near-ai",
+                "parasail",
+                "primeintellect",
+            ],
             # Only companies that apply every option above, instead of ignoring one.
             "require_parameters": True,
         },

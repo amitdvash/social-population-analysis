@@ -125,7 +125,7 @@ def complete(
                 "provider": {
                     "data_collection": "deny",
                     "zdr": True,
-                    "ignore": ["google-vertex", "azure", "openai"],
+                    "only": OpenRouterProvider.options["provider"]["only"],
                     "require_parameters": True,
                 },
             },
@@ -559,6 +559,15 @@ def test_only_openrouters_free_model_is_held_to_its_requests_a_minute(clock: Clo
     assert clock.sleeps == [WINDOW]
     sent = json.loads(server.requests[-1].content)
     assert (sent["model"], sent["provider"]["zdr"]) == ("z-ai/glm-5.3:free", True)
+
+
+def test_openrouter_may_not_use_a_company_that_keeps_posts_to_prevent_abuse() -> None:
+    server = Server(success())
+    complete(OpenRouterProvider, server)
+
+    allowed = json.loads(server.requests[0].content)["provider"]["only"]
+    assert allowed
+    assert not {"google-vertex", "azure", "openai"} & set(allowed)
 
 
 def test_openrouters_daily_free_limit_stops_the_run_and_says_when_it_ends(clock: Clock) -> None:
