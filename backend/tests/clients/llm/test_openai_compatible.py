@@ -15,6 +15,7 @@ from src.clients.llm import openai_compatible, openrouter
 from src.clients.llm.exceptions import (
     LLMKeyMissingError,
     LLMKeyRejectedError,
+    LLMModelBusyError,
     LLMNoCreditError,
     LLMQuotaUsedUpError,
     LLMRequestError,
@@ -347,9 +348,17 @@ def test_a_limit_inside_a_successful_answer_is_waited_out(clock: Clock) -> None:
     assert clock.sleeps == [5]
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
-def test_a_limit_with_a_long_wait_is_a_used_up_quota(provider: Provider, clock: Clock) -> None:
-    server = Server(failure(429, {"retry-after": "864"}))
+@pytest.mark.parametrize(
+    ("provider", "headers"),
+    [
+        (OpenRouterProvider, {"x-ratelimit-reset": str(int((NOW + 864) * 1000))}),
+        (GroqProvider, {"retry-after": "864"}),
+    ],
+)
+def test_a_limit_with_a_long_wait_is_a_used_up_quota(
+    provider: Provider, headers: dict[str, str], clock: Clock
+) -> None:
+    server = Server(failure(429, headers))
 
     with pytest.raises(LLMQuotaUsedUpError, match=r"after 15 Jan 2027, 08:14 UTC"):
         complete(provider, server)
@@ -358,23 +367,23 @@ def test_a_limit_with_a_long_wait_is_a_used_up_quota(provider: Provider, clock: 
 
 
 @pytest.mark.parametrize(
-    ("provider", "sleeps"),
+    ("provider", "sleeps", "error"),
     [
-        (OpenRouterProvider, [5, 10, 20, 40]),
+        (OpenRouterProvider, [5, 10, 20, 40], LLMModelBusyError),
         # Three of its requests fill a free minute, so the fourth waits for the next one.
-        (GroqProvider, [5, 10, WINDOW - 15, 40]),
+        (GroqProvider, [5, 10, WINDOW - 15, 40], LLMRequestError),
     ],
 )
 def test_a_limit_without_a_time_that_does_not_end_may_be_a_busy_model(
-    provider: Provider, clock: Clock, sleeps: list[float]
+    provider: Provider, clock: Clock, sleeps: list[float], error: type[LLMRequestError]
 ) -> None:
     server = Server(failure(429))
 
-    with pytest.raises(LLMRequestError, match="the model is busy, or your account") as error:
+    with pytest.raises(LLMRequestError, match="busy") as raised:
         complete(provider, server)
 
     # Neither says that the quota is used up, nor makes the questionnaire ask again.
-    assert type(error.value) is LLMRequestError
+    assert type(raised.value) is error
 
     assert clock.sleeps == pytest.approx(sleeps)
     assert sum(clock.sleeps) <= MAX_WAIT
@@ -396,14 +405,14 @@ def test_a_limit_of_one_run_also_holds_back_the_others_on_the_key(clock: Clock) 
             # Another run sends its next request while this one waits.
             clock.sleep = original_sleep  # type: ignore[method-assign]
             before = clock.now
-            complete(OpenRouterProvider, Server(success()))
+            complete(GroqProvider, Server(success()))
             waited.append(clock.now - before)
             return
         original_sleep(seconds)
 
     clock.sleep = sleep  # type: ignore[method-assign]
 
-    complete(OpenRouterProvider, limited_once)
+    complete(GroqProvider, limited_once)
 
     assert waited == [0, 30]
 
@@ -568,6 +577,37 @@ def test_openrouter_may_not_use_a_company_that_keeps_posts_to_prevent_abuse() ->
     allowed = json.loads(server.requests[0].content)["provider"]["only"]
     assert allowed
     assert not {"google-vertex", "azure", "openai"} & set(allowed)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "when"), [("5", "in a few minutes"), ("864", "after 15 Jan 2027, 08:14 UTC")]
+)
+def test_openrouters_busy_company_is_not_a_used_up_quota(seconds: str, when: str) -> None:
+    server = Server(failure(429, {"retry-after": seconds}))
+
+    with pytest.raises(LLMModelBusyError, match=f"not your account's limit.* {when}"):
+        complete(OpenRouterProvider, server)
+
+    # Not one every 5 seconds for two minutes: each may count against the daily limit.
+    assert len(server.requests) <= 5
+
+
+def test_a_busy_company_does_not_hold_back_the_keys_other_models(clock: Clock) -> None:
+    with pytest.raises(LLMModelBusyError):
+        complete(OpenRouterProvider, Server(failure(429)))
+    clock.sleeps.clear()
+    clock.now = NOW + 1
+
+    complete(OpenRouterProvider, Server(success()))
+
+    assert clock.sleeps == []
+
+
+def test_an_organizations_own_limit_at_openrouter_is_not_a_busy_company() -> None:
+    limit = {"limit_source": "openrouter_guardrail_rate_limit"}
+
+    with pytest.raises(LLMQuotaUsedUpError):
+        complete(OpenRouterProvider, Server(failure(429, {"retry-after": "864"}, metadata=limit)))
 
 
 def test_openrouters_daily_free_limit_stops_the_run_and_says_when_it_ends(clock: Clock) -> None:

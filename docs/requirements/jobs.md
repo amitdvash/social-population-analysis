@@ -39,6 +39,7 @@ room for them; their columns come with #67's migration.
 | `cancelled`, `POST .../cancel` | #104 |
 | `stopped`, `POST .../stop` | #222 |
 | `GET .../results`, a finished run's results as CSV or Excel | #121 |
+| `DELETE .../jobs/{job_id}`, a run with its results and history | #208 |
 
 ## User stories
 
@@ -179,6 +180,25 @@ with each author's population, empty for an author without one.
 **When** I download its results
 **Then** I get `409` `job_not_succeeded`.
 
+### Deleting a run (#208)
+
+**Given** a job is `succeeded`, `failed` or `cancelled`, and I started it, own the project or am
+an admin
+**When** I delete it
+**Then** its result files, its attempts and its row are gone for good, and no other run changes.
+
+**Given** a job is `queued`, `running`, `interrupted` or `stopped`
+**When** I try to delete it
+**Then** I get `409` `job_not_deletable`, and nothing is removed.
+
+**Given** a job is `cancelled`, but its worker is still finishing its batch
+**When** I try to delete it
+**Then** I get `409` `job_still_stopping`, and I can delete it once the batch is saved.
+
+**Given** deleting a job failed midway
+**When** I delete it again
+**Then** what was left of it is removed.
+
 ## Statuses and transitions
 
 ```mermaid
@@ -285,10 +305,28 @@ queue is not touched.
 
 Stop (#222) is the same `UPDATE` with `status = 'stopped'`, but a stopped job can be
 resumed. Its worker may still be in its batch, so resume waits for it, to keep one writer
-per run directory (ADR 0003): when `run_job` stops for a superseded job, it clears
-`heartbeat_at` of a job stopped at its attempt, and resume accepts `stopped` only with no
+per run directory (ADR 0003): once the handler has ended, however it ended, `run_job` clears
+`heartbeat_at` of a job stopped or cancelled at its attempt, and resume accepts `stopped` only with no
 heartbeat, or one older than 15 minutes (the worker died). Resume clears `heartbeat_at`,
 so an old one never blocks a stop of the queued attempt.
+
+### How a job is deleted (#208)
+
+`DELETE .../jobs/{job_id}` locks the job's row (`SELECT ... FOR UPDATE`) and checks the
+permission and the status under the lock. A `cancelled` job must also have no worker left, by
+the same heartbeat condition as resuming a stopped one, or the batch being written would leave
+files that belong to no job. Then, in this order:
+
+1. Remove what an earlier delete that failed left in `data/results/job_{id}.deleting/`.
+2. Rename `data/results/job_{id}/` to that name, in one step, so nothing ever reads a run with
+   part of its results, and remove it with everything in it. A job that never wrote results has
+   no directory.
+3. Delete the job's rows in `job_attempts` and its row in `jobs`, and commit.
+
+A failure at any point leaves the row, so deleting again continues from there. A resume or a
+second delete that arrives meanwhile waits for the lock and then finds no job. A queue entry of
+a deleted job does nothing, like that of a cancelled one. A results download in progress does
+not hold the lock, so it breaks off.
 
 ## Queues
 
@@ -352,9 +390,9 @@ job = runner.enqueue(
 - A job type that belongs to a feature (`job_types` in `features/constants.py`, #196) is
   refused by `create_job` and `resume_job` while its feature is off (404 `feature_disabled`)
   or not ready (409 `feature_not_ready`, with the reason), and by `export_results` only
-  while it is off, so its results stay readable while it waits for setup. `stop_job` and
-  `cancel_job` ignore the feature: they only reduce work and show no results, so a run can
-  be stopped even after its feature was turned off.
+  while it is off, so its results stay readable while it waits for setup. `stop_job`,
+  `cancel_job` and `delete_job` ignore the feature: they start no work and show no results, so
+  a run can be stopped or deleted even after its feature was turned off.
 
 A feature's setup step is a **system job**: `service.create_system_job(session, job_type)`
 records it with no `project_id` and no `requested_by`, and `runner.enqueue_system_job` puts
@@ -380,6 +418,7 @@ job `interrupted`") is stopped.
 | POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}/results?format=csv\|xlsx` | member (#121) | `200`, a file download |
+| DELETE | `/api/projects/{project_id}/jobs/{job_id}` | who started it, or owner (#208) | `204` |
 
 The list is the project's jobs only, newest first (`created_at`, then `id`, both
 descending), paginated with `page` and `page_size` like the other lists. `status` is
@@ -417,6 +456,9 @@ starts, for a run from before #252, and for a job that is not an analysis run.
   batches_at_start) * (total - done)`, and needs both and at least one new batch.
 - `running_seconds`: the sum of the attempts' own, each from its start to its end. A running
   attempt counts up to now on the server's clock; one that never started counts 0.
+
+It also has `can_delete` (#208): whether the current user may delete the job, by its status and
+their role. The run page shows Delete run by it, so the rule is only on the server.
 
 The UI polls this endpoint every few seconds while a job is `queued` or `running`.
 
@@ -564,8 +606,8 @@ erDiagram
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.
 - **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted,
-  resumed and cancelled, each with the job id, project id, type and attempt. A cancel also
-  logs the id of the user who cancelled, since any member can cancel another's run.
+  resumed, cancelled and deleted, each with the job id, project id, type and attempt. A cancel
+  and a delete also log the id of the user who did it, since it may be another member's run.
 
 ## Error cases
 
@@ -578,6 +620,10 @@ erDiagram
 | Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
 | Cancel a job that is not `queued` or `running` | `409` `job_not_cancellable` (#104) |
 | Resume while the user who started the job has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
+| Delete a job that is not `succeeded`, `failed` or `cancelled` | `409` `job_not_deletable` (#208) |
+| Delete a cancelled job whose worker is still finishing its batch | `409` `job_still_stopping` (#208) |
+| Delete another member's job as a plain member | `403` `job_delete_forbidden` (#208) |
+| Delete a job that is already deleted | `404` `job_not_found` (#208) |
 | Download the results of a job that is not `succeeded` | `409` `job_not_succeeded` (#121) |
 | Download as Excel results that are over a limit | `422` `not_exportable_to_excel`, with the numbers in `details` (#121) |
 | Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
@@ -591,9 +637,10 @@ erDiagram
 | Resume a job (#67) | no | yes | yes | yes |
 | Cancel a job (#104) | no | yes | yes | yes |
 | Download a run's results (#121) | no | yes | yes | yes |
+| Delete a job (#208) | no | only one they started | yes | yes |
 
 Any member can resume or cancel any job in the project, not only the one who started it:
-members share the project's data and runs.
+members share the project's data and runs. Deleting is narrower, since it cannot be undone.
 
 ## Reproducibility
 
@@ -606,7 +653,6 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 - The jobs screen (#106).
 - Automatic resume, and automatic retry of a failed job. Retries of transient errors
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
-- Deleting jobs or their result files.
 - Ingestion as a job: decided in `datasets-upload.md`, open question 1.
 - Concurrency inside one run (#238). A provider's rate limit is shared by all workers
   through Redis in the LLM client (#240).
@@ -649,3 +695,11 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
    Marking it `failed` from the worker needs the database that was just unreachable, and
    checking Redis on every status read would add a failure path to it. The cost: the user
    sees a `queued` job with no reason.
+8. **Only a run that ended for good can be deleted (#208).** An `interrupted` or `stopped` run
+   can still be resumed, so it is refused like an active one. To delete one, resume it and then
+   cancel it.
+9. **The files are deleted before the rows (#208).** The other order could leave files that no
+   job points to and nobody can find or delete. This way a failure leaves a run that is still
+   listed, without results, and can be deleted again. The cost: a `failed` run left that way can
+   still be resumed instead, and then it starts again from the first batch, repeating its LLM
+   calls, while its progress stays at the old number until it passes it.

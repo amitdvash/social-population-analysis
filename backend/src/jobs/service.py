@@ -1,5 +1,6 @@
 import json
 import logging
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Literal
@@ -14,11 +15,13 @@ from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
 from src.features import status as feature_status
-from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
+from src.jobs.constants import ACTIVE_JOB_STATUSES, DELETABLE_JOB_STATUSES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
     ActiveJobLimitError,
+    JobDeleteForbiddenError,
     JobNotCancellableError,
+    JobNotDeletableError,
     JobNotFoundError,
     JobNotResumableError,
     JobNotStoppableError,
@@ -143,7 +146,7 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
         _check_active_job_limit(session, requester.id)
     resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id)
     if resumed is None and job.status == JobStatus.STOPPED:
-        raise JobStillStoppingError()
+        raise JobStillStoppingError("Resume it once that batch is saved.")
     if resumed is None:
         raise JobNotResumableError()
     session.commit()
@@ -181,6 +184,60 @@ def stop_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job,
     if stopped is None:
         raise JobNotStoppableError()
     return stopped
+
+
+def delete_job(session: Session, access: ProjectAccess, job_id: int) -> None:
+    """Delete a finished job for good: its result files, its attempts and its row.
+
+    The files go first, so a failure on the way leaves the row, and deleting again finishes
+    the work. The job's row stays locked meanwhile: a resume waits, and then finds no job.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        JobDeleteForbiddenError: the user is not a project owner, an admin, or the user who
+            started the job.
+        JobNotDeletableError: the job is queued, running, interrupted or stopped.
+        JobStillStoppingError: the job is cancelled, but its worker is still finishing a batch.
+    """
+    jobs = JobDAO(session)
+    row = jobs.lock_in_project(access.project_id, job_id)
+    if row is None:
+        raise JobNotFoundError()
+    job, worker_has_exited = row
+    if not _may_delete(access, job):
+        raise JobDeleteForbiddenError()
+    if job.status not in DELETABLE_JOB_STATUSES:
+        raise JobNotDeletableError()
+    if job.status == JobStatus.CANCELLED and not worker_has_exited:
+        raise JobStillStoppingError("Try deleting it again in a few minutes.")
+    _remove_run_directory(job.id)
+    jobs.delete(job)
+    session.commit()
+    log_transition(job, f"deleted by user {access.user.id}")
+
+
+def can_delete_job(access: ProjectAccess, job: Job) -> bool:
+    """Return whether to offer this user to delete the job, by its status and their role.
+
+    ``delete_job`` can still refuse a cancelled job for the minutes its worker needs to exit.
+    """
+    return job.status in DELETABLE_JOB_STATUSES and _may_delete(access, job)
+
+
+def _may_delete(access: ProjectAccess, job: Job) -> bool:
+    return access.is_owner_or_admin or job.requested_by == access.user.id
+
+
+def _remove_run_directory(job_id: int) -> None:
+    run_dir = run_directory(job_id)
+    # Renamed first, in one step, so a removal that fails midway never leaves a run that
+    # shows part of its results.
+    being_deleted = run_dir.with_name(f"{run_dir.name}.deleting")
+    if being_deleted.exists():
+        shutil.rmtree(being_deleted)
+    if run_dir.exists():
+        run_dir.rename(being_deleted)
+        shutil.rmtree(being_deleted)
 
 
 def _end_active_job(
@@ -431,12 +488,14 @@ def record_progress(
 
 
 def record_stopped_worker_exit(session: Session, job_id: int, attempt: int) -> None:
-    """Clear the heartbeat of a job stopped at this attempt, so it can be resumed.
+    """Clear the heartbeat of a job stopped or cancelled at this attempt.
 
-    Its worker calls this once it has stopped writing to the run directory. Does nothing
-    for a job in any other state, or at another attempt.
+    Its worker calls this once it has stopped writing to the run directory, so a stopped job
+    can be resumed and a cancelled one deleted. Does nothing for a job in any other state, or
+    at another attempt.
     """
-    JobDAO(session).update_if(job_id, attempt, JobStatus.STOPPED, {"heartbeat_at": None})
+    for status in (JobStatus.STOPPED, JobStatus.CANCELLED):
+        JobDAO(session).update_if(job_id, attempt, status, {"heartbeat_at": None})
     session.commit()
 
 

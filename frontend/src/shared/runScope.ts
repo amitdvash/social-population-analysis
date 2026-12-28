@@ -135,6 +135,10 @@ const isPostFilter = (value: unknown): value is PostFilter =>
   "kind" in value &&
   (value.kind === "date_range" || value.kind === "languages");
 
+/** A run keeps only its dataset's id, and the dataset may be gone by now. */
+export const datasetLabel = (dataset: { name: string } | undefined, datasetId: unknown) =>
+  dataset?.name ?? `Dataset #${datasetId}`;
+
 const formatDay = (day: string) => formatPeriod(day, "day");
 
 function describeFilter(filter: PostFilter): string {
@@ -144,21 +148,26 @@ function describeFilter(filter: PostFilter): string {
   return first ? `Posts from ${formatDay(first)}` : `Posts up to ${formatDay(last ?? "")}`;
 }
 
+const postFiltersIn = (params: Record<string, unknown>) =>
+  Array.isArray(params.post_filters) ? params.post_filters.filter(isPostFilter) : [];
+
 /**
- * What a run's params chose to analyze, as a runs list shows it: e.g. "Doctors: a random
- * sample of 20 · Nurses: all · Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he", or
- * "All authors, all posts".
+ * What a run's params chose: its authors, then any date and language filters, e.g. "Doctors:
+ * a random sample of 20 · Nurses: all · Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en,
+ * he", or "All authors". It says nothing of the posts when no filter chose among them.
  */
-export function describeRunScope(params: Record<string, unknown>, hasPopulations: boolean) {
+export function describeRunChoice(params: Record<string, unknown>, hasPopulations: boolean) {
   const populations = Array.isArray(params.populations)
     ? params.populations.filter(isPopulationChoice)
     : null;
   const authors = describeChosenAuthors(populations, hasPopulations);
-  const filters = Array.isArray(params.post_filters)
-    ? params.post_filters.filter(isPostFilter)
-    : [];
-  if (filters.length === 0) return `${authors}, all posts`;
-  return [authors, ...filters.map(describeFilter)].join(" · ");
+  return [authors, ...postFiltersIn(params).map(describeFilter)].join(" · ");
+}
+
+/** The same as a runs list shows it, where a run without filters reads "…, all posts". */
+export function describeRunScope(params: Record<string, unknown>, hasPopulations: boolean) {
+  const choice = describeRunChoice(params, hasPopulations);
+  return postFiltersIn(params).length === 0 ? `${choice}, all posts` : choice;
 }
 
 /**

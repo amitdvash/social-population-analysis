@@ -1,14 +1,17 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import type { DatasetOut } from "../../../shared/datasets";
 import type { RunDetail } from "../../../shared/runs";
 import { RunDetailPage } from "./RunDetailPage";
+import { RunsPage } from "./RunsPage";
 
 const NOW = new Date("2026-12-05T11:00:00Z");
 
@@ -28,7 +31,7 @@ const run: RunDetail = {
   project_id: 1,
   type: "questionnaire",
   title: "PHQ-9 · covid_tweets",
-  params: { questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
+  params: { dataset_id: 7, questionnaire: "PHQ-9", posts_per_author: 20, sample: { seed: 42 } },
   status: "running",
   progress: { done: 10, total: 40 },
   error: null,
@@ -40,6 +43,7 @@ const run: RunDetail = {
   finished_at: null,
   attempts: [firstAttempt],
   running_seconds: 3600,
+  can_delete: false,
 };
 
 // Stopped after an hour with 10 batches done and resumed the next day. It has been running for
@@ -72,21 +76,69 @@ const historyOf = (card: HTMLElement) =>
     .queryAllByRole("definition")
     .map((event) => [event.previousElementSibling?.textContent, event.textContent]);
 
-async function findHistory() {
-  const title = await screen.findByRole("heading", { level: 2, name: "History" });
+async function findRows(card: string) {
+  const title = await screen.findByRole("heading", { level: 2, name: card });
   return historyOf(title.closest("section") as HTMLElement);
 }
 
-function renderPage(routes: FakeRoutes) {
-  const requests = fakeApi(routes);
+/** The browser's Back button. */
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)}>Back</button>;
+}
+
+const findHistory = () => findRows("History");
+
+const tweets: DatasetOut = {
+  id: 7,
+  project_id: 1,
+  name: "tweets_data",
+  uploaded_by: { user_id: 1, full_name: "Noa Tal" },
+  created_at: "2026-12-01T10:00:00Z",
+  report: {
+    authors_read: 40,
+    authors_kept: 40,
+    posts_read: 3200,
+    posts_kept: 3200,
+    rejected_authors: {},
+    rejected_posts: {},
+    population_counts: null,
+    authors_without_population: null,
+  },
+};
+
+const datasetsEndpoint = "GET /api/projects/1/datasets";
+
+const datasetsAnswer = (items: DatasetOut[]) => ({
+  [datasetsEndpoint]: { status: 200, body: { items, total: items.length } },
+});
+
+/** `holdDatasets` leaves the datasets request without an answer. */
+function renderPage(
+  routes: FakeRoutes,
+  { holdDatasets = false, history = ["/projects/1/runs/14"] } = {},
+) {
+  const requests = fakeApi({ ...datasetsAnswer([tweets]), ...routes });
+  if (holdDatasets) {
+    const reply = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      (input as Request).url.includes("/datasets")
+        ? new Promise<Response>(() => undefined)
+        : reply(input, init),
+    );
+  }
   render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/1/runs/14"]}>
-          <Routes>
-            <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={history}>
+            <Back />
+            <Routes>
+              <Route path="projects/:projectId/runs" element={<RunsPage />} />
+              <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );
@@ -285,6 +337,15 @@ test("a failed run shows the error and can be resumed", async () => {
   expect(screen.getByText("30 min")).toBeTruthy();
   expect(screen.queryByText(/left/)).toBeNull();
   expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
+});
+
+test("a failed run says when to resume it in the user's own time", async () => {
+  const message = "Your account reached its limit. Resume the run after 28 Dec 2026, 20:26 UTC.";
+  renderPage(answer({ ...run, status: "failed", error: { code: "llm_quota_used_up", message } }));
+
+  // The tests run in New York.
+  expect(await screen.findByText(/Resume the run after 28 Dec 2026, 15:26\./)).toBeTruthy();
+  expect(screen.queryByText(/UTC/)).toBeNull();
 });
 
 test("an interrupted run is labelled Interrupted and can be resumed", async () => {
@@ -489,16 +550,17 @@ test("a run that doesn't exist shows the error state", async () => {
 test("refreshes every 5 seconds while the run is active, and stops when it ends", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
   let current = run;
-  const requests = renderPage({
+  const allRequests = renderPage({
     "GET /api/projects/1/jobs/14": () => ({ status: 200, body: current }),
   });
+  const runRequests = () => allRequests.filter((request) => request.url.endsWith("/jobs/14"));
   await screen.findByText("10 / 40");
-  expect(requests).toHaveLength(1);
+  expect(runRequests()).toHaveLength(1);
 
   current = { ...run, progress: { done: 20, total: 40 } };
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(await screen.findByText("20 / 40")).toBeTruthy();
-  expect(requests).toHaveLength(2);
+  expect(runRequests()).toHaveLength(2);
 
   current = {
     ...run,
@@ -508,10 +570,10 @@ test("refreshes every 5 seconds while the run is active, and stops when it ends"
   };
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(await screen.findByText("Done")).toBeTruthy();
-  expect(requests).toHaveLength(3);
+  expect(runRequests()).toHaveLength(3);
 
   await act(() => vi.advanceTimersByTimeAsync(60_000));
-  expect(requests).toHaveLength(3);
+  expect(runRequests()).toHaveLength(3);
 });
 
 test("the time the run has been running comes from the server at every refresh", async () => {
@@ -524,4 +586,206 @@ test("the time the run has been running comes from the server at every refresh",
   await act(() => vi.advanceTimersByTimeAsync(5000));
 
   expect(await screen.findByText("1 h 5 min")).toBeTruthy();
+});
+
+const finishedRun: RunDetail = { ...run, status: "succeeded", can_delete: true };
+const deleteEndpoint = "DELETE /api/projects/1/jobs/14";
+const deleteQuestion = "Delete PHQ-9 · covid_tweets · run #14?";
+
+test("a run the user may not delete has no Delete button", async () => {
+  renderPage(answer({ ...finishedRun, can_delete: false }));
+
+  await screen.findByText("Done");
+  expect(screen.queryByRole("button", { name: "Delete run" })).toBeNull();
+});
+
+test("Delete run asks first, then opens the Runs list without the run and says it was deleted", async () => {
+  let isDeleted = false;
+  const requests = renderPage(
+    {
+      "GET /api/projects/1/jobs": () => ({
+        status: 200,
+        body: {
+          items: isDeleted ? [] : [{ ...finishedRun, selection: null }],
+          total: isDeleted ? 0 : 1,
+          page: 1,
+          page_size: 100,
+        },
+      }),
+      "GET /api/projects/1/jobs/14": () =>
+        isDeleted
+          ? { status: 404, body: { code: "job_not_found", message: "Job not found." } }
+          : { status: 200, body: finishedRun },
+      [deleteEndpoint]: () => {
+        isDeleted = true;
+        return { status: 204 };
+      },
+    },
+    { history: ["/projects/1/runs/14", "/projects/1/runs"] },
+  );
+  // Through the list, so it is in the cache with the run.
+  await userEvent.click(await screen.findByText(/covid_tweets/));
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const asking = await screen.findByRole("dialog", { name: deleteQuestion });
+  expect(within(asking).getByText(/deleted for good. This cannot be undone/)).toBeTruthy();
+  expect(within(asking).getByText(/Download the results first/)).toBeTruthy();
+  expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+  const loadsBefore = requests.filter((request) => request.url.endsWith("/jobs/14")).length;
+
+  await userEvent.click(within(asking).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Runs" })).toBeTruthy();
+  expect(screen.queryByRole("row", { name: /covid_tweets/ })).toBeNull();
+  expect(await screen.findByText("PHQ-9 · covid_tweets · run #14 was deleted.")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Only the DELETE itself: the deleted run was not loaded again.
+  expect(requests.filter((request) => request.url.endsWith("/jobs/14"))).toHaveLength(
+    loadsBefore + 1,
+  );
+
+  // To the list, then to the run as it was opened before the list.
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText(/The run didn't load/)).toBeTruthy();
+});
+
+test.each(["failed", "cancelled"] as const)(
+  "deleting a %s run does not mention a download, and Keep run sends nothing",
+  async (status) => {
+    const requests = renderPage(answer({ ...finishedRun, status }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+    const dialog = await screen.findByRole("dialog", { name: deleteQuestion });
+    expect(within(dialog).queryByText(/Download/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep run" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+  },
+);
+
+test("deleting a run that is already gone opens the Runs list and says so", async () => {
+  const gone = { status: 404, body: { code: "job_not_found", message: "Job not found." } };
+  renderPage({
+    ...answer(finishedRun),
+    "GET /api/projects/1/jobs": {
+      status: 200,
+      body: { items: [], total: 0, page: 1, page_size: 100 },
+    },
+    [deleteEndpoint]: gone,
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByText("No runs yet")).toBeTruthy();
+  expect(screen.getByText("PHQ-9 · covid_tweets · run #14 was already deleted.")).toBeTruthy();
+  expect(screen.queryByText("Job not found.")).toBeNull();
+});
+
+test("when Delete is refused, shows the backend's message and stays on the run", async () => {
+  const message =
+    "The run is finishing the batch it was on. Try deleting it again in a few minutes.";
+  renderPage({
+    ...answer({ ...finishedRun, status: "cancelled" }),
+    [deleteEndpoint]: { status: 409, body: { code: "job_still_stopping", message } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByText(message)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("button", { name: "Delete run" })).toBeTruthy();
+});
+
+const sampled: RunDetail = {
+  ...run,
+  params: {
+    dataset_id: 7,
+    populations: [{ authors: 20, population: null }],
+    sample_seed: 927626178,
+    posts_per_author: 80,
+  },
+};
+
+const findParameters = () => findRows("Parameters");
+
+test("the parameters name the dataset and word the sample, and keep the other params", async () => {
+  renderPage(answer(sampled));
+
+  await screen.findByText("tweets_data");
+  expect(await findParameters()).toEqual([
+    ["Dataset", "tweets_data"],
+    ["Analyzed", "A random sample of 20 authors"],
+    ["Sample seed", "927626178"],
+    ["Posts per author", "80"],
+  ]);
+});
+
+test("a run on the whole dataset says all authors, and claims nothing about its posts", async () => {
+  renderPage(answer(run));
+
+  expect(await screen.findByText("All authors")).toBeTruthy();
+});
+
+test("populations, dates and languages are one line in words", async () => {
+  renderPage({
+    ...answer({
+      ...run,
+      params: {
+        dataset_id: 7,
+        populations: [
+          { authors: 20, population: "Doctors" },
+          { authors: null, population: "Nurses" },
+        ],
+        post_filters: [
+          { kind: "date_range", first_day: "2021-01-01", last_day: "2021-12-31" },
+          { kind: "languages", languages: ["en", "he"] },
+        ],
+      },
+    }),
+    ...datasetsAnswer([
+      { ...tweets, report: { ...tweets.report, population_counts: { Doctors: 30, Nurses: 10 } } },
+    ]),
+  });
+
+  await screen.findByText("tweets_data");
+  expect(await findParameters()).toEqual([
+    ["Dataset", "tweets_data"],
+    [
+      "Analyzed",
+      "Doctors: a random sample of 20 · Nurses: all · " +
+        "Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he",
+    ],
+  ]);
+});
+
+test("the page shows without waiting for the datasets", async () => {
+  renderPage(answer(sampled), { holdDatasets: true });
+
+  expect(await screen.findByText("10 / 40")).toBeTruthy();
+  expect(await findParameters()).toEqual([
+    ["Dataset", "Loading…"],
+    ["Analyzed", "Loading…"],
+    ["Sample seed", "927626178"],
+    ["Posts per author", "80"],
+  ]);
+});
+
+test.each([
+  [
+    "the datasets don't load",
+    { [datasetsEndpoint]: { status: 500, body: { code: "error", message: "Failed." } } },
+  ],
+  ["the dataset is gone", datasetsAnswer([])],
+])("when %s, the parameters show the dataset's number", async (_, datasets) => {
+  renderPage({ ...answer(sampled), ...datasets });
+
+  expect(await screen.findByText("Dataset #7")).toBeTruthy();
+  expect(screen.getByText("No population: a random sample of 20")).toBeTruthy();
+  expect(screen.getByText("10 / 40")).toBeTruthy();
 });

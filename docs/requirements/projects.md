@@ -10,7 +10,7 @@ reopened here:
 - A project has an owner, who adds other users; everyone in the project works on the
   same data, without copying it.
 - Two project roles: owner (manages members, deletes) and member (uploads, runs,
-  views). The platform admin sees everything.
+  views, deletes the runs they started). The platform admin sees everything.
 - Projects are in the data model from the start, even before the member-management
   screen exists.
 
@@ -248,6 +248,7 @@ removed the caller in between.
 | Open the project, list members | no | yes | yes | yes |
 | Add or remove members | no | no | yes | yes |
 | Upload, run, view results (other modules) | no | yes | yes | yes |
+| Delete a run (`jobs.md`) | no | only one they started | yes | yes |
 | Delete datasets or the project | no | no | yes | yes (out of scope here) |
 
 A deactivated user keeps their membership rows but cannot log in (`auth.md`), so they

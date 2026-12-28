@@ -8,7 +8,7 @@ import { tokens } from "../../../design-system/theme";
 import { formatCount, formatStarted } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runs";
-import { runAuthorCount } from "../../../shared/runScope";
+import { datasetLabel, runAuthorCount } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -40,7 +40,7 @@ function toRow(run: QuestionnaireRun, choices: RunChoices): Row {
   return {
     id,
     questionnaire: questionnaire?.title ?? params.questionnaire_id,
-    dataset: dataset?.name ?? `Dataset #${params.dataset_id}`,
+    dataset: datasetLabel(dataset, params.dataset_id),
     authors: dataset ? runAuthorCount(run, dataset.report) : null,
     model: describeRunModel(params, choices.models),
     status,

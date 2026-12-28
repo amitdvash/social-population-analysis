@@ -117,6 +117,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             price=ModelPrice.PAID,
         ),
     )
+    # openrouter.ai/docs/api_reference/errors-and-debugging, "Retry-After header".
+    account_limit_header = "x-ratelimit-reset"
     no_host_message = (
         "No company that OpenRouter works with can run this model now under the platform's rules: "
         "it must not train on the posts or routinely store them, and must support the run's "
