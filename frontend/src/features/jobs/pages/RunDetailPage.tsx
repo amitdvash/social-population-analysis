@@ -36,7 +36,9 @@ import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
 import { useStopRun } from "../../../shared/useStopRun";
+import { DeleteRunButton } from "../components/DeleteRunButton";
 import { formatMinutes, formatParam, runHistory, timeLeft } from "../run";
+import { useDeleteRun } from "../useDeleteRun";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -60,6 +62,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
   const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const { stop, error: stopError, isStopping } = useStopRun(projectId);
+  const { remove, error: deleteError } = useDeleteRun(run);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   // A run that finished while the dialog was open closes it, and it must not reopen later.
   if (isCancelDialogOpen && !isActive(run)) setIsCancelDialogOpen(false);
@@ -85,7 +88,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
         title={title}
         description={describeStartAndRequester(run)}
         action={
-          (canResume(run) || isActive(run)) && (
+          (canResume(run) || isActive(run) || run.can_delete) && (
             <Box sx={{ display: "flex", gap: tokens.space.sm }}>
               {canResume(run) && (
                 <Button variant="outlined" disabled={isResuming} onClick={() => void resume(run)}>
@@ -106,6 +109,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
                   Cancel run
                 </Button>
               )}
+              {run.can_delete && <DeleteRunButton run={run} onDelete={remove} />}
             </Box>
           )
         }
@@ -119,6 +123,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
       {cancelError && <Callout tone="warning">{cancelError}</Callout>}
       {stopError && <Callout tone="warning">{stopError}</Callout>}
+      {deleteError && <Callout tone="warning">{deleteError}</Callout>}
       <CardGrid columns="repeat(3, 1fr)">
         <StatCard label="Progress" value={`${percent}%`} />
         <StatCard

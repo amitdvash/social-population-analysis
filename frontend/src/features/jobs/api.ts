@@ -15,3 +15,15 @@ export async function countActiveRuns(projectId: number): Promise<number> {
   );
   return result.total;
 }
+
+/**
+ * Deletes a run with its results and history. A 409 `job_not_deletable` for a run that has not
+ * ended for good, or `job_still_stopping` while a cancelled one finishes its batch.
+ */
+export async function deleteRun(projectId: number, runId: number): Promise<void> {
+  await unwrap(
+    api.DELETE("/api/projects/{project_id}/jobs/{job_id}", {
+      params: { path: { project_id: projectId, job_id: runId } },
+    }),
+  );
+}

@@ -1,14 +1,16 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
+import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { RunDetail } from "../../../shared/runs";
 import { RunDetailPage } from "./RunDetailPage";
+import { RunsPage } from "./RunsPage";
 
 const NOW = new Date("2026-12-05T11:00:00Z");
 
@@ -40,6 +42,7 @@ const run: RunDetail = {
   finished_at: null,
   attempts: [firstAttempt],
   running_seconds: 3600,
+  can_delete: false,
 };
 
 // Stopped after an hour with 10 batches done and resumed the next day. It has been running for
@@ -77,16 +80,26 @@ async function findHistory() {
   return historyOf(title.closest("section") as HTMLElement);
 }
 
-function renderPage(routes: FakeRoutes) {
+/** The browser's Back button. */
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => void navigate(-1)}>Back</button>;
+}
+
+function renderPage(routes: FakeRoutes, history = ["/projects/1/runs/14"]) {
   const requests = fakeApi(routes);
   render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
-        <MemoryRouter initialEntries={["/projects/1/runs/14"]}>
-          <Routes>
-            <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
-          </Routes>
-        </MemoryRouter>
+        <ToastProvider>
+          <MemoryRouter initialEntries={history}>
+            <Back />
+            <Routes>
+              <Route path="projects/:projectId/runs" element={<RunsPage />} />
+              <Route path="projects/:projectId/runs/:runId" element={<RunDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ToastProvider>
       </TestQueryProvider>
     </ThemeProvider>,
   );
@@ -524,4 +537,98 @@ test("the time the run has been running comes from the server at every refresh",
   await act(() => vi.advanceTimersByTimeAsync(5000));
 
   expect(await screen.findByText("1 h 5 min")).toBeTruthy();
+});
+
+const finishedRun: RunDetail = { ...run, status: "succeeded", can_delete: true };
+const deleteEndpoint = "DELETE /api/projects/1/jobs/14";
+const deleteQuestion = "Delete PHQ-9 · covid_tweets · run #14?";
+
+test("a run the user may not delete has no Delete button", async () => {
+  renderPage(answer({ ...finishedRun, can_delete: false }));
+
+  await screen.findByText("Done");
+  expect(screen.queryByRole("button", { name: "Delete run" })).toBeNull();
+});
+
+test("Delete run asks first, then opens the Runs list without the run and says it was deleted", async () => {
+  let isDeleted = false;
+  const requests = renderPage(
+    {
+      "GET /api/projects/1/jobs": () => ({
+        status: 200,
+        body: {
+          items: isDeleted ? [] : [{ ...finishedRun, selection: null }],
+          total: isDeleted ? 0 : 1,
+          page: 1,
+          page_size: 100,
+        },
+      }),
+      "GET /api/projects/1/jobs/14": () =>
+        isDeleted
+          ? { status: 404, body: { code: "job_not_found", message: "Job not found." } }
+          : { status: 200, body: finishedRun },
+      [deleteEndpoint]: () => {
+        isDeleted = true;
+        return { status: 204 };
+      },
+    },
+    ["/projects/1/runs/14", "/projects/1/runs"],
+  );
+  // Through the list, so it is in the cache with the run.
+  await userEvent.click(await screen.findByText(/covid_tweets/));
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const asking = await screen.findByRole("dialog", { name: deleteQuestion });
+  expect(within(asking).getByText(/deleted for good. This cannot be undone/)).toBeTruthy();
+  expect(within(asking).getByText(/Download the results first/)).toBeTruthy();
+  expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+  const loadsBefore = requests.filter((request) => request.url.endsWith("/jobs/14")).length;
+
+  await userEvent.click(within(asking).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Runs" })).toBeTruthy();
+  expect(screen.queryByRole("row", { name: /covid_tweets/ })).toBeNull();
+  expect(await screen.findByText("PHQ-9 · covid_tweets · run #14 was deleted.")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // Only the DELETE itself: the deleted run was not loaded again.
+  expect(requests.filter((request) => request.url.endsWith("/jobs/14"))).toHaveLength(
+    loadsBefore + 1,
+  );
+
+  // To the list, then to the run as it was opened before the list.
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  await userEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(await screen.findByText(/The run didn't load/)).toBeTruthy();
+});
+
+test.each(["failed", "cancelled"] as const)(
+  "deleting a %s run does not mention a download, and Keep run sends nothing",
+  async (status) => {
+    const requests = renderPage(answer({ ...finishedRun, status }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+    const dialog = await screen.findByRole("dialog", { name: deleteQuestion });
+    expect(within(dialog).queryByText(/Download/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep run" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(requests.some((request) => request.method === "DELETE")).toBe(false);
+  },
+);
+
+test("when Delete is refused, shows the backend's message and stays on the run", async () => {
+  const message =
+    "The run is finishing the batch it was on. Try deleting it again in a few minutes.";
+  renderPage({
+    ...answer({ ...finishedRun, status: "cancelled" }),
+    [deleteEndpoint]: { status: 409, body: { code: "job_still_stopping", message } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Delete run" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete run" }));
+
+  expect(await screen.findByText(message)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("button", { name: "Delete run" })).toBeTruthy();
 });
