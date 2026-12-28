@@ -39,6 +39,20 @@ class LLMQuotaUsedUpError(LLMRequestError):
         )
 
 
+class LLMModelBusyError(LLMRequestError):
+    """The company that runs the model for the provider refused; the user's account is fine."""
+
+    status_code = 503
+    code = "llm_model_busy"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"The company that runs this model for {label} is busy and refused the requests. "
+            "This is not your account's limit. Try to resume the run in a few minutes, or start "
+            "a run with another model."
+        )
+
+
 class LLMNoCreditError(LLMRequestError):
     """The user's account or key has no credit left at the provider."""
 

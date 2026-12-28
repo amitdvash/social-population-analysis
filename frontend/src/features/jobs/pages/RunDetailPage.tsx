@@ -36,7 +36,7 @@ import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
 import { useStopRun } from "../../../shared/useStopRun";
-import { formatMinutes, formatParam, runHistory, timeLeft } from "../run";
+import { formatMinutes, formatParam, runHistory, timeLeft, withLocalTimes } from "../run";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -112,7 +112,11 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
       />
       {unfinished && (
         <Callout tone="warning">
-          {run.error?.message ?? (run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE)}{" "}
+          {run.error
+            ? withLocalTimes(run.error.message)
+            : run.status === "stopped"
+              ? STOPPED_MESSAGE
+              : INTERRUPTED_MESSAGE}{" "}
           Resume continues from the last finished batch.
         </Callout>
       )}
