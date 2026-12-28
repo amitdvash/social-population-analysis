@@ -302,6 +302,15 @@ test("a failed run shows the error and can be resumed", async () => {
   expect(screen.getByRole("button", { name: "Resume run" })).toBeTruthy();
 });
 
+test("a failed run says when to resume it in the user's own time", async () => {
+  const message = "Your account reached its limit. Resume the run after 28 Dec 2026, 20:26 UTC.";
+  renderPage(answer({ ...run, status: "failed", error: { code: "llm_quota_used_up", message } }));
+
+  // The tests run in New York.
+  expect(await screen.findByText(/Resume the run after 28 Dec 2026, 15:26\./)).toBeTruthy();
+  expect(screen.queryByText(/UTC/)).toBeNull();
+});
+
 test("an interrupted run is labelled Interrupted and can be resumed", async () => {
   renderPage(answer({ ...run, status: "interrupted", error: null }));
 

@@ -358,7 +358,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
 - **`New runs can't start yet.` on a run page.** The reason follows the message, and Admin > Features shows it too. For questionnaires it is, for example, `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
 - **A run failed or was interrupted.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above. After you fix the cause, open the run and press Resume run, so it continues where it stopped.
-- **A run stopped by itself.** Its page shows the reason: the user's quota or credit at the LLM provider ended, or their API key is missing or was rejected. The server needs no fix. Any project member can press Resume run, and it then uses their own account.
+- **A run stopped by itself.** Its page shows the reason: the user's quota or credit at the LLM provider ended, their API key is missing or was rejected, or the company that runs the model there is busy. The server needs no fix. Any project member can press Resume run, and it then uses their own account.
 - **A user forgot the password.** If email is not set up, an admin resets it in Admin > Users, and the user gets a temporary password.
 
 ## More

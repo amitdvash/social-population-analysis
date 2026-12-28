@@ -1,3 +1,4 @@
+import { formatDateTime } from "../../shared/format";
 import { humanize, type RunDetail } from "../../shared/runs";
 
 /** "1 h 48 min", "25 min". */
@@ -52,4 +53,14 @@ export function runHistory(run: RunDetail): { at: string; event: string }[] {
 export function formatParam(value: unknown): string {
   if (value === null || value === undefined) return "-";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * A run's error with its times in the user's own time zone. The API writes them in UTC, as in
+ * "after 28 Dec 2026, 20:26 UTC", because the message is saved when the run stops.
+ */
+export function withLocalTimes(message: string): string {
+  return message.replace(/(\d{2} [A-Z][a-z]{2} \d{4}), (\d{2}:\d{2}) UTC/g, (_, day, time) =>
+    formatDateTime(`${day} ${time} UTC`),
+  );
 }

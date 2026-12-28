@@ -291,7 +291,7 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
-  resumes it.
+  resumes it. So is a busy company behind OpenRouter, which is not a limit of the user's account.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation

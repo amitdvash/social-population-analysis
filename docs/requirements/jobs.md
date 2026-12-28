@@ -168,7 +168,8 @@ no longer counts toward its user's active-job limit. Batches already finished st
 ### Stopping on a used-up quota, and going on with another provider (#241)
 
 **Given** a run uses an outside LLM provider
-**When** the quota is used up, there is no credit, or the key is rejected or was removed
+**When** the quota is used up, there is no credit, the key is rejected or was removed, or the
+company that runs the model for the provider stays busy
 **Then** no new request is sent, the answers to those already sent are saved, and the run becomes
 `stopped` with the reason. Its worker takes another job, and the run can be resumed right away.
 

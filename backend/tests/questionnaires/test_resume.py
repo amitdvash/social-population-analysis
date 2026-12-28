@@ -14,6 +14,7 @@ from src.accounts.models import User
 from src.accounts.service import remove_llm_key, save_llm_key
 from src.clients.llm.exceptions import (
     LLMKeyRejectedError,
+    LLMModelBusyError,
     LLMNoCreditError,
     LLMQuotaUsedUpError,
     LLMRequestError,
@@ -134,7 +135,13 @@ def metadata_of(job: Job) -> str:
 
 
 @pytest.mark.parametrize(
-    "error", [QUOTA_USED_UP, LLMNoCreditError("First"), LLMKeyRejectedError("First")]
+    "error",
+    [
+        QUOTA_USED_UP,
+        LLMNoCreditError("First"),
+        LLMKeyRejectedError("First"),
+        LLMModelBusyError("First", None),
+    ],
 )
 def test_the_answer_that_used_up_the_quota_is_saved_and_the_run_stops_with_the_reason(
     db_session: Session, run: Job, first: FakeProvider, error: LLMRequestError

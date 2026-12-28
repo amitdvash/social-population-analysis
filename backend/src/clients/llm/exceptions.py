@@ -3,6 +3,11 @@ from datetime import datetime
 from src.exceptions import AppError, RunStoppingError
 
 
+def _in_utc(time: datetime) -> str:
+    """The run page finds times in this format and shows them in the user's time zone (run.ts)."""
+    return f"{time:%d %b %Y, %H:%M} UTC"
+
+
 class LLMRequestError(AppError):
     """The provider refused the request or stayed unavailable."""
 
@@ -35,7 +40,22 @@ class LLMQuotaUsedUpError(LLMRequestError, RunStoppingError):
     def __init__(self, label: str, retry_at: datetime) -> None:
         super().__init__(
             f"Your {label} account reached its usage limit. Resume the run after "
-            f"{retry_at:%d %b %Y, %H:%M} UTC; it continues where it stopped."
+            f"{_in_utc(retry_at)}; it continues where it stopped."
+        )
+
+
+class LLMModelBusyError(LLMRequestError, RunStoppingError):
+    """The company that runs the model for the provider refused; the user's account is fine."""
+
+    status_code = 503
+    code = "llm_model_busy"
+
+    def __init__(self, label: str, retry_at: datetime | None) -> None:
+        when = "in a few minutes" if retry_at is None else f"after {_in_utc(retry_at)}"
+        super().__init__(
+            f"The company that runs this model for {label} is busy and refused the requests. "
+            f"This is not your account's limit. Try to resume the run {when}, or start a run "
+            "with another model."
         )
 
 

@@ -36,7 +36,7 @@ import { useNow } from "../../../shared/useNow";
 import { useProjectId } from "../../../shared/useProjectId";
 import { useResumeRun } from "../../../shared/useResumeRun";
 import { useStopRun } from "../../../shared/useStopRun";
-import { formatMinutes, formatParam, runHistory, timeLeft } from "../run";
+import { formatMinutes, formatParam, runHistory, timeLeft, withLocalTimes } from "../run";
 
 /** "started today at 09:12", "started yesterday", "started 1 Dec 2026". */
 function describeStart(iso: string): string {
@@ -58,10 +58,11 @@ const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on firs
 
 /** Why an unfinished run ended, what it has finished, and where Resume goes on. */
 function describeUnfinished(run: Run): string {
-  if (run.status === "stopped" && run.error)
-    return `${run.error.message} Finished so far: ${describeProgress(run)}. Resume continues after them.`;
+  const error = run.error && withLocalTimes(run.error.message);
+  if (run.status === "stopped" && error)
+    return `${error} Finished so far: ${describeProgress(run)}. Resume continues after them.`;
   const reason = run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE;
-  return `${run.error?.message ?? reason} Resume continues from the last finished batch.`;
+  return `${error ?? reason} Resume continues from the last finished batch.`;
 }
 
 function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {

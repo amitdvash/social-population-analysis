@@ -27,7 +27,7 @@ class AppError(Exception):
 
 
 class RunStoppingError(AppError):
-    """Base class for errors a person must act on before a run can go on, e.g. a used-up quota.
+    """Base class for errors that end an attempt but not the run, e.g. a used-up quota.
 
     The run stops instead of failing: its results stay, the user sees the message, and it can be
     resumed right away. Subclasses set their own ``code``.
