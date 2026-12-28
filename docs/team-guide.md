@@ -188,8 +188,10 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   the posts and the questionnaire items to it, through the user's own key. Noa approved this.
   Guideline for every account: no prompt logging, and zero data retention where the provider
   offers it. OpenRouter requests always go only to companies that do not train on the posts or
-  routinely store them. Companies that may keep them to prevent abuse ("Safety Retention") are
-  excluded only when the user's account there is set to "ZDR only" for "All other models".
+  routinely store them, from a fixed list in `clients/llm/openrouter.py`. The list leaves out
+  companies that may keep posts to prevent abuse ("Safety Retention"), and a new model needs its
+  companies added there. If a listed company starts doing that, only the user's account there
+  excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209).
 - **Git:** data never enters the repository, not even as an example.
@@ -272,10 +274,12 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 - **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
   authors; thousands would take days.
-- **Outside:** GPT-OSS 120B and 20B, on the user's own account. OpenRouter is paid. Groq is free
-  up to a daily limit, or paid, depending on the account; the free plan was about 100 requests
-  and 200,000 tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and
-  whoever resumes it uses theirs from there.
+- **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
+  GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
+  On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
+  it, so it may disappear. Groq is free up to a daily limit, or paid, depending on the account;
+  the free plan was about 100 requests and 200,000 tokens a day on 28/12/2026. Whoever starts a
+  run uses their account for it, and whoever resumes it uses theirs from there.
 - **The user picks a model for each run,** from the local ones in `LLM_MODELS` and the ones each
   allowed provider recommends in code. An outside model is never chosen for them.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local

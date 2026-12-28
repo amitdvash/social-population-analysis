@@ -6,10 +6,12 @@ import {
   WHOLE_GROUP,
   type AuthorGroup,
   type GroupPick,
+  type IngestionReport,
   type PopulationChoice,
 } from "./authorsToScore";
 import type { PostDays } from "./days";
 import { formatPeriod } from "./format";
+import type { Run } from "./runs";
 
 export type PostScope = components["schemas"]["PostScopeOut"];
 export type SelectionCount = components["schemas"]["SelectionCount"];
@@ -157,4 +159,26 @@ export function describeRunScope(params: Record<string, unknown>, hasPopulations
     : [];
   if (filters.length === 0) return `${authors}, all posts`;
   return [authors, ...filters.map(describeFilter)].join(" · ");
+}
+
+/**
+ * How many authors a run analyzes, from its dataset's report, for a run that recorded no
+ * count: every author of its dataset, or the populations its params chose, each in full or as
+ * a sample of at most its size. Null for a run with post filters, which the report can't count.
+ */
+export function runAuthorCount(run: Pick<Run, "params">, report: IngestionReport): number | null {
+  const { populations, post_filters } = run.params;
+  if (Array.isArray(post_filters)) return null;
+  if (!Array.isArray(populations)) return report.authors_kept;
+  return populations.filter(isPopulationChoice).reduce((total, choice) => {
+    const groupSize =
+      choice.population === null
+        ? // In a dataset without populations, its authors are one group without a name.
+          report.population_counts === null
+          ? report.authors_kept
+          : (report.authors_without_population ?? 0)
+        : (report.population_counts?.[choice.population] ?? 0);
+    const sample = typeof choice.authors === "number" ? choice.authors : groupSize;
+    return total + Math.min(sample, groupSize);
+  }, 0);
 }

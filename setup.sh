@@ -443,7 +443,7 @@ ask_local_llm() {
 ask_outside_llm_providers() {
     local reply name
     say "Questionnaires can also use models of an outside provider, each user with their own API"
-    say "key there: openrouter (paid) or groq (free up to a daily limit, or paid). Posts then"
+    say "key there: openrouter or groq (each free up to a daily limit, or paid). Posts then"
     say "leave this machine: a run on such a model sends the authors' posts to that provider."
     say "Allow one only if your data may be sent there. You can change LLM_PROVIDERS in .env later."
     while :; do

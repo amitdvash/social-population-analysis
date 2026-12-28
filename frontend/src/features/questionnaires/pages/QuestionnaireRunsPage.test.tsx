@@ -52,6 +52,16 @@ test("lists each run with the names of its questionnaire, dataset and LLM", asyn
   );
 });
 
+test("a run of a sample shows how many authors it chose, not how many the dataset has", async () => {
+  const populations = [
+    { population: "Doctors", authors: 5 },
+    { population: "Nurses", authors: null },
+  ];
+  renderPage([{ ...succeeded, params: { ...succeeded.params, populations } }]);
+
+  expect(within(await rowOf("Big Five")).getByText("1,815")).toBeTruthy();
+});
+
 test("one model at two providers shows as two", async () => {
   const runs = [groqModel, lockedModel].map(({ provider, model }, index) => ({
     ...succeeded,

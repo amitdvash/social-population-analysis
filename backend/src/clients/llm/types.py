@@ -20,6 +20,17 @@ class ModelPrice(StrEnum):
 
 
 @dataclass(frozen=True)
+class FreePlanLimits:
+    """What a provider allows one free account, as its documentation reports it."""
+
+    requests_per_minute: int
+    requests_per_day: int
+    # Of the prompt and the reply together, like tokens_per_day. None: not limited.
+    tokens_per_minute: int | None = None
+    tokens_per_day: int | None = None
+
+
+@dataclass(frozen=True)
 class RecommendedModel:
     """A model a provider offers on every installation that allows the provider."""
 
@@ -30,14 +41,5 @@ class RecommendedModel:
     model: str
     label: str
     price: ModelPrice
-
-
-@dataclass(frozen=True)
-class FreePlanLimits:
-    """What a provider allows one free account, as its documentation reports it."""
-
-    requests_per_minute: int
-    # Of the prompt and the reply together, like tokens_per_day.
-    tokens_per_minute: int
-    requests_per_day: int
-    tokens_per_day: int
+    # None when it is not free, or its use is not limited.
+    free_plan: FreePlanLimits | None = None

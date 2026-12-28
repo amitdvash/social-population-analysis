@@ -163,7 +163,9 @@ test("saving a key sends it once, shows only its end and empties the field", asy
     "PUT /api/llm-keys/alpha": { status: 200, body: { ...alpha, masked_key: "••••3f9a" } },
   });
   expect(
-    await screen.findByText(/keep prompt logging off there.*"ZDR only" for "All other models"/),
+    await screen.findByText(
+      /keep prompt logging off there.*turn off every "Safety Retention exception"/,
+    ),
   ).toBeTruthy();
   expect(screen.getByText(/turn on Zero Data Retention in its data controls/)).toBeTruthy();
   expect(screen.queryByText("Danger zone")).toBeNull();

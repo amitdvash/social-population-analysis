@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pyarrow as pa
 import pytest
@@ -315,7 +316,7 @@ def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvi
     "error",
     [
         LLMRequestError("not installed"),
-        LLMQuotaUsedUpError("Fake", None),
+        LLMQuotaUsedUpError("Fake", datetime(2027, 1, 1, tzinfo=UTC)),
         LLMNoCreditError("Fake"),
         LLMKeyRejectedError("Fake"),
     ],

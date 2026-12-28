@@ -32,11 +32,10 @@ class LLMQuotaUsedUpError(LLMRequestError):
     status_code = 429
     code = "llm_quota_used_up"
 
-    def __init__(self, label: str, retry_at: datetime | None) -> None:
-        when = "later" if retry_at is None else f"after {retry_at:%d %b %Y, %H:%M} UTC"
+    def __init__(self, label: str, retry_at: datetime) -> None:
         super().__init__(
-            f"Your {label} account reached its usage limit. Resume the run {when}; "
-            "it continues where it stopped."
+            f"Your {label} account reached its usage limit. Resume the run after "
+            f"{retry_at:%d %b %Y, %H:%M} UTC; it continues where it stopped."
         )
 
 

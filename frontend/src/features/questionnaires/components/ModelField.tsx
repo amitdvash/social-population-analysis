@@ -16,9 +16,15 @@ const PRICES: Record<Model["price"], string> = {
 // A model's name may contain any separator.
 const modelKey = ({ provider, model }: Model) => JSON.stringify([provider, model]);
 
+function describePrice({ price, free_requests_per_day }: Model): string {
+  return price === "free" && free_requests_per_day !== null
+    ? `free, about ${formatCount(free_requests_per_day)} requests a day`
+    : PRICES[price];
+}
+
 function describeModel(model: Model): string {
   const name = model.sends_posts_out
-    ? `${model.label} · ${model.provider_label} · ${PRICES[model.price]}`
+    ? `${model.label} · ${model.provider_label} · ${describePrice(model)}`
     : model.label;
   if (model.unavailable_code === "missing_key") return `${name} · needs your API key`;
   if (model.unavailable_code === "not_ready") return `${name} · not ready`;
@@ -66,12 +72,19 @@ function OutsideModelNotes({ model, usage }: { model: Model; usage: RunUsage | u
             ` A free account gets about ${formatCount(free_requests_per_day)} requests and ${formatCount(free_tokens_per_day)} tokens a day.`}
         </Callout>
       )}
-      {model.price === "free_up_to_daily_limit" && isOverFreeDay && (
+      {model.price === "free" && free_requests_per_day !== null && (
+        <Callout>
+          This model is free. {provider} lets a free account make about{" "}
+          {formatCount(free_requests_per_day)} requests a day to its free models, and a run makes
+          one per author.
+        </Callout>
+      )}
+      {model.price !== "paid" && isOverFreeDay && (
         <Callout tone="warning">
           On a free account this run will not finish in one day. It needs up to{" "}
-          {formatCount(usage.requests)} requests, one per author, and about{" "}
-          {formatCount(usage.tokens)} tokens. When the limit is used up the run stops, and you can
-          resume it later.
+          {formatCount(usage.requests)} requests, one per author
+          {free_tokens_per_day !== null && `, and about ${formatCount(usage.tokens)} tokens`}. When
+          the limit is used up the run stops, and you can resume it later.
         </Callout>
       )}
     </>

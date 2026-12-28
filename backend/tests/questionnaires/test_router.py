@@ -202,6 +202,7 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     models = client.get("/api/questionnaires/models").json()
 
     assert [(m["provider"], m["model_id"], m["price"], m["unavailable_code"]) for m in models] == [
+        ("openrouter", "glm-5.3", "free", "missing_key"),
         ("openrouter", "gpt-oss-120b", "paid", "missing_key"),
         ("openrouter", "gpt-oss-20b", "paid", "missing_key"),
         ("groq", "gpt-oss-120b", "free_up_to_daily_limit", None),
@@ -209,7 +210,8 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     ]
     assert all(model["sends_posts_out"] for model in models)
     assert "Settings > LLM account" in models[0]["unavailable_reason"]
-    assert (models[0]["free_requests_per_day"], models[2]["free_requests_per_day"]) == (None, 100)
+    free_days = [(m["free_requests_per_day"], m["free_tokens_per_day"]) for m in models]
+    assert free_days == [(50, None), (None, None), (None, None), (100, 200_000), (100, 200_000)]
 
     monkeypatch.setattr(settings, "llm_providers", ["groq"])
     models = client.get("/api/questionnaires/models").json()
