@@ -107,8 +107,8 @@ class OpenAICompatibleProvider(LLMProvider):
     # The response header with the account's tokens per minute. More than the free plan
     # allows means a paid plan, whose limits are not known here.
     tokens_per_minute_header: ClassVar[str | None] = None
-    # The response header that only a limit of the user's own account comes with. For a provider
-    # that passes requests on, a 429 without it is from the company that runs the model.
+    # For a provider that passes requests on: a 429 is from the company that runs the model when
+    # it has neither this response header nor a "limit_source" in its metadata.
     account_limit_header: ClassVar[str | None] = None
     # For a provider that passes requests on: what to tell users when no company may take one.
     no_host_message: ClassVar[str | None] = None
@@ -176,7 +176,12 @@ class OpenAICompatibleProvider(LLMProvider):
             backoff *= 2
             if time.monotonic() - started + wait > MAX_WAIT:
                 if is_host_busy:
-                    raise LLMModelBusyError(self.label)
+                    retry_at = (
+                        _time_after(stated_wait)
+                        if stated_wait is not None and stated_wait > MAX_WAIT
+                        else None
+                    )
+                    raise LLMModelBusyError(self.label, retry_at)
                 if stated_wait is None:
                     # A used-up quota comes with a time. Without one the model may only be busy.
                     # Not LLMUnavailableError: the questionnaire would ask again at once, and
@@ -186,7 +191,11 @@ class OpenAICompatibleProvider(LLMProvider):
                         "account reached a limit. Resume the run later."
                     )
                 raise LLMQuotaUsedUpError(self.label, _time_after(stated_wait))
-            limiter.pause(time.time(), wait)
+            if is_host_busy:
+                # Not for every run on the key: their models may run at other companies.
+                time.sleep(wait)
+            else:
+                limiter.pause(time.time(), wait)
             # A new place, after the pause: the runs on this key then stay in step with the
             # provider, which counts the retry when it arrives.
             wait = limiter.reserve(time.time(), tokens, MAX_WAIT - (time.monotonic() - started))
@@ -204,6 +213,7 @@ class OpenAICompatibleProvider(LLMProvider):
             self.account_limit_header is not None
             and answer.status == httpx.codes.TOO_MANY_REQUESTS
             and self.account_limit_header not in answer.headers
+            and "limit_source" not in (answer.error.metadata or {})
         )
 
     def _is_paid_plan(self, plan: FreePlanLimits | None, headers: Mapping[str, str]) -> bool:
