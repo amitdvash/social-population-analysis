@@ -12,6 +12,7 @@ from src.jobs.constants import JOB_TYPES, JobStatus, JobTypeConfig
 from src.jobs.exceptions import QueueUnavailableError
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
+from src.jobs.types import LLMChoice
 from src.projects.types import ProjectAccess
 from src.shared.analysis import AnalysisParams, with_sample_seed
 from src.shared.exceptions import PopulationWithoutAuthorsError, SelectionWithoutPostsError
@@ -20,7 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 def enqueue(
-    session: Session, access: ProjectAccess, job_type: str, params: BaseModel, *, title: str
+    session: Session,
+    access: ProjectAccess,
+    job_type: str,
+    params: BaseModel,
+    *,
+    title: str,
+    llm: LLMChoice | None = None,
 ) -> Job:
     """Record a job as queued and put it on its type's queue, for a worker to run.
 
@@ -28,7 +35,7 @@ def enqueue(
     same authors. An analysis that chooses populations or filters posts is checked here, so
     every module refuses a selection with nothing to read before anything is recorded.
     ``title`` is how a researcher recognizes the run, at most ``JOB_TITLE_MAX_LENGTH``
-    characters.
+    characters. ``llm`` is what the first attempt asks, for a job type with an LLM.
 
     Commits the session, so anything the caller added before is committed with the job.
 
@@ -54,7 +61,9 @@ def enqueue(
         params = with_sample_seed(params)
         _check_selection(session, access.project_id, params)
     # Committed before enqueueing, so a worker that picks the job up at once finds the row.
-    job = service.create_job(session, access, job_type, params.model_dump(mode="json"), title=title)
+    job = service.create_job(
+        session, access, job_type, params.model_dump(mode="json"), title=title, llm=llm
+    )
     _put_on_queue(session, job, config)
     logger.info(
         "Job %s enqueued on %s: project %s, type %s, attempt %s, requested by user %s",
@@ -68,22 +77,18 @@ def enqueue(
     return job
 
 
-def resume(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+def resume(
+    session: Session, access: ProjectAccess, job_id: int, choice: LLMChoice | None = None
+) -> tuple[Job, User]:
     """Move a job back to queued at its next attempt and put it on its type's queue again.
 
-    Returns the job and the user who requested it.
+    Returns the job and the user who requested it. ``choice`` is as in ``service.resume_job``.
 
     Raises:
-        JobNotFoundError: no such job in this project.
-        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
-            ready.
-        ActiveJobLimitError: the user who started the job already has the most active
-            jobs allowed.
-        JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
-        JobNotResumableError: the job is not interrupted, failed, stopped or long queued.
         QueueUnavailableError: Redis could not be reached; the job is recorded as failed.
+        And everything ``service.resume_job`` raises.
     """
-    job, requester = service.resume_job(session, access, job_id)
+    job, requester = service.resume_job(session, access, job_id, choice)
     _put_on_queue(session, job, JOB_TYPES[job.type])
     return job, requester
 

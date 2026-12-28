@@ -1,29 +1,43 @@
 from hashlib import sha256
 
-from pydantic import JsonValue
+from pydantic import JsonValue, SecretStr
 
 from src.accounts.service import get_llm_key
 from src.clients.llm.exceptions import LLMKeyMissingError
 from src.clients.llm.registry import get_provider
 from src.clients.postgres import SessionLocal
 from src.datasets.service import resolve_dataset
-from src.jobs.types import JobContext
+from src.jobs.types import JobContext, LLMChoice
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PROMPT_VERSION
 from src.questionnaires.processor import build_processor, read_prompt
 from src.questionnaires.schemas import QuestionnaireRunParams
-from src.questionnaires.service import find_model, load_questionnaire, saved_questionnaire
+from src.questionnaires.service import (
+    find_model,
+    load_questionnaire,
+    run_model_id,
+    saved_provenance,
+    saved_questionnaire,
+)
 from src.questionnaires.types import Questionnaire
 from src.shared.analysis import parse_run_params, run_analysis
+from src.shared.exceptions import RunConfigChangedError
 from src.shared.result_store import read_run_metadata
 
 
 def run(context: JobContext) -> None:
-    """Answer a questionnaire for every author of a dataset; the handler of its job type."""
+    """Answer a questionnaire for every author of a dataset; the handler of its job type.
+
+    The attempt may ask another provider than the params, which stay as the run started, but
+    only for the same model.
+    """
     params = parse_run_params(QuestionnaireRunParams, context.params, context.run_dir)
+    started_with = LLMChoice(provider=params.provider, model=params.model)
+    llm = context.llm or started_with
     # Again here, since the list may have changed before a resume.
-    model = find_model(params.provider, params.model)
-    provider = get_provider(params.provider)
+    model = find_model(llm.provider, llm.model)
     started = read_run_metadata(context.run_dir)
+    if run_model_id(started_with, started) != model.model_id:
+        raise RunConfigChangedError()
     questionnaire = (
         load_questionnaire(params.questionnaire_id)
         if started is None
@@ -31,29 +45,48 @@ def run(context: JobContext) -> None:
     )
     with SessionLocal() as session:
         dataset_dir = resolve_dataset(session, context.project_id, params.dataset_id)
-        api_key = (
-            get_llm_key(session, context.requested_by, params.provider)
-            if provider.needs_api_key
-            else None
-        )
-    if provider.needs_api_key and api_key is None:
-        raise LLMKeyMissingError(provider.label)
+
+    def read_api_key() -> SecretStr | None:
+        return _read_api_key(context.requested_by, llm.provider)
+
+    # Before anything is loaded or saved, so a run without a key stops at once.
+    read_api_key()
+    provenance = _provenance(questionnaire, model.model_id)
+    if started is None or llm == started_with:
+        provenance |= _provider_provenance(started_with)
+    else:
+        # They describe the provider the run started with, which this attempt does not ask.
+        saved = saved_provenance(started)
+        provenance |= {key: saved[key] for key in ("llm_options", "model_revision")}
     run_analysis(
         MODULE,
         params,
         dataset_dir=dataset_dir,
-        provenance=_provenance(params, questionnaire, model.model_id),
-        build_processor=lambda params: build_processor(params, questionnaire, api_key),
+        provenance=provenance,
+        build_processor=lambda params: build_processor(params, questionnaire, llm, read_api_key),
         run_dir=context.run_dir,
         report_progress=context.report_progress,
     )
 
 
-def _provenance(
-    params: QuestionnaireRunParams, questionnaire: Questionnaire, model_id: str
-) -> dict[str, JsonValue]:
-    """Everything besides the params that affects the answers."""
-    provider = get_provider(params.provider)
+def _read_api_key(user_id: int, provider_name: str) -> SecretStr | None:
+    """Return the user's key as it is now, or None for a provider that needs none.
+
+    Raises:
+        LLMKeyMissingError: the provider needs a key, and the user has none any more.
+    """
+    provider = get_provider(provider_name)
+    if not provider.needs_api_key:
+        return None
+    with SessionLocal() as session:
+        api_key = get_llm_key(session, user_id, provider_name)
+    if api_key is None:
+        raise LLMKeyMissingError(provider.label)
+    return api_key
+
+
+def _provenance(questionnaire: Questionnaire, model_id: str) -> dict[str, JsonValue]:
+    """Everything besides the params and the provider that affects the answers."""
     prompt = read_prompt("system").template + read_prompt("user").template
     return {
         "prompt_version": PROMPT_VERSION,
@@ -65,8 +98,15 @@ def _provenance(
         "prompt_sha256": sha256(prompt.encode()).hexdigest(),
         "min_words": MIN_WORDS,
         "max_posts_bytes": MAX_POSTS_BYTES,
-        "llm_options": provider.options,
         # The same for one model at every provider, unlike the provider's name for it.
         "model_id": model_id,
-        "model_revision": provider.model_revision(params.model),
+    }
+
+
+def _provider_provenance(llm: LLMChoice) -> dict[str, JsonValue]:
+    """The part of the provenance that depends on the provider the run started with."""
+    provider = get_provider(llm.provider)
+    return {
+        "llm_options": provider.options,
+        "model_revision": provider.model_revision(llm.model),
     }

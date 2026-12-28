@@ -95,12 +95,13 @@ other providers do not change, and the full key is never shown again.
 
 **Given** I saved a key
 **When** I remove it
-**Then** it is deleted, and my keys for other providers do not change.
+**Then** it is deleted, and my keys for other providers do not change. A run that uses it stops
+before its next author, keeps what it finished, and says that the key is missing (#241).
 
 **Given** I start a run on a provider that needs a key, or resume one, also someone else's
 **When** it runs
 **Then** it uses my key until it ends or someone else resumes it. Without a key it does not
-start, and I am told to add one here.
+start or resume, and I am told to add one here.
 
 **Given** I am any other user, or an admin
 **When** I use the platform

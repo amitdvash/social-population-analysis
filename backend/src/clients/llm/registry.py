@@ -33,6 +33,12 @@ def _create(provider: Callable[[], LLMProvider]) -> LLMProvider:
     return provider()
 
 
+def provider_label(name: str) -> str:
+    """Return the provider's name as users see it, also for a stored name no longer registered."""
+    provider = PROVIDERS.get(name)
+    return name if provider is None else provider.label
+
+
 def available_models() -> list[tuple[str, RecommendedModel]]:
     """Return the models this installation offers, each with its provider's name.
 

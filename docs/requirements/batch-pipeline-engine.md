@@ -58,7 +58,7 @@ each author from all of their posts.
 | Case | Behavior |
 |---|---|
 | The source or DAO raises | Propagates; no summary |
-| The processor raises | Propagates; earlier results stay saved |
+| The processor raises | No new batch starts, results of batches already in flight are saved (#241), then it propagates; earlier results stay saved |
 | The store's `save` raises | Propagates |
 | A result's index doesn't match its batch | `ValueError`, nothing saved |
 | An invalid `Batch`, `BatchResult` or `RunSummary` field | Pydantic `ValidationError` |
@@ -71,8 +71,8 @@ each author from all of their posts.
 
 | ID | Requirement |
 |---|---|
-| NFR-1 | Lazy, sequential iteration, with no `list()` over the source and no parallelism |
-| NFR-2 | Memory of about one batch at a time (a design goal: one prolific author makes one large AUTHOR batch) |
+| NFR-1 | Lazy, sequential iteration, with no `list()` over the source and, by default, no parallelism. With `max_in_flight` above 1 (#241) that many batches are processed at once, and none is read before it can start |
+| NFR-2 | Memory of about one batch in flight at a time (a design goal: one prolific author makes one large AUTHOR batch) |
 | NFR-3 | No Pydantic object per row inside the engine; a batch is one Arrow table |
 | NFR-4 | Completed batches cost no processing (for example, no LLM calls) |
 | NFR-5 | Engine tests use fakes, with no DuckDB or file I/O, except one test of `AuthorBatchSource` against the real DAO on the sample dataset |

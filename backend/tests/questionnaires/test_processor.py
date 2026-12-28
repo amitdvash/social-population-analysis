@@ -33,11 +33,11 @@ from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
 from src.shared.pipeline import Processor
 from src.shared.types import Batch
-from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
+from tests.questionnaires.helpers import ITEM_IDS, LLM, PARAMS, FakeProvider, reply, sent_posts
 
 
 def processor_for(params: QuestionnaireRunParams) -> Processor:
-    return build_processor(params, load_questionnaire(params.questionnaire_id), api_key=None)
+    return build_processor(params, load_questionnaire(params.questionnaire_id), LLM, lambda: None)
 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:

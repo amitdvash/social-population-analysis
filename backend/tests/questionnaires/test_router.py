@@ -74,7 +74,7 @@ def saved_rows(author_id: str, **answers: int | str) -> list[dict[str, object]]:
                 "status": "answered" if scored else answer,
                 "score": answer if scored else None,
                 "post_ids": [],
-                "provider": "fake",
+                "provider": None if answer == "not_enough_data" else "fake",
                 "model_reported": "test-model-0125",
             }
         )
@@ -446,10 +446,13 @@ def test_a_run_from_before_the_provider_was_saved_still_opens(
     old_summary, new_summary = (read(run, "summary").json() for run in (old, new))
     assert old_summary.pop("models_reported") == []
     assert new_summary.pop("models_reported") == ["test-model-0125"]
+    assert (old_summary.pop("providers"), new_summary.pop("providers")) == ([], ["Fake"])
     assert {**old_summary, "job_id": new.id} == new_summary
-    for view in ("authors", "scores?format=csv"):
-        assert read(old, view).content == read(new, view).content
-    read(old, "scores?format=xlsx")
+    assert read(old, "authors").content == read(new, "authors").content
+    old_scores, new_scores = (read(run, "scores?format=csv").text for run in (old, new))
+    assert old_scores == new_scores.replace('"Fake"', "")
+    about = load_workbook(io.BytesIO(read(old, "scores?format=xlsx").content))["About"]
+    assert "Not recorded" in dict(about.iter_rows(values_only=True))["Providers"]
     results = f"/api/projects/{project.id}/jobs/{old.id}/results"
     header = client.get(f"{results}?format=csv").text.splitlines()[0]
     assert header == '"author_id","item_id","status","score","post_ids","population"'
@@ -539,11 +542,11 @@ def test_the_scores_download_as_csv_with_one_row_per_author(
     filename = f"job-{finished_run.id}-questionnaire-scores.csv"
     assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
     assert list(csv.reader(io.StringIO(response.text))) == [
-        ["author_id", "population", "outcome", *TRAITS],
-        ["a1", "right", "scored", "5", "3", "4.5", "3", "3"],
-        ["a2", "left", "scored", "", "3", "1.5", "3", "3"],
-        ["a3", "left", "not_enough_data", "", "", "", "", ""],
-        ["a4", "", "invalid_response", "", "", "", "", ""],
+        ["author_id", "population", "outcome", "provider", *TRAITS],
+        ["a1", "right", "scored", "Fake", "5", "3", "4.5", "3", "3"],
+        ["a2", "left", "scored", "Fake", "", "3", "1.5", "3", "3"],
+        ["a3", "left", "not_enough_data", "", "", "", "", "", ""],
+        ["a4", "", "invalid_response", "Fake", "", "", "", "", ""],
     ]
 
 
@@ -557,13 +560,41 @@ def test_the_scores_download_as_excel_with_what_they_mean(
     assert response.headers["content-type"] == ExportFormat.XLSX.media_type
     workbook = load_workbook(io.BytesIO(response.content))
     rows = list(workbook["Results"].iter_rows(values_only=True))
-    assert rows[0] == ("author_id", "population", "outcome", *TRAITS)
-    assert rows[1] == ("a1", "right", "scored", 5, 3, 4.5, 3, 3)
+    assert rows[0] == ("author_id", "population", "outcome", "provider", *TRAITS)
+    assert rows[1] == ("a1", "right", "scored", "Fake", 5, 3, 4.5, 3, 3)
     assert len(rows) == 5
     about = dict(workbook["About"].iter_rows(values_only=True))
     assert about["Job id"] == str(finished_run.id)
     assert "not a diagnosis" in about["Note"]
     assert "from 1 to 5" in about["Scores"]
+
+
+def test_a_run_that_changed_provider_shows_every_one_that_answered(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    two_camps: Dataset,
+) -> None:
+    by_groq = [{**row, "provider": "groq"} for row in saved_rows("a1")]
+    by_openrouter = [{**row, "provider": "openrouter"} for row in saved_rows("a2")]
+    not_sent = saved_rows("a3", **dict.fromkeys(ITEM_IDS, "not_enough_data"))
+    run = add_run(db_session, access, two_camps, by_openrouter, by_groq, not_sent)
+    log_in(client, OWNER_EMAIL)
+    url = f"{runs_url(project)}/{run.id}"
+
+    summary = client.get(f"{url}/summary").json()
+    rows = csv.DictReader(io.StringIO(client.get(f"{url}/scores?format=csv").text))
+    workbook = load_workbook(io.BytesIO(client.get(f"{url}/scores?format=xlsx").content))
+
+    assert summary["providers"] == ["Groq", "OpenRouter"]
+    assert {row["author_id"]: row["provider"] for row in rows} == {
+        "a1": "Groq",
+        "a2": "OpenRouter",
+        "a3": "",
+    }
+    about = dict(workbook["About"].iter_rows(values_only=True))
+    assert about["Providers"].startswith("Groq, OpenRouter.")
 
 
 def test_the_api_csv_and_excel_hold_the_same_authors(
@@ -582,13 +613,21 @@ def test_the_api_csv_and_excel_hold_the_same_authors(
     ]
     csv_rows = [
         (author_id, population or None, outcome, *(float(s) if s else None for s in scores))
-        for author_id, population, outcome, *scores in csv.reader(io.StringIO(csv_file.text))
+        for author_id, population, outcome, _provider, *scores in csv.reader(
+            io.StringIO(csv_file.text)
+        )
         if author_id != "author_id"
     ]
     sheet = load_workbook(io.BytesIO(excel_file.content))["Results"]
     assert len(expected) == 4
     assert csv_rows == expected
-    assert list(sheet.iter_rows(min_row=2, values_only=True)) == expected
+    excel_rows = [
+        (author_id, population, outcome, *scores)
+        for author_id, population, outcome, _provider, *scores in sheet.iter_rows(
+            min_row=2, values_only=True
+        )
+    ]
+    assert excel_rows == expected
 
 
 def test_authors_are_paged_by_id_with_their_scores(

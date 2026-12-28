@@ -9,7 +9,6 @@ Apart from service.py, which changes the state, because the jobs module imports 
 refuse a feature's jobs, and service.py imports the jobs module to queue setup jobs.
 """
 
-import importlib
 from collections.abc import Callable
 from datetime import UTC, datetime
 
@@ -28,6 +27,7 @@ from src.features.types import FeatureState
 from src.jobs.constants import RESUMABLE_QUEUED_AFTER, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.models import Job
+from src.shared.imports import load_function
 
 SETUP_STOPPED_REASON = "The setup stopped before it finished."
 SETUP_WAITING_REASON = (
@@ -141,8 +141,7 @@ def is_setup_running(job: Job | None) -> bool:
 
 
 def _load_ready_check(path: str) -> Callable[[], str | None]:
-    module_name, _, function_name = path.rpartition(".")
-    check: Callable[[], str | None] = getattr(importlib.import_module(module_name), function_name)
+    check: Callable[[], str | None] = load_function(path)
     return check
 
 

@@ -51,13 +51,21 @@ function describeStartAndRequester(run: Run): string {
     : `${describeStart(run.started_at)} ${by}`;
 }
 
-// An interrupted or stopped run has no error from the job itself.
+// An interrupted run, and one that a user stopped, has no error from the job itself.
 const INTERRUPTED_MESSAGE = "The server stopped this run before it finished.";
 // Resume is refused until the batch it was on is saved, so the message says so.
 const STOPPED_MESSAGE = "This run was stopped. It saves the batch it was on first.";
 
+/** Why an unfinished run ended, what it has finished, and where Resume goes on. */
+function describeUnfinished(run: Run): string {
+  if (run.status === "stopped" && run.error)
+    return `${run.error.message} Finished so far: ${describeProgress(run)}. Resume continues after them.`;
+  const reason = run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE;
+  return `${run.error?.message ?? reason} Resume continues from the last finished batch.`;
+}
+
 function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
-  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
+  const { resume, error: resumeError, isResuming, resumeDialog } = useResumeRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const { stop, error: stopError, isStopping } = useStopRun(projectId);
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
@@ -110,12 +118,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
           )
         }
       />
-      {unfinished && (
-        <Callout tone="warning">
-          {run.error?.message ?? (run.status === "stopped" ? STOPPED_MESSAGE : INTERRUPTED_MESSAGE)}{" "}
-          Resume continues from the last finished batch.
-        </Callout>
-      )}
+      {unfinished && <Callout tone="warning">{describeUnfinished(run)}</Callout>}
       {resumeError && <Callout tone="warning">{resumeError}</Callout>}
       {cancelError && <Callout tone="warning">{cancelError}</Callout>}
       {stopError && <Callout tone="warning">{stopError}</Callout>}
@@ -164,6 +167,7 @@ function RunBody({ run, projectId }: { run: RunDetail; projectId: number }) {
           )}
         </SectionCard>
       </CardGrid>
+      {resumeDialog}
       <CancelRunDialog
         run={isCancelDialogOpen && isActive(run) ? run : null}
         onConfirm={cancel}

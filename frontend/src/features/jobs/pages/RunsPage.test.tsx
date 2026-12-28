@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { aResumeOption } from "../../../shared/resumeTestData";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import type { Run } from "../api";
 import { RunsPage } from "./RunsPage";
@@ -271,6 +272,7 @@ test("Resume continues a failed run without opening it, then shows the run's new
   const requests = renderPage({
     "GET /api/projects/1/jobs": () =>
       runsPage(isResumed ? [{ ...failed, status: "queued" }] : [failed]),
+    "GET /api/projects/1/jobs/12/resume-options": { status: 200, body: [] },
     "POST /api/projects/1/jobs/12/resume": () => {
       isResumed = true;
       return { status: 200, body: { ...failed, status: "queued" } };
@@ -291,6 +293,7 @@ test("Resume continues a failed run without opening it, then shows the run's new
 test("a double click on Resume sends one request", async () => {
   const requests = renderPage({
     "GET /api/projects/1/jobs": runsPage([failed]),
+    "GET /api/projects/1/jobs/12/resume-options": { status: 200, body: [] },
     "POST /api/projects/1/jobs/12/resume": { status: 200, body: { ...failed, status: "queued" } },
   });
 
@@ -307,6 +310,7 @@ test("a double click on Resume sends one request", async () => {
 test("when Resume is refused, shows the backend's message", async () => {
   renderPage({
     "GET /api/projects/1/jobs": runsPage([failed]),
+    "GET /api/projects/1/jobs/12/resume-options": { status: 200, body: [] },
     "POST /api/projects/1/jobs/12/resume": {
       status: 409,
       body: {
@@ -324,6 +328,27 @@ test("when Resume is refused, shows the backend's message", async () => {
   );
 
   expect(await screen.findByText(/You already have 2 jobs queued or running/)).toBeTruthy();
+});
+
+test("Resume on the list asks for the provider when the run uses the user's own account", async () => {
+  const requests = renderPage({
+    "GET /api/projects/1/jobs": runsPage([failed]),
+    "GET /api/projects/1/jobs/12/resume-options": {
+      status: 200,
+      body: [aResumeOption({ is_current: true })],
+    },
+  });
+
+  await userEvent.click(
+    within(await rowOf("Emotions · covid_tweets · run #12")).getByRole("button", {
+      name: "Resume",
+    }),
+  );
+
+  expect(
+    await screen.findByRole("dialog", { name: "Resume Emotions · covid_tweets · run #12?" }),
+  ).toBeTruthy();
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
 });
 
 const cancelEndpoint = "POST /api/projects/1/jobs/14/cancel";

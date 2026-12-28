@@ -104,5 +104,10 @@ sequenceDiagram
         end
         Job->>DB: progress_done, progress_total
     end
-    Job->>DB: running to succeeded
+    alt a RunStoppingError, e.g. a used-up quota
+        Pipeline-->>Job: raises it once the batches in flight are saved
+        Job->>DB: running to stopped, with the reason
+    else
+        Job->>DB: running to succeeded
+    end
 ```

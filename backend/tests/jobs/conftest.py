@@ -15,6 +15,13 @@ TEST_JOB_TYPES = {
     "progress": JobTypeConfig("tests.jobs.handlers.report_progress", JobQueue.LIGHT, 60),
     "report_twice": JobTypeConfig("tests.jobs.handlers.report_twice", JobQueue.LIGHT, 60),
     "app_error": JobTypeConfig("tests.jobs.handlers.raise_app_error", JobQueue.LIGHT, 60),
+    "run_out_of_quota": JobTypeConfig("tests.jobs.handlers.run_out_of_quota", JobQueue.LIGHT, 60),
+    "with_options": JobTypeConfig(
+        "tests.jobs.handlers.record_context",
+        JobQueue.LIGHT,
+        60,
+        resume_options="tests.jobs.handlers.list_options",
+    ),
     "crash": JobTypeConfig("tests.jobs.handlers.crash", JobQueue.LIGHT, 60),
     "time_out": JobTypeConfig("tests.jobs.handlers.time_out", JobQueue.LIGHT, 60),
     "wait_for_heartbeat": JobTypeConfig(
@@ -35,6 +42,7 @@ def job_types(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(handlers, "during_batch", None)
     monkeypatch.setattr(handlers, "crash_at_batch", None)
     monkeypatch.setattr(handlers, "between_reports", None)
+    monkeypatch.setattr(handlers, "options", [])
 
 
 @pytest.fixture

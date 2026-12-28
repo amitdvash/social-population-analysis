@@ -38,6 +38,42 @@ class JobNotResumableError(AppError):
         )
 
 
+class ResumeChoiceNotSupportedError(AppError):
+    """The request chose a provider for a job type that has none to choose."""
+
+    status_code = 422
+    code = "resume_choice_not_supported"
+
+    def __init__(self) -> None:
+        super().__init__("This kind of run has no provider to choose when it resumes.")
+
+
+class ResumeModelNotAllowedError(AppError):
+    """The chosen provider and model are not among what the run may resume with."""
+
+    status_code = 409
+    code = "resume_model_not_allowed"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "A run can only continue with the model it started with, at a provider offered here. "
+            "To use a different model, start a new run."
+        )
+
+
+class ResumeProviderGoneError(AppError):
+    """The run's provider no longer offers its model here, and the request chose no other."""
+
+    status_code = 409
+    code = "resume_provider_gone"
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The provider this run used no longer offers its model here. Resume it with another "
+            "provider if there is one, or start a new run."
+        )
+
+
 class JobNotCancellableError(AppError):
     """Only a queued or running job can be cancelled."""
 

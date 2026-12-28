@@ -1,9 +1,11 @@
 from datetime import datetime
-from typing import Any, Self
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from src.accounts.models import User
+from src.clients.llm.registry import provider_label
+from src.clients.llm.types import ModelPrice
 from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.types import TimedAttempt
@@ -93,6 +95,8 @@ class JobAttemptOut(BaseModel):
     ended_at: datetime | None
     # The job status the attempt ended in; None while it is queued or running.
     outcome: JobStatus | None
+    # The LLM provider this attempt asked, as users see it; None if it asked none.
+    provider_label: str | None
     # Batches already done when the attempt began its first new one; None before that, or if
     # unknown.
     batches_at_start: int | None
@@ -111,10 +115,42 @@ class JobAttemptOut(BaseModel):
             started_at=attempt.started_at,
             ended_at=attempt.ended_at,
             outcome=None if attempt.outcome is None else JobStatus(attempt.outcome),
+            provider_label=(
+                None if attempt.llm_provider is None else provider_label(attempt.llm_provider)
+            ),
             batches_at_start=attempt.batches_at_start,
             processing_seconds=None if processed_for is None else processed_for.total_seconds(),
             running_seconds=int(timed.ran_for.total_seconds()),
         )
+
+
+class ResumeJobIn(BaseModel):
+    """What to resume a run with: one of its resume options."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str
+    model: str
+
+
+class ResumeOptionOut(BaseModel):
+    """One provider the run may resume with. Every option is the model the run started with."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str
+    provider_label: str
+    model: str
+    label: str
+    price: ModelPrice
+    sends_posts_out: bool
+    # The run then uses the account of the user who resumes it.
+    needs_own_key: bool
+    # As for the models a run starts with; None when it is ready, like the reason in words.
+    unavailable_code: Literal["missing_key", "not_ready"] | None
+    unavailable_reason: str | None
+    # What the last attempt used, which a resume without a choice keeps.
+    is_current: bool
 
 
 class JobDetailOut(JobOut):

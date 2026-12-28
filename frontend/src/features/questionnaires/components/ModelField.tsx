@@ -1,17 +1,10 @@
-import MuiLink from "@mui/material/Link";
-import { Link } from "react-router";
-
 import { Callout, SelectField } from "../../../design-system";
 import { formatCount } from "../../../shared/format";
+import { PRICES, withAvailability } from "../../../shared/llmModels";
+import { MissingKeysCallout } from "../../../shared/MissingKeysCallout";
 import type { RunChoices } from "../api";
 
 type Model = RunChoices["models"][number];
-
-const PRICES: Record<Model["price"], string> = {
-  free: "free",
-  paid: "paid",
-  free_up_to_daily_limit: "free up to a daily limit, or paid",
-};
 
 // A model's name may contain any separator.
 const modelKey = ({ provider, model }: Model) => JSON.stringify([provider, model]);
@@ -26,28 +19,7 @@ function describeModel(model: Model): string {
   const name = model.sends_posts_out
     ? `${model.label} · ${model.provider_label} · ${describePrice(model)}`
     : model.label;
-  if (model.unavailable_code === "missing_key") return `${name} · needs your API key`;
-  if (model.unavailable_code === "not_ready") return `${name} · not ready`;
-  return name;
-}
-
-/** Links to where the user adds the keys that lock some of the models. */
-function MissingKeys({ models }: { models: Model[] }) {
-  const providers = new Set(
-    models
-      .filter((model) => model.unavailable_code === "missing_key")
-      .map((model) => model.provider_label),
-  );
-  if (providers.size === 0) return null;
-  return (
-    <Callout>
-      To use the models of {[...providers].join(" or ")}, add your own API key in{" "}
-      <MuiLink component={Link} to="/settings?tab=llm-account" color="inherit">
-        Settings › LLM account
-      </MuiLink>
-      .
-    </Callout>
-  );
+  return withAvailability(name, model);
 }
 
 function OutsideModelNotes({ model, usage }: { model: Model; usage: RunUsage | undefined }) {
@@ -127,7 +99,7 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
           {model.unavailable_reason} This page checks again every few seconds.
         </Callout>
       )}
-      <MissingKeys models={models} />
+      <MissingKeysCallout models={models} />
       {model &&
         (model.sends_posts_out ? (
           <OutsideModelNotes model={model} usage={usage} />

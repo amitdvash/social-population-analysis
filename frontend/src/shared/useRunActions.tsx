@@ -46,11 +46,12 @@ export function runActionsWidth(runs: readonly Run[], now = new Date()): number 
 
 /**
  * Resume, Stop and Cancel on a list of runs. `buttonsFor` fills a row's actions cell, and
- * `feedback` goes once above the list: why an action was refused, and the cancel dialog.
+ * `feedback` goes once above the list: why an action was refused, and the resume and
+ * cancel dialogs.
  * Stop keeps a run to resume later; Cancel ends it for good, so it asks first.
  */
 export function useRunActions(projectId: number) {
-  const { resume, error: resumeError, isResuming } = useResumeRun(projectId);
+  const { resume, error: resumeError, isResuming, resumeDialog } = useResumeRun(projectId);
   const { stop, error: stopError, isStopping } = useStopRun(projectId);
   const { cancel, error: cancelError, isCancelling } = useCancelRun(projectId);
   const [runIdToCancel, setRunIdToCancel] = useState<number | null>(null);
@@ -104,6 +105,7 @@ export function useRunActions(projectId: number) {
         {resumeError && <Callout tone="warning">{resumeError}</Callout>}
         {stopError && <Callout tone="warning">{stopError}</Callout>}
         {cancelError && <Callout tone="warning">{cancelError}</Callout>}
+        {resumeDialog}
         <CancelDialogForRun
           run={runs.find((run) => run.id === runIdToCancel)}
           onConfirm={cancel}

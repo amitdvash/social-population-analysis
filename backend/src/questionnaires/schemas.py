@@ -117,6 +117,9 @@ class RunSummaryOut(AuthorsSummary):
     # As it was when the run started.
     questionnaire: QuestionnaireOut
     provenance: dict[str, JsonValue]
+    # The providers asked, as users see them, by name: a resume may change the provider. Empty for
+    # a run from before they were saved, or if no author's posts were sent.
+    providers: list[str]
     # The model names the provider's answers gave, by name. Empty for a run from before they
     # were saved, or if it gave none.
     models_reported: list[str]

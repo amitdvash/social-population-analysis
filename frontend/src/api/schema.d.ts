@@ -382,6 +382,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/projects/{project_id}/jobs/{job_id}/resume-options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Resume Options */
+    get: operations["list_resume_options_api_projects__project_id__jobs__job_id__resume_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/projects/{project_id}/jobs/{job_id}/resume": {
     parameters: {
       query?: never;
@@ -1106,6 +1123,8 @@ export interface components {
       /** Ended At */
       ended_at: string | null;
       outcome: components["schemas"]["JobStatus"] | null;
+      /** Provider Label */
+      provider_label: string | null;
       /** Batches At Start */
       batches_at_start: number | null;
       /** Processing Seconds */
@@ -1721,6 +1740,41 @@ export interface components {
      */
     Resolution: "day" | "week" | "month" | "year";
     /**
+     * ResumeJobIn
+     * @description What to resume a run with: one of its resume options.
+     */
+    ResumeJobIn: {
+      /** Provider */
+      provider: string;
+      /** Model */
+      model: string;
+    };
+    /**
+     * ResumeOptionOut
+     * @description One provider the run may resume with. Every option is the model the run started with.
+     */
+    ResumeOptionOut: {
+      /** Provider */
+      provider: string;
+      /** Provider Label */
+      provider_label: string;
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+      price: components["schemas"]["ModelPrice"];
+      /** Sends Posts Out */
+      sends_posts_out: boolean;
+      /** Needs Own Key */
+      needs_own_key: boolean;
+      /** Unavailable Code */
+      unavailable_code: ("missing_key" | "not_ready") | null;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
+      /** Is Current */
+      is_current: boolean;
+    };
+    /**
      * Role
      * @description Platform role: an admin sees and manages everything.
      * @enum {string}
@@ -1768,6 +1822,8 @@ export interface components {
       provenance: {
         [key: string]: components["schemas"]["JsonValue"];
       };
+      /** Providers */
+      providers: string[];
       /** Models Reported */
       models_reported: string[];
       /** Populations */
@@ -2736,7 +2792,7 @@ export interface operations {
       };
     };
   };
-  resume_job_api_projects__project_id__jobs__job_id__resume_post: {
+  list_resume_options_api_projects__project_id__jobs__job_id__resume_options_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -2749,6 +2805,44 @@ export interface operations {
       };
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ResumeOptionOut"][];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  resume_job_api_projects__project_id__jobs__job_id__resume_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        job_id: number;
+        project_id: number;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["ResumeJobIn"] | null;
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

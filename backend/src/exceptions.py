@@ -24,3 +24,14 @@ class AppError(Exception):
         super().__init__(message)
         self.message = message
         self.details = details
+
+
+class RunStoppingError(AppError):
+    """Base class for errors a person must act on before a run can go on, e.g. a used-up quota.
+
+    The run stops instead of failing: its results stay, the user sees the message, and it can be
+    resumed right away. Subclasses set their own ``code``.
+    """
+
+    status_code = 409
+    code = "run_stopped"

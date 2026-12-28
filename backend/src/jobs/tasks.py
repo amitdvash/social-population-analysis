@@ -1,4 +1,3 @@
-import importlib
 import logging
 import threading
 import time
@@ -9,7 +8,7 @@ from rq.timeouts import JobTimeoutException
 
 from src.clients.postgres import SessionLocal
 from src.db_models import import_all_models
-from src.exceptions import AppError
+from src.exceptions import AppError, RunStoppingError
 from src.jobs import service
 from src.jobs.constants import (
     HEARTBEAT_INTERVAL,
@@ -20,6 +19,7 @@ from src.jobs.constants import (
 from src.jobs.exceptions import JobSupersededError
 from src.jobs.types import JobContext, SystemJobContext
 from src.logging_setup import configure_logging
+from src.shared.imports import load_function
 
 logger = logging.getLogger(__name__)
 
@@ -59,18 +59,22 @@ def run_job(job_id: int, attempt: int) -> None:
                         f"Job {job_id} is no longer running at attempt {attempt}"
                     )
 
-            context = (
-                SystemJobContext(job_id=job.id, params=job.params, report_progress=report_progress)
-                if job.project_id is None
-                else JobContext(
+            context: SystemJobContext
+            if job.project_id is None:
+                context = SystemJobContext(
+                    job_id=job.id, params=job.params, report_progress=report_progress
+                )
+            else:
+                requested_by, llm = service.attempt_inputs(session, job)
+                context = JobContext(
                     job_id=job.id,
                     project_id=job.project_id,
-                    requested_by=service.attempt_requester(session, job),
+                    requested_by=requested_by,
+                    llm=llm,
                     params=job.params,
                     run_dir=service.run_directory(job.id),
                     report_progress=report_progress,
                 )
-            )
             try:
                 load_handler(job.type)(context)
             except JobSupersededError:
@@ -78,6 +82,14 @@ def run_job(job_id: int, attempt: int) -> None:
                 # stale check owns it now.
                 logger.warning("Job %s attempt %s stopped before its next batch", job_id, attempt)
                 service.record_stopped_worker_exit(session, job_id, attempt)
+                return
+            except RunStoppingError as exc:
+                # Expected, and for a person to fix, so without a traceback.
+                logger.warning("Job %s attempt %s has to stop: %s", job_id, attempt, exc.code)
+                session.rollback()
+                if not service.mark_stopped(session, job_id, attempt, exc.code, exc.message):
+                    # A user stopped it meanwhile.
+                    service.record_stopped_worker_exit(session, job_id, attempt)
                 return
             except Exception as exc:
                 # The traceback goes only to the worker log; users see the safe error.
@@ -151,10 +163,7 @@ def load_handler(job_type: str) -> Callable[[SystemJobContext], None]:
 
     A project job's handler takes the JobContext subclass, which run_job gives it.
     """
-    module_name, _, function_name = JOB_TYPES[job_type].handler.rpartition(".")
-    handler: Callable[[SystemJobContext], None] = getattr(
-        importlib.import_module(module_name), function_name
-    )
+    handler: Callable[[SystemJobContext], None] = load_function(JOB_TYPES[job_type].handler)
     return handler
 
 

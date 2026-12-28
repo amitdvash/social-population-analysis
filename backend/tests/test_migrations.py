@@ -147,3 +147,44 @@ def test_job_attempts_are_filled_from_existing_jobs_and_removed_by_the_downgrade
         (6, at(9)),
         (7, None),
     ]
+
+
+ATTEMPT_LLM_REVISION = "b3f7a1c86e24"
+
+
+def test_attempts_of_questionnaire_jobs_get_the_llm_of_their_params() -> None:
+    params = '{"provider": "groq", "model": "openai/gpt-oss-20b"}'
+    with throwaway_database() as engine:
+        migrate(engine, f"{ATTEMPT_LLM_REVISION}-1")
+        with engine.begin() as connection:
+            for job_id, job_type in ((1, "questionnaire"), (2, "emotions")):
+                connection.execute(
+                    text(
+                        "INSERT INTO jobs (id, type, params, status)"
+                        " VALUES (:id, :type, :params, 'stopped')"
+                    ),
+                    {"id": job_id, "type": job_type, "params": params},
+                )
+                connection.execute(
+                    text(
+                        "INSERT INTO job_attempts (job_id, attempt, queued_at)"
+                        " VALUES (:id, 1, now()), (:id, 2, now())"
+                    ),
+                    {"id": job_id},
+                )
+        migrate(engine, ATTEMPT_LLM_REVISION)
+        with engine.connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT job_id, attempt, llm_provider, llm_model FROM job_attempts"
+                    " ORDER BY job_id, attempt"
+                )
+            ).all()
+        migrate_down(engine, f"{ATTEMPT_LLM_REVISION}-1")
+
+    assert rows == [
+        (1, 1, "groq", "openai/gpt-oss-20b"),
+        (1, 2, "groq", "openai/gpt-oss-20b"),
+        (2, 1, None, None),
+        (2, 2, None, None),
+    ]

@@ -38,6 +38,7 @@ room for them; their columns come with #67's migration.
 | Heartbeat, `interrupted`, `POST .../resume` | #67 |
 | `cancelled`, `POST .../cancel` | #104 |
 | `stopped`, `POST .../stop` | #222 |
+| Stopping by itself when a person must act, `GET .../resume-options`, a provider in `POST .../resume` | #241 |
 | `GET .../results`, a finished run's results as CSV or Excel | #121 |
 
 ## User stories
@@ -164,6 +165,29 @@ no longer counts toward its user's active-job limit. Batches already finished st
 **When** I try to stop it
 **Then** I get `409` `job_not_stoppable`.
 
+### Stopping on a used-up quota, and going on with another provider (#241)
+
+**Given** a run uses an outside LLM provider
+**When** the quota is used up, there is no credit, or the key is rejected or was removed
+**Then** no new request is sent, the answers to those already sent are saved, and the run becomes
+`stopped` with the reason. Its worker takes another job, and the run can be resumed right away.
+
+**Given** the quota ends with the answer for the run's last author
+**When** that answer is saved
+**Then** the run is `succeeded`, not `stopped`.
+
+**Given** a run's model is offered by more than one provider
+**When** a project member resumes the run
+**Then** they choose the provider, the last one by default, and only the unfinished batches are
+sent. The run uses their own account from there. Without a key for the chosen provider they are
+sent to Settings.
+
+**Given** a run started on one model
+**When** I try to resume it on another
+**Then** I get `409` `resume_model_not_allowed`: mixing models would make differences between
+models look like differences between populations, so a different model needs a new run. A local
+model has its own `model_id`, so its run resumes only on it.
+
 ### Downloading a run's results (#121)
 
 **Given** an analysis run is `succeeded`
@@ -194,7 +218,7 @@ stateDiagram-v2
     queued --> cancelled: cancel
     running --> cancelled: cancel
     queued --> stopped: stop
-    running --> stopped: stop
+    running --> stopped: stop, or a RunStoppingError
     interrupted --> queued: resume
     failed --> queued: resume
     stopped --> queued: resume
@@ -212,7 +236,7 @@ only if the `UPDATE` matched, so an older worker cannot change the history eithe
 
 | Transition | `job_attempts` |
 |---|---|
-| job created, or resumed | a new row, with `queued_at`, and `requested_by` = who started or resumed it (#240) |
+| job created, or resumed | a new row, with `queued_at`, `requested_by` = who started or resumed it (#240), and `llm_provider` and `llm_model` = what it asks (#241) |
 | `queued → running` | `started_at` |
 | none: the first batch without a saved result begins | `first_batch_at`, and `batches_at_start` = the job's `progress_done` |
 | `→ succeeded`, `failed`, `cancelled`, `stopped` | `outcome` = the status, `ended_at` = the job's `finished_at` |
@@ -244,6 +268,8 @@ heartbeat matches no row (below).
   This is why handlers must call `report_progress` after every batch: they pass it to
   `run_pipeline` as `on_batch_done`, which runs after every saved or skipped batch. By the time the
   15-minute mark lets someone resume, the old worker has stopped writing.
+  `run_pipeline` saves only from the thread that calls it, so this also holds with several
+  batches in flight: when `report_progress` raises, those are abandoned and never saved.
 - **This assumes one batch takes under 10 minutes.** A worker cannot stop in the middle
   of a batch. Job types with longer batches must use smaller ones.
 
@@ -267,6 +293,29 @@ begin. The stored progress may be below the number of saved batches (a batch is 
 it is counted), so it alone cannot tell. If the parameters or the processor version changed in the
 meantime, the store rejects the metadata, and the job fails with that reason instead of
 mixing results from two configurations.
+
+### What a run resumes with (#241)
+
+A job type may set `resume_options` in `JOB_TYPES`: the import path of a function that lists, for
+the user who asks, the providers a run may go on with. `jobs` knows nothing about models beyond
+that list, and a type without it (emotions) resumes as above. Questionnaires list the offered
+models with the run's `model_id`, taken from its `metadata.json`, so a model that left its
+provider's list can still go on at another one.
+
+- `GET .../resume-options` returns the list, and `POST .../resume` takes one of its entries.
+  Without a body the run keeps what its last attempt used. Either way the choice is checked
+  against the list before anything changes.
+- The job's `params` never change: they are how the run started. Each attempt's `llm_provider`
+  and `llm_model` say what it asked, and the handler gets them in `JobContext.llm`.
+
+### How a run stops by itself (#241)
+
+An error that a person must act on is a `RunStoppingError` (`src/exceptions.py`). `run_pipeline`
+starts no new batch, saves the ones in flight that still end well, and raises one error: any
+other failure first, since that is the one to look at. `run_job` then moves the job to `stopped`
+with the error and with no `heartbeat_at`, in one `UPDATE`, so it can be resumed at once. If a
+user stopped the run meanwhile, their stop stays, without the error. The wait for the batches in
+flight is limited by their own time limit (ADR 0005), and the run stays `running` until then.
 
 ### How a job is cancelled (#104)
 
@@ -345,6 +394,7 @@ job = runner.enqueue(
   screens show the run number after it) and cannot be edited. It has at most 300 characters
   (`JOB_TITLE_MAX_LENGTH`), so a questionnaire definition's `title` has at most 197: the rest
   is left for " · " and the longest dataset name.
+- `llm`, optional, is the provider and model the first attempt asks (#241).
 - `job_type` must be in the registry in `jobs/constants.py`, which maps each type to its
   handler (an import path string, so `jobs` never imports an analysis module), its queue
   and its `job_timeout`. #39 shipped the registry empty; the emotions run (#123) added the first
@@ -366,7 +416,8 @@ its next attempt, so its old queue entry does nothing if a worker still reaches 
 
 The worker always runs `jobs.tasks.run_job(job_id, attempt)`. It marks the job
 `running`, imports the type's handler, calls it with the job's id, project, parameters,
-run directory and a progress callback, then marks the job `succeeded` or `failed`.
+run directory and a progress callback, then marks the job `succeeded`, `failed`, or `stopped`
+for a `RunStoppingError`.
 Handlers call the progress callback after every batch, by passing it to `run_pipeline`
 as `on_batch_done`: it is also where a worker that may no longer write (see "What marks a
 job `interrupted`") is stopped.
@@ -377,7 +428,8 @@ job `interrupted`") is stopped.
 |---|---|---|---|
 | GET | `/api/projects/{project_id}/jobs` | member | `200` `Page[JobListItemOut]` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}` | member | `200` `JobDetailOut` |
-| POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut` |
+| GET | `/api/projects/{project_id}/jobs/{job_id}/resume-options` | member (#241) | `200` `list[ResumeOptionOut]`, empty when there is nothing to choose |
+| POST | `/api/projects/{project_id}/jobs/{job_id}/resume` | member (#67) | `200` `JobOut`. Optional body `{provider, model}` (#241) |
 | POST | `/api/projects/{project_id}/jobs/{job_id}/cancel` | member (#104) | `200` `JobOut` |
 | GET | `/api/projects/{project_id}/jobs/{job_id}/results?format=csv\|xlsx` | member (#121) | `200`, a file download |
 
@@ -399,7 +451,8 @@ check runs first, as for a single job.
   reports it from its first batch, AUTHOR-batched runs included (#221).
 - `error` is `{code, message}` or `null`. For a domain error (`AppError`), these are its
   `code` and `message`. For anything else they are `internal_error` and "The job failed
-  unexpectedly.", the same rule as the API's error handler.
+  unexpectedly.", the same rule as the API's error handler. A `stopped` job has one only if it
+  stopped by itself (#241).
 
 `JobListItemOut`, the list's item, is `JobOut` plus `selection` (#252): the authors and posts an
 analysis run recorded in its `metadata.json` that it reads, in all and per population
@@ -409,7 +462,7 @@ starts, for a run from before #252, and for a job that is not an analysis run.
 `JobDetailOut` is `JobOut` plus the history (#236). The list does not return it:
 
 - `attempts`, oldest first: `attempt`, `queued_at`, `started_at`, `ended_at`, `outcome`,
-  `batches_at_start`, `processing_seconds` and `running_seconds`. A job from before #236 has no
+  `provider_label` (the LLM provider the attempt asked, or `null`), `batches_at_start`, `processing_seconds` and `running_seconds`. A job from before #236 has no
   rows for the attempts before its latest one at the time.
 - `batches_at_start` and `processing_seconds` are the batches done when the attempt began its
   first new batch, and the seconds since then, up to its end or to now. They are `null` before
@@ -474,6 +527,8 @@ erDiagram
         int job_id PK "jobs.id"
         int attempt PK
         int requested_by "users.id; nullable"
+        string llm_provider "nullable"
+        string llm_model "nullable"
         datetime queued_at
         datetime started_at "nullable"
         datetime ended_at "nullable"
@@ -495,6 +550,8 @@ erDiagram
 - An attempt's `requested_by` tells the handler (`JobContext.requested_by`) whose API keys to
   use. It is null for a system job and for attempts from before #240, which use the job's
   `requested_by`.
+- `llm_provider` and `llm_model` came with #241's migration, which filled them from the params of
+  every questionnaire job. They are null for a job type without an LLM. The key is never stored.
 - During a deploy, the previous version's worker can end a job after the migration without
   ending its attempt. The interruption check, which runs before every read and resume, copies
   the end from the job to any attempt left open that way.
@@ -563,7 +620,7 @@ erDiagram
 - **Redis:** AOF on a volume, so queued jobs survive a Redis restart. No port published
   in production; in development, bound to `127.0.0.1` for running the worker outside
   Docker.
-- **Logging:** job enqueued, started, succeeded, failed (with traceback), interrupted,
+- **Logging:** job enqueued, started, succeeded, failed (with traceback), stopped, interrupted,
   resumed and cancelled, each with the job id, project id, type and attempt. A cancel also
   logs the id of the user who cancelled, since any member can cancel another's run.
 
@@ -576,11 +633,17 @@ erDiagram
 | The user already has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached`, with the limit in `details`; nothing is recorded |
 | Redis unreachable on enqueue | `503` `queue_unavailable`; the job is recorded as `failed` |
 | Resume a job that is not `interrupted`, `failed`, or `queued` over an hour ago | `409` `job_not_resumable` (#67) |
+| Resume with a model the run did not start with, or a provider not offered | `409` `resume_model_not_allowed` (#241) |
+| Resume without a choice when the last provider no longer offers the model | `409` `resume_provider_gone` (#241) |
+| Resume on a provider for which the user saved no key | `409` `llm_key_missing` (#241) |
+| Resume on a model that is not ready | `503` `llm_model_unavailable`, with the reason (#241) |
+| Resume with a provider, for a job type that has none to choose | `422` `resume_choice_not_supported` (#241) |
 | Cancel a job that is not `queued` or `running` | `409` `job_not_cancellable` (#104) |
 | Resume while the user who started the job has `MAX_ACTIVE_JOBS_PER_USER` jobs `queued` or `running` | `409` `active_job_limit_reached` (#67) |
 | Download the results of a job that is not `succeeded` | `409` `job_not_succeeded` (#121) |
 | Download as Excel results that are over a limit | `422` `not_exportable_to_excel`, with the numbers in `details` (#121) |
-| Handler raises or times out | Not an HTTP error: the job becomes `failed` with `error` |
+| Handler raises a `RunStoppingError` | Not an HTTP error: the job becomes `stopped` with `error` (#241) |
+| Handler raises anything else or times out | Not an HTTP error: the job becomes `failed` with `error` |
 
 ## Permissions
 
@@ -608,7 +671,7 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
 - Deleting jobs or their result files.
 - Ingestion as a job: decided in `datasets-upload.md`, open question 1.
-- Concurrency inside one run (#238). A provider's rate limit is shared by all workers
+- More than one batch in flight in a real run (#238); `run_pipeline` supports it since #241. A provider's rate limit is shared by all workers
   through Redis in the LLM client (#240).
 
 ## Dependencies

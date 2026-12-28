@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { delayPosts, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import { aResumeOption } from "../../../shared/resumeTestData";
 import type { RunDetail } from "../../../shared/runs";
 import { RunDetailPage } from "./RunDetailPage";
 
@@ -18,6 +19,7 @@ const firstAttempt: RunDetail["attempts"][number] = {
   started_at: "2026-12-05T10:00:00Z",
   ended_at: null,
   outcome: null,
+  provider_label: null,
   batches_at_start: 0,
   processing_seconds: 3600,
   running_seconds: 3600,
@@ -94,6 +96,18 @@ function renderPage(routes: FakeRoutes) {
 }
 
 const answer = (body: RunDetail) => ({ "GET /api/projects/1/jobs/14": { status: 200, body } });
+
+// A run with nothing to choose, e.g. of emotions, resumes at once.
+const noOptions = {
+  "GET /api/projects/1/jobs/14/resume-options": { status: 200, body: [] },
+} satisfies FakeRoutes;
+
+const groq = aResumeOption({ is_current: true });
+const openRouter = aResumeOption({
+  provider: "openrouter",
+  provider_label: "OpenRouter",
+  price: "paid",
+});
 
 afterEach(() => vi.useRealTimers());
 
@@ -228,6 +242,7 @@ test("a double click on Resume sends one request, and a refused one reloads the 
       gets += 1;
       return { status: 200, body: { ...run, status: "failed" } };
     },
+    ...noOptions,
     "POST /api/projects/1/jobs/14/resume": {
       status: 503,
       body: { code: "queue_unavailable", message: "The job queue is unavailable." },
@@ -302,6 +317,7 @@ test("Resume sends the request and shows the run as queued", async () => {
       status: 200,
       body: isResumed ? { ...run, status: "queued" } : { ...run, status: "failed" },
     }),
+    ...noOptions,
     "POST /api/projects/1/jobs/14/resume": () => {
       isResumed = true;
       return { status: 200, body: { ...run, status: "queued" } };
@@ -320,12 +336,66 @@ test.each([
 ])("when Resume fails with %s, shows the backend's message", async (code, status, message) => {
   renderPage({
     ...answer({ ...run, status: "failed" }),
+    ...noOptions,
     "POST /api/projects/1/jobs/14/resume": { status, body: { code, message } },
   });
 
   await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
 
   expect(await screen.findByText(message)).toBeTruthy();
+});
+
+test("a run that stopped by itself says why and how much it finished", async () => {
+  const message = "Your Groq account reached its usage limit.";
+  renderPage(answer({ ...run, status: "stopped", error: { code: "llm_quota_used_up", message } }));
+
+  expect(
+    await screen.findByText(
+      `${message} Finished so far: 10 / 40 batches. Resume continues after them.`,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/It saves the batch it was on first/)).toBeNull();
+});
+
+test("the history says which provider each attempt asked", async () => {
+  const [first, second] = resumedRun.attempts;
+  renderPage(
+    answer({
+      ...resumedRun,
+      attempts: [
+        { ...first, provider_label: "OpenRouter" },
+        { ...second, provider_label: "Groq" },
+      ],
+    }),
+  );
+
+  expect((await findHistory()).map(([, event]) => event)).toEqual([
+    "Started on OpenRouter",
+    "Stopped",
+    "Resumed on Groq",
+  ]);
+});
+
+test("Resume of a run on an outside provider asks first, then sends the choice", async () => {
+  const requests = renderPage({
+    ...answer({ ...run, status: "stopped" }),
+    "GET /api/projects/1/jobs/14/resume-options": { status: 200, body: [groq, openRouter] },
+    "POST /api/projects/1/jobs/14/resume": { status: 200, body: { ...run, status: "queued" } },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Resume run" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(requests.some((request) => request.method === "POST")).toBe(false);
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "Provider" }));
+  await userEvent.click(screen.getByRole("option", { name: "OpenRouter · paid" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Resume run" }));
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const [post] = requests.filter((request) => request.method === "POST");
+  expect(await post.clone().json()).toEqual({
+    provider: "openrouter",
+    model: "openai/gpt-oss-20b",
+  });
 });
 
 test("Stop run stops the run at once, and a stopped run can be resumed", async () => {

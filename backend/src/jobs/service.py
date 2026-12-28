@@ -1,6 +1,6 @@
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session
 
 from src.accounts.dao import UserDAO
 from src.accounts.models import User
+from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
 from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import resolve_dataset
 from src.features import status as feature_status
-from src.jobs.constants import ACTIVE_JOB_STATUSES, JobStatus
+from src.jobs.constants import ACTIVE_JOB_STATUSES, JOB_TYPES, JobStatus
 from src.jobs.dao import JobDAO
 from src.jobs.exceptions import (
     ActiveJobLimitError,
@@ -24,11 +25,15 @@ from src.jobs.exceptions import (
     JobNotStoppableError,
     JobNotSucceededError,
     JobStillStoppingError,
+    ResumeChoiceNotSupportedError,
+    ResumeModelNotAllowedError,
+    ResumeProviderGoneError,
 )
-from src.jobs.models import Job
-from src.jobs.types import FinishedRun, TimedAttempt
+from src.jobs.models import Job, JobAttempt
+from src.jobs.types import FinishedRun, LLMChoice, ResumeOption, TimedAttempt
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
+from src.shared.imports import load_function
 from src.shared.result_store import StoredResults, read_run_metadata
 from src.shared.types import SelectionCount
 
@@ -46,8 +51,12 @@ def create_job(
     params: dict[str, Any],
     *,
     title: str,
+    llm: LLMChoice | None = None,
 ) -> Job:
     """Record a new job as queued, at attempt 1, and commit.
+
+    Args:
+        llm: What the first attempt asks, for a job type with an LLM.
 
     Raises:
         FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
@@ -70,7 +79,8 @@ def create_job(
             params=params,
             title=title,
             status=JobStatus.QUEUED,
-        )
+        ),
+        llm,
     )
     session.commit()
     for stale in interrupted:
@@ -115,13 +125,31 @@ def list_jobs(
     return JobDAO(session).list_in_project(project_id, statuses, page, page_size, job_type)
 
 
-def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Job, User]:
+def list_resume_options(session: Session, access: ProjectAccess, job_id: int) -> list[ResumeOption]:
+    """Return what this user may resume the job with; empty if there is nothing to choose.
+
+    Raises:
+        JobNotFoundError: no such job, or it belongs to another project.
+        FeatureDisabledError, FeatureNotReadyError: the job type's feature is off or not
+            ready.
+    """
+    job, _ = _find_job(session, access.project_id, job_id)
+    feature_status.require_job_type_usable(session, job.type)
+    return _resume_options(session, access.user, job) or []
+
+
+def resume_job(
+    session: Session, access: ProjectAccess, job_id: int, choice: LLMChoice | None = None
+) -> tuple[Job, User]:
     """Move a job back to queued at its next attempt, commit, and return it and its requester.
 
     Resumable: interrupted, failed, stopped, or queued for over ``RESUMABLE_QUEUED_AFTER``
     (never put on the queue). Stale jobs are marked interrupted first, so a job whose worker
     died is resumable. The job's ``requested_by`` stays the user who started it, and the new
     attempt's is the user who resumes it.
+
+    Args:
+        choice: One of ``list_resume_options``; None keeps what the last attempt used.
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
@@ -131,17 +159,26 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
             jobs allowed.
         JobStillStoppingError: the job is stopped, but its worker is still finishing a batch.
         JobNotResumableError: the job is in any other state.
+        ResumeChoiceNotSupportedError: the job type has nothing to choose.
+        ResumeModelNotAllowedError: the choice is not one of the options.
+        ResumeProviderGoneError: what the last attempt used is no longer an option.
+        LLMKeyMissingError: the provider needs this user's own API key, and they saved none.
+        LLMModelUnavailableError: the model cannot answer now.
     """
     interrupt_stale_jobs(session)
     job, requester = _find_job(session, access.project_id, job_id)
     feature_status.require_job_type_usable(session, job.type)
+    if job.status in (JobStatus.RUNNING, JobStatus.SUCCEEDED, JobStatus.CANCELLED):
+        raise JobNotResumableError()
+    # Before the lock, since it may ask the provider whether it is ready.
+    llm = _choose_llm(_resume_options(session, access.user, job), choice)
     # The job counts toward the user who started it, so their limit applies, under the same
     # lock as create_job. A change to the job after this read fails the attempt condition.
     UserDAO(session).get_for_update(requester.id)
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
         _check_active_job_limit(session, requester.id)
-    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id)
+    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id, llm)
     if resumed is None and job.status == JobStatus.STOPPED:
         raise JobStillStoppingError()
     if resumed is None:
@@ -211,16 +248,18 @@ def _end_active_job(
     return ended, requester
 
 
-def attempt_requester(session: Session, job: Job) -> int:
-    """Return who started or resumed the current attempt of a project's job."""
-    requester = JobDAO(session).get_attempt_requester(job)
+def attempt_inputs(session: Session, job: Job) -> tuple[int, LLMChoice | None]:
+    """Return who started or resumed the current attempt of a project's job, and its LLM."""
+    attempt = JobDAO(session).get_attempt(job)
+    requester = attempt.requested_by if attempt else None
+    llm = _llm_of(attempt)
     # The worker calls this before a run of hours, during which no transaction may stay open.
     session.commit()
     if requester is None:
         # An attempt from before attempts recorded their user.
         requester = job.requested_by
     assert requester is not None
-    return requester
+    return requester, llm
 
 
 def run_directory(job_id: int) -> Path:
@@ -370,6 +409,34 @@ def mark_succeeded(session: Session, job_id: int, attempt: int) -> None:
         log_transition(job, "succeeded")
 
 
+def mark_stopped(
+    session: Session, job_id: int, attempt: int, error_code: str, error_message: str
+) -> bool:
+    """Move a running job to stopped with the reason; False if it is not running at this attempt.
+
+    The worker calls it once it writes nothing more, so the job can be resumed right away.
+    """
+    jobs = JobDAO(session)
+    job = jobs.update_if(
+        job_id,
+        attempt,
+        JobStatus.RUNNING,
+        {
+            "status": JobStatus.STOPPED,
+            "error_code": error_code,
+            "error_message": error_message,
+            "finished_at": func.now(),
+            "heartbeat_at": None,
+        },
+    )
+    if job is not None:
+        jobs.end_attempts(job.id)
+    session.commit()
+    if job is not None:
+        log_transition(job, f"stopped with {error_code}")
+    return job is not None
+
+
 def mark_failed(
     session: Session,
     job_id: int,
@@ -465,6 +532,42 @@ def _find_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User
     if row is None:
         raise JobNotFoundError()
     return row
+
+
+def _llm_of(attempt: JobAttempt | None) -> LLMChoice | None:
+    if attempt is None or attempt.llm_provider is None or attempt.llm_model is None:
+        return None
+    return LLMChoice(provider=attempt.llm_provider, model=attempt.llm_model)
+
+
+def _resume_options(session: Session, user: User, job: Job) -> list[ResumeOption] | None:
+    """Return what the job's type lists for this user; None if the type has nothing to choose."""
+    path = JOB_TYPES[job.type].resume_options
+    if path is None:
+        return None
+    list_options: Callable[[Session, User, Job, LLMChoice | None], list[ResumeOption]] = (
+        load_function(path)
+    )
+    return list_options(session, user, job, _llm_of(JobDAO(session).get_attempt(job)))
+
+
+def _choose_llm(options: list[ResumeOption] | None, choice: LLMChoice | None) -> LLMChoice | None:
+    """Return what the next attempt asks, or raise why it cannot; see ``resume_job``."""
+    if options is None:
+        if choice is not None:
+            raise ResumeChoiceNotSupportedError()
+        return None
+    for option in options:
+        llm = LLMChoice(provider=option.provider, model=option.model)
+        if option.is_current if choice is None else llm == choice:
+            break
+    else:
+        raise ResumeProviderGoneError() if choice is None else ResumeModelNotAllowedError()
+    if option.unavailable_code == "missing_key":
+        raise LLMKeyMissingError(option.provider_label)
+    if option.unavailable_reason is not None:
+        raise LLMModelUnavailableError(option.unavailable_reason)
+    return llm
 
 
 def _check_active_job_limit(session: Session, user_id: int) -> None:

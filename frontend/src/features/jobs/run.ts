@@ -29,12 +29,15 @@ export function timeLeft(run: RunDetail): number | null {
   return Math.max(0, ((attempt.processing_seconds * 1000) / doneInAttempt) * (total - done));
 }
 
-/** Every start, resume and end of the run, oldest first. */
+/** Every start, resume and end of the run, oldest first, with the provider it asked from there. */
 export function runHistory(run: RunDetail): { at: string; event: string }[] {
-  return run.attempts.flatMap(({ attempt, started_at, ended_at, outcome }) => {
+  return run.attempts.flatMap(({ attempt, started_at, ended_at, outcome, provider_label }) => {
     const events = [];
-    if (started_at !== null)
-      events.push({ at: started_at, event: attempt === 1 ? "Started" : "Resumed" });
+    if (started_at !== null) {
+      const start = attempt === 1 ? "Started" : "Resumed";
+      const event = provider_label === null ? start : `${start} on ${provider_label}`;
+      events.push({ at: started_at, event });
+    }
     if (ended_at !== null && outcome !== null) {
       let event = outcome === "succeeded" ? "Finished" : humanize(outcome);
       // Resumed after waiting in the queue for over an hour, so nothing was interrupted.

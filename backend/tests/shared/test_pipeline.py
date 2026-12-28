@@ -1,8 +1,13 @@
+import signal
+import threading
 from collections.abc import Iterator
+from typing import Any
 
 import pyarrow as pa
 import pytest
 
+from src.exceptions import RunStoppingError
+from src.shared import pipeline
 from src.shared.pipeline import run_pipeline
 from src.shared.types import Batch, BatchResult, RunSummary
 from tests.shared.conftest import InMemoryResultStore
@@ -164,3 +169,153 @@ def test_run_pipeline_reports_once_when_the_first_batch_without_a_result_begins(
     )
 
     assert calls == [(skipped, []) for skipped in reported]
+
+
+class QuotaError(RunStoppingError):
+    code = "test_quota"
+
+
+def test_run_pipeline_works_on_several_batches_at_once_and_never_reads_ahead() -> None:
+    store = InMemoryResultStore()
+    pulled: list[int] = []
+    # Passes only if two batches are processed at the same time.
+    together = threading.Barrier(2)
+
+    def source() -> Iterator[Batch]:
+        for batch in _batches(4):
+            assert len(pulled) - len(store.saved) < 2
+            pulled.append(batch.index)
+            yield batch
+
+    def process(batch: Batch) -> BatchResult:
+        together.wait(timeout=10)
+        return _result_for(batch)
+
+    summary = run_pipeline(source(), process, store, max_in_flight=2)
+
+    assert sorted(store.saved) == [0, 1, 2, 3]
+    assert summary == RunSummary(processed=4, skipped=0)
+
+
+def test_a_refused_batch_does_not_cancel_the_others_in_flight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = InMemoryResultStore()
+    all_started = threading.Barrier(3)
+    is_refused = threading.Event()
+    refusal_is_seen = threading.Event()
+    started: list[int] = []
+    done: list[int] = []
+
+    def process(batch: Batch) -> BatchResult:
+        started.append(batch.index)
+        all_started.wait(timeout=10)
+        if batch.index == 0:
+            is_refused.set()
+            raise QuotaError("used up")
+        assert refusal_is_seen.wait(timeout=10)
+        return _result_for(batch)
+
+    real_wait = pipeline.wait
+
+    def watched_wait(in_flight: list[Any], *args: Any) -> Any:
+        if is_refused.is_set() and len(in_flight) == 2:
+            refusal_is_seen.set()
+        return real_wait(in_flight, *args)
+
+    monkeypatch.setattr(pipeline, "wait", watched_wait)
+    with pytest.raises(QuotaError):
+        run_pipeline(_batches(6), process, store, done.append, max_in_flight=3)
+
+    assert sorted(started) == [0, 1, 2]
+    assert sorted(store.saved) == [1, 2]
+    assert done == [1, 2]
+
+    # A resume sends only the refused batch and the ones that never started.
+    resumed: list[int] = []
+
+    def process_again(batch: Batch) -> BatchResult:
+        resumed.append(batch.index)
+        return _result_for(batch)
+
+    run_pipeline(_batches(6), process_again, store, max_in_flight=3)
+
+    assert sorted(resumed) == [0, 3, 4, 5]
+    assert sorted(store.saved) == [0, 1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize(
+    ("errors", "raised"),
+    [
+        ([QuotaError("first"), QuotaError("second"), QuotaError("third")], QuotaError),
+        ([QuotaError("first"), RuntimeError("a bug"), QuotaError("third")], RuntimeError),
+    ],
+)
+def test_several_failures_at_once_raise_one_error_and_a_real_failure_wins(
+    errors: list[Exception], raised: type[Exception]
+) -> None:
+    store = InMemoryResultStore()
+    all_started = threading.Barrier(3)
+    started: list[int] = []
+
+    def process(batch: Batch) -> BatchResult:
+        started.append(batch.index)
+        all_started.wait(timeout=10)
+        raise errors[batch.index]
+
+    with pytest.raises(raised):
+        run_pipeline(_batches(6), process, store, max_in_flight=3)
+
+    assert sorted(started) == [0, 1, 2]
+    assert store.saved == {}
+
+
+def test_a_callback_that_raises_abandons_the_batches_in_flight() -> None:
+    store = InMemoryResultStore()
+    both_started = threading.Barrier(2)
+    test_is_over = threading.Event()
+
+    def process(batch: Batch) -> BatchResult:
+        both_started.wait(timeout=10)
+        if batch.index == 1:
+            test_is_over.wait(timeout=10)
+        return _result_for(batch)
+
+    def stop(done: int) -> None:
+        raise RuntimeError("superseded")
+
+    try:
+        with pytest.raises(RuntimeError, match="superseded"):
+            run_pipeline(_batches(3), process, store, stop, max_in_flight=2)
+        # Without waiting for batch 1, which cannot end yet.
+        assert not test_is_over.is_set()
+        assert list(store.saved) == [0]
+    finally:
+        test_is_over.set()
+
+
+def test_a_timeout_interrupts_the_wait_for_a_batch() -> None:
+    store = InMemoryResultStore()
+    test_is_over = threading.Event()
+    main_thread = threading.main_thread().ident
+    assert main_thread is not None
+
+    class TimedOut(Exception):
+        """What RQ's signal handler raises, in the main thread."""
+
+    def time_out(*_: object) -> None:
+        raise TimedOut
+
+    def process(batch: Batch) -> BatchResult:
+        signal.pthread_kill(main_thread, signal.SIGUSR1)
+        test_is_over.wait(timeout=10)
+        return _result_for(batch)
+
+    previous = signal.signal(signal.SIGUSR1, time_out)
+    try:
+        with pytest.raises(TimedOut):
+            run_pipeline(_batches(2), process, store)
+        assert store.saved == {}
+    finally:
+        test_is_over.set()
+        signal.signal(signal.SIGUSR1, previous)

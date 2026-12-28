@@ -52,6 +52,10 @@ class JobTypeConfig:
     queue: JobQueue
     # RQ's default is 3 minutes; a run takes hours.
     timeout_seconds: int
+    # The import path of a function that lists what a run of this type may resume with, for the
+    # user who asks: (Session, User, Job, LLMChoice | None) -> list[ResumeOption], where the
+    # choice is what the last attempt used, if it recorded one. None: nothing to choose.
+    resume_options: str | None = None
 
 
 JOB_TYPES: dict[str, JobTypeConfig] = {
@@ -60,6 +64,7 @@ JOB_TYPES: dict[str, JobTypeConfig] = {
         queue=JobQueue.LIGHT,
         # One LLM call per author, on a server without a GPU.
         timeout_seconds=7 * 24 * 3600,
+        resume_options="src.questionnaires.service.list_resume_options",
     ),
     # About a million full-length posts fit in 48 hours on CPU (docs/adr/emotions-module.md).
     "emotions": JobTypeConfig(

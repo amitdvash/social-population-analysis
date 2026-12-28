@@ -9,7 +9,7 @@ import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { listDatasets, type DatasetOut } from "../../../shared/datasets";
 import { mockScreenWidth } from "../../../shared/mockScreenWidth";
-import { cancelRun, resumeRun, stopRun, type Run } from "../../../shared/runs";
+import { cancelRun, listResumeOptions, resumeRun, stopRun, type Run } from "../../../shared/runs";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import * as api from "../api";
 import { EmotionRunsPage } from "./EmotionRunsPage";
@@ -19,6 +19,7 @@ vi.mock("../../../shared/runs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../shared/runs")>()),
   // So the test of the automatic refresh doesn't wait 5 s.
   REFRESH_MS: 20,
+  listResumeOptions: vi.fn(),
   resumeRun: vi.fn(),
   cancelRun: vi.fn(),
   stopRun: vi.fn(),
@@ -159,6 +160,7 @@ beforeEach(() => {
   vi.mocked(api.listEmotionRuns).mockReset().mockResolvedValue([running, succeeded, failed]);
   vi.mocked(api.startEmotionRun).mockReset();
   vi.mocked(resumeRun).mockReset();
+  vi.mocked(listResumeOptions).mockReset().mockResolvedValue([]);
   vi.mocked(cancelRun).mockReset();
   vi.mocked(stopRun).mockReset();
   answerApi();

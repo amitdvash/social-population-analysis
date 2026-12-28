@@ -213,7 +213,8 @@ server puts a job on a Redis queue and a separate worker, built from the same im
 
 - **The `jobs` table holds every job that ever ran,** with its parameters, status and progress.
   It is also the history. A system job, such as a feature's setup, has no project or user.
-- **`job_attempts` holds every attempt,** the first and each resume.
+- **`job_attempts` holds every attempt,** the first and each resume, with who asked for it and
+  the LLM provider it used.
 - **Two queues:** `light` for runs that wait for an outside service (an LLM), `heavy` for runs
   that keep the CPU busy (emotions, BERTopic). A worker runs one job from start to end, so with
   one queue everyone would wait behind a run of several days. The number of workers comes from
@@ -223,6 +224,9 @@ server puts a job on a Redis queue and a separate worker, built from the same im
 - **A limit per user:** `MAX_ACTIVE_JOBS_PER_USER`, 2 by default.
 - **A job never resumes by itself.** A running job with no heartbeat for 15 minutes becomes
   "interrupted", and a project member clicks Resume.
+- **A run that needs a person stops, it does not fail:** a used-up quota, no credit, or a key that
+  is missing or rejected. Answers already on their way are saved first. Resume can go on with
+  another provider of the same model; a different model needs a new run.
 - **Every job type sets its timeout.** RQ's default is 3 minutes.
 - **Redis is saved to disk** (AOF), so the queue survives a restart.
 
@@ -286,7 +290,8 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   model has its own, because it is usually a compressed version.
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
-  credit and a rejected key are separate errors that stop the run until someone resumes it.
+  credit, a rejected key and a missing key are separate errors that stop the run until someone
+  resumes it.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation
@@ -323,7 +328,8 @@ Planned (#186). Today there is one built-in questionnaire.
 
 Each user saves one key per provider in Settings › LLM account. The list holds every provider
 that needs a key and that `LLM_PROVIDERS` allows. An attempt of a run uses the key of the user
-who started or resumed it. The rules are in
+who started or resumed it, read again before each author, so removing a key stops the runs that
+use it. The rules are in
 [`requirements/auth.md`](requirements/auth.md#personal-llm-api-keys).
 
 - Encrypted in the database with `API_KEYS_SECRET` from `.env`, and never written to logs,

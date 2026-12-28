@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from src.accounts import service as accounts_service
 from src.accounts.models import User
-from src.clients.llm.exceptions import LLMKeyMissingError
-from src.clients.llm.registry import available_models, get_provider
+from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
+from src.clients.llm.registry import available_models, get_provider, provider_label
 from src.clients.llm.types import RecommendedModel
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import get_dataset
@@ -18,13 +18,12 @@ from src.jobs import runner
 from src.jobs import service as jobs_service
 from src.jobs.constants import JOB_TITLE_SEPARATOR
 from src.jobs.models import Job
-from src.jobs.types import FinishedRun
+from src.jobs.types import FinishedRun, LLMChoice, ResumeOption
 from src.projects.types import ProjectAccess
 from src.questionnaires.constants import MODULE, AnswerStatus
 from src.questionnaires.dao import TraitStatistics, open_results
 from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
-    LLMModelUnavailableError,
     QuestionnaireNotFoundError,
 )
 from src.questionnaires.schemas import (
@@ -40,6 +39,7 @@ from src.questionnaires.schemas import (
 )
 from src.questionnaires.types import Questionnaire
 from src.shared.export import ExportFormat, build_xlsx, iter_csv, iter_file
+from src.shared.result_store import read_run_metadata
 from src.shared.types import RunMetadata
 
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
@@ -96,6 +96,45 @@ def list_models(session: Session, user: User) -> list[ModelOut]:
     return models
 
 
+def list_resume_options(
+    session: Session, user: User, job: Job, current: LLMChoice | None
+) -> list[ResumeOption]:
+    """Return the offered models with the run's ``model_id``, as its job type's resume options.
+
+    Args:
+        current: What the last attempt asked; None if it recorded nothing and asked what the
+            run started with.
+    """
+    started = LLMChoice(provider=job.params["provider"], model=job.params["model"])
+    current = current or started
+    model_id = run_model_id(started, read_run_metadata(jobs_service.run_directory(job.id)))
+    return [
+        ResumeOption(
+            **offered.model_dump(include=set(ResumeOption.model_fields)),
+            needs_own_key=get_provider(offered.provider).needs_api_key,
+            is_current=(offered.provider, offered.model) == (current.provider, current.model),
+        )
+        for offered in list_models(session, user)
+        if offered.model_id == model_id
+    ]
+
+
+def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str | None:
+    """Return the ``model_id`` a run keeps on every attempt; None if it is not known any more.
+
+    Args:
+        started: What the run's params chose, whose id counts until the run has metadata.
+        metadata: What the run saved when it started, so its model may have left the list since.
+    """
+    saved = None if metadata is None else saved_provenance(metadata).get("model_id")
+    if isinstance(saved, str):
+        return saved
+    for name, offered in available_models():
+        if (name, offered.model) == (started.provider, started.model):
+            return offered.model_id
+    return None
+
+
 def unready_reason() -> str | None:
     """Why no offered model can answer now, for the questionnaires feature; None if one can.
 
@@ -149,7 +188,8 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
     if reason is not None:
         raise LLMModelUnavailableError(reason)
     title = f"{questionnaire.title}{JOB_TITLE_SEPARATOR}{dataset.name}"
-    return runner.enqueue(session, access, MODULE.name, params, title=title)
+    llm = LLMChoice(provider=params.provider, model=params.model)
+    return runner.enqueue(session, access, MODULE.name, params, title=title, llm=llm)
 
 
 def list_runs(
@@ -181,14 +221,18 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         population_outcomes = results.count_outcomes_by_population()
         population_traits = results.summarize_traits_by_population()
         models_reported = results.list_reported_models()
+        providers = _provider_labels(results.list_providers())
     return RunSummaryOut(
         job_id=run.job.id,
         params=run.job.params,
         questionnaire=QuestionnaireOut.model_validate(questionnaire),
         # The questionnaire is above, without its scoring key.
         provenance={
-            key: value for key, value in _provenance(run.metadata).items() if key != "questionnaire"
+            key: value
+            for key, value in saved_provenance(run.metadata).items()
+            if key != "questionnaire"
         },
+        providers=providers,
         models_reported=models_reported,
         **dict(everyone),
         populations=[
@@ -251,11 +295,16 @@ def export_scores(
     populations = ParquetDAO(run.dataset_dir).read_populations()
     with open_results(run.run_dir, questionnaire, populations) as results:
         rows = results.list_authors()
+        providers = _provider_labels(results.list_providers())
     table = pa.table(
         {
             "author_id": pa.array([row.author_id for row in rows], pa.string()),
             "population": pa.array([row.population for row in rows], pa.string()),
             "outcome": pa.array([row.outcome for row in rows], pa.string()),
+            "provider": pa.array(
+                [None if row.provider is None else provider_label(row.provider) for row in rows],
+                pa.string(),
+            ),
             **{
                 trait: pa.array([row.scores[trait] for row in rows], pa.float64())
                 for trait in questionnaire.traits
@@ -269,6 +318,11 @@ def export_scores(
         *jobs_service.describe_run(run),
         ("Questionnaire", questionnaire.title),
         (
+            "Providers",
+            f"{', '.join(providers) or 'Not recorded'}. The provider column says which one was "
+            "asked about each author; it is empty for an author whose posts were not sent.",
+        ),
+        (
             "Scores",
             f"The mean of a trait's answered items, from {min(questionnaire.scale)} to "
             f"{max(questionnaire.scale)}, after reversing the reverse items. Empty when fewer "
@@ -276,6 +330,10 @@ def export_scores(
         ),
     ]
     return filename, iter_file(build_xlsx(table.schema, [table], table.num_rows, about))
+
+
+def _provider_labels(names: list[str]) -> list[str]:
+    return sorted(provider_label(name) for name in names)
 
 
 def _summarize_authors(
@@ -317,10 +375,11 @@ def _find_run(session: Session, project_id: int, job_id: int) -> FinishedRun:
 
 def saved_questionnaire(metadata: RunMetadata) -> Questionnaire:
     """Return the questionnaire as it was when the run started."""
-    return Questionnaire.model_validate(_provenance(metadata)["questionnaire"])
+    return Questionnaire.model_validate(saved_provenance(metadata)["questionnaire"])
 
 
-def _provenance(metadata: RunMetadata) -> dict[str, JsonValue]:
+def saved_provenance(metadata: RunMetadata) -> dict[str, JsonValue]:
+    """Return what besides the params the run's answers depend on, as saved when it started."""
     provenance = metadata.config["provenance"]
     assert isinstance(provenance, dict)
     return provenance
