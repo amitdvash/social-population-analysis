@@ -250,7 +250,9 @@ test("a free outside model says how many requests a day it allows", async () => 
   expect(screen.getByText(/This model is free/).textContent).toContain(
     "about 50 requests a day to its free models",
   );
-  expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+  expect(screen.getByText(/will not finish in one day/).textContent).toContain(
+    "up to 4,120 requests, one per author. When",
+  );
 
   await choose("Authors to score", "Choose per population");
   await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));

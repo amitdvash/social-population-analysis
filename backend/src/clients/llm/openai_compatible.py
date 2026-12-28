@@ -165,9 +165,15 @@ class OpenAICompatibleProvider(LLMProvider):
             wait = backoff if stated_wait is None else stated_wait
             backoff *= 2
             if time.monotonic() - started + wait > MAX_WAIT:
-                raise LLMQuotaUsedUpError(
-                    self.label, None if stated_wait is None else _time_after(stated_wait)
-                )
+                if stated_wait is None:
+                    # A used-up quota comes with a time. Without one the model may only be busy.
+                    # Not LLMUnavailableError: the questionnaire would ask again at once, and
+                    # each request may count against a daily limit.
+                    raise LLMRequestError(
+                        f"{self.label} kept refusing requests: the model is busy, or your "
+                        "account reached a limit. Resume the run later."
+                    )
+                raise LLMQuotaUsedUpError(self.label, _time_after(stated_wait))
             limiter.pause(time.time(), wait)
             # A new place, after the pause: the runs on this key then stay in step with the
             # provider, which counts the retry when it arrives.

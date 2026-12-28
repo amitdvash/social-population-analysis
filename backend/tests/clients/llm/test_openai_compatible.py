@@ -364,13 +364,16 @@ def test_a_limit_with_a_long_wait_is_a_used_up_quota(provider: Provider, clock: 
         (GroqProvider, [5, 10, WINDOW - 15, 40]),
     ],
 )
-def test_a_limit_that_does_not_end_is_a_used_up_quota(
+def test_a_limit_without_a_time_that_does_not_end_may_be_a_busy_model(
     provider: Provider, clock: Clock, sleeps: list[float]
 ) -> None:
     server = Server(failure(429))
 
-    with pytest.raises(LLMQuotaUsedUpError, match="Resume the run later"):
+    with pytest.raises(LLMRequestError, match="the model is busy, or your account") as error:
         complete(provider, server)
+
+    # Neither says that the quota is used up, nor makes the questionnaire ask again.
+    assert type(error.value) is LLMRequestError
 
     assert clock.sleeps == pytest.approx(sleeps)
     assert sum(clock.sleeps) <= MAX_WAIT

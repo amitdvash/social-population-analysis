@@ -6,8 +6,9 @@ from src.clients.llm.openai_compatible import OpenAICompatibleProvider
 from src.clients.llm.types import FreePlanLimits, ModelPrice, RecommendedModel
 
 # Of the reasoning and the reply together. More than Groq gets, whose free plan limits tokens:
-# GLM always reasons, and a reply that is cut off is lost.
-MAX_REPLY_TOKENS = 8192
+# GLM always reasons, and a reply that is cut off is lost. Not much more, because a reply that
+# takes over REQUEST_SECONDS is lost too.
+MAX_REPLY_TOKENS = 4096
 # What openrouter.ai/docs/api/reference/limits allows an account that bought under 10 credits,
 # over all its ":free" models, read on 28/12/2026. With more it is 1,000 a day.
 FREE_PLAN = FreePlanLimits(requests_per_minute=20, requests_per_day=50)

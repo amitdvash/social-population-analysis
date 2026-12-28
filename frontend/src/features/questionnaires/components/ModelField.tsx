@@ -82,9 +82,9 @@ function OutsideModelNotes({ model, usage }: { model: Model; usage: RunUsage | u
       {model.price !== "paid" && isOverFreeDay && (
         <Callout tone="warning">
           On a free account this run will not finish in one day. It needs up to{" "}
-          {formatCount(usage.requests)} requests, one per author, and about{" "}
-          {formatCount(usage.tokens)} tokens. When the limit is used up the run stops, and you can
-          resume it later.
+          {formatCount(usage.requests)} requests, one per author
+          {free_tokens_per_day !== null && `, and about ${formatCount(usage.tokens)} tokens`}. When
+          the limit is used up the run stops, and you can resume it later.
         </Callout>
       )}
     </>
