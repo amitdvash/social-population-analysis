@@ -14,6 +14,7 @@ from src.clients.llm.base import LLMProvider
 from src.clients.llm.exceptions import (
     LLMKeyMissingError,
     LLMKeyRejectedError,
+    LLMModelBusyError,
     LLMNoCreditError,
     LLMQuotaUsedUpError,
     LLMRequestError,
@@ -106,6 +107,9 @@ class OpenAICompatibleProvider(LLMProvider):
     # The response header with the account's tokens per minute. More than the free plan
     # allows means a paid plan, whose limits are not known here.
     tokens_per_minute_header: ClassVar[str | None] = None
+    # For a provider that passes requests on: a 429 is from the company that runs the model when
+    # it has neither this response header nor a "limit_source" in its metadata.
+    account_limit_header: ClassVar[str | None] = None
     # For a provider that passes requests on: what to tell users when no company may take one.
     no_host_message: ClassVar[str | None] = None
 
@@ -127,6 +131,7 @@ class OpenAICompatibleProvider(LLMProvider):
         Raises:
             LLMKeyMissingError, LLMKeyRejectedError: there is no key, or it is not accepted.
             LLMQuotaUsedUpError: a limit needs a longer wait.
+            LLMModelBusyError: the company that runs the model kept refusing.
             LLMNoCreditError: the account or the key has no credit left.
             PostsRefusedError: a content filter refused this prompt.
         """
@@ -162,9 +167,21 @@ class OpenAICompatibleProvider(LLMProvider):
             if not _is_limit(answer):
                 raise self._failure(answer)
             stated_wait = _stated_wait(answer.headers)
+            is_host_busy = self._is_host_busy(answer)
             wait = backoff if stated_wait is None else stated_wait
+            if is_host_busy:
+                # A busy company may state a few seconds again and again, and each request may
+                # count against the account's daily limit.
+                wait = max(wait, backoff)
             backoff *= 2
             if time.monotonic() - started + wait > MAX_WAIT:
+                if is_host_busy:
+                    retry_at = (
+                        _time_after(stated_wait)
+                        if stated_wait is not None and stated_wait > MAX_WAIT
+                        else None
+                    )
+                    raise LLMModelBusyError(self.label, retry_at)
                 if stated_wait is None:
                     # A used-up quota comes with a time. Without one the model may only be busy.
                     # Not LLMUnavailableError: the questionnaire would ask again at once, and
@@ -174,7 +191,11 @@ class OpenAICompatibleProvider(LLMProvider):
                         "account reached a limit. Resume the run later."
                     )
                 raise LLMQuotaUsedUpError(self.label, _time_after(stated_wait))
-            limiter.pause(time.time(), wait)
+            if is_host_busy:
+                # Not for every run on the key: their models may run at other companies.
+                time.sleep(wait)
+            else:
+                limiter.pause(time.time(), wait)
             # A new place, after the pause: the runs on this key then stay in step with the
             # provider, which counts the retry when it arrives.
             wait = limiter.reserve(time.time(), tokens, MAX_WAIT - (time.monotonic() - started))
@@ -186,6 +207,14 @@ class OpenAICompatibleProvider(LLMProvider):
     @override
     def model_revision(self, model: str) -> str | None:
         return None
+
+    def _is_host_busy(self, answer: _Answer) -> bool:
+        return (
+            self.account_limit_header is not None
+            and answer.status == httpx.codes.TOO_MANY_REQUESTS
+            and self.account_limit_header not in answer.headers
+            and "limit_source" not in (answer.error.metadata or {})
+        )
 
     def _is_paid_plan(self, plan: FreePlanLimits | None, headers: Mapping[str, str]) -> bool:
         if plan is None or plan.tokens_per_minute is None or self.tokens_per_minute_header is None:
