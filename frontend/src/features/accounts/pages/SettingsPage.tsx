@@ -1,7 +1,7 @@
 import Box from "@mui/material/Box";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
-import { useState } from "react";
+import { useSearchParams } from "react-router";
 
 import { KeyValueList, PageHeader, SectionCard } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
@@ -11,8 +11,12 @@ import { useCurrentUser } from "../session";
 
 // The cards' width in the Figma screen.
 const CARD_WIDTH = 720;
-const TABS = ["Profile", "Password", "LLM account"] as const;
-type SettingsTab = (typeof TABS)[number];
+// By their name in the address, so another page can link to one.
+const TABS = [
+  { name: "profile", label: "Profile" },
+  { name: "password", label: "Password" },
+  { name: "llm-account", label: "LLM account" },
+] as const;
 
 function ProfileTab() {
   const profile = useCurrentUser();
@@ -31,7 +35,8 @@ function ProfileTab() {
 
 /** The user's own account: profile, password and LLM API keys. */
 export function SettingsPage() {
-  const [tab, setTab] = useState<SettingsTab>("Profile");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = TABS.find(({ name }) => name === searchParams.get("tab"))?.name ?? "profile";
 
   return (
     <>
@@ -39,9 +44,9 @@ export function SettingsPage() {
         title="Settings"
         description="Your account, your password and your own LLM API keys."
       />
-      <Tabs value={tab} onChange={(_event, value: SettingsTab) => setTab(value)}>
-        {TABS.map((label) => (
-          <Tab key={label} label={label} value={label} />
+      <Tabs value={tab} onChange={(_event, name: string) => setSearchParams({ tab: name })}>
+        {TABS.map(({ name, label }) => (
+          <Tab key={name} label={label} value={name} />
         ))}
       </Tabs>
       <Box
@@ -53,13 +58,13 @@ export function SettingsPage() {
           gap: tokens.space.lg,
         }}
       >
-        {tab === "Profile" && <ProfileTab />}
-        {tab === "Password" && (
+        {tab === "profile" && <ProfileTab />}
+        {tab === "password" && (
           <SectionCard title="Change password" description="You stay logged in on this device.">
             <ChangePasswordForm />
           </SectionCard>
         )}
-        {tab === "LLM account" && <LlmAccountTab />}
+        {tab === "llm-account" && <LlmAccountTab />}
       </Box>
     </>
   );

@@ -15,10 +15,39 @@ export const bigFive: RunChoices["questionnaires"][number] = {
 };
 export const localModel: RunChoices["models"][number] = {
   provider: "ollama",
+  provider_label: "Ollama",
   model: "llama3.1:8b",
+  model_id: "ollama/llama3.1:8b",
   label: "Llama 3.1 8B (local)",
+  price: "free",
+  free_requests_per_day: null,
+  free_tokens_per_day: null,
   sends_posts_out: false,
+  unavailable_code: null,
   unavailable_reason: null,
+};
+export const groqModel: RunChoices["models"][number] = {
+  provider: "groq",
+  provider_label: "Groq",
+  model: "openai/gpt-oss-120b",
+  model_id: "gpt-oss-120b",
+  label: "GPT-OSS 120B",
+  price: "free_up_to_daily_limit",
+  free_requests_per_day: 100,
+  free_tokens_per_day: 200000,
+  sends_posts_out: true,
+  unavailable_code: null,
+  unavailable_reason: null,
+};
+export const lockedModel: RunChoices["models"][number] = {
+  ...groqModel,
+  provider: "openrouter",
+  provider_label: "OpenRouter",
+  price: "paid",
+  free_requests_per_day: null,
+  free_tokens_per_day: null,
+  unavailable_code: "missing_key",
+  unavailable_reason: "This model needs your own OpenRouter API key.",
 };
 export const dataset: RunChoices["datasets"][number] = {
   id: 2,

@@ -127,6 +127,14 @@ class QuestionnaireResultDAO:
             answers.setdefault(population, Counter())[item_id, answer] = count
         return answers
 
+    def list_reported_models(self) -> list[str]:
+        """Return the model names the provider reported, by name."""
+        rows = self._conn.execute(
+            "SELECT DISTINCT model_reported FROM answers "
+            "WHERE model_reported IS NOT NULL ORDER BY model_reported"
+        ).fetchall()
+        return [name for (name,) in rows]
+
     def list_authors(self, limit: int | None = None, offset: int = 0) -> list[AuthorScores]:
         """Return the authors by id, each with its score per trait; all of them by default."""
         rows = self._conn.execute(
@@ -183,8 +191,13 @@ def open_results(
         conn.execute(
             f"""
             CREATE TEMP TABLE answers AS
-            SELECT author_id, item_id, status, score, population
-            FROM read_parquet({parts}) LEFT JOIN authors USING (author_id)
+            SELECT author_id, item_id, status, score, model_reported, population
+            -- Runs of module version 1 have no model_reported column: the empty table adds it.
+            FROM (
+                SELECT * EXCLUDE (post_ids) FROM read_parquet({parts})
+                UNION ALL BY NAME
+                SELECT NULL::VARCHAR AS model_reported WHERE false
+            ) LEFT JOIN authors USING (author_id)
             """
         )
         yield QuestionnaireResultDAO(conn)

@@ -19,7 +19,7 @@ from src.projects.types import ProjectAccess
 from src.questionnaires.constants import MODULE
 from tests.auth_helpers import OWNER_EMAIL, log_in
 from tests.jobs.helpers import queued_jobs
-from tests.questionnaires.helpers import PARAMS, FakeProvider
+from tests.questionnaires.helpers import PARAMS, FakeProvider, as_class
 
 pytestmark = pytest.mark.usefixtures("redis_server")
 
@@ -124,7 +124,7 @@ def test_with_no_model_configured_it_needs_setup(
 
     assert (state.status, state.reason) == (
         FeatureStatus.NEEDS_SETUP,
-        "No language model is configured: set LLM_MODELS for the server.",
+        "No language model is configured: set LLM_MODELS or LLM_PROVIDERS for the server.",
     )
 
 
@@ -133,12 +133,21 @@ def test_one_model_that_can_answer_makes_it_ready(
 ) -> None:
     unready = FakeProvider()
     unready.unavailable = "Still downloading."
-    monkeypatch.setitem(PROVIDERS, "slow", lambda: unready)
+    monkeypatch.setitem(PROVIDERS, "slow", as_class(unready))
     monkeypatch.setattr(
         settings,
         "llm_models",
         [LLMModel(provider="slow", model="a", label="A"), *settings.llm_models],
     )
+
+    assert status.get_state(db_session, "questionnaires").status is FeatureStatus.READY
+
+
+def test_an_outside_provider_alone_makes_it_ready_whatever_keys_users_saved(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_models", [])
+    monkeypatch.setattr(settings, "llm_providers", ["groq"])
 
     assert status.get_state(db_session, "questionnaires").status is FeatureStatus.READY
 

@@ -17,6 +17,7 @@ from src.accounts.exceptions import (
 from src.accounts.models import LlmApiKey, User
 from src.clients.llm.base import LLMProvider
 from src.clients.llm.registry import PROVIDERS
+from src.clients.llm.types import LLMReply
 from src.clients.postgres import Base
 from src.config import settings
 from src.db_models import import_all_models
@@ -35,7 +36,7 @@ class AlphaProvider(LLMProvider):
     @override
     def complete(
         self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
-    ) -> str:
+    ) -> LLMReply:
         raise NotImplementedError
 
     @override
@@ -55,6 +56,7 @@ class BetaProvider(AlphaProvider):
 def providers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(PROVIDERS, "alpha", AlphaProvider)
     monkeypatch.setitem(PROVIDERS, "beta", BetaProvider)
+    monkeypatch.setattr(settings, "llm_providers", ["alpha", "beta"])
 
 
 @pytest.fixture
@@ -86,6 +88,19 @@ def test_the_list_has_every_provider_that_needs_a_key_and_not_ollama(
         {"provider": "alpha", "label": "Alpha", "masked_key": None},
         {"provider": "beta", "label": "Beta", "masked_key": None},
     ]
+
+
+def test_a_provider_the_installation_does_not_allow_is_not_there(
+    client: TestClient, db_session: Session, user: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    save(client)
+    monkeypatch.setattr(settings, "llm_providers", ["beta"])
+
+    assert masked_keys(client) == {"beta": None}
+    response = client.put("/api/llm-keys/alpha", json={"api_key": KEY})
+    assert (response.status_code, response.json()["code"]) == (404, "unknown_llm_provider")
+    with pytest.raises(UnknownLlmProviderError):
+        service.get_llm_key(db_session, user.id, "alpha")
 
 
 def test_keys_are_saved_replaced_and_removed_for_each_provider_separately(

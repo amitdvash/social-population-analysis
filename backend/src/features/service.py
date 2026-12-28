@@ -51,7 +51,7 @@ def set_enabled(session: Session, key: str, enabled: bool, actor: str) -> Featur
         latest = jobs.latest_system_job(setup.job_type)
         if latest is not None and latest.status == JobStatus.QUEUED:
             # None while it is still recent, or once a worker has taken it meanwhile.
-            setup_job = jobs.requeue_if_resumable(latest.id, latest.attempt)
+            setup_job = jobs.requeue_if_resumable(latest.id, latest.attempt, None)
         elif not status.is_setup_running(latest):
             setup_job = jobs_service.create_system_job(session, setup.job_type)
     # Commits the toggle, with the setup job if there is one, before it goes on the queue.

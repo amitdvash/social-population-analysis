@@ -18,7 +18,7 @@ from src.jobs.models import Job, JobAttempt
 from src.jobs.tasks import run_job
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
-from tests.auth_helpers import OWNER_EMAIL, log_in
+from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
 from tests.jobs import handlers
 from tests.jobs.helpers import db_now, enqueue, set_state
 
@@ -145,6 +145,38 @@ def test_resuming_a_long_queued_job_ends_the_attempt_that_never_ran(
         db_now(db_session),
     )
     assert (second.outcome, second.queued_at) == (None, db_now(db_session))
+
+
+def test_each_attempt_records_who_started_or_resumed_it_and_tells_the_handler(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    resumer = make_user(db_session, email="resumer@lab.example")
+    job = enqueue(db_session, access)
+    run_job(job.id, 1)
+    set_state(db_session, job, JobStatus.FAILED)
+
+    runner.resume(db_session, access.model_copy(update={"user": resumer}), job.id)
+    run_job(job.id, 2)
+
+    users = [access.user.id, resumer.id]
+    assert [attempt.requested_by for attempt in attempts_of(db_session, job)] == users
+    assert [context.requested_by for context in handlers.received] == users
+    db_session.refresh(job)
+    assert job.requested_by == access.user.id
+
+
+def test_an_attempt_from_before_its_user_was_recorded_belongs_to_the_jobs_requester(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    job = enqueue(db_session, access)
+    [attempt] = attempts_of(db_session, job)
+    attempt.requested_by = None
+    db_session.commit()
+
+    run_job(job.id, 1)
+
+    [context] = handlers.received
+    assert context.requested_by == access.user.id
 
 
 def test_a_system_job_has_attempts_too(db_session: Session) -> None:

@@ -860,7 +860,8 @@ export interface components {
         | "not_enough_data"
         | "invalid_response"
         | "posts_too_long"
-        | "timed_out";
+        | "timed_out"
+        | "posts_refused";
       /** Scores */
       scores: {
         [key: string]: number | null;
@@ -1316,15 +1317,32 @@ export interface components {
     ModelOut: {
       /** Provider */
       provider: string;
+      /** Provider Label */
+      provider_label: string;
       /** Model */
       model: string;
+      /** Model Id */
+      model_id: string;
       /** Label */
       label: string;
+      price: components["schemas"]["ModelPrice"];
+      /** Free Requests Per Day */
+      free_requests_per_day: number | null;
+      /** Free Tokens Per Day */
+      free_tokens_per_day: number | null;
       /** Sends Posts Out */
       sends_posts_out: boolean;
+      /** Unavailable Code */
+      unavailable_code: ("missing_key" | "not_ready") | null;
       /** Unavailable Reason */
       unavailable_reason: string | null;
     };
+    /**
+     * ModelPrice
+     * @description What a run on the model costs the user.
+     * @enum {string}
+     */
+    ModelPrice: "free" | "paid" | "free_up_to_daily_limit";
     /** Page[AuthorScoresOut] */
     Page_AuthorScoresOut_: {
       /** Items */
@@ -1750,6 +1768,8 @@ export interface components {
       provenance: {
         [key: string]: components["schemas"]["JsonValue"];
       };
+      /** Models Reported */
+      models_reported: string[];
       /** Populations */
       populations: components["schemas"]["PopulationSummary"][];
     };

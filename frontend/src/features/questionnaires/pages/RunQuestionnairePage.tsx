@@ -29,6 +29,7 @@ import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
+import { ModelField } from "../components/ModelField";
 import { estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
 
@@ -44,9 +45,6 @@ const optionsOf = <Item,>(
 
 const questionnaireKey = (item: RunChoices["questionnaires"][number]) => item.questionnaire_id;
 const datasetKey = (item: RunChoices["datasets"][number]) => String(item.id);
-// A model's name may contain any separator.
-const modelKey = ({ provider, model }: RunChoices["models"][number]) =>
-  JSON.stringify([provider, model]);
 
 const describeQuestionnaire = (questionnaire: RunChoices["questionnaires"][number]) =>
   `${questionnaire.title} (${questionnaire.items.length} items, ${scaleRange(questionnaire)})`;
@@ -57,8 +55,8 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const reloadAfterChange = useReloadAfterChange();
   const [questionnaireId, setQuestionnaireId] = useState("");
   const [datasetId, setDatasetId] = useState("");
-  // Empty until a model is chosen; the first one that is ready shows until then.
-  const [chosenModel, setChosenModel] = useState("");
+  // Undefined until a model is chosen; the first local one that is ready shows until then.
+  const [chosenModel, setChosenModel] = useState<RunChoices["models"][number]>();
   const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
   const [everyone, setEveryone] = useState(true);
   const [picks, setPicks] = useState<Record<string, GroupPick>>({});
@@ -77,9 +75,13 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     setEveryone(true);
     setPicks({});
   }
+  // Posts leave the server only when the user chose a model that sends them out.
+  const localModels = models.filter((item) => !item.sends_posts_out);
   const model = chosenModel
-    ? models.find((item) => modelKey(item) === chosenModel)
-    : (models.find((item) => item.unavailable_reason === null) ?? models[0]);
+    ? models.find(
+        ({ provider, model }) => provider === chosenModel.provider && model === chosenModel.model,
+      )
+    : (localModels.find((item) => item.unavailable_code === null) ?? localModels[0]);
 
   const posts = Number(postsPerAuthor);
   const maxPosts = limits.max_posts_per_author;
@@ -88,7 +90,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     questionnaire &&
     dataset &&
     model &&
-    model.unavailable_reason === null &&
+    model.unavailable_code === null &&
     postsAreValid &&
     isValidChoice(authorsChoice)
       ? {
@@ -203,37 +205,23 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           value={postsPerAuthor}
           onChange={setPostsPerAuthor}
         />
-        <SelectField
-          label="LLM"
-          helperText={
-            model && !model.sends_posts_out
-              ? "Runs on our own server and is slow: it can take minutes per author."
+        <ModelField
+          models={models}
+          model={model}
+          onChange={setChosenModel}
+          usage={
+            estimate && authors !== undefined
+              ? {
+                  requests: authors,
+                  tokens: estimate.inputTokens + estimate.outputTokens,
+                }
               : undefined
           }
-          value={model ? modelKey(model) : ""}
-          placeholder={models.length > 0 ? "Choose a model" : "No model is set up"}
-          onChange={setChosenModel}
-          options={models.map((item) => ({
-            value: modelKey(item),
-            label: item.unavailable_reason === null ? item.label : `${item.label} · not ready`,
-            disabled: item.unavailable_reason !== null,
-          }))}
         />
-        {model?.unavailable_reason && (
-          <Callout tone="warning">
-            {model.unavailable_reason} This page checks again every few seconds.
-          </Callout>
-        )}
-        {model &&
-          (model.sends_posts_out ? (
-            <Callout tone="warning">
-              Author posts will be sent to an outside service for this run.
-            </Callout>
-          ) : (
-            <Callout>Author posts are not sent to any outside service for this run.</Callout>
-          ))}
         {/* The chosen model's own reason, above, already says the same. */}
-        {notReady && !model?.unavailable_reason && <NotReadyCallout reason={notReady} />}
+        {notReady && model?.unavailable_code !== "not_ready" && (
+          <NotReadyCallout reason={notReady} />
+        )}
         {error && <Callout tone="warning">{error}</Callout>}
         <Box sx={{ display: "flex", justifyContent: "flex-end", gap: tokens.space.sm }}>
           <Button variant="outlined" component={Link} to={`/projects/${projectId}/questionnaires`}>
@@ -280,7 +268,7 @@ export function RunQuestionnairePage() {
     () => loadRunChoices(projectId),
     {
       refreshAfter: ({ models }) =>
-        models.some((model) => model.unavailable_reason !== null) ? REFRESH_MS : false,
+        models.some((model) => model.unavailable_code === "not_ready") ? REFRESH_MS : false,
     },
   );
 

@@ -20,6 +20,7 @@ from src.clients.llm.ollama import (
     OllamaProvider,
 )
 from src.clients.llm.registry import get_provider
+from src.clients.llm.types import LLMReply
 from src.config import settings
 
 
@@ -29,7 +30,7 @@ def redis(redis_server: fakeredis.FakeServer) -> fakeredis.FakeRedis:
     return fakeredis.FakeRedis(server=redis_server)
 
 
-def complete(response: httpx.Response | Exception, requests: list[httpx.Request]) -> str:
+def complete(response: httpx.Response | Exception, requests: list[httpx.Request]) -> LLMReply:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if isinstance(response, Exception):
@@ -43,9 +44,10 @@ def complete(response: httpx.Response | Exception, requests: list[httpx.Request]
 def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     requests: list[httpx.Request] = []
 
-    reply = complete(httpx.Response(200, json={"message": {"content": '{"1": "NA"}'}}), requests)
+    answer = {"model": "llama3.1:8b", "message": {"content": '{"1": "NA"}'}}
+    reply = complete(httpx.Response(200, json=answer), requests)
 
-    assert reply == '{"1": "NA"}'
+    assert reply == ('{"1": "NA"}', "llama3.1:8b")
     [request] = requests
     assert str(request.url) == f"{settings.ollama_url}/api/chat"
     body = json.loads(request.content)
@@ -150,7 +152,7 @@ def test_a_prompt_over_the_context_window_has_its_own_error() -> None:
         complete(httpx.Response(400, json={"error": message}), [])
 
 
-def revision(model: str, response: httpx.Response) -> str:
+def revision(model: str, response: httpx.Response) -> str | None:
     return OllamaProvider(httpx.MockTransport(lambda _: response)).model_revision(model)
 
 

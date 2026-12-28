@@ -106,13 +106,13 @@ class InvalidResetLinkError(AppError):
 
 
 class UnknownLlmProviderError(AppError):
-    """No LLM provider is registered under this name."""
+    """No LLM provider has this name, or the installation does not allow it."""
 
     status_code = 404
     code = "unknown_llm_provider"
 
     def __init__(self) -> None:
-        super().__init__("This LLM provider does not exist.")
+        super().__init__("This LLM provider is not available here.")
 
 
 class LlmKeyNotNeededError(AppError):

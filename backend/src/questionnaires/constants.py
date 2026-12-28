@@ -26,6 +26,7 @@ class AnswerStatus(StrEnum):
     INVALID_RESPONSE = "invalid_response"
     POSTS_TOO_LONG = "posts_too_long"
     TIMED_OUT = "timed_out"
+    POSTS_REFUSED = "posts_refused"
 
 
 # One row per author and item, so questionnaires of every length share one schema.
@@ -38,12 +39,16 @@ RESULT_SCHEMA = pa.schema(
         pa.field("score", pa.int8()),
         # The posts sent to the LLM, newest first; empty when the author was not sent.
         pa.field("post_ids", pa.list_(pa.string()), nullable=False),
+        # The LLM provider asked, by its registered name; null when the author was not sent.
+        pa.field("provider", pa.string()),
+        # The model name the provider's answer gave; null without an answer, or if it gave none.
+        pa.field("model_reported", pa.string()),
     ]
 )
 
 MODULE = AnalysisModule(
     name="questionnaire",
-    version="1",
+    version="2",
     params_model=QuestionnaireRunParams,
     batch_unit="AUTHOR",
     batch_size=10_000,

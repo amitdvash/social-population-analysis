@@ -91,7 +91,7 @@ def test_a_job_resumed_after_cancel_read_it_is_still_cancelled(
     def find_then_resume(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
         found = find_job(session, project_id, job_id)
         # Another member resumes the long-queued job between cancel's read and its update.
-        JobDAO(session).requeue_if_resumable(job_id, 1)
+        JobDAO(session).requeue_if_resumable(job_id, 1, None)
         return found
 
     monkeypatch.setattr(service, "_find_job", find_then_resume)

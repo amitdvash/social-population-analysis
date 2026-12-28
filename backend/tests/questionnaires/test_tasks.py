@@ -3,12 +3,17 @@
 import json
 from pathlib import Path
 
+import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
-from src.clients.llm.exceptions import LLMUnavailableError
+from src.accounts.models import User
+from src.accounts.service import save_llm_key
+from src.clients.llm.exceptions import LLMKeyMissingError, LLMUnavailableError
+from src.clients.llm.registry import PROVIDERS
 from src.config import LLMModel, settings
 from src.datasets.models import Dataset
 from src.jobs import service as jobs_service
@@ -23,6 +28,7 @@ from src.questionnaires.exceptions import LLMModelNotAllowedError
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
 from src.shared.exceptions import RunConfigChangedError
+from tests.auth_helpers import make_user
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
 
 
@@ -56,6 +62,7 @@ def context(
     return JobContext(
         job_id=1,
         project_id=access.project_id,
+        requested_by=access.user.id,
         params=PARAMS.model_copy(update={"dataset_id": dataset.id}).model_dump(mode="json"),
         run_dir=data_dir / "run",
         report_progress=report_progress,
@@ -102,6 +109,7 @@ def test_a_run_records_what_its_answers_depend_on(
         "min_words": MIN_WORDS,
         "max_posts_bytes": MAX_POSTS_BYTES,
         "llm_options": {"temperature": 0},
+        "model_id": "fake/test-model",
         "model_revision": "sha-1",
     }
 
@@ -154,6 +162,96 @@ def test_a_run_on_a_model_taken_off_the_list_does_not_resume(
         tasks.run(context)
 
     assert provider.calls == []
+
+
+def test_every_attempt_sends_the_key_of_the_user_who_started_or_resumed_it(
+    context: JobContext,
+    db_session: Session,
+    provider: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(FakeProvider, "needs_api_key", True)
+    monkeypatch.setattr(settings, "llm_providers", ["fake"])
+    monkeypatch.setattr(processor, "RETRY_DELAYS", ())
+    starter = db_session.get_one(User, context.requested_by)
+    resumer = make_user(db_session, email="resumer@lab.example")
+    save_llm_key(db_session, starter, "fake", SecretStr("key-of-the-starter"), None)
+
+    def respond_to_the_first_author_only() -> str:
+        if len(provider.calls) > 1:
+            raise LLMUnavailableError("down")
+        return reply()
+
+    provider.respond = respond_to_the_first_author_only
+    with pytest.raises(LLMUnavailableError):
+        tasks.run(context)
+    provider.respond = reply
+    resumed = context.model_copy(update={"requested_by": resumer.id})
+    with pytest.raises(LLMKeyMissingError):
+        tasks.run(resumed)
+    save_llm_key(db_session, resumer, "fake", SecretStr("key-of-the-resumer"), None)
+    tasks.run(resumed)
+
+    assert provider.api_keys == ["key-of-the-starter"] * 2 + ["key-of-the-resumer"]
+    for path in context.run_dir.iterdir():
+        assert b"key-of-the" not in path.read_bytes()
+
+
+def outside_params(context: JobContext, provider: str) -> dict[str, object]:
+    return {**context.params, "provider": provider, "model": "openai/gpt-oss-20b"}
+
+
+@pytest.mark.parametrize("name", ["openrouter", "groq"])
+def test_a_questionnaire_runs_from_end_to_end_through_an_outside_provider(
+    context: JobContext,
+    db_session: Session,
+    access: ProjectAccess,
+    redis_server: object,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        message = {"role": "assistant", "content": reply()}
+        body = {"model": "openai/gpt-oss-20b-2508", "choices": [{"message": message}]}
+        return httpx.Response(200, json=body)
+
+    class Mocked(PROVIDERS[name]):
+        def __init__(self) -> None:
+            super().__init__(httpx.MockTransport(answer))
+
+    monkeypatch.setitem(PROVIDERS, name, Mocked)
+    monkeypatch.setattr(settings, "llm_models", [])
+    monkeypatch.setattr(settings, "llm_providers", [name])
+    monkeypatch.setattr(processor, "MIN_WORDS", 1)
+    monkeypatch.setattr(jobs_tasks, "SessionLocal", tasks.SessionLocal)
+    key = "sk-the-users-own-key-0123456789"
+    save_llm_key(db_session, access.user, name, SecretStr(key), None)
+    job = jobs_service.create_job(
+        db_session, access, MODULE.name, outside_params(context, name), title="A run"
+    )
+
+    run_job(job.id, job.attempt)
+
+    db_session.refresh(job)
+    assert (job.status, job.error_message) == (JobStatus.SUCCEEDED, None)
+    assert [request.headers["authorization"] for request in requests] == [f"Bearer {key}"] * 2
+    run_dir = jobs_service.run_directory(job.id)
+    rows = pa.concat_tables(pq.read_table(p) for p in run_dir.glob("part-*.parquet")).to_pylist()
+    assert {(row["status"], row["provider"], row["model_reported"]) for row in rows} == {
+        ("answered", name, "openai/gpt-oss-20b-2508")
+    }
+    provenance = json.loads((run_dir / "metadata.json").read_text())["config"]["provenance"]
+    assert (provenance["model_id"], provenance["model_revision"]) == ("gpt-oss-20b", None)
+
+
+def test_a_run_on_a_provider_that_is_no_longer_allowed_does_not_resume(
+    context: JobContext,
+) -> None:
+    with pytest.raises(LLMModelNotAllowedError):
+        tasks.run(context.model_copy(update={"params": outside_params(context, "groq")}))
 
 
 def test_a_failure_of_the_handler_is_saved_on_the_job(

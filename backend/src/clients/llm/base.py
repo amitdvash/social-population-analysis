@@ -3,6 +3,8 @@ from typing import ClassVar
 
 from pydantic import JsonValue, SecretStr
 
+from src.clients.llm.types import FreePlanLimits, LLMReply, RecommendedModel
+
 
 class LLMProvider(ABC):
     """A service that runs language models; subclasses are registered in ``PROVIDERS``.
@@ -19,6 +21,11 @@ class LLMProvider(ABC):
     sends_posts_out: ClassVar[bool]
     # Sent with every request and able to change the reply, so runs store them.
     options: ClassVar[dict[str, JsonValue]]
+    # Offered wherever the provider is allowed. A local provider has none: its models are the
+    # ones the installation downloads, in settings.llm_models.
+    recommended_models: ClassVar[tuple[RecommendedModel, ...]] = ()
+    # None when nothing is free, or nothing is limited.
+    free_plan: ClassVar[FreePlanLimits | None] = None
 
     @property
     def repeats_replies(self) -> bool:
@@ -28,7 +35,7 @@ class LLMProvider(ABC):
     @abstractmethod
     def complete(
         self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
-    ) -> str:
+    ) -> LLMReply:
         """Return the model's reply to one system instruction and one user message.
 
         ``api_key`` is the user's own key, for a provider that needs one. It comes with each
@@ -40,5 +47,5 @@ class LLMProvider(ABC):
         """Return why the model cannot answer now, in words for users, or None if it can."""
 
     @abstractmethod
-    def model_revision(self, model: str) -> str:
-        """Return what identifies the model's exact weights, which its name does not."""
+    def model_revision(self, model: str) -> str | None:
+        """Return what identifies the model's exact weights, or None if the provider hides it."""

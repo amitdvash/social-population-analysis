@@ -19,6 +19,7 @@ const OUTCOME_LABELS: Record<AuthorScores["outcome"], string> = {
   invalid_response: "No valid answer",
   posts_too_long: "Posts too long",
   timed_out: "Model too slow",
+  posts_refused: "Posts refused",
 };
 
 // The file's columns before its traits: author_id, population and outcome.

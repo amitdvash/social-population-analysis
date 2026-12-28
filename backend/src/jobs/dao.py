@@ -23,7 +23,7 @@ class JobDAO(BaseDAO[Job]):
     def create(self, row: Job) -> Job:
         """Add the job and its first attempt, and flush."""
         job = super().create(row)
-        self._add_attempt(job)
+        self._add_attempt(job, job.requested_by)
         return job
 
     def get_in_project(self, project_id: int, job_id: int) -> tuple[Job, User] | None:
@@ -141,12 +141,15 @@ class JobDAO(BaseDAO[Job]):
         self.end_attempts()
         return interrupted
 
-    def requeue_if_resumable(self, job_id: int, attempt: int) -> Job | None:
+    def requeue_if_resumable(self, job_id: int, attempt: int, user_id: int | None) -> Job | None:
         """Move the job back to queued at the next attempt, if it is resumable at this attempt.
 
         Resumable: interrupted, failed, queued for over RESUMABLE_QUEUED_AFTER, or stopped once
         its worker has exited (no heartbeat), or has had none for STALE_AFTER (it died). Returns
         the updated job, or None if it is not resumable or another request moved it first.
+
+        Args:
+            user_id: Who resumes it; None for a system job.
         """
         job = self.session.scalar(
             update(Job)
@@ -195,7 +198,7 @@ class JobDAO(BaseDAO[Job]):
                 )
                 .values(outcome=JobStatus.INTERRUPTED, ended_at=func.now())
             )
-            self._add_attempt(job)
+            self._add_attempt(job, user_id)
         return job
 
     def list_attempts(self, job_id: int) -> list[TimedAttempt]:
@@ -219,6 +222,14 @@ class JobDAO(BaseDAO[Job]):
             )
             for attempt, ran_for, processed_for in rows
         ]
+
+    def get_attempt_requester(self, job: Job) -> int | None:
+        """Return who started or resumed the job's current attempt; None if it is not recorded."""
+        return self.session.scalar(
+            select(JobAttempt.requested_by).where(
+                JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt
+            )
+        )
 
     def start_attempt(self, job: Job) -> None:
         """Record that the job's current attempt started, for a job just moved to running."""
@@ -266,6 +277,13 @@ class JobDAO(BaseDAO[Job]):
             statement = statement.where(Job.id == job_id)
         self.session.execute(statement)
 
-    def _add_attempt(self, job: Job) -> None:
-        self.session.add(JobAttempt(job_id=job.id, attempt=job.attempt, queued_at=job.queued_at))
+    def _add_attempt(self, job: Job, user_id: int | None) -> None:
+        self.session.add(
+            JobAttempt(
+                job_id=job.id,
+                attempt=job.attempt,
+                queued_at=job.queued_at,
+                requested_by=user_id,
+            )
+        )
         self.session.flush()

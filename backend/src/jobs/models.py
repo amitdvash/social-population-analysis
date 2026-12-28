@@ -73,6 +73,9 @@ class JobAttempt(Base):
 
     job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id"), primary_key=True)
     attempt: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    # Who started or resumed the job, so an attempt runs with their own API keys. Null for a
+    # system job, and for an attempt from before this column.
+    requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The last heartbeat of an interrupted attempt; the job's finished_at for any other.

@@ -1,14 +1,18 @@
-"""./setup.sh and infra/deploy.sh on an installation from before API_KEYS_SECRET (#239)."""
+"""./setup.sh and infra/deploy.sh on an installation from before API_KEYS_SECRET (#239),
+and the questions of a first run.
+"""
 
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+from src.clients.llm.registry import PROVIDERS
 from src.config import REPO_ROOT
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="runs bash scripts")
@@ -17,6 +21,7 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="runs bash scrip
 FAKE_DOCKER = """#!/bin/sh
 case "$*" in
     "compose version --short") echo 2.40.0 ;;
+    "info --format {{.NCPU}} {{.MemTotal}}") echo "8 16000000000" ;;
     "info --format {{.OperatingSystem}}") echo "Docker Desktop" ;;
     *count-admins) echo 1 ;;
 esac
@@ -49,13 +54,13 @@ def write_env(root: Path, content: str) -> Path:
     return env
 
 
-def run(root: Path, *command: str) -> subprocess.CompletedProcess[str]:
+def run(root: Path, *command: str, answers: str = "") -> subprocess.CompletedProcess[str]:
     path = os.pathsep.join([str(root.parent / "bin"), os.environ["PATH"]])
     return subprocess.run(
         command,
         cwd=root,
         env={**os.environ, "PATH": path},
-        stdin=subprocess.DEVNULL,
+        input=answers,
         capture_output=True,
         text=True,
         check=False,
@@ -108,3 +113,40 @@ def test_a_deploy_without_the_secret_stops_with_the_command_that_adds_it(
     assert re.search(r"^JWT_SECRET=y\nAPI_KEYS_SECRET=[0-9a-f]{96}$", env.read_text(), re.MULTILINE)
     # It gets past this check, to the next setting this .env lacks.
     assert "SITE_DOMAIN is missing from .env" in after.stderr
+
+
+@pytest.mark.parametrize(
+    ("replies", "providers"),
+    [
+        ([""], ""),
+        (["groq"], "groq"),
+        (["openrouter groq"], "openrouter,groq"),
+        # A wrong name is asked again, also next to a right one.
+        (["groq, grok", "groq,openrouter"], "groq,openrouter"),
+    ],
+)
+def test_a_new_installation_allows_only_the_outside_providers_its_owner_named(
+    installation: Path, replies: list[str], providers: str
+) -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = str(free.getsockname()[1])
+    # The mode, the port, no local model, the providers, the suggested sizes, no email, no
+    # optional feature, the admin's email and name.
+    answers = ["local", port, "n", *replies, "", "", "", "admin@example.org", "Admin"]
+
+    result = run(installation, "bash", "setup.sh", answers="\n".join([*answers, ""]))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "leave this machine" in result.stdout
+    assert f"LLM_PROVIDERS={providers}\n" in (installation / ".env").read_text()
+
+
+def test_setup_offers_every_outside_provider() -> None:
+    offered = re.search(
+        r"^OUTSIDE_LLM_PROVIDERS='(.*)'$", (REPO_ROOT / "setup.sh").read_text(), re.MULTILINE
+    )
+
+    assert offered
+    outside = {name for name, provider in PROVIDERS.items() if provider.sends_posts_out}
+    assert set(offered[1].split()) == outside

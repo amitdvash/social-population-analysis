@@ -27,6 +27,8 @@ class JobContext(SystemJobContext):
     """What ``run_job`` passes to the handler of a project's job."""
 
     project_id: int
+    # The user who started or resumed this attempt; it uses their API keys.
+    requested_by: int
     # The ParquetResultStore directory; the same on every attempt, so a resume finds it.
     run_dir: Path
 

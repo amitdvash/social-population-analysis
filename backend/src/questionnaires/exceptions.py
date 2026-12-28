@@ -12,7 +12,7 @@ class QuestionnaireNotFoundError(AppError):
 
 
 class LLMModelNotAllowedError(AppError):
-    """The provider and model are not together on the list in ``settings.llm_models``."""
+    """The provider and model are not together among the installation's models."""
 
     status_code = 422
     code = "llm_model_not_allowed"

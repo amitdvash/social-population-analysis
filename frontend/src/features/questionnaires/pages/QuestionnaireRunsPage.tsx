@@ -17,6 +17,7 @@ import {
   type QuestionnaireRun,
   type RunChoices,
 } from "../api";
+import { describeRunModel } from "../runModel";
 
 type Row = {
   id: number;
@@ -34,15 +35,12 @@ function toRow({ id, params, status, started_at }: QuestionnaireRun, choices: Ru
     (candidate) => candidate.questionnaire_id === params.questionnaire_id,
   );
   const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
-  const model = choices.models.find(
-    (candidate) => candidate.provider === params.provider && candidate.model === params.model,
-  );
   return {
     id,
     questionnaire: questionnaire?.title ?? params.questionnaire_id,
     dataset: dataset?.name ?? `Dataset #${params.dataset_id}`,
     authors: dataset?.report.authors_kept ?? null,
-    model: model?.label ?? params.model,
+    model: describeRunModel(params, choices.models),
     status,
     started_at,
   };
@@ -53,7 +51,7 @@ const columns: GridColDef<Row>[] = [
     field: "questionnaire",
     headerName: "Questionnaire",
     flex: 1,
-    minWidth: 240,
+    minWidth: 180,
     renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
   },
   { field: "dataset", headerName: "Dataset", width: 160 },
@@ -63,7 +61,7 @@ const columns: GridColDef<Row>[] = [
     width: 110,
     valueFormatter: (value: Row["authors"]) => (value === null ? "—" : formatCount(value)),
   },
-  { field: "model", headerName: "LLM", width: 180 },
+  { field: "model", headerName: "LLM", width: 240 },
   {
     field: "status",
     headerName: "Status",

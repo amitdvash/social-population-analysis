@@ -12,6 +12,7 @@ from src.clients.llm.exceptions import (
     LLMUnavailableError,
     PromptTooLongError,
 )
+from src.clients.llm.types import LLMReply
 from src.clients.redis import get_lock
 from src.config import settings
 
@@ -46,6 +47,7 @@ class ChatResponse(BaseModel):
     """The part of the API's response that is used."""
 
     message: ChatMessage
+    model: str | None = None
 
 
 class InstalledModel(BaseModel):
@@ -82,7 +84,7 @@ class OllamaProvider(LLMProvider):
     @override
     def complete(
         self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
-    ) -> str:
+    ) -> LLMReply:
         body = {
             "model": model,
             "messages": [
@@ -98,9 +100,9 @@ class OllamaProvider(LLMProvider):
         # Ollama answers one request at a time. Waiting here and not in its queue keeps the
         # wait out of the timeout, so runs that overlap do not fail each other.
         with get_lock("ollama", LOCK_EXPIRES_AFTER):
-            reply = self._request("POST", "/api/chat", ChatResponse, body).message.content
+            response = self._request("POST", "/api/chat", ChatResponse, body)
         time.sleep(PAUSE_FOR_OTHER_RUNS)
-        return reply
+        return LLMReply(response.message.content, response.model)
 
     @override
     def unavailable_reason(self, model: str) -> str | None:

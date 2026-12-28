@@ -457,7 +457,7 @@ def reset_password(
 
 
 def list_llm_keys(session: Session, user: User) -> list[LlmKeyStatus]:
-    """Return every provider that needs a key, each with the user's own key masked."""
+    """Return every allowed provider that needs a key, each with the user's own key masked."""
     saved = LlmApiKeyDAO(session).last_characters_by_provider(user.id)
     return [
         LlmKeyStatus(
@@ -466,7 +466,7 @@ def list_llm_keys(session: Session, user: User) -> list[LlmKeyStatus]:
             masked_key=_mask_llm_key(saved[name]) if name in saved else None,
         )
         for name, provider in PROVIDERS.items()
-        if provider.needs_api_key
+        if provider.needs_api_key and name in settings.llm_providers
     ]
 
 
@@ -476,7 +476,7 @@ def save_llm_key(
     """Save the user's key for this provider, replacing the one there.
 
     Raises:
-        UnknownLlmProviderError: no provider has this name.
+        UnknownLlmProviderError: this installation has no provider of this name.
         LlmKeyNotNeededError: the provider works without a key.
         InvalidLlmKeyError: the value cannot be an API key; a saved key stays as it is.
     """
@@ -499,7 +499,7 @@ def remove_llm_key(session: Session, user: User, provider: str, client_ip: str |
     """Delete the user's key for this provider; without one, nothing changes.
 
     Raises:
-        UnknownLlmProviderError: no provider has this name.
+        UnknownLlmProviderError: this installation has no provider of this name.
         LlmKeyNotNeededError: the provider works without a key.
     """
     _provider_that_needs_a_key(provider)
@@ -514,7 +514,7 @@ def get_llm_key(session: Session, user_id: int, provider: str) -> SecretStr | No
     Only for sending with ``LLMProvider.complete``: never store, log or return it.
 
     Raises:
-        UnknownLlmProviderError: no provider has this name.
+        UnknownLlmProviderError: this installation has no provider of this name.
         LlmKeyNotNeededError: the provider works without a key.
         UnreadableLlmKeyError: the saved key does not decrypt; the user must enter it again.
     """
@@ -539,6 +539,8 @@ def _provider_that_needs_a_key(name: str) -> type[LLMProvider]:
         raise UnknownLlmProviderError()
     if not provider.needs_api_key:
         raise LlmKeyNotNeededError(provider.label)
+    if name not in settings.llm_providers:
+        raise UnknownLlmProviderError()
     return provider
 
 

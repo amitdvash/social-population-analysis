@@ -183,10 +183,13 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
 - **What is kept:** uploaded data, results and their parameters. Files are stored only on the
   installation's own server.
 - **Who sees author-level results:** project members, and the admin.
-- **Sending to an outside provider:** today the model runs on the server and no text leaves it.
-  With an outside provider (#240), the posts and the questionnaire items are sent to the model
-  the user picks, through their own key. Noa approved this. Guideline for every account: no
-  prompt logging, and prefer providers with zero data retention.
+- **Sending to an outside provider:** no text leaves the server unless the installation allows
+  a provider in `LLM_PROVIDERS`, which is empty by default. Then a run on an outside model sends
+  the posts and the questionnaire items to it, through the user's own key. Noa approved this.
+  Guideline for every account: no prompt logging, and zero data retention where the provider
+  offers it. OpenRouter requests always go only to companies that do not train on the posts or
+  routinely store them. Companies that may keep them to prevent abuse ("Safety Retention") are
+  excluded only when the user's account there is set to "ZDR only" for "All other models".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209).
 - **Git:** data never enters the repository, not even as an example.
@@ -249,7 +252,10 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
 - **An LLM provider** subclasses `LLMProvider` (`clients/llm/base.py`) and adds one line to
   `PROVIDERS` (`clients/llm/registry.py`). It declares `needs_api_key`, and when that is true
   `complete` receives the user's key with each request and Settings offers a field for it.
-  Services do not know which one they get.
+  Services do not know which one they get. One that speaks OpenAI's chat format subclasses
+  `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
+  and its free limits. An outside provider is also added to `OUTSIDE_LLM_PROVIDERS` in
+  `setup.sh`.
 
 ### Reproducibility
 
@@ -260,15 +266,23 @@ also what makes two runs comparable.
 ## Language models
 
 The lab has no model of its own. A local model runs through Ollama on the server, so posts do
-not leave it. OpenRouter and Groq come next (#240), with each user's personal key (API keys,
-below).
+not leave it. OpenRouter and Groq are outside providers (#240), for installations that allow
+them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
 - **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
   authors; thousands would take days.
-- **Paid, planned:** an outside provider on the user's own account. Whoever starts a run pays
-  for it, and whoever resumes it pays from there.
-- **The user picks a model for each run,** from a list the admin defines.
+- **Outside:** GPT-OSS 120B and 20B, on the user's own account. OpenRouter is paid. Groq is free
+  up to a daily limit, or paid, depending on the account; the free plan was about 100 requests
+  and 200,000 tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and
+  whoever resumes it uses theirs from there.
+- **The user picks a model for each run,** from the local ones in `LLM_MODELS` and the ones each
+  allowed provider recommends in code. An outside model is never chosen for them.
+- **One model has one id at every provider** (`model_id`), so its runs can be compared. A local
+  model has its own, because it is usually a compressed version.
+- **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
+  about two minutes for a limit. A longer wait means that the quota is used up, and that, no
+  credit and a rejected key are separate errors that stop the run until someone resumes it.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation
@@ -304,8 +318,8 @@ Planned (#186). Today there is one built-in questionnaire.
 ### API keys
 
 Each user saves one key per provider in Settings › LLM account. The list holds every provider
-in `PROVIDERS` that declares `needs_api_key`; it is empty until OpenRouter and Groq come
-(#240), and runs do not use the keys yet. The rules are in
+that needs a key and that `LLM_PROVIDERS` allows. An attempt of a run uses the key of the user
+who started or resumed it. The rules are in
 [`requirements/auth.md`](requirements/auth.md#personal-llm-api-keys).
 
 - Encrypted in the database with `API_KEYS_SECRET` from `.env`, and never written to logs,

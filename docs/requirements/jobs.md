@@ -212,7 +212,7 @@ only if the `UPDATE` matched, so an older worker cannot change the history eithe
 
 | Transition | `job_attempts` |
 |---|---|
-| job created, or resumed | a new row, with `queued_at` |
+| job created, or resumed | a new row, with `queued_at`, and `requested_by` = who started or resumed it (#240) |
 | `queued → running` | `started_at` |
 | none: the first batch without a saved result begins | `first_batch_at`, and `batches_at_start` = the job's `progress_done` |
 | `→ succeeded`, `failed`, `cancelled`, `stopped` | `outcome` = the status, `ended_at` = the job's `finished_at` |
@@ -473,6 +473,7 @@ erDiagram
     job_attempts {
         int job_id PK "jobs.id"
         int attempt PK
+        int requested_by "users.id; nullable"
         datetime queued_at
         datetime started_at "nullable"
         datetime ended_at "nullable"
@@ -491,6 +492,9 @@ erDiagram
 - `job_attempts` came with #236's migration, which filled one row per existing job from what
   the job still held: its latest attempt. For those jobs `started_at` is the start the job
   still held, not always the first.
+- An attempt's `requested_by` tells the handler (`JobContext.requested_by`) whose API keys to
+  use. It is null for a system job and for attempts from before #240, which use the job's
+  `requested_by`.
 - During a deploy, the previous version's worker can end a job after the migration without
   ending its attempt. The interruption check, which runs before every read and resume, copies
   the end from the job to any attempt left open that way.
@@ -604,8 +608,8 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
 - Deleting jobs or their result files.
 - Ingestion as a job: decided in `datasets-upload.md`, open question 1.
-- Concurrency inside one run, and a provider rate limit shared by all workers through
-  Redis: they come with the LLM client (#69).
+- Concurrency inside one run (#238). A provider's rate limit is shared by all workers
+  through Redis in the LLM client (#240).
 
 ## Dependencies
 

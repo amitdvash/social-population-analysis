@@ -65,6 +65,7 @@ def run_job(job_id: int, attempt: int) -> None:
                 else JobContext(
                     job_id=job.id,
                     project_id=job.project_id,
+                    requested_by=service.attempt_requester(session, job),
                     params=job.params,
                     run_dir=service.run_directory(job.id),
                     report_progress=report_progress,

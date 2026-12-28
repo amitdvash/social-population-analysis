@@ -1,0 +1,315 @@
+import logging
+import re
+import time
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, ClassVar, override
+
+import httpx
+from pydantic import BaseModel, JsonValue, SecretStr, ValidationError
+
+from src.clients.llm.base import LLMProvider
+from src.clients.llm.exceptions import (
+    LLMKeyMissingError,
+    LLMKeyRejectedError,
+    LLMNoCreditError,
+    LLMQuotaUsedUpError,
+    LLMRequestError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+    PostsRefusedError,
+    PromptTooLongError,
+)
+from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
+from src.clients.llm.types import LLMReply
+
+logger = logging.getLogger(__name__)
+
+# Of the reasoning and the reply together: a questionnaire of 50 items needs about 600 for its
+# reply. With the longest prompt it stays under Groq's free 8,000 tokens a minute.
+MAX_REPLY_TOKENS = 2048
+# Fewer than English text has, so the estimate of a prompt's tokens is rather too high.
+BYTES_PER_TOKEN = 3
+# Seconds one call may wait for a limit, from its start. Two runs on one free key, whose
+# prompts each fill a minute, take turns, so each waits up to two windows.
+MAX_WAIT = 2 * WINDOW
+# Seconds one call may take in all, whatever the provider does. A questionnaire makes up to 4
+# calls for an author, with 40 seconds between them, and a batch must end within 10 minutes
+# (ADR 0005).
+MAX_CALL_SECONDS = 139
+REQUEST_SECONDS = 60
+CONNECT_SECONDS = 10
+# Seconds to wait after a limit that comes without a time; doubled each time.
+FIRST_BACKOFF = 5
+# An epoch time over this is in milliseconds.
+_LATEST_EPOCH_SECONDS = 10**11
+# What OpenRouter's 403 has in its metadata when it is about the prompt and not the key: the
+# reasons of a moderation flag, the patterns a guardrail found, or one of these error types.
+_REFUSED_PROMPT_KEYS = {"reasons", "patterns"}
+_REFUSED_PROMPT_TYPES = ("content_policy_violation", "refusal")
+
+
+class _Error(BaseModel):
+    """The part of an error that is read; never its message, which may quote the posts.
+
+    The metadata may quote them too, so no value of it is logged or shown.
+    """
+
+    code: int | str | None = None
+    metadata: dict[str, Any] | None = None
+
+
+class _Message(BaseModel):
+    content: str | None = None
+
+
+class _Choice(BaseModel):
+    message: _Message = _Message()
+    error: _Error | None = None
+
+
+class _ChatResponse(BaseModel):
+    model: str | None = None
+    choices: list[_Choice] = []
+    error: _Error | None = None
+
+
+@dataclass
+class _Answer:
+    """What came back: a reply, or the status and details of a failure."""
+
+    status: int
+    headers: dict[str, str]
+    reply: LLMReply | None = None
+    error: _Error = field(default_factory=_Error)
+
+
+class OpenAICompatibleProvider(LLMProvider):
+    """An outside provider that speaks OpenAI's chat format, used with each user's own key.
+
+    A subclass gives the address, the label and the recommended models, and what differs from
+    the defaults here.
+    """
+
+    needs_api_key = True
+    sends_posts_out = True
+    # Sent as they are in every request.
+    options: ClassVar[dict[str, JsonValue]] = {
+        "temperature": 0,
+        "max_tokens": MAX_REPLY_TOKENS,
+        "response_format": {"type": "json_object"},
+    }
+
+    base_url: ClassVar[str]
+    # The response header with the account's tokens per minute. More than free_plan allows
+    # means a paid plan, whose limits are not known here.
+    tokens_per_minute_header: ClassVar[str | None] = None
+    # For a provider that passes requests on: what to tell users when no company may take one.
+    no_host_message: ClassVar[str | None] = None
+
+    def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
+        self._client = httpx.Client(base_url=self.base_url, transport=transport)
+
+    @property
+    @override
+    def repeats_replies(self) -> bool:
+        """See ``LLMProvider.repeats_replies``. The version or the host may change at any time."""
+        return False
+
+    @override
+    def complete(
+        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+    ) -> LLMReply:
+        """See ``LLMProvider.complete``. Waits up to ``MAX_WAIT`` for the account's limits.
+
+        Raises:
+            LLMKeyMissingError, LLMKeyRejectedError: there is no key, or it is not accepted.
+            LLMQuotaUsedUpError: a limit needs a longer wait.
+            LLMNoCreditError: the account or the key has no credit left.
+            PostsRefusedError: a content filter refused this prompt.
+        """
+        if api_key is None:
+            raise LLMKeyMissingError(self.label)
+        limiter = KeyRateLimiter(self.label, api_key, self.free_plan)
+        started = time.monotonic()
+        prompt_bytes = len(system.encode()) + len(user.encode())
+        body = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            **self.options,
+        }
+        tokens = prompt_bytes // BYTES_PER_TOKEN + MAX_REPLY_TOKENS
+        wait = limiter.reserve(time.time(), tokens, MAX_WAIT)
+        backoff = FIRST_BACKOFF
+        while True:
+            if time.monotonic() - started + wait > MAX_WAIT:
+                raise LLMQuotaUsedUpError(self.label, _time_after(wait))
+            time.sleep(wait)
+            time_left = started + MAX_CALL_SECONDS - time.monotonic()
+            answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
+            if self._is_paid_plan(answer.headers):
+                limiter.record_paid_plan()
+            if answer.reply is not None:
+                return answer.reply
+            if not _is_limit(answer):
+                raise self._failure(answer)
+            stated_wait = _stated_wait(answer.headers)
+            wait = backoff if stated_wait is None else stated_wait
+            backoff *= 2
+            if time.monotonic() - started + wait > MAX_WAIT:
+                raise LLMQuotaUsedUpError(
+                    self.label, None if stated_wait is None else _time_after(stated_wait)
+                )
+            limiter.pause(time.time(), wait)
+            # A new place, after the pause: the runs on this key then stay in step with the
+            # provider, which counts the retry when it arrives.
+            wait = limiter.reserve(time.time(), tokens, MAX_WAIT - (time.monotonic() - started))
+
+    @override
+    def unavailable_reason(self, model: str) -> str | None:
+        return None
+
+    @override
+    def model_revision(self, model: str) -> str | None:
+        return None
+
+    def _is_paid_plan(self, headers: Mapping[str, str]) -> bool:
+        if self.free_plan is None or self.tokens_per_minute_header is None:
+            return False
+        limit = headers.get(self.tokens_per_minute_header, "")
+        return limit.isdecimal() and int(limit) > self.free_plan.tokens_per_minute
+
+    def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
+        failure: LLMRequestError
+        # httpx limits only each wait for the next bytes, so the whole exchange has a thread of
+        # its own, which is left behind when the time is over.
+        executor = ThreadPoolExecutor(max_workers=1)
+        try:
+            return executor.submit(self._exchange, body, api_key, seconds).result(timeout=seconds)
+        except (httpx.ReadTimeout, TimeoutError):
+            failure = LLMTimeoutError(f"{self.label} took too long to answer.")
+        except httpx.RequestError:
+            failure = LLMUnavailableError(f"{self.label} could not be reached.")
+        finally:
+            executor.shutdown(wait=False)
+        # Raised here, outside the except blocks: httpx's errors hold the request, whose
+        # headers have the key, and would be chained.
+        raise failure
+
+    def _exchange(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
+        ends = time.monotonic() + seconds
+        content = bytearray()
+        with self._client.stream(
+            "POST",
+            "/chat/completions",
+            json=body,
+            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+            timeout=httpx.Timeout(seconds, connect=min(CONNECT_SECONDS, seconds)),
+        ) as response:
+            for chunk in response.iter_bytes():
+                content += chunk
+                # A provider may send blanks for as long as the model works. This ends the
+                # thread that nobody waits for any more.
+                if time.monotonic() > ends:
+                    raise httpx.ReadTimeout("")
+        return self._read(response, bytes(content))
+
+    def _read(self, response: httpx.Response, content: bytes) -> _Answer:
+        answer = _Answer(status=response.status_code, headers=dict(response.headers))
+        try:
+            parsed = _ChatResponse.model_validate_json(content)
+        except ValidationError:
+            # The validation error quotes the response, so it goes no further.
+            parsed = _ChatResponse()
+        choice = parsed.choices[0] if parsed.choices else None
+        error = parsed.error or (choice.error if choice else None)
+        if error is not None:
+            answer.error = error
+            if response.is_success:
+                # A failure after the provider began to answer comes with status 200.
+                code = error.code
+                answer.status = code if isinstance(code, int) else httpx.codes.BAD_GATEWAY
+                # The headers belong to the 200, so they say nothing about this failure.
+                answer.headers = {}
+            if error.code == "json_validate_failed":
+                # Groq checks the JSON itself; the caller handles it as an invalid reply.
+                answer.reply = LLMReply("", parsed.model)
+        elif response.is_success:
+            if choice is None:
+                answer.status = httpx.codes.BAD_GATEWAY
+            else:
+                answer.reply = LLMReply(choice.message.content or "", parsed.model)
+        return answer
+
+    def _failure(self, answer: _Answer) -> LLMRequestError:
+        status = answer.status
+        # Neither the message nor the body: an error may quote the posts that were sent.
+        logger.warning("%s answered %s", self.label, status)
+        if status == httpx.codes.UNAUTHORIZED:
+            return LLMKeyRejectedError(self.label)
+        # OpenRouter's 403 for a budget the user set there says which limit it is.
+        if status == httpx.codes.PAYMENT_REQUIRED or (
+            status == httpx.codes.FORBIDDEN and "limit_source" in (answer.error.metadata or {})
+        ):
+            return LLMNoCreditError(self.label)
+        if status == httpx.codes.FORBIDDEN and _is_about_the_prompt(answer.error):
+            return PostsRefusedError(f"A content filter of {self.label} refused the posts.")
+        if status == httpx.codes.FORBIDDEN:
+            return LLMRequestError(
+                f"{self.label} did not allow the request. Check in your account there that your "
+                "key may use this model."
+            )
+        if status == httpx.codes.REQUEST_ENTITY_TOO_LARGE:
+            return PromptTooLongError("The posts are too long for the model.")
+        if status == httpx.codes.NOT_FOUND:
+            return LLMRequestError(
+                self.no_host_message or f"{self.label} does not offer this model to your account."
+            )
+        if status == httpx.codes.SERVICE_UNAVAILABLE and self.no_host_message:
+            return LLMUnavailableError(self.no_host_message)
+        # 498 is Groq's "no capacity now".
+        if status >= 500 or status in (httpx.codes.REQUEST_TIMEOUT, 498):
+            return LLMUnavailableError(f"{self.label} is not available now. Resume the run later.")
+        return LLMRequestError(f"{self.label} could not run the request.")
+
+
+def _is_limit(answer: _Answer) -> bool:
+    """Whether waiting can help: too many requests, or OpenRouter's budget for running ones."""
+    source = (answer.error.metadata or {}).get("limit_source")
+    return answer.status == httpx.codes.TOO_MANY_REQUESTS or (
+        answer.status == httpx.codes.PAYMENT_REQUIRED and source == "openrouter_in_flight_budget"
+    )
+
+
+def _is_about_the_prompt(error: _Error) -> bool:
+    metadata = error.metadata or {}
+    return (
+        not _REFUSED_PROMPT_KEYS.isdisjoint(metadata)
+        or metadata.get("error_type") in _REFUSED_PROMPT_TYPES
+    )
+
+
+def _time_after(seconds: float) -> datetime:
+    return datetime.fromtimestamp(time.time() + seconds, UTC)
+
+
+def _stated_wait(headers: Mapping[str, str]) -> float | None:
+    """Return the seconds the provider asks to wait, or None if it does not say."""
+    retry_after = _number(headers.get("retry-after"))
+    if retry_after is not None:
+        return max(retry_after, 1)
+    resets_at = _number(headers.get("x-ratelimit-reset"))
+    if resets_at is None:
+        return None
+    if resets_at > _LATEST_EPOCH_SECONDS:
+        resets_at /= 1000
+    return max(resets_at - time.time(), 1)
+
+
+def _number(value: str | None) -> float | None:
+    return float(value) if value and re.fullmatch(r"\d{1,15}(\.\d+)?", value) else None

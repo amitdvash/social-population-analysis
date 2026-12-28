@@ -1,6 +1,7 @@
 import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test } from "vitest";
 
 import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
@@ -17,14 +18,16 @@ function AfterLogin({ children }: { children: React.ReactNode }) {
   return useSession().session.status === "loggedIn" ? children : null;
 }
 
-function renderPage() {
+function renderPage(address = "/settings") {
   return render(
     <ThemeProvider theme={theme}>
       <TestQueryProvider>
         <ToastProvider>
           <SessionProvider>
             <AfterLogin>
-              <SettingsPage />
+              <MemoryRouter initialEntries={[address]}>
+                <SettingsPage />
+              </MemoryRouter>
             </AfterLogin>
           </SessionProvider>
         </ToastProvider>
@@ -144,13 +147,25 @@ test("without a provider that needs a key, the LLM account tab says there is not
   expect(screen.queryByLabelText("API key")).toBeNull();
 });
 
+test("a link can open the LLM account tab", async () => {
+  fakeApi({ ...loggedIn, "GET /api/llm-keys": { status: 200, body: [alpha] } });
+
+  renderPage("/settings?tab=llm-account");
+
+  expect(await screen.findByLabelText("API key")).toBeTruthy();
+  expect(screen.getByRole("tab", { name: "LLM account" }).getAttribute("aria-selected")).toBe(
+    "true",
+  );
+});
+
 test("saving a key sends it once, shows only its end and empties the field", async () => {
   const requests = await openLlmAccount([alpha], {
     "PUT /api/llm-keys/alpha": { status: 200, body: { ...alpha, masked_key: "••••3f9a" } },
   });
   expect(
-    await screen.findByText("If you use OpenRouter, keep prompt logging off there."),
+    await screen.findByText(/keep prompt logging off there.*"ZDR only" for "All other models"/),
   ).toBeTruthy();
+  expect(screen.getByText(/turn on Zero Data Retention in its data controls/)).toBeTruthy();
   expect(screen.queryByText("Danger zone")).toBeNull();
 
   await userEvent.type(screen.getByLabelText("API key"), " sk-alpha-3f9a ");
