@@ -30,7 +30,7 @@ import {
   type Run,
   type RunDetail,
 } from "../../../shared/runs";
-import { datasetLabel, describeRunScope } from "../../../shared/runScope";
+import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
@@ -73,8 +73,9 @@ function useParameters(run: Run, projectId: number) {
   return [
     { label: "Dataset", value: worded(datasetLabel(dataset, run.params.dataset_id)) },
     {
-      label: "Authors and posts",
-      value: worded(describeRunScope(run.params, dataset?.report.population_counts !== null)),
+      label: "Analyzed",
+      // Without its dataset (gone, or not loaded) a choice reads by population name.
+      value: worded(describeRunChoice(run.params, dataset?.report.population_counts !== null)),
     },
     ...Object.entries(run.params)
       .filter(([key]) => !WORDED_PARAMS.includes(key))

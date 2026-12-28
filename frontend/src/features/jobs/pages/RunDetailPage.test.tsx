@@ -581,16 +581,16 @@ test("the parameters name the dataset and word the sample, and keep the other pa
   await screen.findByText("tweets_data");
   expect(await findParameters()).toEqual([
     ["Dataset", "tweets_data"],
-    ["Authors and posts", "A random sample of 20 authors, all posts"],
+    ["Analyzed", "A random sample of 20 authors"],
     ["Sample seed", "927626178"],
     ["Posts per author", "80"],
   ]);
 });
 
-test("a run on the whole dataset says all authors, all posts", async () => {
+test("a run on the whole dataset says all authors, and claims nothing about its posts", async () => {
   renderPage(answer(run));
 
-  expect(await screen.findByText("All authors, all posts")).toBeTruthy();
+  expect(await screen.findByText("All authors")).toBeTruthy();
 });
 
 test("populations, dates and languages are one line in words", async () => {
@@ -618,7 +618,7 @@ test("populations, dates and languages are one line in words", async () => {
   expect(await findParameters()).toEqual([
     ["Dataset", "tweets_data"],
     [
-      "Authors and posts",
+      "Analyzed",
       "Doctors: a random sample of 20 · Nurses: all · " +
         "Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he",
     ],
@@ -631,7 +631,7 @@ test("the page shows without waiting for the datasets", async () => {
   expect(await screen.findByText("10 / 40")).toBeTruthy();
   expect(await findParameters()).toEqual([
     ["Dataset", "Loading…"],
-    ["Authors and posts", "Loading…"],
+    ["Analyzed", "Loading…"],
     ["Sample seed", "927626178"],
     ["Posts per author", "80"],
   ]);
@@ -647,6 +647,6 @@ test.each([
   renderPage({ ...answer(sampled), ...datasets });
 
   expect(await screen.findByText("Dataset #7")).toBeTruthy();
-  expect(screen.getByText("No population: a random sample of 20, all posts")).toBeTruthy();
+  expect(screen.getByText("No population: a random sample of 20")).toBeTruthy();
   expect(screen.getByText("10 / 40")).toBeTruthy();
 });
