@@ -77,8 +77,6 @@ def run_job(job_id: int, attempt: int) -> None:
                 # No transition: the job was cancelled or stopped, or the newer attempt or the
                 # stale check owns it now.
                 logger.warning("Job %s attempt %s stopped before its next batch", job_id, attempt)
-                service.record_stopped_worker_exit(session, job_id, attempt)
-                return
             except Exception as exc:
                 # The traceback goes only to the worker log; users see the safe error.
                 logger.exception("Job %s raised, attempt %s", job_id, attempt)
@@ -86,8 +84,11 @@ def run_job(job_id: int, attempt: int) -> None:
                 session.rollback()
                 code, message = safe_error(exc)
                 service.mark_failed(session, job_id, attempt, JobStatus.RUNNING, code, message)
-                return
-            service.mark_succeeded(session, job_id, attempt)
+            else:
+                service.mark_succeeded(session, job_id, attempt)
+            # However the handler ended: a job cancelled or stopped during its last batch, or
+            # one whose batch then failed, matched no transition above.
+            service.record_stopped_worker_exit(session, job_id, attempt)
 
 
 class Heartbeat:

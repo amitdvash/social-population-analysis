@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict
 
+from src.accounts.constants import Role
 from src.accounts.models import User
 from src.projects.constants import ProjectRole
 
@@ -13,3 +14,7 @@ class ProjectAccess(BaseModel):
     user: User
     # None for an admin who is not a member of the project.
     role: ProjectRole | None
+
+    @property
+    def is_owner_or_admin(self) -> bool:
+        return self.role == ProjectRole.OWNER or self.user.role == Role.ADMIN

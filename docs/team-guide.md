@@ -193,7 +193,8 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   companies added there. If a listed company starts doing that, only the user's account there
   excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
-  dataset is not built yet (#209).
+  dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
+  with its results, by a project owner, an admin or the member who started it (#208).
 - **Git:** data never enters the repository, not even as an example.
 
 ## Projects and permissions

@@ -77,6 +77,7 @@ const aRun = (id: number, datasetId: number, overrides: Partial<RunDetail> = {})
   finished_at: "2026-12-14T12:00:00Z",
   attempts: [],
   running_seconds: 10740,
+  can_delete: true,
   ...overrides,
 });
 const newestRun = aRun(13, 2);
