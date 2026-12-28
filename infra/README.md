@@ -127,7 +127,8 @@ a message naming what is missing). `.env.example` describes each variable.
 | `HEAVY_WORKERS` | Heavy-queue workers | `1` |
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
-| `LLM_MODELS` | The models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas (Outside LLM providers, below) | (not set: none) |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
 
 Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
@@ -167,7 +168,9 @@ put the old `.env` back.
   cookie protects nothing, and a plain one works in every browser.
 - Both modes ask whether to run the local model (Local LLM, below), suggesting yes when the
   memory sum above fits. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
-  and questionnaires have no model until one is added there.
+  and questionnaires have only the outside providers, if any.
+- Both modes ask which outside LLM providers to allow, none by default (Outside LLM
+  providers, below). An update asks nothing, so an older installation keeps none.
 - Server mode offers the nightly backup (Backups, below) and does its "Install, once"
   steps: a first run of `infra/backup-db.sh`, then the crontab line, unless the line is
   already there. A later run only reports whether it is scheduled.
@@ -456,7 +459,7 @@ The same from the server, for example from an installer:
 A feature can be on but not ready. Its pages and past results stay available, but no new
 run of it can start, and Admin › Features (and `list`) says why, for example password reset
 without `SMTP_HOST` (Password reset email, below), emotions before its models are
-downloaded, or questionnaires while no model in `LLM_MODELS` can answer, e.g. while Ollama
+downloaded, or questionnaires while no model can answer, e.g. while Ollama
 is still downloading (Local LLM, above).
 
 ## Emotion models
@@ -515,7 +518,7 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
 
 ## Local LLM (Ollama)
 
-Questionnaires run on a local model, so posts never leave the server. The `ollama`
+A run on a local model sends no posts out of the server. The `ollama`
 container (`docker-compose.yml`) answers the workers at `http://ollama:11434`. It is in
 the compose profile `ollama`, which `deploy.sh` turns on when `LLM_MODELS` names a model
 whose `provider` is `ollama`; a plain `up` without `--profile ollama` leaves it alone (`deploy.sh` and `setup.sh` add the profile). It
@@ -552,7 +555,8 @@ To check that a worker gets an answer, and how long one takes:
 
 The models are named in one place, `LLM_MODELS` in the server's `.env` (Server settings,
 above): the API and the workers offer them, and the `ollama` container downloads those whose
-`provider` is `ollama`. To change them, edit that line and deploy. The API does not start if a `provider` there is unknown.
+`provider` is `ollama`. To change them, edit that line and deploy. The API does not start if a `provider` there is unknown
+or is an outside one.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
@@ -717,10 +721,27 @@ over and nothing is issued again:
 
        docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt rm -sf certbot
 
+## Outside LLM providers
+
+`LLM_PROVIDERS` in the server's `.env` names the outside providers users may choose, e.g.
+`LLM_PROVIDERS=openrouter,groq`; empty or missing allows none, and no post leaves the
+server. To change it, edit the line and deploy: the API and both workers read it, and all
+three must agree. The API does not start on an unknown name. No key goes in `.env`: each
+user saves their own in Settings › LLM account.
+
+The workers call `https://openrouter.ai` and `https://api.groq.com`. Check Groq from the
+server before allowing it (any HTTP status means that the host is reachable):
+
+    docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light \
+        uv run --no-sync python -c "import http.client; c = http.client.HTTPSConnection('api.groq.com', timeout=10); c.request('GET', '/'); print(c.getresponse().status)"
+
+All runs on one key share its per-minute limit through Redis, under a hash of the key
+(`llm-limit:*`). These entries expire by themselves.
+
 ## Outbound access
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
-(topic model weights) and, in Extension 2, OpenRouter (#69), through each
+(topic model weights) and the outside LLM providers that `LLM_PROVIDERS` allows, through each
 user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
 Emotion model weights are downloaded by the emotions feature's setup job, from `worker-heavy` (Emotion models, above).
 
@@ -803,7 +824,7 @@ next `up -d`, or
     EOF
 
 The product does not use a server-wide OpenRouter key: each user enters their own in
-Settings (#69). `OPENROUTER_API_KEY` in the server's `.env` is a test key that exists only
+Settings (#240). `OPENROUTER_API_KEY` in the server's `.env` is a test key that exists only
 so this check can make one chat completion; without it the chat step is skipped. The
 account is a free one with no credit, so only `:free` models work. In the account
 settings, prompt logging and training on inputs stay off.

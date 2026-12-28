@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.accounts.dependencies import get_current_user
+from src.accounts.models import User
 from src.clients.postgres import get_db
 from src.features.dependencies import require_feature
 from src.jobs.schemas import JobOut
@@ -35,6 +36,7 @@ runs_router = APIRouter(
     dependencies=[Depends(require_feature(FEATURE))],
 )
 
+CurrentUser = Annotated[User, Depends(get_current_user)]
 DB = Annotated[Session, Depends(get_db)]
 MemberAccess = Annotated[ProjectAccess, Depends(get_project_member)]
 
@@ -45,8 +47,8 @@ def list_questionnaires() -> list[QuestionnaireOut]:
 
 
 @router.get("/models")
-def list_models() -> list[ModelOut]:
-    return service.list_models()
+def list_models(user: CurrentUser, db: DB) -> list[ModelOut]:
+    return service.list_models(db, user)
 
 
 @router.get("/run-limits")

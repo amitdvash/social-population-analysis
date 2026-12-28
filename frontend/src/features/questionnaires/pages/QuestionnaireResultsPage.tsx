@@ -120,6 +120,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
   );
   const datasetName = dataset?.name ?? `Dataset #${params.dataset_id}`;
   const modelName = model?.label ?? params.model;
+  const providerName = model?.provider_label ?? params.provider;
   const title = `${questionnaire.title} · ${datasetName}`;
   const { scale } = questionnaire;
   const lowest = Math.min(...Object.keys(scale).map(Number));
@@ -136,7 +137,10 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         title={title}
         description={[
           `Run #${run.id}`,
-          modelName,
+          `${modelName} on ${providerName}`,
+          ...(summary.models_reported.length > 0
+            ? [`answered by ${summary.models_reported.join(", ")}`]
+            : []),
           describeChosenAuthors(params.populations, summary.populations.length > 0),
           ...(run.finished_at ? [`finished ${formatDate(run.finished_at)}`] : []),
         ].join(" · ")}

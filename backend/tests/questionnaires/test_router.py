@@ -5,10 +5,13 @@ import fakeredis
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
 from openpyxl import load_workbook
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.orm import Session
 
+from src.accounts.models import User
+from src.accounts.service import save_llm_key
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.registry import PROVIDERS
 from src.config import LLMModel, settings
@@ -35,7 +38,7 @@ from src.shared.result_store import ParquetResultStore
 from src.shared.types import BatchResult, RunMetadata
 from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
 from tests.jobs.helpers import queued_jobs
-from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider
+from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, as_class
 
 PROVENANCE = {
     "prompt_version": "v",
@@ -71,13 +74,19 @@ def saved_rows(author_id: str, **answers: int | str) -> list[dict[str, object]]:
                 "status": "answered" if scored else answer,
                 "score": answer if scored else None,
                 "post_ids": [],
+                "provider": "fake",
+                "model_reported": "test-model-0125",
             }
         )
     return rows
 
 
 def add_run(
-    session: Session, access: ProjectAccess, dataset: Dataset, *authors: list[dict[str, object]]
+    session: Session,
+    access: ProjectAccess,
+    dataset: Dataset,
+    *authors: list[dict[str, object]],
+    schema: pa.Schema = RESULT_SCHEMA,
 ) -> Job:
     """A succeeded run with one saved batch per author."""
     params = run_body(dataset)
@@ -102,7 +111,7 @@ def add_run(
     )
     store = ParquetResultStore(run_directory(job.id), metadata)
     for index, rows in enumerate(authors):
-        table = pa.Table.from_pylist(rows, schema=RESULT_SCHEMA)
+        table = pa.Table.from_pylist(rows, schema=schema)
         store.save(BatchResult(index=index, table=table))
     return job
 
@@ -168,12 +177,67 @@ def test_the_models_say_whether_posts_are_sent_out(
     assert client.get("/api/questionnaires/models").json() == [
         {
             "provider": "ollama",
+            "provider_label": "Ollama",
             "model": "llama3.1:8b",
+            "model_id": "ollama/llama3.1:8b",
             "label": "Local",
+            "price": "free",
+            "free_requests_per_day": None,
+            "free_tokens_per_day": None,
             "sends_posts_out": False,
+            "unavailable_code": "not_ready",
             "unavailable_reason": "Still downloading.",
         }
     ]
+
+
+def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_users_key(
+    client: TestClient, owner: User, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "llm_models", [])
+    monkeypatch.setattr(settings, "llm_providers", ["openrouter", "groq"])
+    save_llm_key(db_session, owner, "groq", SecretStr("gsk-test-key-0123456789"), None)
+    log_in(client, OWNER_EMAIL)
+
+    models = client.get("/api/questionnaires/models").json()
+
+    assert [(m["provider"], m["model_id"], m["price"], m["unavailable_code"]) for m in models] == [
+        ("openrouter", "gpt-oss-120b", "paid", "missing_key"),
+        ("openrouter", "gpt-oss-20b", "paid", "missing_key"),
+        ("groq", "gpt-oss-120b", "free_up_to_daily_limit", None),
+        ("groq", "gpt-oss-20b", "free_up_to_daily_limit", None),
+    ]
+    assert all(model["sends_posts_out"] for model in models)
+    assert "Settings > LLM account" in models[0]["unavailable_reason"]
+    assert (models[0]["free_requests_per_day"], models[2]["free_requests_per_day"]) == (None, 100)
+
+    monkeypatch.setattr(settings, "llm_providers", ["groq"])
+    models = client.get("/api/questionnaires/models").json()
+    assert {model["provider"] for model in models} == {"groq"}
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_a_run_on_an_outside_model_needs_the_provider_allowed_and_the_users_key(
+    client: TestClient,
+    owner: User,
+    db_session: Session,
+    project: Project,
+    dataset: Dataset,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    body = run_body(dataset, provider="groq", model="openai/gpt-oss-20b")
+
+    refused = client.post(runs_url(project), json=body)
+    monkeypatch.setattr(settings, "llm_providers", ["groq"])
+    without_key = client.post(runs_url(project), json=body)
+    save_llm_key(db_session, owner, "groq", SecretStr("gsk-test-key-0123456789"), None)
+    started = client.post(runs_url(project), json=body)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "llm_model_not_allowed")
+    assert (without_key.status_code, without_key.json()["code"]) == (409, "llm_key_missing")
+    assert started.status_code == 201
+    assert "gsk-test-key" not in started.text
 
 
 def test_the_run_limits_are_those_a_run_is_checked_against(
@@ -272,7 +336,7 @@ def test_a_run_on_a_model_that_is_not_ready_is_not_created(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Another model is ready, so the feature is: only this model refuses.
-    monkeypatch.setitem(PROVIDERS, "ready", lambda: FakeProvider())
+    monkeypatch.setitem(PROVIDERS, "ready", as_class(FakeProvider()))
     monkeypatch.setattr(
         settings,
         "llm_models",
@@ -353,6 +417,39 @@ def test_the_summary_scores_traits_and_counts_answers(
         "posts_too_long": 0,
         "timed_out": 0,
     }
+
+
+def test_a_run_from_before_the_provider_was_saved_still_opens(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    project: Project,
+    two_camps: Dataset,
+) -> None:
+    # The schema of module version 1.
+    old_schema = pa.schema([RESULT_SCHEMA.field(index) for index in range(5)])
+    assert old_schema.names == ["author_id", "item_id", "status", "score", "post_ids"]
+    rows = [saved_rows("a1"), saved_rows("a2", E01=1)]
+    old = add_run(db_session, access, two_camps, *rows, schema=old_schema)
+    new = add_run(db_session, access, two_camps, *rows)
+    log_in(client, OWNER_EMAIL)
+
+    def read(run: Job, view: str) -> Response:
+        response = client.get(f"{runs_url(project)}/{run.id}/{view}")
+        assert response.status_code == 200, response.text
+        return response
+
+    old_summary, new_summary = (read(run, "summary").json() for run in (old, new))
+    assert old_summary.pop("models_reported") == []
+    assert new_summary.pop("models_reported") == ["test-model-0125"]
+    assert {**old_summary, "job_id": new.id} == new_summary
+    for view in ("authors", "scores?format=csv"):
+        assert read(old, view).content == read(new, view).content
+    read(old, "scores?format=xlsx")
+    results = f"/api/projects/{project.id}/jobs/{old.id}/results"
+    header = client.get(f"{results}?format=csv").text.splitlines()[0]
+    assert header == '"author_id","item_id","status","score","post_ids","population"'
+    assert client.get(f"{results}?format=xlsx").status_code == 200
 
 
 def test_the_summary_compares_populations(

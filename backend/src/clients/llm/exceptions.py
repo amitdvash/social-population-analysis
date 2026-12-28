@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from src.exceptions import AppError
 
 
@@ -18,3 +20,55 @@ class LLMTimeoutError(LLMRequestError):
 
 class PromptTooLongError(LLMRequestError):
     """The prompt does not fit in the model's context window; other prompts may."""
+
+
+class LLMQuotaUsedUpError(LLMRequestError):
+    """The user's account at the provider reached a limit that a short wait does not lift."""
+
+    status_code = 429
+    code = "llm_quota_used_up"
+
+    def __init__(self, label: str, retry_at: datetime | None) -> None:
+        when = "later" if retry_at is None else f"after {retry_at:%d %b %Y, %H:%M} UTC"
+        super().__init__(
+            f"Your {label} account reached its usage limit. Resume the run {when}; "
+            "it continues where it stopped."
+        )
+
+
+class LLMNoCreditError(LLMRequestError):
+    """The user's account or key has no credit left at the provider."""
+
+    status_code = 402
+    code = "llm_no_credit"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"Your {label} account or API key has no credit left. Add credit there or raise the "
+            "key's limit, then resume the run."
+        )
+
+
+class LLMKeyRejectedError(LLMRequestError):
+    """The provider does not accept the user's key."""
+
+    status_code = 409
+    code = "llm_key_rejected"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} rejected your API key. Save a valid one in Settings > LLM account, then "
+            "resume the run."
+        )
+
+
+class LLMKeyMissingError(LLMRequestError):
+    """The provider needs the user's own key, and they saved none."""
+
+    status_code = 409
+    code = "llm_key_missing"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"This model needs your own {label} API key. Add it in Settings > LLM account."
+        )

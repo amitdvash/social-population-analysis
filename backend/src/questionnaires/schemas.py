@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from src.clients.llm.types import ModelPrice
 from src.shared.analysis import AnalysisParams
 
 DEFAULT_POSTS_PER_AUTHOR = 20
@@ -50,11 +51,20 @@ class QuestionnaireOut(BaseModel):
 
 class ModelOut(BaseModel):
     provider: str
+    provider_label: str
     model: str
+    # The same for one model at every provider; a local model has its own.
+    model_id: str
     label: str
+    price: ModelPrice
+    # About what the provider's free plan allows one account; None when it has none.
+    free_requests_per_day: int | None
+    free_tokens_per_day: int | None
     # The run form warns about this before the run starts.
     sends_posts_out: bool
-    # Why no run can use the model now; None when it is ready.
+    # Why the user cannot run the model now: "missing_key" is theirs to fix in Settings, and
+    # "not_ready" may pass by itself. None when it is ready, like the reason in words.
+    unavailable_code: Literal["missing_key", "not_ready"] | None
     unavailable_reason: str | None
 
 
@@ -106,6 +116,9 @@ class RunSummaryOut(AuthorsSummary):
     # As it was when the run started.
     questionnaire: QuestionnaireOut
     provenance: dict[str, JsonValue]
+    # The model names the provider's answers gave, by name. Empty for a run from before they
+    # were saved, or if it gave none.
+    models_reported: list[str]
     # By name; empty when the dataset has no populations.
     populations: list[PopulationSummary]
 

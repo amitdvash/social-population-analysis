@@ -84,7 +84,7 @@ stop working, and I can log in with the new password.
 
 ### Personal LLM API keys
 
-**Given** the platform has an LLM provider that needs an API key
+**Given** the installation allows an LLM provider that needs an API key (`LLM_PROVIDERS`)
 **When** I open Settings › LLM account
 **Then** I see every such provider, each with my own key masked (`••••3f9a`) or no key.
 
@@ -96,6 +96,11 @@ other providers do not change, and the full key is never shown again.
 **Given** I saved a key
 **When** I remove it
 **Then** it is deleted, and my keys for other providers do not change.
+
+**Given** I start a run on a provider that needs a key, or resume one, also someone else's
+**When** it runs
+**Then** it uses my key until it ends or someone else resumes it. Without a key it does not
+start, and I am told to add one here.
 
 **Given** I am any other user, or an admin
 **When** I use the platform
@@ -293,7 +298,7 @@ erDiagram
 | Wrong current password on change | `400` |
 | Invalid, expired, used or superseded reset token | `400`, one generic message |
 | LLM API key that breaks the rules | `400` with the reason, never the value |
-| Unknown LLM provider / one that needs no key | `404` / `400` |
+| Unknown LLM provider, or one the installation does not allow / one that needs no key | `404` / `400` |
 | Saved LLM API key does not decrypt | `409`, asking to enter it again |
 | Last active admin demotes or deactivates themselves | `400` |
 | Admin targets a user id that does not exist | `404` |
@@ -327,7 +332,6 @@ a valid owner.
 - Login via university SSO, Google, or any external identity provider.
 - Two-factor authentication.
 - Users editing their own email or name (admin does it).
-- Using the saved LLM API keys in runs (#240).
 - Frontend screens. This doc covers the API; the React screens come in sprint 3.
 
 ## Dependencies and open questions

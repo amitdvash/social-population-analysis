@@ -1,6 +1,6 @@
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import (
     BaseModel,
@@ -10,7 +10,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
 # backend/src/config.py -> repo root is two levels up.
@@ -36,7 +36,7 @@ class Environment(StrEnum):
 
 
 class LLMModel(BaseModel):
-    """A model researchers may choose for a run."""
+    """A local model researchers may choose for a run."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -83,6 +83,11 @@ class Settings(BaseSettings):
         LLMModel(provider="ollama", model="llama3.1:8b", label="Llama 3.1 8B (local)")
     ]
 
+    # The outside providers users may send posts to with their own key, by their names in
+    # clients.llm.registry.PROVIDERS. Empty: no post leaves the server. In the environment,
+    # names separated by commas.
+    llm_providers: Annotated[list[str], NoDecode] = []
+
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"
 
@@ -105,6 +110,14 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
+
+    @field_validator("llm_providers", mode="before")
+    @classmethod
+    def split_llm_providers(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        # Once each, in order: a repeated name would offer its models twice.
+        return list(dict.fromkeys(name.strip() for name in value.split(",") if name.strip()))
 
     @field_validator("api_keys_secret")
     @classmethod

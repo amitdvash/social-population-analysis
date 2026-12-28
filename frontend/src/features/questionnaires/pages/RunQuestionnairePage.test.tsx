@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
-import { choicesRoutes, dataset, localModel, succeeded } from "../testData";
+import { choicesRoutes, dataset, groqModel, localModel, lockedModel, succeeded } from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
 
@@ -192,22 +192,90 @@ test("a run that can't start says why and stays on the form", async () => {
   expect(startButton().disabled).toBe(false);
 });
 
-test("says whether the chosen model sends posts out", async () => {
-  const outside = {
-    ...localModel,
-    provider: "openai",
-    model: "gpt",
-    label: "GPT (outside)",
-    sends_posts_out: true,
-  };
-  renderPage({ "GET /api/questionnaires/models": { status: 200, body: [localModel, outside] } });
+const withModels = (...models: unknown[]): FakeRoutes => ({
+  "GET /api/questionnaires/models": { status: 200, body: models },
+});
+
+test("an outside model says that posts leave the server and what a free account gets", async () => {
+  renderPage(withModels(localModel, groqModel));
   expect(
     await screen.findByText("Author posts are not sent to any outside service for this run."),
   ).toBeTruthy();
 
-  await choose("LLM", "GPT (outside)");
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
 
-  expect(screen.getByText(/will be sent to an outside service/)).toBeTruthy();
+  expect(
+    screen.getByText("Author posts will be sent to an outside service, Groq, for this run."),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/A free account gets about 100 requests and 200,000 tokens a day/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+});
+
+test("a run over a free account's daily requests or tokens says it takes more than a day", async () => {
+  renderPage(withModels(groqModel));
+  await fillForm();
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+  expect(screen.getByText(/will not finish in one day/).textContent).toContain(
+    "up to 4,120 requests",
+  );
+
+  await choose("Authors to score", "Choose per population");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+  const sample = screen.getByLabelText("How many of Doctors");
+  await userEvent.type(sample, "100");
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+
+  // Within the 100 requests, but with 80 posts each over the 200,000 tokens.
+  const posts = screen.getByLabelText("Posts per author");
+  await userEvent.clear(posts);
+  await userEvent.type(posts, "80");
+  expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+});
+
+test("a paid model says who pays, and has no daily limit", async () => {
+  renderPage(withModels({ ...lockedModel, unavailable_code: null, unavailable_reason: null }));
+  await fillForm();
+  await choose("LLM", "GPT-OSS 120B · OpenRouter · paid");
+
+  expect(
+    screen.getByText("This model is paid: OpenRouter charges your own account there."),
+  ).toBeTruthy();
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+});
+
+test("a model without the user's key can't be chosen, and links to where to add it", async () => {
+  renderPage(withModels(localModel, lockedModel));
+  const field = await screen.findByRole("combobox", { name: "LLM" });
+
+  const link = screen.getByRole("link", { name: "Settings › LLM account" });
+  expect(link.getAttribute("href")).toBe("/settings?tab=llm-account");
+  expect(link.parentElement?.textContent).toContain("To use the models of OpenRouter, add");
+  await userEvent.click(field);
+  const option = screen.getByRole("option", {
+    name: "GPT-OSS 120B · OpenRouter · paid · needs your API key",
+  });
+  expect(option.getAttribute("aria-disabled")).toBe("true");
+});
+
+test("an outside model is never chosen for the user, even when no local one is ready", async () => {
+  const notReady = { ...localModel, unavailable_code: "not_ready", unavailable_reason: "Missing." };
+  renderPage(withModels(notReady, groqModel));
+  await fillForm();
+
+  expect(screen.getByRole("combobox", { name: "LLM" }).textContent).toBe(
+    "Llama 3.1 8B (local) · not ready",
+  );
+  expect(startButton().disabled).toBe(true);
+});
+
+test("a run can't start while every model needs a key", async () => {
+  renderPage(withModels(lockedModel));
+  await fillForm();
+
+  expect(startButton().disabled).toBe(true);
+  expect(screen.queryByText(/This page checks again/)).toBeNull();
 });
 
 test("a run can't start until its model is ready, and the form notices when it is", async () => {
@@ -216,7 +284,13 @@ test("a run can't start until its model is ready, and the form notices when it i
   renderPage({
     "GET /api/questionnaires/models": () => ({
       status: 200,
-      body: [{ ...localModel, unavailable_reason: reason }],
+      body: [
+        {
+          ...localModel,
+          unavailable_code: reason === null ? null : "not_ready",
+          unavailable_reason: reason,
+        },
+      ],
     }),
     // The feature waits for the same model, so it is not ready either.
     "GET /api/features": () => ({
@@ -261,7 +335,10 @@ test("a model that is not ready can't be chosen, and the first ready one is", as
   renderPage({
     "GET /api/questionnaires/models": {
       status: 200,
-      body: [{ ...localModel, unavailable_reason: "Missing." }, other],
+      body: [
+        { ...localModel, unavailable_code: "not_ready", unavailable_reason: "Missing." },
+        other,
+      ],
     },
   });
   const field = await screen.findByRole("combobox", { name: "LLM" });

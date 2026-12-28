@@ -6,12 +6,16 @@ import pytest
 from pydantic import ValidationError
 
 from src.clients.llm.exceptions import (
+    LLMKeyRejectedError,
+    LLMNoCreditError,
+    LLMQuotaUsedUpError,
     LLMRequestError,
     LLMTimeoutError,
     LLMUnavailableError,
     PromptTooLongError,
 )
 from src.clients.llm.registry import get_provider
+from src.clients.llm.types import LLMReply
 from src.questionnaires import processor
 from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
@@ -31,7 +35,7 @@ from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, 
 
 
 def processor_for(params: QuestionnaireRunParams) -> Processor:
-    return build_processor(params, load_questionnaire(params.questionnaire_id))
+    return build_processor(params, load_questionnaire(params.questionnaire_id), api_key=None)
 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:
@@ -65,6 +69,8 @@ def test_every_author_gets_one_call_and_one_row_per_item(provider: FakeProvider)
         "status": "answered",
         "score": 3,
         "post_ids": ["a1-1"],
+        "provider": "fake",
+        "model_reported": "test-model-0125",
     }
     assert (rows[9]["status"], rows[9]["score"]) == ("insufficient_evidence", None)
     assert [sent_posts(call) for call in provider.calls] == [
@@ -304,15 +310,45 @@ def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvi
         process(author_batch(a1=["hello"]))
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        LLMRequestError("not installed"),
+        LLMQuotaUsedUpError("Fake", None),
+        LLMNoCreditError("Fake"),
+        LLMKeyRejectedError("Fake"),
+    ],
+)
 def test_a_refused_request_stops_the_run_at_once(
-    provider: FakeProvider, waits: list[float]
+    provider: FakeProvider, waits: list[float], error: LLMRequestError
 ) -> None:
-    provider.respond = answer_in_turn(LLMRequestError("not installed"))
+    provider.respond = answer_in_turn(error)
 
-    with pytest.raises(LLMRequestError):
+    with pytest.raises(type(error)):
         processor_for(PARAMS)(author_batch(a1=["hello"]))
 
     assert (len(provider.calls), waits) == (1, [])
+
+
+def test_every_row_says_which_provider_and_model_answered(
+    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processor, "MIN_WORDS", 2)
+    slow = [LLMTimeoutError("slow")] * MAX_FAILED_REPLIES
+    provider.respond = answer_in_turn(reply(), "not JSON", *slow)
+    posts = ["hello there"]
+
+    rows = processor_for(PARAMS)(
+        author_batch(answered=posts, invalid=posts, slow=posts, short=["hi"])
+    ).table.to_pylist()
+
+    sources = {row["author_id"]: (row["provider"], row["model_reported"]) for row in rows}
+    assert sources == {
+        "answered": ("fake", "test-model-0125"),
+        "invalid": ("fake", "test-model-0125"),
+        "slow": ("fake", None),
+        "short": (None, None),
+    }
 
 
 def test_an_author_whose_posts_do_not_fit_does_not_stop_the_batch(provider: FakeProvider) -> None:
@@ -355,7 +391,7 @@ def test_a_scale_that_starts_at_zero_is_supported() -> None:
     )
     answers = json.dumps({str(number): "Not at all" for number in range(1, 11)})
 
-    rows = parse_reply(answers, "a1", questionnaire, ["p1"])
+    rows = parse_reply(LLMReply(answers, None), "a1", questionnaire, ["p1"], "fake")
 
     assert {(row["status"], row["score"]) for row in rows} == {("answered", 0)}
 

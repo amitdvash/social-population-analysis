@@ -25,6 +25,8 @@ RESERVED_GIB=4
 OLLAMA_GIB=7
 # The default of LLM_MODELS in backend/src/config.py: the model the ollama service downloads.
 LOCAL_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
+# The outside providers in PROVIDERS (backend/src/clients/llm/registry.py).
+OUTSIDE_LLM_PROVIDERS='openrouter groq'
 GIB=1073741824
 
 problems=()
@@ -418,8 +420,8 @@ ask_local_llm() {
     local needed=$((RESERVED_GIB + OLLAMA_GIB + HEAVY_WORKER_GIB + 1)) suggested=n
     say "Questionnaires need a language model. A local one runs on this machine with Ollama,"
     say "so posts never leave it. It takes about $OLLAMA_GIB GiB of memory and downloads about"
-    say "5 GB on its first start. Without it, questionnaires have no model until another one"
-    say "is set in LLM_MODELS in .env (infra/README.md, Local LLM)."
+    say "5 GB on its first start. Without it, questionnaires need an outside provider, the next"
+    say "question."
     if [ "$MEMORY_GIB" -ge "$needed" ]; then
         suggested=y
     else
@@ -436,6 +438,28 @@ ask_local_llm() {
         LLM_MODELS='[]'
         LOCAL_LLM_GIB=0
     fi
+}
+
+ask_outside_llm_providers() {
+    local reply name
+    say "Questionnaires can also use models of an outside provider, each user with their own API"
+    say "key there: openrouter (paid) or groq (free up to a daily limit, or paid). Posts then"
+    say "leave this machine: a run on such a model sends the authors' posts to that provider."
+    say "Allow one only if your data may be sent there. You can change LLM_PROVIDERS in .env later."
+    while :; do
+        ask reply "Outside providers to allow, separated by spaces (Enter for none)" ""
+        LLM_PROVIDERS=
+        for name in ${reply//,/ }; do
+            case " $OUTSIDE_LLM_PROVIDERS " in
+                *" $name "*) LLM_PROVIDERS=${LLM_PROVIDERS:+$LLM_PROVIDERS,}$name ;;
+                *)
+                    say "There is no provider \"$name\". Choose from: $OUTSIDE_LLM_PROVIDERS."
+                    continue 2
+                    ;;
+            esac
+        done
+        return 0
+    done
 }
 
 # Starting values from the machine's size. Memory is counted by limits: the reserve, the
@@ -603,6 +627,8 @@ write_env() {
             say "OMP_NUM_THREADS=$OMP_NUM_THREADS"
             # A JSON list: in single quotes, which keep its double quotes.
             say "LLM_MODELS='$LLM_MODELS'"
+            # The outside providers users may send posts to; empty for none.
+            say "LLM_PROVIDERS=$LLM_PROVIDERS"
             # Used only when LLM_MODELS names an ollama model.
             say "OLLAMA_MEM_LIMIT=$OLLAMA_MEM_LIMIT"
             say "SMTP_HOST=$SMTP_HOST"
@@ -854,6 +880,8 @@ install() {
     read_machine_size
     say ""
     ask_local_llm
+    say ""
+    ask_outside_llm_providers
     say ""
     ask_worker_sizes
     say ""

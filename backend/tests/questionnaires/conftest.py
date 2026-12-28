@@ -12,14 +12,14 @@ from src.projects.types import ProjectAccess
 from src.questionnaires import processor
 from tests.conftest import TurnOnFeatures
 from tests.datasets.helpers import AUTHORS_CSV, MAPPING_JSON, POSTS_CSV
-from tests.questionnaires.helpers import FakeProvider
+from tests.questionnaires.helpers import FakeProvider, as_class
 
 
 @pytest.fixture
 def provider(monkeypatch: pytest.MonkeyPatch) -> FakeProvider:
     """The provider of PARAMS, with no minimum text per author."""
     fake = FakeProvider()
-    monkeypatch.setitem(PROVIDERS, "fake", lambda: fake)
+    monkeypatch.setitem(PROVIDERS, "fake", as_class(fake))
     # Most tests use posts of a few words; the test of the minimum sets it back.
     monkeypatch.setattr(processor, "MIN_WORDS", 1)
     return fake

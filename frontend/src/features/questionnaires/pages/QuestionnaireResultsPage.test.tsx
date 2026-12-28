@@ -74,6 +74,7 @@ const summary: RunSummary = {
   params: succeeded.params,
   questionnaire: bigFive,
   provenance: { prompt_version: "author_v3", questionnaire_version: 1, model_revision: "46e0c1" },
+  models_reported: [],
   authors_total: 6,
   authors_by_outcome: {
     scored: 4,
@@ -145,6 +146,27 @@ function renderPage(results: RunSummary = summary, run: QuestionnaireRun = succe
   return requests;
 }
 
+test("says which provider and model answered", async () => {
+  const run = {
+    ...succeeded,
+    params: { ...succeeded.params, provider: "groq", model: "openai/gpt-oss-20b" },
+  };
+  renderPage({ ...summary, models_reported: ["openai/gpt-oss-20b-2508"] }, run);
+
+  expect(
+    await screen.findByText(
+      /openai\/gpt-oss-20b on groq · answered by openai\/gpt-oss-20b-2508 · /,
+    ),
+  ).toBeTruthy();
+});
+
+test("a run from before the reported model was saved names only the chosen one", async () => {
+  renderPage();
+
+  expect(await screen.findByText(/Llama 3\.1 8B \(local\) on Ollama · /)).toBeTruthy();
+  expect(screen.queryByText(/answered by/)).toBeNull();
+});
+
 test("compares the populations' scores per trait", async () => {
   renderPage();
 
@@ -152,7 +174,9 @@ test("compares the populations' scores per trait", async () => {
     await screen.findByRole("heading", { level: 1, name: "Big Five · covid_healthcare_workers" }),
   ).toBeTruthy();
   expect(
-    screen.getByText("Run #12 · Llama 3.1 8B (local) · All authors · finished 29 Nov 2026"),
+    screen.getByText(
+      "Run #12 · Llama 3.1 8B (local) on Ollama · All authors · finished 29 Nov 2026",
+    ),
   ).toBeTruthy();
   expect(screen.getByText(/never a diagnosis/)).toBeTruthy();
   expect(screen.getByText("of 6 · 2 with too little text")).toBeTruthy();
@@ -277,7 +301,7 @@ test("the header says which authors a run chose, and there is no Run details tab
 
   expect(
     await screen.findByText(
-      "Run #12 · Llama 3.1 8B (local) · Doctors: a random sample of 20 · No population: all · finished 29 Nov 2026",
+      "Run #12 · Llama 3.1 8B (local) on Ollama · Doctors: a random sample of 20 · No population: all · finished 29 Nov 2026",
     ),
   ).toBeTruthy();
   expect(screen.queryByRole("tab", { name: "Run details" })).toBeNull();

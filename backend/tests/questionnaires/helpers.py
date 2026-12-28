@@ -7,6 +7,7 @@ from typing import override
 from pydantic import SecretStr
 
 from src.clients.llm.base import LLMProvider
+from src.clients.llm.types import LLMReply
 from src.questionnaires.schemas import QuestionnaireRunParams
 
 PARAMS = QuestionnaireRunParams(
@@ -43,25 +44,42 @@ def sent_posts(call: dict[str, str]) -> list[str]:
 class FakeProvider(LLMProvider):
     """Records each call and answers it with ``respond``."""
 
+    label = "Fake"
+    needs_api_key = False
+    sends_posts_out = False
     options = {"temperature": 0}
 
     def __init__(self, respond: Callable[[], str] = reply) -> None:
         self.respond = respond
         self.revision = "sha-1"
         self.unavailable: str | None = None
+        self.model_reported: str | None = "test-model-0125"
         self.calls: list[dict[str, str]] = []
+        # Apart from the calls, which tests compare whole.
+        self.api_keys: list[str | None] = []
 
     @override
     def complete(
         self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
-    ) -> str:
+    ) -> LLMReply:
+        self.api_keys.append(api_key.get_secret_value() if api_key else None)
         self.calls.append({"model": model, "system": system, "user": user})
-        return self.respond()
+        return LLMReply(self.respond(), self.model_reported)
 
     @override
     def unavailable_reason(self, model: str) -> str | None:
         return self.unavailable
 
     @override
-    def model_revision(self, model: str) -> str:
+    def model_revision(self, model: str) -> str | None:
         return self.revision
+
+
+def as_class(provider: FakeProvider) -> type[LLMProvider]:
+    """Return a class for ``PROVIDERS`` whose only instance is this provider."""
+
+    class Registered(type(provider)):
+        def __new__(cls) -> FakeProvider:
+            return provider
+
+    return Registered

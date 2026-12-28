@@ -165,6 +165,27 @@ def test_the_llm_models_are_read_as_a_json_list(monkeypatch: pytest.MonkeyPatch)
     assert (model.provider, model.model, model.label) == ("ollama", "qwen3:4b", "Qwen")
 
 
+@pytest.mark.parametrize(
+    ("value", "providers"),
+    [
+        ("", []),
+        ("groq", ["groq"]),
+        (" openrouter, groq ", ["openrouter", "groq"]),
+        ("groq,groq", ["groq"]),
+    ],
+)
+def test_the_llm_providers_are_names_separated_by_commas(
+    monkeypatch: pytest.MonkeyPatch, value: str, providers: list[str]
+) -> None:
+    assert load_settings(monkeypatch, LLM_PROVIDERS=value).llm_providers == providers
+
+
+def test_no_outside_llm_provider_is_allowed_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LLM_PROVIDERS", raising=False)
+
+    assert load_settings(monkeypatch).llm_providers == []
+
+
 def test_models_dir_defaults_to_models_at_the_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("MODELS_DIR", raising=False)
 

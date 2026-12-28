@@ -36,6 +36,7 @@ If you are not sure, start with local. You can install a server later; each inst
 - Writes the settings file `.env`, with a random database password and random secrets (one signs sessions, one encrypts the LLM API keys that users save). You never type or remember them.
 - Builds and starts all the services: the site, the API, the database, the job queue and the workers.
 - If you say yes, runs a local language model for questionnaires with Ollama.
+- Asks whether users may also choose outside language models, which receive the posts. The default is no.
 - Offers the optional features and turns on the ones you choose.
 - Creates your first admin account.
 - Makes the site start again by itself when Docker starts, for example after a reboot.
@@ -66,6 +67,7 @@ These are your part. The script checks them at the start and stops with a messag
 - With Let's Encrypt: starts a `certbot` container that requests the certificate, renews it every time it is due, and makes the site switch to HTTPS within a minute. You install nothing on the server for it.
 - With your own certificate: serves the files you point to, and picks up a replaced file within a minute.
 - If you say yes, runs a local language model for questionnaires with Ollama.
+- Asks whether users may also choose outside language models, which receive the posts. The default is no.
 - Offers the optional features and creates your first admin.
 - If you say yes, schedules a nightly backup of the database.
 - Waits until HTTPS is on.
@@ -102,17 +104,18 @@ Here are the questions, in the order they come.
 | 8 | `Directory that holds the certificate files (absolute path)` | server, `own` | For example `/etc/ssl/analysis`. |
 | 9 | `Certificate file with its full chain, inside that directory` `[fullchain.pem]` | server, `own` | The file name. The script checks that it is a PEM file, matches the key, is for your domain and has not expired. |
 | 10 | `Private key file, inside that directory` `[privkey.pem]` | server, `own` | The file name. |
-| 11 | `Run a local model with Ollama? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine, so posts never leave it. The default is `y` when Docker has 18 GiB or more. With less, the script says `Suggested: no` and the default is `n`. If you answer `y` anyway, it warns that the model and an emotions run may not fit in memory at the same time. See [The local language model](#the-local-language-model). |
-| 12 | `Use these values? (y/n)` `[y]` | both | The script shows the suggested number of workers, the memory limit of each heavy worker and its inference threads, from the cores and memory Docker can use. The local model leaves less for the light workers, but the heavy worker keeps its 6 GiB limit, so that emotions runs still work on their own. Answer `y` unless you know better. If Docker has less than 10 GiB, a warning appears above the values (see [Troubleshooting](#while-installing)). On `n` it asks for each value. |
-| 13 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
-| 14 | `Turn on the nightly backup? (y/n)` `[y]` | server | Dumps the database every night at 03:00. See [Backups](#backups). |
+| 11 | `Run a local model with Ollama? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine, so posts never leave it. `n` leaves questionnaires with the outside providers of the next question, if you allow any. The default is `y` when Docker has 18 GiB or more. With less, the script says `Suggested: no` and the default is `n`. If you answer `y` anyway, it warns that the model and an emotions run may not fit in memory at the same time. See [The local language model](#the-local-language-model). |
+| 12 | `Outside providers to allow, separated by spaces (Enter for none)` | both | Questionnaires can also run on models of OpenRouter or Groq, each user with their own API key there. **Posts then leave your machine:** a run on such a model sends the authors' posts to that provider. Press Enter to allow none, or type `openrouter`, `groq` or both. See [Outside language models](#outside-language-models). |
+| 13 | `Use these values? (y/n)` `[y]` | both | The script shows the suggested number of workers, the memory limit of each heavy worker and its inference threads, from the cores and memory Docker can use. The local model leaves less for the light workers, but the heavy worker keeps its 6 GiB limit, so that emotions runs still work on their own. Answer `y` unless you know better. If Docker has less than 10 GiB, a warning appears above the values (see [Troubleshooting](#while-installing)). On `n` it asks for each value. |
+| 14 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
+| 15 | `Turn on the nightly backup? (y/n)` `[y]` | server | Dumps the database every night at 03:00. See [Backups](#backups). |
 
 After these questions the script writes `.env` and starts the services. This takes several minutes the first time, because it builds the images. With a local model it also waits for the model to download. Then it asks two more things.
 
 | # | Question | What to answer |
 | --- | --- | --- |
-| 15 | `Features to turn on, separated by spaces (Enter for none)` | The script lists the optional features with a description. Type the keys you want, for example `emotions questionnaires`, or press Enter for none. Leave `topics` off: its analysis is not in this version. You can change this later on the site. A feature that needs a setting you did not give (password reset by email needs the SMTP server) is listed as not offered. |
-| 16 | `Admin email`, `Admin full name`, then the password twice | Your first admin account. The password has 10 to 128 characters, English letters, numbers and symbols only, and must differ from the email. It is not shown while you type. If something is wrong, the script says what and asks again. |
+| 16 | `Features to turn on, separated by spaces (Enter for none)` | The script lists the optional features with a description. Type the keys you want, for example `emotions questionnaires`, or press Enter for none. Leave `topics` off: its analysis is not in this version. You can change this later on the site. A feature that needs a setting you did not give (password reset by email needs the SMTP server) is listed as not offered. |
+| 17 | `Admin email`, `Admin full name`, then the password twice | Your first admin account. The password has 10 to 128 characters, English letters, numbers and symbols only, and must differ from the email. It is not shown while you type. If something is wrong, the script says what and asks again. |
 
 ### 3. What happens next
 
@@ -123,7 +126,7 @@ After these questions the script writes `.env` and starts the services. This tak
 
 ### 4. First login
 
-Open the address the script printed, and log in with the admin email and password from question 16. As admin you can:
+Open the address the script printed, and log in with the admin email and password from question 17. As admin you can:
 
 - **Admin > Users:** create accounts for the lab's members. Each new user gets a temporary password that you hand over, and they choose their own at the first login.
 - **Admin > Features:** turn optional features on and off (next section).
@@ -144,9 +147,9 @@ The features are:
 | Feature | What it does | What it needs |
 | --- | --- | --- |
 | Emotions and sentiment | Scores every post for 28 emotions and for sentiment, with models that run on your own machine. Posts do not leave it. | About 2.5 GB of disk. Turning it on starts a setup job that downloads the models from Hugging Face and verifies them. It runs in the background on the heavy worker and can take a while. You can keep using the site. |
-| Questionnaires | A language model reads each author's latest posts and answers a questionnaire about them. Includes a questionnaire library and a short demo questionnaire. | A language model that can answer (below). |
+| Questionnaires | A language model reads each author's latest posts and answers a questionnaire about them. Includes a questionnaire library and a short demo questionnaire. | A language model: the local one, or an outside provider you allow (both below). |
 | Topic modeling | Not available yet. Its pages show when it is on, but its analysis code is not in this version. | Leave it off. |
-| Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 13). |
+| Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 14). |
 
 Accounts, projects, datasets and runs are always on.
 
@@ -159,7 +162,7 @@ While a feature is on but not ready (Setting up or Needs setup), past results st
 
 ### The local language model
 
-Questionnaires need a language model. The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
+Questionnaires need a language model: a local one, described here, or an [outside one](#outside-language-models). The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
 
 The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason, and no new questionnaire run can start.
 
@@ -169,7 +172,30 @@ If you answered `n` and want the model later, change this line in `.env`:
 LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
 ```
 
-and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have no model. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). The worker values are not recalculated. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
+and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have only the outside models you allow, if any. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). The worker values are not recalculated. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
+
+### Outside language models
+
+Users can also run questionnaires on models of [OpenRouter](https://openrouter.ai) and [Groq](https://groq.com). These are faster than a local model and need no memory on your machine, so they also suit a machine that cannot run one.
+
+**The posts leave your machine.** A run on such a model sends its authors' posts and the questionnaire to that provider. Allow a provider only if your data policy and ethics approval permit it. The run form says so before every such run, and a local model is always the one chosen at first.
+
+No provider is allowed until you turn it on. An installation from before this setting also has none. To change it, edit this line in `.env` (add it if it is missing) and run `./setup.sh` again:
+
+```
+LLM_PROVIDERS=openrouter,groq
+```
+
+Use one name, or both with a comma. An empty value allows none. A wrong name stops the API from starting, and its log says which name is wrong. After you remove a provider, its models and its field in Settings disappear, and its unfinished runs cannot resume. The keys that users saved stay encrypted in the database and work again if you allow it again.
+
+Each user adds their own API key in Settings > LLM account, and pays the provider. Whoever resumes a run uses their own key from there on.
+
+| Provider | Models | Cost | To set in your account there |
+| --- | --- | --- | --- |
+| OpenRouter | GPT-OSS 120B and 20B | Paid, from the credit in the user's account | Keep prompt logging off. The platform asks only for companies that do not store the posts or train on them. |
+| Groq | GPT-OSS 120B and 20B | The account decides: a free plan with a daily limit, or paid | Turn on Zero Data Retention in the data controls. |
+
+On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. A questionnaire takes one request per author. When the limit is used up, the run fails with a message that says when to try again, if Groq gave a time, and a project member can then resume it.
 
 To change a setting in `.env`, for example to add email later, edit the file and run `./setup.sh` again. Then turn the feature on in Admin > Features.
 
@@ -221,7 +247,7 @@ Two server installations cannot, because both need ports 80, 443, 8000 and 5433.
 
 ### Server: the nightly backup
 
-If you answered `y` to question 14, `infra/backup-db.sh` runs every night at 03:00 from the crontab of the user who ran `./setup.sh`. It writes `~/backups/postgres/<database>-<date>.dump` in that user's home, keeps 7 days, and logs to `~/backups/postgres/backup.log`. Nothing sends an alert when it fails, so check the log from time to time:
+If you answered `y` to question 15, `infra/backup-db.sh` runs every night at 03:00 from the crontab of the user who ran `./setup.sh`. It writes `~/backups/postgres/<database>-<date>.dump` in that user's home, keeps 7 days, and logs to `~/backups/postgres/backup.log`. Nothing sends an alert when it fails, so check the log from time to time:
 
 ```bash
 tail -n 20 ~/backups/postgres/backup.log

@@ -120,7 +120,8 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
 
     Resumable: interrupted, failed, stopped, or queued for over ``RESUMABLE_QUEUED_AFTER``
     (never put on the queue). Stale jobs are marked interrupted first, so a job whose worker
-    died is resumable. ``requested_by`` stays the user who started the job.
+    died is resumable. The job's ``requested_by`` stays the user who started it, and the new
+    attempt's is the user who resumes it.
 
     Raises:
         JobNotFoundError: no such job, or it belongs to another project.
@@ -140,7 +141,7 @@ def resume_job(session: Session, access: ProjectAccess, job_id: int) -> tuple[Jo
     # A queued job already counts, so resuming it adds no active job.
     if job.status not in ACTIVE_JOB_STATUSES:
         _check_active_job_limit(session, requester.id)
-    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt)
+    resumed = JobDAO(session).requeue_if_resumable(job.id, job.attempt, access.user.id)
     if resumed is None and job.status == JobStatus.STOPPED:
         raise JobStillStoppingError()
     if resumed is None:
@@ -208,6 +209,18 @@ def _end_active_job(
     # Any member can end another member's run, so the log says who did.
     log_transition(ended, f"{status.value} by user {access.user.id}")
     return ended, requester
+
+
+def attempt_requester(session: Session, job: Job) -> int:
+    """Return who started or resumed the current attempt of a project's job."""
+    requester = JobDAO(session).get_attempt_requester(job)
+    # The worker calls this before a run of hours, during which no transaction may stay open.
+    session.commit()
+    if requester is None:
+        # An attempt from before attempts recorded their user.
+        requester = job.requested_by
+    assert requester is not None
+    return requester
 
 
 def run_directory(job_id: int) -> Path:

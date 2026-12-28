@@ -124,9 +124,9 @@ docker compose exec api uv run --no-sync python -m src.features.cli list
 
 ### A language model for questionnaires
 
-The app talks to language models through Ollama only, and offers the models in
-`LLM_MODELS`. In development, run the same `ollama` container the server runs. Add these
-lines to `.env`:
+The app offers the local models in `LLM_MODELS`, through Ollama, and the models of the
+outside providers in `LLM_PROVIDERS`. For a local model, run the same `ollama` container the
+server runs. Add these lines to `.env`:
 
 ```bash
 OLLAMA_URL=http://ollama:11434
@@ -147,6 +147,10 @@ The first start downloads the Ollama image and the model, about 8.5 GB together,
 already run Ollama on macOS or Windows (Docker Desktop), you can skip the container: set
 `OLLAMA_URL=http://host.docker.internal:11434` instead, leave out `COMPOSE_PROFILES`,
 and `ollama pull llama3.1:8b`.
+
+To work with an outside provider, set `LLM_PROVIDERS=groq` (or `openrouter`, or both with a
+comma), restart the containers, and save your own API key in Settings › LLM account. Runs on
+it send posts out, so use synthetic data only.
 
 ## 8. Run the checks
 

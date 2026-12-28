@@ -8,10 +8,11 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from pydantic import TypeAdapter, ValidationError
+from pydantic import SecretStr, TypeAdapter, ValidationError
 
 from src.clients.llm.exceptions import LLMTimeoutError, LLMUnavailableError, PromptTooLongError
 from src.clients.llm.registry import get_provider
+from src.clients.llm.types import LLMReply
 from src.questionnaires.constants import (
     MAX_POSTS_BYTES,
     MIN_WORDS,
@@ -42,13 +43,18 @@ MAX_TIMED_OUT_IN_A_ROW = 3
 REPLY = TypeAdapter(dict[str, str])
 
 
-def build_processor(params: QuestionnaireRunParams, questionnaire: Questionnaire) -> Processor:
+def build_processor(
+    params: QuestionnaireRunParams, questionnaire: Questionnaire, api_key: SecretStr | None
+) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
     It makes one LLM call per author, repeated if the reply is late, the provider is
     unavailable, or the reply is invalid and another one could differ. Any other provider
     error, an outage that outlasts ``RETRY_DELAYS``, or ``MAX_TIMED_OUT_IN_A_ROW`` authors
     without an answer in time propagates and stops the run, which can then be resumed.
+
+    Args:
+        api_key: The user's own key, for a provider that needs one.
     """
     provider = get_provider(params.provider)
     system = build_system_prompt(questionnaire)
@@ -63,16 +69,24 @@ def build_processor(params: QuestionnaireRunParams, questionnaire: Questionnaire
         post_ids = [post.post_id for post in posts]
         outages = 0
         failed_replies = 0
+        model_reported = None
         while failed_replies < MAX_FAILED_REPLIES:
             try:
-                reply = provider.complete(model=params.model, system=system, user=user)
+                reply = provider.complete(
+                    model=params.model, system=system, user=user, api_key=api_key
+                )
                 timed_out_in_a_row = 0
-                return parse_reply(reply, author_id, questionnaire, post_ids)
+                model_reported = reply.model_reported
+                return parse_reply(reply, author_id, questionnaire, post_ids, params.provider)
             except PromptTooLongError:
                 # Posts of mostly emoji can pass MAX_POSTS_BYTES and still not fit.
                 logger.warning("An author's posts are too long for model %s", params.model)
                 return unscored_rows(
-                    author_id, questionnaire, AnswerStatus.POSTS_TOO_LONG, post_ids
+                    author_id,
+                    questionnaire,
+                    AnswerStatus.POSTS_TOO_LONG,
+                    post_ids,
+                    params.provider,
                 )
             except LLMTimeoutError:
                 logger.warning("Model %s did not answer in time", params.model)
@@ -81,7 +95,13 @@ def build_processor(params: QuestionnaireRunParams, questionnaire: Questionnaire
                     timed_out_in_a_row += 1
                     if timed_out_in_a_row == MAX_TIMED_OUT_IN_A_ROW:
                         raise
-                    return unscored_rows(author_id, questionnaire, AnswerStatus.TIMED_OUT, post_ids)
+                    return unscored_rows(
+                        author_id,
+                        questionnaire,
+                        AnswerStatus.TIMED_OUT,
+                        post_ids,
+                        params.provider,
+                    )
             except LLMUnavailableError:
                 if outages == len(RETRY_DELAYS):
                     raise
@@ -94,7 +114,14 @@ def build_processor(params: QuestionnaireRunParams, questionnaire: Questionnaire
                 if provider.repeats_replies:
                     break
                 failed_replies += 1
-        return unscored_rows(author_id, questionnaire, AnswerStatus.INVALID_RESPONSE, post_ids)
+        return unscored_rows(
+            author_id,
+            questionnaire,
+            AnswerStatus.INVALID_RESPONSE,
+            post_ids,
+            params.provider,
+            model_reported,
+        )
 
     def process(batch: Batch) -> BatchResult:
         rows = [
@@ -162,7 +189,11 @@ def build_user_prompt(posts: list[Post], questionnaire: Questionnaire) -> str:
 
 
 def parse_reply(
-    reply: str, author_id: str, questionnaire: Questionnaire, post_ids: list[str]
+    reply: LLMReply,
+    author_id: str,
+    questionnaire: Questionnaire,
+    post_ids: list[str],
+    provider: str,
 ) -> list[dict[str, Any]]:
     """Return one result row per item, in the questionnaire's order.
 
@@ -171,7 +202,7 @@ def parse_reply(
             the questionnaire's items, or has an answer outside the scale.
     """
     try:
-        answers = REPLY.validate_json(reply)
+        answers = REPLY.validate_json(reply.text)
     except ValidationError as exc:
         raise InvalidResponseError("the reply is not the requested JSON") from exc
     numbered_items = {str(number): item for number, item in enumerate(questionnaire.items, start=1)}
@@ -191,13 +222,20 @@ def parse_reply(
             ).value,
             "score": scores.get(answers[number]),
             "post_ids": post_ids,
+            "provider": provider,
+            "model_reported": reply.model_reported,
         }
         for number, item in numbered_items.items()
     ]
 
 
 def unscored_rows(
-    author_id: str, questionnaire: Questionnaire, status: AnswerStatus, post_ids: list[str]
+    author_id: str,
+    questionnaire: Questionnaire,
+    status: AnswerStatus,
+    post_ids: list[str],
+    provider: str | None = None,
+    model_reported: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return one row without a score per item, so the author is still in the results."""
     return [
@@ -207,6 +245,8 @@ def unscored_rows(
             "status": status.value,
             "score": None,
             "post_ids": post_ids,
+            "provider": provider,
+            "model_reported": model_reported,
         }
         for item in questionnaire.items
     ]

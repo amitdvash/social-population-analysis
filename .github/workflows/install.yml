@@ -46,12 +46,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The answers, in the order setup.sh asks: mode, port, no local model (a 5 GB
-      # download), the suggested worker sizes, no email, no optional features, the admin's
-      # email and name, the password twice.
+      # download), no outside LLM provider, the suggested worker sizes, no email, no optional
+      # features, the admin's email and name, the password twice.
       # The runner's user is not uid 1000, so this also runs the sudo chown of data/.
       - name: Install in local mode
         run: |
-          printf '%s\n' local '' n '' '' '' "$ADMIN_EMAIL" 'CI Admin' \
+          printf '%s\n' local '' n '' '' '' '' "$ADMIN_EMAIL" 'CI Admin' \
             "$ADMIN_PASSWORD" "$ADMIN_PASSWORD" | ./setup.sh
       - name: The site answers and the admin can log in
         run: |

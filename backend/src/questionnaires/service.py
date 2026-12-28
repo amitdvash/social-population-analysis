@@ -1,14 +1,17 @@
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import Literal
 
 import pyarrow as pa
 from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
+from src.accounts import service as accounts_service
 from src.accounts.models import User
-from src.clients.llm.registry import get_provider
-from src.config import settings
+from src.clients.llm.exceptions import LLMKeyMissingError
+from src.clients.llm.registry import available_models, get_provider
+from src.clients.llm.types import RecommendedModel
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import get_dataset
 from src.jobs import runner
@@ -59,42 +62,65 @@ def list_questionnaires() -> list[Questionnaire]:
     return [load_questionnaire(path.stem) for path in sorted(DEFINITIONS_DIR.glob("*.json"))]
 
 
-def list_models() -> list[ModelOut]:
-    """Return the models a run may use, and whether each is ready."""
+def list_models(session: Session, user: User) -> list[ModelOut]:
+    """Return the models the installation offers, and whether each is ready for this user."""
+    has_key = {
+        key.provider for key in accounts_service.list_llm_keys(session, user) if key.masked_key
+    }
     models = []
-    for model in settings.llm_models:
-        provider = get_provider(model.provider)
+    for name, model in available_models():
+        provider = get_provider(name)
+        code: Literal["missing_key", "not_ready"] | None
+        reason: str | None
+        if provider.needs_api_key and name not in has_key:
+            code, reason = "missing_key", LLMKeyMissingError(provider.label).message
+        else:
+            reason = provider.unavailable_reason(model.model)
+            code = None if reason is None else "not_ready"
+        free_plan = provider.free_plan
         models.append(
             ModelOut(
-                **model.model_dump(),
+                provider=name,
+                provider_label=provider.label,
+                model=model.model,
+                model_id=model.model_id,
+                label=model.label,
+                price=model.price,
+                free_requests_per_day=free_plan.requests_per_day if free_plan else None,
+                free_tokens_per_day=free_plan.tokens_per_day if free_plan else None,
                 sends_posts_out=provider.sends_posts_out,
-                unavailable_reason=provider.unavailable_reason(model.model),
+                unavailable_code=code,
+                unavailable_reason=reason,
             )
         )
     return models
 
 
 def unready_reason() -> str | None:
-    """Why no configured model can answer now, for the questionnaires feature; None if one can.
+    """Why no offered model can answer now, for the questionnaires feature; None if one can.
 
     The local models download in their own container, so the feature waits for them and
-    has no setup step. A model of a provider that needs no server of ours is always ready.
+    has no setup step. A model of an outside provider is always ready here: whether one user
+    saved a key for it does not change the feature.
     """
-    if not settings.llm_models:
-        return "No language model is configured: set LLM_MODELS for the server."
+    models = available_models()
+    if not models:
+        return "No language model is configured: set LLM_MODELS or LLM_PROVIDERS for the server."
     reasons = []
-    for model in settings.llm_models:
-        reason = get_provider(model.provider).unavailable_reason(model.model)
+    for name, model in models:
+        reason = get_provider(name).unavailable_reason(model.model)
         if reason is None:
             return None
         reasons.append(f"{model.label}: {reason}")
     return "No language model can answer yet. " + " ".join(reasons)
 
 
-def check_model_allowed(provider: str, model: str) -> None:
-    """Raise LLMModelNotAllowedError unless the model is on the list."""
-    if (provider, model) not in {(item.provider, item.model) for item in settings.llm_models}:
-        raise LLMModelNotAllowedError()
+def find_model(provider: str, model: str) -> RecommendedModel:
+    """Return the offered model, or raise LLMModelNotAllowedError if it is not offered."""
+    for name, offered in available_models():
+        if (name, offered.model) == (provider, model):
+            return offered
+    raise LLMModelNotAllowedError()
 
 
 def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunParams) -> Job:
@@ -104,14 +130,22 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         LLMModelNotAllowedError: the model is not on the list.
         QuestionnaireNotFoundError: no such questionnaire.
         DatasetNotFoundError: no such dataset in this project.
+        LLMKeyMissingError: the model needs the user's own API key, and they saved none.
+        UnreadableLlmKeyError: their saved key does not decrypt.
         LLMModelUnavailableError: the model cannot answer now.
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
-    check_model_allowed(params.provider, params.model)
+    find_model(params.provider, params.model)
+    provider = get_provider(params.provider)
     questionnaire = load_questionnaire(params.questionnaire_id)
     dataset = get_dataset(session, access.project_id, params.dataset_id)
-    reason = get_provider(params.provider).unavailable_reason(params.model)
+    if (
+        provider.needs_api_key
+        and accounts_service.get_llm_key(session, access.user.id, params.provider) is None
+    ):
+        raise LLMKeyMissingError(provider.label)
+    reason = provider.unavailable_reason(params.model)
     if reason is not None:
         raise LLMModelUnavailableError(reason)
     title = f"{questionnaire.title}{JOB_TITLE_SEPARATOR}{dataset.name}"
@@ -146,6 +180,7 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         )
         population_outcomes = results.count_outcomes_by_population()
         population_traits = results.summarize_traits_by_population()
+        models_reported = results.list_reported_models()
     return RunSummaryOut(
         job_id=run.job.id,
         params=run.job.params,
@@ -154,6 +189,7 @@ def summarize_run(session: Session, project_id: int, job_id: int) -> RunSummaryO
         provenance={
             key: value for key, value in _provenance(run.metadata).items() if key != "questionnaire"
         },
+        models_reported=models_reported,
         **dict(everyone),
         populations=[
             PopulationSummary(
