@@ -313,3 +313,14 @@ test("a provider that is down leaves the rest of the tab as it is", async () => 
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Replace key" })).toBeTruthy();
 });
+
+test("a used-up limit is marked in Settings", async () => {
+  await openLlmAccount([beta], {
+    "GET /api/llm-keys/beta/usage": { status: 200, body: betaUsage(0) },
+  });
+
+  expect(
+    await screen.findByText("Nothing is left for Model A, Model B on your Beta account."),
+  ).toBeTruthy();
+  expect(await valueOf("Model A, Model B")).toContain("0 of 50 requests left today");
+});

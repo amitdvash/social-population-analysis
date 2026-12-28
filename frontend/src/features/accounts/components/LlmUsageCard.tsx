@@ -1,5 +1,10 @@
 import { Callout, KeyValueList, LoadingState, SectionCard } from "../../../design-system";
-import { describeQuota, describeUnknown, useLlmUsage } from "../../../shared/llmUsage";
+import {
+  describeQuota,
+  describeUnknown,
+  describeUsedUp,
+  useLlmUsage,
+} from "../../../shared/llmUsage";
 import type { LlmKey } from "../api";
 
 /** What is left on the user's account at a provider they saved a key for. */
@@ -30,6 +35,13 @@ export function LlmUsageCard({ llmKey: { provider, label } }: { llmKey: LlmKey }
   const unknown = models.map(({ model }) => model).filter((model) => !covered.has(model));
   return (
     <SectionCard title={`Left on your ${label} account`}>
+      {quotas
+        .filter((quota) => quota.remaining === 0)
+        .map((quota) => (
+          <Callout key={quota.models.join()} tone="warning">
+            {describeUsedUp(quota, namesOf(quota.models), label)}
+          </Callout>
+        ))}
       <KeyValueList
         items={[
           { label: "Account", value: is_paid === null ? "Unknown" : is_paid ? "Paid" : "Free" },

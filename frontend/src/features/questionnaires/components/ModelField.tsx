@@ -3,11 +3,12 @@ import Typography from "@mui/material/Typography";
 import { Link } from "react-router";
 
 import { Callout, SelectField } from "../../../design-system";
-import { formatCount } from "../../../shared/format";
+import { formatCount, formatMoment } from "../../../shared/format";
 import {
   describeLeftShort,
   describeQuota,
   describeUnknown,
+  describeUsedUp,
   quotaOf,
   useLlmUsage,
   type LlmUsage,
@@ -79,6 +80,17 @@ function AmountLeft({ model, load }: { model: Model; load: LlmUsageLoad }) {
   );
 }
 
+/** How a run that the used-up limit stopped can go on. */
+function describeWayOn({ unit, resets_at }: LlmUsage["quotas"][number], label: string): string {
+  if (unit === "usd") {
+    const orWait = resets_at === null ? "" : " or wait until it is back";
+    return `Raise the limit in your ${label} account${orWait}, and then resume the run.`;
+  }
+  return resets_at === null
+    ? "You can resume it later."
+    : "You can resume it when the limit is back.";
+}
+
 /** Says so when the run cannot finish today, by the real numbers or else the documented ones. */
 function LimitWarning({ model, usage, run, alternatives }: LimitWarningProps) {
   const { free_requests_per_day, free_tokens_per_day } = model;
@@ -86,20 +98,23 @@ function LimitWarning({ model, usage, run, alternatives }: LimitWarningProps) {
   if (quota?.remaining === 0) {
     return (
       <Callout tone="warning">
-        Nothing is left for this model on your {model.provider_label} account. A run you start now
-        will probably stop at once, and you can resume it when the limit is back.
+        {describeUsedUp(quota, "this model", model.provider_label)} A run you start now{" "}
+        {quota.read_at === null ? "will probably" : "may"} stop at once.{" "}
+        {describeWayOn(quota, model.provider_label)}
         {alternatives.length > 0 && ` You can also choose ${alternatives.join(" or ")}.`}
       </Callout>
     );
   }
   if (!run) return null;
+  const readAt = quota?.read_at ?? null;
   const requestsLeft = quota?.unit === "daily_requests" ? quota.remaining : null;
   if (requestsLeft !== null && run.requests > requestsLeft) {
     return (
       <Callout tone="warning">
         This run needs up to {formatCount(run.requests)} requests, one per author, and only{" "}
-        {formatCount(requestsLeft)} are left. When they are used up the run stops, and you can
-        resume it later.
+        {formatCount(requestsLeft)}{" "}
+        {readAt === null ? "are left" : `were left as of ${formatMoment(readAt)}`}. When they are
+        used up the run stops, and you can resume it later.
       </Callout>
     );
   }
@@ -150,7 +165,7 @@ type LimitWarningProps = {
   /** Undefined while it is not known. */
   usage: LlmUsage | undefined;
   run: RunUsage | undefined;
-  /** The same model at other providers, as the list describes them. */
+  /** The same model where a run can start now, as the list describes it. */
   alternatives: string[];
 };
 
@@ -227,7 +242,11 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
             run={usage}
             alternatives={models
               .filter(
-                (item) => item.model_id === model.model_id && item.provider !== model.provider,
+                (item) =>
+                  item.model_id === model.model_id &&
+                  item.provider !== model.provider &&
+                  item.unavailable_code === null &&
+                  quotaOf(usageOf(item), item.model)?.remaining !== 0,
               )
               .map(describe)}
           />

@@ -90,6 +90,13 @@ export function describeQuota(quota: Quota): string {
     : `${left}, back to ${full} by ${formatMoment(resets_at)}`;
 }
 
+/** That nothing is left for `models`, for a quota whose `remaining` is 0. */
+export function describeUsedUp({ read_at }: Quota, models: string, label: string): string {
+  return read_at === null
+    ? `Nothing is left for ${models} on your ${label} account.`
+    : `Nothing was left for ${models} on your ${label} account as of ${formatMoment(read_at)}, and some may be back since then.`;
+}
+
 /** Why no number can be shown, for the provider with this label. */
 export function describeUnknown(label: string, load: LlmUsageLoad): string {
   if (load.state === "loading") return "Checking how much is left…";

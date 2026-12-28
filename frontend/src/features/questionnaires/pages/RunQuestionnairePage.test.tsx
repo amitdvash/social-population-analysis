@@ -493,7 +493,10 @@ test("a used-up limit says so and names the same model at other providers", asyn
     }),
   );
 
-  const warning = screen.getByText(/^Nothing is left for this model on your Groq account\./);
+  const warning = screen.getByText(/^Nothing was left for this model on your Groq account as of/);
+  expect(warning.textContent).toMatch(
+    /as of \d\d:\d\d, and some may be back since then\. A run you start now may stop at once\. You can resume it when the limit is back\./,
+  );
   expect(warning.textContent).toContain(
     "You can also choose GPT-OSS 120B · OpenRouter · paid · $17.50 of $20.00 left.",
   );
@@ -576,4 +579,63 @@ test("a number that can no longer be read leaves the screen", async () => {
 
   expect(await screen.findByText(/^How much is left is unknown now/)).toBeTruthy();
   expect(screen.queryByText(/37 of 50/)).toBeNull();
+});
+
+const openRouterGptOss = { ...lockedModel, unavailable_code: null, unavailable_reason: null };
+
+test.each([
+  { why: "needs a key", other: { ...groqModel, unavailable_code: "missing_key" }, routes: {} },
+  {
+    why: "is used up too",
+    other: groqModel,
+    routes: usageRoute(groqModel, { limit: 100, remaining: 0 }),
+  },
+])("a used-up limit does not offer the same model where it $why", async ({ other, routes }) => {
+  renderPage({
+    ...withModels(openRouterGptOss, other),
+    ...usageRoute(openRouterGptOss, { unit: "usd", limit: 20, remaining: 0 }),
+    ...routes,
+  });
+  await chooseReported("GPT-OSS 120B · OpenRouter · paid · none left");
+
+  expect(
+    await screen.findByText(/^Nothing is left for this model on your OpenRouter account\./),
+  ).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/You can also choose/)).toBeNull());
+});
+
+test.each([
+  {
+    resets_at: null,
+    advice: "Raise the limit in your OpenRouter account, and then resume the run.",
+  },
+  {
+    resets_at: "2031-05-10T12:00:00Z",
+    advice:
+      "Raise the limit in your OpenRouter account or wait until it is back, and then resume the run.",
+  },
+])("a used-up budget says how the run can go on: $advice", async ({ resets_at, advice }) => {
+  renderPage({
+    ...withModels(openRouterGptOss),
+    ...usageRoute(openRouterGptOss, { unit: "usd", limit: 20, remaining: 0, resets_at }),
+  });
+  await chooseReported("GPT-OSS 120B · OpenRouter · paid · none left");
+
+  const warning = screen.getByText(/^Nothing is left for this model/).textContent;
+  expect(warning).toContain(advice);
+  expect(warning).not.toContain("when the limit is back");
+});
+
+test("a warning on a number from an earlier reply says when it was read", async () => {
+  renderPage({
+    ...withModels(groqModel),
+    ...usageRoute(groqModel, { limit: 100, remaining: 88, read_at: new Date().toISOString() }),
+  });
+  await fillForm();
+  await userEvent.click(await screen.findByRole("combobox", { name: "LLM" }));
+  await userEvent.click(await screen.findByRole("option", { name: /88 of 100 left as of/ }));
+
+  expect(screen.getByText(/^This run needs up to/).textContent).toMatch(
+    /and only 88 were left as of \d\d:\d\d\. When/,
+  );
 });
