@@ -26,6 +26,23 @@ Docker and server changes). Read the one for the side you are changing before wr
 - Scores are research estimates of traits in text, never a diagnosis. UI text and
   docs must say so.
 
+## Public repository
+Everything in the repo, issues, PRs, comments, commits and screenshots is public. Never put in:
+- **Real posts, usernames, author ids:** they stay on the server. Name the run or dataset id,
+  or make one up: "run 12 fails on an emoji-only post", `@example_user`.
+- **Screenshots with real data:** take them on a local stack with made-up data.
+- **Our server and network** (domain, addresses, sizes, ports, VPN, backup and IT procedures):
+  the team's private operations repository (`social-analysis-ops`). Here write
+  `<SITE_DOMAIN>` or "the server".
+- **Open security problems:** tell the maintainers privately (a direct message, or that
+  private repository), never a public issue, PR or comment.
+- **Personal details of people:** name lab people by role ("the client", "an advisor", "IT")
+  unless they agreed to be named; team members may be named. No emails or phone numbers.
+- **Secrets and lab data:** the rule under "How to write code".
+
+If something slipped in, tell the team at once, and rotate a leaked secret first: deleting or
+editing does not erase history.
+
 ## Before writing code
 1. Search for existing code that already does this: `backend/src/shared/`,
    `backend/src/clients/`, `frontend/src/design-system/components/`,

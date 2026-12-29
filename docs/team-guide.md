@@ -383,12 +383,26 @@ Every change enters `main` through a pull request that was approved and passed C
 **Done** means: the acceptance criteria hold, there are tests, CI passes, it is reviewed and
 merged, deployed to the server, and documented if needed.
 
+### Public repository
+
+The repository is public, so that other labs can read and install the platform. Everything on
+GitHub is read by strangers too, and stays in the history after it is edited. The work also
+involves real people's posts, a real server and people who did not ask to appear online. What
+never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
+
+| Where | What it holds |
+| --- | --- |
+| This repository | Code, instructions any installation needs, made-up examples |
+| The team's private operations repository (`social-analysis-ops`) | Everything about our own server and network |
+| The installation's server | Uploaded data, results, secrets in `.env` |
+| A private message to the maintainers | Security problems that are still open |
+
 ### Deployment
 
-GitHub's machines are outside the university's network and cannot reach the server, so CI
-builds and tests but does not deploy. Someone connects through the VPN and runs
-`./infra/deploy.sh`; the steps are in [`infra/README.md`](../infra/README.md). A runner on the
-server that deploys every merge is an open task (#41).
+CI builds and tests but does not deploy. A maintainer runs `./infra/deploy.sh` on the server;
+the steps are in [`infra/README.md`](../infra/README.md), and how to reach our server is in the
+team's private operations repository (`social-analysis-ops`). A runner on the server that
+deploys every merge is an open task (#41).
 
 ## Open questions
 
