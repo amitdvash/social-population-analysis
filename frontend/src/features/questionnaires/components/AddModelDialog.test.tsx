@@ -63,9 +63,9 @@ test("shows the user's models, then the recommended ones, then the rest, each wi
   const { dialog } = await openDialog({ models: [localModel, freeModel, addedModel] });
 
   expect(rowsOf(dialog)).toEqual([
-    "Maker: Quartz 30BNot testedOpenRouter · paid, from $0.10 in and $0.40 out per million tokens · context of 131,072 tokensRemove",
-    "GLM 5.3RecommendedOpenRouter · freeOpenRouter does not offer this model now, or not in a form a run can use.",
-    "Maker: Opal 8B (free)Not testedOpenRouter · free · context of 65,536 tokensAdd",
+    "Maker: Quartz 30B · Not testedOpenRouter · paid, from $0.10 in and $0.40 out per million tokens · context of 131,072 tokensRemove",
+    "GLM 5.3 · RecommendedOpenRouter · freeOpenRouter does not offer this model now, or not in a form a run can use.",
+    "Maker: Opal 8B (free) · Not testedOpenRouter · free · context of 65,536 tokensAdd",
   ]);
   expect(dialog.getByText(/may not return the format a run needs.*quality.*unknown/)).toBeTruthy();
 });

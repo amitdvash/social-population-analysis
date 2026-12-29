@@ -2,7 +2,7 @@ import type { RunChoices, RunParams } from "./api";
 
 /** What may go wrong with a model that is not one of the recommended ones. */
 export const NOT_TESTED_RISK =
-  "it may not return the format a run needs, so authors can be left without scores, and the quality of its scores is unknown. Try it on a small sample first.";
+  "it may not return the format a run needs, so a run can fail or leave authors without scores, and the quality of its scores is unknown. Try it on a small sample first.";
 
 /**
  * "GPT-OSS 120B on Groq": two providers may offer one model. It may be off the list by now, or on

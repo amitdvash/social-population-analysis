@@ -4,7 +4,7 @@ import Typography from "@mui/material/Typography";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Callout, FormDialog, StatusBadge, TextInputField } from "../../../design-system";
+import { Callout, FormDialog, TextInputField } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
 import { formatCount, formatUnitPrice } from "../../../shared/format";
@@ -101,14 +101,12 @@ function ModelRow({ row, children }: { row: Row; children: React.ReactNode }) {
       }}
     >
       <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-        <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: tokens.space.sm }}>
-          <Typography variant="bodyStrong">{row.label}</Typography>
-          {row.status === "recommended" ? (
-            <StatusBadge status="done" label="Recommended" />
-          ) : (
-            <StatusBadge status="doneWithSkipped" label="Not tested" />
-          )}
-        </Box>
+        <Typography variant="bodyStrong" component="div">
+          {row.label}{" "}
+          <Typography variant="small" component="span" sx={{ color: "text.secondary" }}>
+            · {row.status === "recommended" ? "Recommended" : "Not tested"}
+          </Typography>
+        </Typography>
         <Typography variant="small" sx={{ color: "text.secondary" }}>
           {details.join(" · ")}
         </Typography>
@@ -210,7 +208,7 @@ export function AddModelDialog({ models, onClose }: AddModelDialogProps) {
     <FormDialog
       open
       title="Add a model"
-      description="These models can answer a questionnaire. The ones you add are only on your own list."
+      description="These are models that the providers offer now. The ones you add are only on your own list."
       cancelLabel="Close"
       onCancel={onClose}
     >
