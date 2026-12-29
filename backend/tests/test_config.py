@@ -60,6 +60,13 @@ def test_settings_reject_an_active_job_limit_below_1(monkeypatch: pytest.MonkeyP
         load_settings(monkeypatch, MAX_ACTIVE_JOBS_PER_USER="0")
 
 
+def test_settings_reject_a_number_of_parallel_llm_requests_below_1(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(ValidationError, match="llm_parallel_requests"):
+        load_settings(monkeypatch, LLM_PARALLEL_REQUESTS="0")
+
+
 def test_settings_reject_a_jwt_secret_shorter_than_32_characters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -130,6 +130,7 @@ a message naming what is missing). `.env.example` describes each variable.
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database |
 | `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
 | `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas; empty allows none (Outside LLM providers, below) |
+| `LLM_PARALLEL_REQUESTS` | Requests one run may have at an outside provider at the same time, 8 by default (Outside LLM providers, below) |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container |
 
 The worker numbers are starting values, to tune with `docker stats`. A changed value applies
@@ -732,6 +733,11 @@ server before allowing it (any HTTP status means that the host is reachable):
 
 All runs on one key share its per-minute limit through Redis, under a hash of the key
 (`llm-limit:*`). These entries expire by themselves.
+
+`LLM_PARALLEL_REQUESTS` in `.env`, 8 by default, is how many requests one run may have at an
+outside provider at the same time. A run on a free plan sends one at a time whatever it says.
+Lower it if a provider often refuses requests of paid accounts. The workers read it, so a
+change needs a deploy.
 
 ## Outbound access
 

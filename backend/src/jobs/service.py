@@ -542,8 +542,8 @@ def record_progress(
     """Store the job's progress, in its own short transaction; False if it is no longer running.
 
     A resumed run also reports the batches it skips, counting from 1, so the progress keeps the
-    greater number. False means the job was cancelled or interrupted, or a newer attempt owns
-    it, and the worker must stop.
+    greater number. False means the job was stopped, cancelled or interrupted, or a newer attempt
+    owns it, and the worker must stop.
 
     Args:
         starts_new_batches: The attempt has skipped the saved batches and begins its first new
@@ -562,12 +562,30 @@ def record_progress(
     return job is not None
 
 
+def record_progress_after_stop(
+    session: Session, job_id: int, attempt: int, done: int, total: int | None
+) -> bool:
+    """Store the progress of a job that a user stopped; False if it is not stopped at this attempt.
+
+    True also tells the worker that the run directory is still its own: nothing can resume the job
+    before this worker exits.
+    """
+    job = JobDAO(session).update_if(
+        job_id,
+        attempt,
+        JobStatus.STOPPED,
+        {"progress_done": func.greatest(Job.progress_done, done), "progress_total": total},
+    )
+    session.commit()
+    return job is not None
+
+
 def record_stopped_worker_exit(session: Session, job_id: int, attempt: int) -> None:
     """Clear the heartbeat of a job stopped or cancelled at this attempt.
 
     Its worker calls this once it has stopped writing to the run directory, so a stopped job
-    can be resumed and a cancelled one deleted. Does nothing for a job in any other state, or
-    at another attempt.
+    can be resumed and a cancelled one deleted. Its heartbeat thread must have ended, or that could
+    write the heartbeat again. Does nothing for a job in any other state, or at another attempt.
     """
     for status in (JobStatus.STOPPED, JobStatus.CANCELLED):
         JobDAO(session).update_if(job_id, attempt, status, {"heartbeat_at": None})
@@ -575,12 +593,18 @@ def record_stopped_worker_exit(session: Session, job_id: int, attempt: int) -> N
 
 
 def record_heartbeat(session: Session, job_id: int, attempt: int) -> bool:
-    """Store that the worker is alive; False if the job is no longer running at this attempt."""
-    job = JobDAO(session).update_if(
-        job_id, attempt, JobStatus.RUNNING, {"heartbeat_at": func.now()}
+    """Store that the worker is alive; False if it may no longer write at this attempt.
+
+    A job that a user stopped still gets heartbeats: its worker is saving the batches in flight, and
+    without them the job could be resumed before it has finished.
+    """
+    jobs = JobDAO(session)
+    is_recorded = any(
+        jobs.update_if(job_id, attempt, status, {"heartbeat_at": func.now()}) is not None
+        for status in (JobStatus.RUNNING, JobStatus.STOPPED)
     )
     session.commit()
-    return job is not None
+    return is_recorded
 
 
 def log_transition(job: Job, event: str) -> None:

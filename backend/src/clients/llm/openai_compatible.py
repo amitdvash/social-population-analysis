@@ -9,6 +9,7 @@ from typing import Any, ClassVar, override
 
 import httpx
 from pydantic import BaseModel, JsonValue, SecretStr, ValidationError
+from redis.exceptions import RedisError
 
 from src.clients.llm.base import LLMProvider
 from src.clients.llm.exceptions import (
@@ -26,6 +27,7 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
 from src.clients.llm.reply_usage import read_reply_usage, save_reply_usage
 from src.clients.llm.types import FreePlanLimits, LLMReply, LLMUsage
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -141,9 +143,7 @@ class OpenAICompatibleProvider(LLMProvider):
         """
         if api_key is None:
             raise LLMKeyMissingError(self.label)
-        free_plan = next(
-            (item.free_plan for item in self.recommended_models if item.model == model), None
-        )
+        free_plan = self._free_plan(model)
         limiter = KeyRateLimiter(self.label, api_key, free_plan)
         started = time.monotonic()
         prompt_bytes = len(system.encode()) + len(user.encode())
@@ -208,6 +208,24 @@ class OpenAICompatibleProvider(LLMProvider):
             wait = limiter.reserve(time.time(), tokens, MAX_WAIT - (time.monotonic() - started))
 
     @override
+    def parallel_requests(self, model: str, api_key: SecretStr | None) -> int:
+        """See ``LLMProvider.parallel_requests``.
+
+        One on a free plan, which fits a few requests a minute: the others would wait for a place
+        longer than ``MAX_WAIT``, and stop the run as if the quota were used up.
+        """
+        if api_key is None:
+            return 1
+        limiter = KeyRateLimiter(self.label, api_key, self._free_plan(model))
+        try:
+            return 1 if limiter.is_limited() else settings.llm_parallel_requests
+        except RedisError as error:
+            # Not raised: that would lose the replies on their way. The next request needs Redis
+            # too, and its failure ends the run only after they are saved.
+            logger.warning("The %s plan could not be read: %s", self.label, type(error).__name__)
+            return 1
+
+    @override
     def unavailable_reason(self, model: str) -> str | None:
         return None
 
@@ -222,6 +240,11 @@ class OpenAICompatibleProvider(LLMProvider):
             return LLMUsage()
         models = [item.model for item in self.recommended_models]
         return read_reply_usage(self.label, api_key, models)
+
+    def _free_plan(self, model: str) -> FreePlanLimits | None:
+        return next(
+            (item.free_plan for item in self.recommended_models if item.model == model), None
+        )
 
     def _is_host_busy(self, answer: _Answer) -> bool:
         return (

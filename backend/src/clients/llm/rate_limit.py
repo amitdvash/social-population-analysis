@@ -49,6 +49,14 @@ return string.format('%.3f', wait)
 """
 
 
+# Two requests may be refused at once, so a shorter pause never cuts a longer one.
+_PAUSE = """
+if tonumber(ARGV[1]) > tonumber(redis.call('GET', KEYS[1]) or '0') then
+    redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2])
+end
+"""
+
+
 def redis_name(provider: str, api_key: SecretStr) -> str:
     """Return the prefix of everything kept in Redis about this key: a hash, never the key."""
     digest = sha256(f"{provider}:{api_key.get_secret_value()}".encode()).hexdigest()
@@ -95,9 +103,12 @@ class KeyRateLimiter:
 
     def pause(self, now: float, seconds: float) -> None:
         """Hold back the next requests of every run on this key, after the provider said so."""
-        redis_client.get_redis().set(
-            self._paused_until, f"{now + seconds:.3f}", ex=math.ceil(seconds) + 1
-        )
+        script = redis_client.get_redis().register_script(_PAUSE)
+        script(keys=[self._paused_until], args=[f"{now + seconds:.3f}", math.ceil(seconds) + 1])
+
+    def is_limited(self) -> bool:
+        """Return whether the account is held to the free plan's limits."""
+        return self._limits is not None and not redis_client.get_redis().exists(self._paid_plan)
 
     def record_paid_plan(self) -> None:
         """Stop applying the free plan's limits: the provider reported higher ones."""

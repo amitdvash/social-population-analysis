@@ -197,6 +197,8 @@ Each user adds their own API key in Settings > LLM account, and pays the provide
 
 On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. OpenRouter allowed 50 requests a day to its free models, or 1,000 for an account that has bought at least $10 of credit in all. A questionnaire takes one request per author. The run form and Settings > LLM account show how much is left when the provider reports it; for Groq this is what its last reply said, so it is unknown until the first run. When the limit is used up, the run stops with a message that says when to try again, and keeps the authors it finished. A project member can then resume it, with the same provider or with another allowed one that offers the same model.
 
+A run on a paid account sends up to 8 requests at the same time, so it ends sooner. To change that number, add `LLM_PARALLEL_REQUESTS` to `.env` with a number of at least 1, and run `./setup.sh` again. A run on a free plan always sends one at a time, because a free plan allows only a few requests a minute. On Groq every run starts that way, and speeds up once the first reply shows that the account pays.
+
 To change a setting in `.env`, for example to add email later, edit the file and run `./setup.sh` again. Then turn the feature on in Admin > Features.
 
 ## Update
