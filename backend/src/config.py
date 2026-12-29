@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     api_keys_secret: SecretStr = Field(default=SecretStr(""), validate_default=True)
 
     ollama_url: str = "http://127.0.0.1:11434"
+    # Ollama counts the cores of the whole host, also in a container that may use only some of
+    # them. 0 lets it choose.
+    ollama_num_threads: int = Field(default=0, ge=0)
     # In the environment, a JSON list.
     llm_models: list[LLMModel] = [
         LLMModel(provider="ollama", model="llama3.1:8b", label="Llama 3.1 8B (local)")

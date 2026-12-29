@@ -34,6 +34,7 @@ environment always wins.
 2. **What the owner agrees to:** the share of the machine the system may take: `small` (each part's minimum),
    `balanced` (half) or `most` (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database.
    `small` and `balanced` also pin all the containers to that many cores, so the choice is a real limit.
+   Ollama does not see that limit by itself, so the planner also gives it a number of threads.
 3. **What each part can use:** one row per part, below.
 4. **The division:** every part that is on gets its minimum first. What is left goes to the parts in the order of the
    rows, each up to its maximum. The rest stays free.
@@ -51,6 +52,8 @@ system assumes 5.
 A GPU goes to the local model first and then to the heavy workers, if its memory holds both. The part has to
 support it: the local model with #283, the emotion models with #284. Until then the planner only looks for
 an NVIDIA GPU, and says that it is not used. #283 adds the check that Docker can pass it, and the assignment.
+
+The planner also sets how many connections Postgres accepts, because every running job holds a few.
 
 A new part, such as another analysis with its own worker, is one more row. The steps do not name any part.
 
@@ -138,7 +141,8 @@ How many people may be running analyses at the same moment?
 Press Enter for 1, or type 1, 2 or 3:
 ```
 
-In local mode the recommendation is "About half", because it is usually someone's own computer. If only one option
+In local mode the recommendation is "About half", because it is usually someone's own computer. When that is not
+offered, Enter takes the smallest option, so nobody gives the system more than they meant to. If only one option
 fits the machine, there is no question: the summary says what was chosen and why, and waits for Enter.
 
 ### 4. Changing it later

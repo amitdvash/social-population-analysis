@@ -129,12 +129,14 @@ a message naming what is missing). `.env.example` describes each variable.
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need |
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database |
 | `CPU_SET` | Optional: the cores that all the services may use, such as `0-7`. Empty for every core |
+| `OLLAMA_NUM_THREADS` | Optional: threads of the local model. Needed with `CPU_SET`, because Ollama counts every core of the machine. `0`: Ollama chooses |
+| `POSTGRES_MAX_CONNECTIONS` | Optional, `100` by default: connections the database accepts. Each running job holds up to three |
 | `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
 | `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas; empty allows none (Outside LLM providers, below) |
 | `LLM_PARALLEL_REQUESTS` | Requests one run may have at an outside provider at the same time, 8 by default (Outside LLM providers, below) |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container |
 
-`./setup.sh` decides the first four and `CPU_SET` from the machine, the share of it that the
+`./setup.sh` decides the worker values, `CPU_SET`, `OLLAMA_NUM_THREADS` and `POSTGRES_MAX_CONNECTIONS` from the machine, the share of it that the
 owner lets the system use, and what each part needs. `infra/sizing.sh` holds the calculation, and
 [ADR 0007](../docs/adr/resource-sizing.md) explains it, with the values for several machines. To
 see them for any machine, without changing anything (cores, memory in GiB, the local model's

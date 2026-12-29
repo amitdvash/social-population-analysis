@@ -30,7 +30,7 @@ GIB=1073741824
 DEFAULT_PEOPLE=5
 PEOPLE_CHOICES='5 20 50'
 # The settings of .env that infra/sizing.sh decides.
-SIZE_SETTINGS='LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT OMP_NUM_THREADS CPU_SET'
+SIZE_SETTINGS='LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT OMP_NUM_THREADS OLLAMA_NUM_THREADS CPU_SET POSTGRES_MAX_CONNECTIONS'
 
 problems=()
 
@@ -423,9 +423,16 @@ value() {
     printf '%s\n' "$2" | sed -n "s/^$1=//p"
 }
 
-# size_for <share> <people>, for this machine and the chosen local model.
+# size_for <share> <people>, for this machine and the chosen local model: the size for the
+# most of PEOPLE_CHOICES, up to that many people, that the share holds in full.
 size_for() {
-    bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$2"
+    local people size best=
+    for people in $PEOPLE_CHOICES; do
+        [ "$people" -le "$2" ] || break
+        size=$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$people")
+        if [ -z "$best" ] || [ "$(value LIGHT_WORKERS "$size")" -ge $((people * 2)) ]; then best=$size; fi
+    done
+    printf '%s\n' "$best"
 }
 
 # "1 questionnaire", "10 questionnaires".
@@ -539,6 +546,7 @@ ask_choice() {
     [ "$2" -gt 2 ] && _numbers="1, 2 or 3"
     while :; do
         ask _choice "Press Enter for $3, or type $_numbers" ""
+        _choice=${_choice// /}
         _choice=${_choice:-$3}
         case "$_choice" in
             [1-9]) [ "$_choice" -le "$2" ] && break ;;
@@ -549,10 +557,12 @@ ask_choice() {
 }
 
 # ask_share <share> <word>: sets RESOURCE_SHARE. Enter takes the given share, which the word
-# marks, or the largest when this machine cannot hold it.
+# marks. When it is not offered here, Enter takes the smallest one, so that an owner who did
+# not want the system to take everything never gives it more by pressing Enter.
 ask_share() {
     local offered share number=0 default=1 mark choice
     offered=$(offered_shares "$CONCURRENT_PEOPLE")
+    case " $offered " in *" $1 "*) ;; *) set -- "${offered##* }" recommended ;; esac
     say "How much of this computer may the system use?"
     say ""
     describe_machine
@@ -560,10 +570,7 @@ ask_share() {
     say "  in line. It does not change the results of an analysis."
     for share in $offered; do
         number=$((number + 1)) mark=
-        case " $offered " in
-            *" $1 "*) [ "$share" = "$1" ] && default=$number mark="   ($2)" ;;
-            *) [ "$number" -eq 1 ] && mark="   (recommended)" ;;
-        esac
+        [ "$share" = "$1" ] && default=$number mark="   ($2)"
         say_share_option "$number" "$share" "$(size_for "$share" "$CONCURRENT_PEOPLE")" "$mark"
     done
     say ""
@@ -597,7 +604,7 @@ ask_people() {
     say ""
     for people in $1; do
         number=$((number + 1))
-        [ "$people" = "$CONCURRENT_PEOPLE" ] && default=$number
+        [ "$people" -le "$CONCURRENT_PEOPLE" ] && default=$number
         size=$(size_for "$RESOURCE_SHARE" "$people")
         say "  $number) About $people: up to $(runs_at_once "$size"), $(value USED_GIB "$size") GB of memory"
     done
@@ -653,8 +660,9 @@ ask_size() {
             *) prompt="Press Enter to accept, b to go back, or p to let more analyses run at once" ;;
         esac
         ask reply "$prompt" ""
+        reply=${reply// /}
+        [ -n "$reply" ] || break
         case "$only $reply" in
-            *" ") break ;;
             "no b") say "" && ask_share "$1" "$3" ;;
             *" p") [ "$people" = "$DEFAULT_PEOPLE" ] || ask_people "$people" ;;
         esac
@@ -783,7 +791,9 @@ write_env() {
             say "HEAVY_WORKERS=$HEAVY_WORKERS"
             say "HEAVY_WORKER_MEM_LIMIT=$HEAVY_WORKER_MEM_LIMIT"
             say "OMP_NUM_THREADS=$OMP_NUM_THREADS"
+            say "OLLAMA_NUM_THREADS=$OLLAMA_NUM_THREADS"
             say "CPU_SET=$CPU_SET"
+            say "POSTGRES_MAX_CONNECTIONS=$POSTGRES_MAX_CONNECTIONS"
             say "RESOURCE_SHARE=$RESOURCE_SHARE"
             say "CONCURRENT_PEOPLE=$CONCURRENT_PEOPLE"
             say "SIZED_FOR='$SIZED_FOR'"
@@ -1103,6 +1113,7 @@ update() {
         check_sudo
     fi
     stop_if_problems
+    check_cores_exist
     add_missing_api_keys_secret
     prepare_data_dirs
     start_stack
@@ -1140,24 +1151,42 @@ cores_in_use() {
     if [ -n "$1" ]; then printf '%s' "$((${1#0-} + 1))"; else printf 'all'; fi
 }
 
+# Docker refuses to start a container on cores that the machine does not have.
+check_cores_exist() {
+    local cpu_set
+    cpu_set=$(env_value CPU_SET)
+    [ -n "$cpu_set" ] || return 0
+    read_machine_size
+    [ "$(cores_in_use "$cpu_set")" -le "$CORES" ] ||
+        die "the system is set to use $(cores_in_use "$cpu_set") processor cores, and Docker has only $CORES here now. Fit it to this computer again with: ./setup.sh resize"
+}
+
+# A memory limit of Docker, such as 7g, 7.5g or 7000m, in whole GiB, rounded up.
+limit_in_gib() {
+    printf '%s\n' "$1" | awk '{
+        n = tolower($0) + 0
+        if (tolower($0) ~ /m/) n /= 1024
+        else if (tolower($0) ~ /k/) n /= 1048576
+        else if (tolower($0) !~ /g/) n /= 1073741824
+        print (n == int(n)) ? n : int(n) + 1
+    }'
+}
+
 resize() {
-    local limit share people word=now name changed=no
+    local restart='./setup.sh' share people word=now name changed=no
     # Also for a server whose .env was written by hand, without SETUP_MODE.
     mode=$(env_value SETUP_MODE)
-    [ -n "$mode" ] || [ -z "$(env_value SITE_DOMAIN)" ] || mode=server
+    if [ -z "$mode" ] && [ -n "$(env_value SITE_DOMAIN)" ]; then
+        mode=server restart='./infra/deploy.sh'
+    fi
     case "$mode" in local | server) ;; *) die "this folder has no installation to resize. Run ./setup.sh first." ;; esac
     check_docker
     stop_if_problems
     read_machine_size
     LOCAL_LLM_GIB=0
     if uses_local_llm; then
-        # In whole GiB, rounded up. The owner may have raised it for a larger model.
-        limit=$(env_value OLLAMA_MEM_LIMIT)
-        case "$limit" in
-            *[0-9]g) LOCAL_LLM_GIB=${limit%g} ;;
-            *[0-9]m) LOCAL_LLM_GIB=$(((${limit%m} + 1023) / 1024)) ;;
-            *) LOCAL_LLM_GIB=$OLLAMA_GIB ;;
-        esac
+        # The owner may have raised it for a larger model.
+        LOCAL_LLM_GIB=$(limit_in_gib "$(env_value OLLAMA_MEM_LIMIT)")
     fi
     share=$(env_value RESOURCE_SHARE) people=$(env_value CONCURRENT_PEOPLE)
     case "$share" in most | balanced | small) ;; *) share=most word=recommended ;; esac
@@ -1178,6 +1207,8 @@ resize() {
     say_change "Emotion analyses at the same time" "$(env_value HEAVY_WORKERS)" "$HEAVY_WORKERS"
     say_change "Most memory for each emotion analysis" "$(env_value HEAVY_WORKER_MEM_LIMIT)" "$HEAVY_WORKER_MEM_LIMIT"
     say_change "Processor cores for each emotion analysis" "$(env_value OMP_NUM_THREADS)" "$OMP_NUM_THREADS"
+    say_change "Processor cores for the local model (0: automatic)" "$(env_value OLLAMA_NUM_THREADS)" "$OLLAMA_NUM_THREADS"
+    say_change "Connections to the database" "$(env_value POSTGRES_MAX_CONNECTIONS)" "$POSTGRES_MAX_CONNECTIONS"
     say_change "Processor cores the system may use" "$(cores_in_use "$(env_value CPU_SET)")" "$(cores_in_use "$CPU_SET")"
     say ""
     ask_yes_no "Save these changes?" y || { say "Nothing was changed."; return 0; }
@@ -1190,7 +1221,7 @@ resize() {
         start_stack
         say "Done. The system runs with the new sizes."
     else
-        say "To restart later: ./setup.sh, which also updates the system."
+        say "To restart later: $restart, which also updates the system."
     fi
 }
 

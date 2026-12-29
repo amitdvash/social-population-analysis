@@ -50,6 +50,8 @@ def test_the_sizes_of_the_design(
         "HEAVY_WORKERS": str(heavy),
         "HEAVY_WORKER_MEM_LIMIT": "6g",
         "OMP_NUM_THREADS": str(threads),
+        "OLLAMA_NUM_THREADS": str({"most": 0, "balanced": cores // 2 - 2, "small": 6}[share]),
+        "POSTGRES_MAX_CONNECTIONS": "100",
         "CPU_SET": cpu_set,
         "USED_CORES": str({"most": cores, "balanced": cores // 2, "small": 8}[share]),
         "USED_GIB": str(used_gib),
@@ -88,7 +90,7 @@ def test_a_tiny_machine_gets_a_smaller_heavy_worker() -> None:
 
 @pytest.mark.parametrize("share", ["most", "balanced", "small"])
 @pytest.mark.parametrize("cores", [4, 16, 64, 128])
-@pytest.mark.parametrize("gib", [24, 64, 512])
+@pytest.mark.parametrize("gib", [18, 23, 24, 29, 37, 64, 512])
 @pytest.mark.parametrize("people", [5, 50])
 def test_no_part_gets_more_than_the_share_or_the_need(
     share: str, cores: int, gib: int, people: int
@@ -101,6 +103,22 @@ def test_no_part_gets_more_than_the_share_or_the_need(
         assert int(sizes["USED_GIB"]) <= (gib // 2 if share == "balanced" else gib)
         used = int(sizes["HEAVY_WORKERS"]) * int(sizes["OMP_NUM_THREADS"])
         assert used <= int(sizes["USED_CORES"]) - 2
+
+
+@pytest.mark.parametrize("cores", [4, 6, 8, 10, 12, 15, 16, 64])
+def test_small_never_takes_more_cores_than_balanced(cores: int) -> None:
+    small, balanced = (size(cores, 64, 0, share) for share in ("small", "balanced"))
+
+    if balanced["FITS"] == "yes":
+        assert int(small["USED_CORES"]) <= int(balanced["USED_CORES"])
+        assert int(small["USED_GIB"]) <= int(balanced["USED_GIB"])
+
+
+def test_many_workers_get_enough_database_connections() -> None:
+    sizes = size(64, 256, LOCAL_MODEL_GIB, "most", 50)
+
+    assert (sizes["LIGHT_WORKERS"], sizes["HEAVY_WORKERS"]) == ("100", "8")
+    assert sizes["POSTGRES_MAX_CONNECTIONS"] == str(40 + 108 * 3)
 
 
 def test_the_runs_of_a_person_match_the_apps_default() -> None:

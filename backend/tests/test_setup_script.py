@@ -142,7 +142,7 @@ def test_a_new_installation_allows_only_the_outside_providers_its_owner_named(
     assert "leave this machine" in result.stdout
     env = (installation / ".env").read_text()
     assert f"LLM_PROVIDERS={providers}\n" in env
-    assert "RESOURCE_SHARE=most\nCONCURRENT_PEOPLE=5\nSIZED_FOR='8 cores, 14 GiB'\n" in env
+    assert "RESOURCE_SHARE=small\nCONCURRENT_PEOPLE=5\nSIZED_FOR='8 cores, 14 GiB'\n" in env
 
 
 def test_setup_offers_every_outside_provider() -> None:
@@ -162,7 +162,9 @@ HEAVY_WORKERS=1
 HEAVY_WORKER_MEM_LIMIT=6g
 OMP_NUM_THREADS=6
 LLM_MODELS='[]'
+OLLAMA_NUM_THREADS=0
 CPU_SET=
+POSTGRES_MAX_CONNECTIONS=100
 RESOURCE_SHARE=most
 CONCURRENT_PEOPLE=5
 SIZED_FOR='8 cores, 14 GiB'
@@ -193,9 +195,11 @@ def test_resize_changes_only_the_sizes_and_only_after_a_yes(installation: Path) 
     assert re.search(r"Processor cores the system may use +all -> 32\n", accepted.stdout)
     assert env.read_text() == SIZED_ENV.replace("LIGHT_WORKERS=2", "LIGHT_WORKERS=10").replace(
         "HEAVY_WORKERS=1", "HEAVY_WORKERS=4"
-    ).replace("THREADS=6", "THREADS=7").replace("CPU_SET=", "CPU_SET=0-31").replace(
-        "SHARE=most", "SHARE=balanced"
-    ).replace("8 cores, 14 GiB", "64 cores, 256 GiB")
+    ).replace("OMP_NUM_THREADS=6", "OMP_NUM_THREADS=7").replace(
+        "OLLAMA_NUM_THREADS=0", "OLLAMA_NUM_THREADS=30"
+    ).replace("CPU_SET=", "CPU_SET=0-31").replace("SHARE=most", "SHARE=balanced").replace(
+        "8 cores, 14 GiB", "64 cores, 256 GiB"
+    )
     assert env.stat().st_mode & 0o777 == 0o600
     backup = installation / ".env.before-resize"
     assert backup.read_text() == SIZED_ENV
@@ -205,7 +209,7 @@ def test_resize_changes_only_the_sizes_and_only_after_a_yes(installation: Path) 
 def test_resize_works_on_a_server_whose_env_was_written_by_hand(installation: Path) -> None:
     old = "SITE_DOMAIN=analysis.example.org\nLIGHT_WORKERS=8\nHEAVY_WORKERS=1"
     env = write_env(
-        installation, f'{old}\nOLLAMA_MEM_LIMIT=9g\nLLM_MODELS=\'[{{"provider":"ollama"}}]\''
+        installation, f'{old}\nOLLAMA_MEM_LIMIT=8.5g\nLLM_MODELS=\'[{{"provider":"ollama"}}]\''
     )
     set_machine(installation, 64, 256)
 
@@ -215,6 +219,7 @@ def test_resize_works_on_a_server_whose_env_was_written_by_hand(installation: Pa
     assert result.returncode == 0, result.stderr
     # 4 GiB for the base, 9 for the local model, 8 heavy workers of 6 and 40 light ones of 0.5.
     assert "about 175 GB of memory stay free" in result.stdout
+    assert "To restart later: ./infra/deploy.sh" in result.stdout
     updated = env.read_text()
     assert updated.startswith("SITE_DOMAIN=analysis.example.org\nLIGHT_WORKERS=40\n")
     assert "\nCONCURRENT_PEOPLE=20\n" in updated
@@ -246,3 +251,46 @@ def test_resize_needs_an_installation(installation: Path) -> None:
 
     assert result.returncode == 1
     assert "no installation to resize" in result.stderr
+
+
+def test_resize_never_offers_enter_for_more_than_a_small_share_took(installation: Path) -> None:
+    env = write_env(installation, SIZED_ENV.replace("SHARE=most", "SHARE=small"))
+    set_machine(installation, 12, 24)
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "As little as possible   (now)" in result.stdout
+    assert "RESOURCE_SHARE=small\n" in env.read_text()
+
+
+def test_resize_plans_for_fewer_people_when_the_machine_cannot_hold_them(
+    installation: Path,
+) -> None:
+    env = write_env(installation, SIZED_ENV.replace("PEOPLE=5", "PEOPLE=50"))
+    set_machine(installation, 16, 32)
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "\nLIGHT_WORKERS=10\n" in env.read_text()
+
+
+def test_a_reply_with_a_space_goes_back_and_accepts_nothing(installation: Path) -> None:
+    env = write_env(installation, SIZED_ENV)
+    set_machine(installation, 64, 256)
+
+    # Most of it, back, as little as possible, the summary, yes, no restart.
+    result = run(installation, "bash", "setup.sh", "resize", answers="1\nb \n3\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "RESOURCE_SHARE=small\n" in env.read_text()
+
+
+def test_an_update_on_a_machine_that_lost_cores_names_the_fix(installation: Path) -> None:
+    write_env(installation, SIZED_ENV.replace("CPU_SET=", "CPU_SET=0-15"))
+
+    result = run(installation, "bash", "setup.sh")
+
+    assert result.returncode == 1
+    assert "./setup.sh resize" in result.stderr
