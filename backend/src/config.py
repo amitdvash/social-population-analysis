@@ -78,6 +78,9 @@ class Settings(BaseSettings):
     api_keys_secret: SecretStr = Field(default=SecretStr(""), validate_default=True)
 
     ollama_url: str = "http://127.0.0.1:11434"
+    # Ollama counts the cores of the whole host, also in a container that may use only some of
+    # them. 0 lets it choose.
+    ollama_num_threads: int = Field(default=0, ge=0)
     # In the environment, a JSON list.
     llm_models: list[LLMModel] = [
         LLMModel(provider="ollama", model="llama3.1:8b", label="Llama 3.1 8B (local)")
@@ -98,7 +101,7 @@ class Settings(BaseSettings):
     # setup job (#196); the emotions processor only opens files from here and never downloads.
     models_dir: Path = REPO_ROOT / "models"
     # onnxruntime ignores the OMP_NUM_THREADS variable itself, so the processor reads the
-    # value here. None lets onnxruntime choose.
+    # value here. None fits the container's CPU limit (shared/cpu.py).
     omp_num_threads: int | None = Field(default=None, ge=1)
 
     # Jobs one user may have queued or running at once, so one person's long runs cannot

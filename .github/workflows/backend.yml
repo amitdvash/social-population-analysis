@@ -72,4 +72,7 @@ jobs:
         env:
           PGHOST: 127.0.0.1
           PGPASSWORD: test
+      # Ubuntu runners block unprivileged user namespaces. The DuckDB test of two processes with
+      # the same id, as in two containers, needs them and is skipped without them.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: uv run pytest

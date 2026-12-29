@@ -19,6 +19,7 @@ from src.emotions.constants import (
 )
 from src.emotions.exceptions import ModelUnavailableError, NonFiniteScoreError
 from src.shared.analysis import AnalysisParams
+from src.shared.cpu import container_cpu_limit
 from src.shared.pipeline import Processor
 from src.shared.text import preprocess
 from src.shared.types import Batch, BatchResult
@@ -52,8 +53,8 @@ class _ModelScorer:
         self.tokenizer.no_padding()
         self.tokenizer.enable_truncation(spec.max_length)
         options = ort.SessionOptions()
-        # onnxruntime does not read OMP_NUM_THREADS, so without this it would use one
-        # thread per core of the whole machine.
+        # onnxruntime reads neither OMP_NUM_THREADS nor the container's CPU limit, so without
+        # this it would use one thread per core of the whole machine.
         if threads is not None:
             options.intra_op_num_threads = threads
         options.inter_op_num_threads = 1
@@ -108,8 +109,9 @@ def build_processor(params: AnalysisParams) -> Processor:
         ModelUnavailableError: A model file is missing, or a model's labels are not the
             ones in `constants.py`.
     """
-    sentiment = _ModelScorer(SENTIMENT_MODEL, settings.models_dir, settings.omp_num_threads)
-    emotions = _ModelScorer(EMOTIONS_MODEL, settings.models_dir, settings.omp_num_threads)
+    threads = settings.omp_num_threads or container_cpu_limit()
+    sentiment = _ModelScorer(SENTIMENT_MODEL, settings.models_dir, threads)
+    emotions = _ModelScorer(EMOTIONS_MODEL, settings.models_dir, threads)
 
     def process(batch: Batch) -> BatchResult:
         table = batch.table

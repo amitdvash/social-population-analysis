@@ -65,6 +65,23 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     assert "tools" not in body
 
 
+def test_the_number_of_threads_is_sent_but_not_recorded_as_an_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    answer = httpx.Response(200, json={"message": {"content": "{}"}})
+
+    complete(answer, requests)
+    monkeypatch.setattr(settings, "ollama_num_threads", 6)
+    complete(answer, requests)
+
+    unset, limited = (json.loads(request.content)["options"] for request in requests)
+    assert unset == OllamaProvider.options
+    assert limited == {**OllamaProvider.options, "num_thread": 6}
+    # A run records the options, and a resume after a resize must still match them.
+    assert "num_thread" not in OllamaProvider.options
+
+
 @pytest.mark.parametrize(
     ("response", "message"),
     [

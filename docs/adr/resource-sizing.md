@@ -1,6 +1,6 @@
 # 0007: Sizing an installation from its machine (Issue #281)
 
-Date: 29/12/2026 · Status: proposed · Revisit: when the first large machine is measured (#285, #135).
+Date: 29/12/2026 · Status: accepted, implemented for the cores and the memory (#281) · Revisit: when the first large machine is measured (#285, #135).
 
 ## Context
 
@@ -32,8 +32,10 @@ environment always wins.
 1. **What there is:** the cores and memory Docker can use, and the GPUs, with their memory, that Docker can pass to
    a container. A GPU that Docker cannot pass is reported with what is missing, and is not counted.
 2. **What the owner agrees to:** the share of the machine the system may take: `small` (each part's minimum),
-   `balanced` (half) or `most` (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database.
-   `small` and `balanced` also pin all the containers to that many cores, so the choice is a real limit.
+   `quarter`, `balanced` (half), `three-quarters` or `most` (all of it). From that share, 2 cores and 4 GiB are kept
+   for the API and the database. Every share but `most` also pins all the containers to that many cores, so the
+   choice is a real limit. Ollama does not see it by itself, so the planner also gives it a number of threads.
+   The memory shown is an estimate: only the heavy workers and the local model have a memory limit.
 3. **What each part can use:** one row per part, below.
 4. **The division:** every part that is on gets its minimum first. What is left goes to the parts in the order of the
    rows, each up to its maximum. The rest stays free.
@@ -49,8 +51,10 @@ system assumes 5.
 | Light workers | 2 workers, 512 MiB each | `MAX_ACTIVE_JOBS_PER_USER` (2) per person |
 
 A GPU goes to the local model first and then to the heavy workers, if its memory holds both. The part has to
-support it: the local model with #283, the emotion models with #284. Until then the planner says that the GPU is
-not used.
+support it: the local model with #283, the emotion models with #284. Until then the planner only looks for
+an NVIDIA GPU, and says that it is not used. #283 adds the check that Docker can pass it, and the assignment.
+
+The planner also sets how many connections Postgres accepts, because every running job holds a few.
 
 A new part, such as another analysis with its own worker, is one more row. The steps do not name any part.
 
@@ -63,7 +67,7 @@ With the local model and 5 people, before any extra requests at once for the loc
 | 64 cores, 256 GiB | 64 / 8 / 7 | 10 / 5 / 12 | 10 / 4 / 7 |
 | 128 cores, 512 GiB | 128 / 16 / 7 | 10 / 5 / 25 | 10 / 5 / 12 |
 
-A share that cannot hold the minimums is not offered. `most` always is: when even the whole machine is short of
+A share that cannot hold the minimums, or that takes no less than a larger one, is not offered. `most` always is: when even the whole machine is short of
 memory, as in the first row, it says so. The parts still run, because the limits seldom peak together.
 
 The maximums are starting values. How many threads help one emotions run is not known: #285 measures it and adds a
@@ -74,7 +78,10 @@ ceiling.
 The person who installs may know nothing about cores or workers, so:
 
 - **The system decides and the owner approves.** Enter always takes the recommendation.
-- **A choice, never a number to invent.** Each option says when it fits and what it gives, in analyses at the same time.
+- **A choice, never a number to invent.** Each option says when it fits and what people will notice: how many analyses
+  run at the same time, how many cores each emotion analysis gets, and what stays free for other programs.
+- **Three options, and "Another amount" for the rest.** Behind it are three quarters and a quarter, each with the same
+  explanation, and only if it fits. One chosen before is on the main list at the next resize, so Enter keeps it.
 - **One question.** The number of people is not asked, because most owners would guess. The summary states the
   assumption, and only an owner it does not fit changes it.
 - **No internal words:** no workers, threads, queues or variable names. Exact values stay in `.env` for experts.
@@ -86,26 +93,35 @@ On a server with 64 cores and 256 GB, with the local model:
 ```text
 How much of this computer may the system use?
 
-  This computer has 64 processor cores, 256 GB of memory and no GPU.
+  This computer has 64 processor cores, 256 GB of memory and no NVIDIA GPU.
   Your choice decides how many analyses can run at the same time. The others wait
-  in line. It does not change the results of an analysis.
+  in line and start by themselves. It does not change the results of an analysis.
+  An emotion analysis with more cores can finish sooner.
+  Questionnaires on the local model take turns, so when several run at once, each is
+  slower.
 
   1) Most of it   (recommended)
      Best when this computer is used only for this system.
      At the same time: up to 10 questionnaires and 5 emotion analyses.
-     Uses up to all 64 cores and 46 GB of memory.
+     Each emotion analysis gets 12 cores.
+     Uses up to 64 cores and about 46 GB of memory. No core is kept free.
 
   2) About half
      Best when other programs also run here.
      At the same time: up to 10 questionnaires and 4 emotion analyses.
-     Uses up to 32 cores and 40 GB of memory.
+     Each emotion analysis gets 7 cores.
+     Uses up to 32 cores and about 40 GB of memory. The other 32 cores stay free.
 
   3) As little as possible
      Best for trying the system, or for one or two people.
      At the same time: up to 2 questionnaires and 1 emotion analysis.
-     Uses up to 8 cores and 18 GB of memory.
+     Each emotion analysis gets 6 cores.
+     Uses up to 8 cores and about 18 GB of memory. The other 56 cores stay free.
 
-Press Enter for 1, or type 1, 2 or 3:
+  4) Another amount
+     Shows what you get before you choose.
+
+Press Enter for 1, or type 1, 2, 3 or 4:
 ```
 
 After the choice:
@@ -131,14 +147,15 @@ How many people may be running analyses at the same moment?
   Count only people whose analyses are running, not everyone with an account or
   everyone looking at results. If more people start one, it waits in line.
 
-  1) About 5     up to 10 questionnaires and 5 emotion analyses, 46 GB of memory
-  2) About 20    up to 40 questionnaires and 8 emotion analyses, 79 GB of memory
-  3) About 50    up to 100 questionnaires and 8 emotion analyses, 109 GB of memory
+  1) About 5: up to 10 questionnaires and 5 emotion analyses with 12 cores each, 46 GB of memory
+  2) About 20: up to 40 questionnaires and 8 emotion analyses with 7 cores each, 79 GB of memory
+  3) About 50: up to 100 questionnaires and 8 emotion analyses with 7 cores each, 109 GB of memory
 
 Press Enter for 1, or type 1, 2 or 3:
 ```
 
-In local mode the recommendation is "About half", because it is usually someone's own computer. If only one option
+In local mode the recommendation is "About half", because it is usually someone's own computer. When that is not
+offered, Enter takes the smallest option, so nobody gives the system more than they meant to. If only one option
 fits the machine, there is no question: the summary says what was chosen and why, and waits for Enter.
 
 ### 4. Changing it later
@@ -151,8 +168,9 @@ fits the machine, there is no question: the summary says what was chosen and why
 
 ### 5. Where the code lives
 
-A file of its own, `infra/sizing.sh`, that `setup.sh` loads: it takes the machine, the share and the number of people, and prints the
-values, with no other effect, so tests can run it for any machine. In shell, because it runs before any image is
+A script of its own, `infra/sizing.sh`, that `setup.sh` runs: it takes the machine, the share and the number of
+people and prints the values, with no other effect, so tests can run it for any machine. The container's half is
+`backend/src/shared/cpu.py`. In shell, because it runs before any image is
 built, and a Mac or a server may not have Python.
 
 ## Rejected
