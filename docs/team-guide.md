@@ -30,6 +30,10 @@ for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), de
   posts. Never load all of it into memory.
 - **Load:** about 5 researchers in practice, but the system should hold 100 users at once.
   Heavy work waits in a queue and runs as capacity allows.
+- **One ordinary server:** the website, the database, the workers and the local models share one
+  machine. Design for about 8 cores, 16 GB of memory and no GPU: a full installation there runs
+  one heavy worker, limited to 6 GB. How the worker counts are set:
+  [`infra/README.md`](../infra/README.md#server-settings).
 - **Modularity:** a model or a provider is easy to replace.
 - **A full visual interface, in English.**
 - Statistical tests were removed from the requirements at Noa's request.
@@ -397,7 +401,8 @@ never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md)
 
 ### Deployment
 
-CI builds and tests but does not deploy. A team member runs `./infra/deploy.sh` on the server;
+CI builds and tests but does not deploy, because GitHub's machines may not be able to reach the
+server. A merged change reaches users only after someone runs `./infra/deploy.sh` on the server;
 the steps are in [`infra/README.md`](../infra/README.md).
 
 ## Open questions
