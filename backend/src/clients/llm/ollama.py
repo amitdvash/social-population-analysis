@@ -13,7 +13,7 @@ from src.clients.llm.exceptions import (
     PromptTooLongError,
 )
 from src.clients.llm.types import LLMReply
-from src.clients.redis import get_lock
+from src.clients.redis import take_slot
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -22,10 +22,10 @@ logger = logging.getLogger(__name__)
 # one author, with the waits for a short outage, must end within the 10 minutes a batch may take
 # (ADR 0005), not counting the wait for other runs' requests.
 TIMEOUT = httpx.Timeout(170, connect=10)
-# Longer than any request, so the lock never expires while Ollama still works on one.
-LOCK_EXPIRES_AFTER = 240
-# Seconds. A waiting run tries the lock every 0.1 s, so without a pause longer than that the
-# run that just had it takes it again, and the others wait until that run ends.
+# Longer than any request, so a slot never expires while Ollama still works on its request.
+SLOT_EXPIRES_AFTER = 240
+# Seconds. A waiting run tries for a slot every 0.1 s, so without a pause longer than that the
+# run that just had one takes it again, and the others wait until that run ends.
 PAUSE_FOR_OTHER_RUNS = 0.2
 # Seconds. Pages ask whether the models are ready on every load, so the answer is kept for a
 # moment, and an Ollama that hangs does not hang them.
@@ -101,12 +101,17 @@ class OllamaProvider(LLMProvider):
         # must still work after the installation was resized.
         if settings.ollama_num_threads:
             body["options"] = {**self.options, "num_thread": settings.ollama_num_threads}
-        # Ollama answers one request at a time. Waiting here and not in its queue keeps the
-        # wait out of the timeout, so runs that overlap do not fail each other.
-        with get_lock("ollama", LOCK_EXPIRES_AFTER):
+        # Waiting here and not in Ollama's queue keeps the wait out of the timeout, so runs that
+        # overlap do not fail each other.
+        with take_slot("ollama", _requests_at_once(), SLOT_EXPIRES_AFTER):
             response = self._request("POST", "/api/chat", ChatResponse, body)
         time.sleep(PAUSE_FOR_OTHER_RUNS)
         return LLMReply(response.message.content, response.model)
+
+    @override
+    def parallel_requests(self, model: str, api_key: SecretStr | None) -> int:
+        """See ``LLMProvider.parallel_requests``. All runs together share this number."""
+        return _requests_at_once()
 
     @override
     def unavailable_reason(self, model: str) -> str | None:
@@ -159,6 +164,16 @@ class OllamaProvider(LLMProvider):
         except ValidationError:
             # Not chained: the validation error quotes the response.
             raise LLMRequestError("Ollama returned an unexpected response.") from None
+
+
+def _requests_at_once() -> int:
+    """How many requests all runs together may have at Ollama.
+
+    One when the installation has several local models. They may not fit in memory together, and a
+    request for one would then wait inside Ollama, past its timeout, for the other's to finish.
+    """
+    local_models = [model for model in settings.llm_models if model.provider == "ollama"]
+    return settings.ollama_num_parallel if len(local_models) <= 1 else 1
 
 
 def _full_name(model: str) -> str:

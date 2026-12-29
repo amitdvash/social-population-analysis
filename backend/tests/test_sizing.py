@@ -12,10 +12,12 @@ pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="runs bash scrip
 LOCAL_MODEL_GIB = 7
 
 
-def size(cores: int, gib: int, local_model: int, share: str, people: int = 5) -> dict[str, str]:
+def size(
+    cores: int, gib: int, local_model: int, share: str, people: int = 5, gpu: int = 0
+) -> dict[str, str]:
     result = subprocess.run(
         ["bash", str(REPO_ROOT / "infra" / "sizing.sh")]
-        + [str(cores), str(gib), str(local_model), share, str(people)],
+        + [str(cores), str(gib), str(local_model), share, str(people), str(gpu)],
         capture_output=True,
         text=True,
         check=True,
@@ -51,10 +53,13 @@ def test_the_sizes_of_the_design(
         "HEAVY_WORKER_MEM_LIMIT": "6g",
         "OMP_NUM_THREADS": str(threads),
         "OLLAMA_NUM_THREADS": str({"most": 0, "balanced": cores // 2 - 2, "small": 6}[share]),
+        "OLLAMA_GPU": "no",
+        "OLLAMA_NUM_PARALLEL": "1",
         "POSTGRES_MAX_CONNECTIONS": "100",
         "CPU_SET": cpu_set,
         "USED_CORES": str({"most": cores, "balanced": cores // 2, "small": 8}[share]),
         "USED_GIB": str(used_gib),
+        "USED_GPU_GIB": "0",
         "FITS": "yes",
     }
 
@@ -116,6 +121,36 @@ def test_small_never_takes_more_cores_than_balanced(cores: int) -> None:
     if balanced["FITS"] == "yes":
         assert int(small["USED_CORES"]) <= int(balanced["USED_CORES"])
         assert int(small["USED_GIB"]) <= int(balanced["USED_GIB"])
+
+
+@pytest.mark.parametrize(
+    ("gpu", "model", "share", "people", "parallel", "used"),
+    [
+        (8, 7, "most", 5, 1, 7),
+        (12, 7, "most", 5, 5, 11),
+        # Half of it holds the model and two more contexts.
+        (18, 7, "balanced", 5, 3, 9),
+        # Never less than the model itself.
+        (8, 7, "balanced", 5, 1, 7),
+        (24, 7, "small", 5, 1, 7),
+        (80, 7, "most", 50, 16, 22),
+        # A larger model needs more memory for each request.
+        (80, 48, "most", 5, 5, 76),
+    ],
+)
+def test_the_local_model_answers_as_many_requests_as_the_gpu_holds(
+    gpu: int, model: int, share: str, people: int, parallel: int, used: int
+) -> None:
+    sizes = size(64, 256, model, share, people, gpu)
+
+    assert sizes["OLLAMA_GPU"] == "yes"
+    assert sizes["OLLAMA_NUM_PARALLEL"] == str(parallel)
+    assert sizes["USED_GPU_GIB"] == str(used)
+
+
+@pytest.mark.parametrize(("gpu", "model"), [(0, 7), (7, 7), (24, 24), (24, 0)])
+def test_a_gpu_that_cannot_hold_the_model_changes_nothing(gpu: int, model: int) -> None:
+    assert size(64, 256, model, "most", 5, gpu) == size(64, 256, model, "most", 5, 0)
 
 
 def test_many_workers_get_enough_database_connections() -> None:

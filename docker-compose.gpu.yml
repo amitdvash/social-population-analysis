@@ -1,0 +1,13 @@
+# Gives the local model the machine's NVIDIA GPUs. setup.sh and infra/deploy.sh add this file when
+# .env has OLLAMA_GPU=yes. A file of its own, because Docker refuses to start a container that asks
+# for a GPU on a machine without one.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            # All of them: Ollama puts a model that fits one GPU on one only.
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

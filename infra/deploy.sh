@@ -54,10 +54,19 @@ case "$(sed -n 's/^TLS_CERT_MODE=//p' .env | tail -n 1 | tr -d "\"'")" in
         ;;
 esac
 
+files=(-f docker-compose.yml -f docker-compose.prod.yml)
 # The ollama service runs only when the server's models include a local one (its compose
 # profile), the same test infra/ollama/start.sh uses.
 if grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"'; then
     profile+=(--profile ollama)
+    if [ "$(sed -n 's/^OLLAMA_GPU=//p' .env | tail -n 1 | tr -d "\"'")" = yes ]; then
+        # Before anything is replaced: Docker refuses to start a container without its GPU.
+        if ! infra/gpu-memory.sh >/dev/null; then
+            echo "OLLAMA_GPU=yes in .env, and Docker cannot use an NVIDIA GPU (reason above). Fix it, or run: ./setup.sh resize" >&2
+            exit 1
+        fi
+        files+=(-f docker-compose.gpu.yml)
+    fi
 fi
 
 # ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
@@ -79,7 +88,7 @@ for dir in data models; do
         exit 1
     fi
 done
-if ! docker compose -f docker-compose.yml -f docker-compose.prod.yml "${profile[@]}" up -d --build --wait; then
+if ! docker compose "${files[@]}" "${profile[@]}" up -d --build --wait; then
     echo "The deploy failed: see the error above. If a container is unhealthy, its log says why:" >&2
     echo "    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 api worker-light worker-heavy ollama" >&2
     exit 1

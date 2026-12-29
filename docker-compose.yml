@@ -170,8 +170,9 @@ services:
     environment:
       # It downloads the models of this list whose provider is ollama.
       LLM_MODELS: ${LLM_MODELS:-}
-      # Every parallel request needs its own context memory.
-      OLLAMA_NUM_PARALLEL: "1"
+      # Every parallel request needs its own context memory. The backend reads it too, and never
+      # sends more.
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
     volumes:
       - ollama_data:/root/.ollama
       - ./infra/ollama/start.sh:/start.sh:ro

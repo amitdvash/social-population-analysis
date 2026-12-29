@@ -12,6 +12,7 @@ set -euo pipefail
 REPO_ROOT=$(cd "$(dirname "$0")" && pwd)
 LOCAL_FILES=(-f docker-compose.yml -f docker-compose.local.yml)
 SERVER_FILES=(-f docker-compose.yml -f docker-compose.prod.yml)
+GPU_FILES=(-f docker-compose.gpu.yml)
 # The ports a server publishes on 127.0.0.1 for the API and Postgres; local mode publishes
 # neither (docker-compose.local.yml).
 API_PORT=8000
@@ -30,7 +31,7 @@ GIB=1073741824
 DEFAULT_PEOPLE=5
 PEOPLE_CHOICES='5 20 50'
 # The settings of .env that infra/sizing.sh decides.
-SIZE_SETTINGS='LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT OMP_NUM_THREADS OLLAMA_NUM_THREADS CPU_SET POSTGRES_MAX_CONNECTIONS'
+SIZE_SETTINGS='LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT OMP_NUM_THREADS OLLAMA_NUM_THREADS OLLAMA_GPU OLLAMA_NUM_PARALLEL CPU_SET POSTGRES_MAX_CONNECTIONS'
 
 problems=()
 
@@ -103,7 +104,10 @@ compose_args() {
     else
         printf '%s\n' "${SERVER_FILES[@]}"
     fi
-    uses_local_llm && printf '%s\n' --profile ollama
+    if uses_local_llm; then
+        [ "$(env_value OLLAMA_GPU)" = yes ] && printf '%s\n' "${GPU_FILES[@]}"
+        printf '%s\n' --profile ollama
+    fi
     [ "$(env_value TLS_CERT_MODE)" = letsencrypt ] && printf '%s\n' --profile letsencrypt
     return 0
 }
@@ -418,6 +422,48 @@ read_machine_size() {
     MEMORY_GIB=$((memory_bytes / GIB))
 }
 
+has_nvidia_gpu() {
+    nvidia-smi -L >/dev/null 2>&1
+}
+
+# Sets GPU_WORKS (yes when Docker can pass an NVIDIA GPU to a container), GPU_GIB (the memory of
+# the largest one, 0 when there is none or it is unknown) and GPU_FREE_GIB (what is free on the one
+# with the most, where Ollama puts the model). A GPU that the system cannot use sets GPU_PROBLEM.
+read_gpu() {
+    local output
+    GPU_WORKS=no GPU_GIB=0 GPU_FREE_GIB=0 GPU_PROBLEM=
+    has_nvidia_gpu || return 0
+    if ! output=$("$REPO_ROOT/infra/gpu-memory.sh" 2>&1); then
+        GPU_PROBLEM=$output
+        return 0
+    fi
+    GPU_WORKS=yes
+    # Rounded, because a card of 24 GB reports a little less.
+    read -r GPU_GIB GPU_FREE_GIB <<<"$(printf '%s\n' "$output" | awk -F, '
+        $1 + 0 > total { total = $1 + 0 }
+        $2 + 0 > free { free = $2 + 0 }
+        END { print int(total / 1024 + 0.5), int(free / 1024 + 0.5) }')"
+    [ "$GPU_GIB" -gt 0 ] || GPU_PROBLEM="its memory size is unknown"
+    # The system's own model is there already, and is not in its own way.
+    if [ -f .env ] && [ "$(env_value OLLAMA_GPU)" = yes ]; then GPU_FREE_GIB=$GPU_GIB; fi
+}
+
+# Only the local model can use a GPU, so without it nothing is checked.
+read_gpu_for_local_llm() {
+    GPU_GIB=0 GPU_FREE_GIB=0 GPU_PROBLEM=
+    [ "$LOCAL_LLM_GIB" -eq 0 ] || read_gpu
+}
+
+say_gpu_problem() {
+    [ -n "$GPU_PROBLEM" ] || return 0
+    say "This computer has an NVIDIA GPU, which would make the local model much faster, but"
+    say "the system cannot use it: $GPU_PROBLEM"
+    say "The model runs on the processor until this is fixed. On Linux, Docker usually needs the NVIDIA"
+    say "Container Toolkit: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html"
+    say "Afterwards run ./setup.sh resize, and the model moves to the GPU."
+    say ""
+}
+
 # value <NAME> <lines>: the value of NAME in what infra/sizing.sh printed.
 value() {
     printf '%s\n' "$2" | sed -n "s/^$1=//p"
@@ -429,7 +475,7 @@ size_for() {
     local people size best=
     for people in $PEOPLE_CHOICES; do
         [ "$people" -le "$2" ] || break
-        size=$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$people")
+        size=$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$people" "$GPU_FREE_GIB")
         if [ -z "$best" ] || [ "$(value LIGHT_WORKERS "$size")" -ge $((people * 2)) ]; then best=$size; fi
     done
     printf '%s\n' "$best"
@@ -448,7 +494,7 @@ runs_at_once() {
 ask_local_llm() {
     # The least the system needs with the local model.
     local needed suggested=n
-    needed=$(value USED_GIB "$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" 1024 "$OLLAMA_GIB" small 1)")
+    needed=$(value USED_GIB "$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" 1024 "$OLLAMA_GIB" small 1 0)")
     say "Questionnaires need a language model. A local one runs on this computer, so posts never"
     say "leave it. Without it, questionnaires need an outside provider, which is the next question."
     say "It uses about $OLLAMA_GIB GB of memory, and downloads about 5 GB when the system first starts."
@@ -492,9 +538,16 @@ ask_outside_llm_providers() {
 
 describe_machine() {
     local gpu="no NVIDIA GPU"
-    nvidia-smi -L >/dev/null 2>&1 && gpu="a GPU, which the system does not use yet"
+    if [ "$GPU_GIB" -gt 0 ]; then
+        gpu="an NVIDIA GPU with $GPU_GIB GB"
+        [ "$GPU_FREE_GIB" -eq "$GPU_GIB" ] || gpu="$gpu ($GPU_FREE_GIB GB free now)"
+        [ "$(value OLLAMA_GPU "$(size_for most "$CONCURRENT_PEOPLE")")" = yes ] ||
+            gpu="$gpu, too little for the local model"
+    elif has_nvidia_gpu; then
+        gpu="an NVIDIA GPU that is not used"
+    fi
     if uses_docker_desktop; then
-        say "  Docker can use $CORES processor cores and $MEMORY_GIB GB of memory on this computer."
+        say "  Docker can use $CORES processor cores and $MEMORY_GIB GB of memory on this computer, which has $gpu."
     else
         say "  This computer has $CORES processor cores, $MEMORY_GIB GB of memory and $gpu."
     fi
@@ -508,6 +561,17 @@ share_name() {
         quarter) printf 'a quarter of' ;;
         small) printf 'as little as possible of' ;;
     esac
+}
+
+local_model_speed() {
+    local authors
+    authors=$(count_of "$(value OLLAMA_NUM_PARALLEL "$1")" author authors)
+    if [ "$(value OLLAMA_GPU "$1")" = yes ]; then
+        printf 'runs on the GPU, answers for %s at a time and uses about %s of its %s GB' \
+            "$authors" "$(value USED_GPU_GIB "$1")" "$GPU_GIB"
+    else
+        printf 'runs on the processor and answers for %s at a time' "$authors"
+    fi
 }
 
 say_share_option() {
@@ -528,6 +592,7 @@ say_share_option() {
     [ -z "$fit" ] || say "     $fit"
     say "     At the same time: up to $(runs_at_once "$size")."
     say "     Each emotion analysis gets $(count_of "$(value OMP_NUM_THREADS "$size")" core cores)."
+    [ "$LOCAL_LLM_GIB" -eq 0 ] || say "     The local model $(local_model_speed "$size")."
     say "     Uses up to $(count_of "$cores" core cores) and about $(value USED_GIB "$size") GB of memory. $rest"
 }
 
@@ -628,7 +693,7 @@ ask_share() {
         say "  in line and start by themselves. It does not change the results of an analysis."
         say "  An emotion analysis with more cores can finish sooner."
         if [ "$LOCAL_LLM_GIB" -gt 0 ]; then
-            say "  Questionnaires on the local model take turns, so when several run at once, each is"
+            say "  Questionnaires on the local model share it, so when several run at once, each is"
             say "  slower."
         fi
         for share in $offered; do
@@ -707,6 +772,11 @@ say_size_summary() {
     elif [ $((MEMORY_GIB - used)) -ge 8 ]; then
         say "  - It takes only what it can use, so about $((MEMORY_GIB - used)) GB of memory stay free."
     fi
+    if [ "$LOCAL_LLM_GIB" -gt 0 ]; then
+        say "  - The local model $(local_model_speed "$1")."
+        [ "$GPU_GIB" -eq 0 ] || [ "$(value OLLAMA_GPU "$1")" = yes ] ||
+            say "    The GPU has $GPU_FREE_GIB of its $GPU_GIB GB free, too little for it."
+    fi
     say "  - When no analysis runs, the processor is almost idle."
     say "  - You can change this at any time with: ./setup.sh resize"
     say ""
@@ -744,6 +814,7 @@ ask_size() {
         printf -v "$name" '%s' "$(value "$name" "$size")"
     done
     SIZED_FOR="$CORES cores, $MEMORY_GIB GiB"
+    [ "$GPU_GIB" -eq 0 ] || SIZED_FOR="$SIZED_FOR, GPU $GPU_GIB GiB"
 }
 
 ask_number() {
@@ -865,6 +936,8 @@ write_env() {
             say "HEAVY_WORKER_MEM_LIMIT=$HEAVY_WORKER_MEM_LIMIT"
             say "OMP_NUM_THREADS=$OMP_NUM_THREADS"
             say "OLLAMA_NUM_THREADS=$OLLAMA_NUM_THREADS"
+            say "OLLAMA_GPU=$OLLAMA_GPU"
+            say "OLLAMA_NUM_PARALLEL=$OLLAMA_NUM_PARALLEL"
             say "CPU_SET=$CPU_SET"
             say "POSTGRES_MAX_CONNECTIONS=$POSTGRES_MAX_CONNECTIONS"
             say "RESOURCE_SHARE=$RESOURCE_SHARE"
@@ -1148,6 +1221,8 @@ install() {
     say ""
     ask_outside_llm_providers
     say ""
+    read_gpu_for_local_llm
+    say_gpu_problem
     # Local mode is usually someone's own computer, which other programs need too.
     if [ "$mode" = local ]; then
         ask_size balanced "$DEFAULT_PEOPLE" recommended
@@ -1187,6 +1262,7 @@ update() {
     fi
     stop_if_problems
     check_cores_exist
+    check_gpu_works
     add_missing_api_keys_secret
     prepare_data_dirs
     start_stack
@@ -1205,12 +1281,16 @@ update() {
 # One line when the machine is no longer the one the sizes were chosen for. Memory may differ
 # a little after an update of the system, so only a change of over an eighth counts.
 suggest_resize() {
-    local old_cores old_gib difference
-    read -r old_cores _ old_gib _ <<<"$(env_value SIZED_FOR)"
+    local old_cores old_gib old_gpu_gib difference
+    # Such as "64 cores, 256 GiB, GPU 24 GiB".
+    read -r old_cores _ old_gib _ _ old_gpu_gib _ <<<"$(env_value SIZED_FOR)"
     [ -n "$old_gib" ] || return 0
     read_machine_size
     difference=$((MEMORY_GIB > old_gib ? MEMORY_GIB - old_gib : old_gib - MEMORY_GIB))
-    [ "$CORES" -eq "$old_cores" ] && [ $((difference * 8)) -le "$old_gib" ] && return 0
+    GPU_GIB=0
+    ! uses_local_llm || read_gpu
+    [ "$CORES" -eq "$old_cores" ] && [ $((difference * 8)) -le "$old_gib" ] &&
+        [ "$GPU_GIB" -eq "${old_gpu_gib:-0}" ] && return 0
     say "This computer changed since the system was sized for it. To fit it again: ./setup.sh resize"
 }
 
@@ -1232,6 +1312,14 @@ check_cores_exist() {
     read_machine_size
     [ "$(cores_in_use "$cpu_set")" -le "$CORES" ] ||
         die "the system is set to use $(cores_in_use "$cpu_set") processor cores, and Docker has only $CORES here now. Fit it to this computer again with: ./setup.sh resize"
+}
+
+# Docker refuses to start the local model with a GPU that it cannot pass.
+check_gpu_works() {
+    uses_local_llm && [ "$(env_value OLLAMA_GPU)" = yes ] || return 0
+    read_gpu
+    [ "$GPU_WORKS" = yes ] ||
+        die "the local model is set to use the GPU, and Docker cannot use one here now: ${GPU_PROBLEM:-no NVIDIA GPU was found}. Fix the GPU, or fit the system to this computer without it: ./setup.sh resize"
 }
 
 # A memory limit of Docker, such as 7g, 7.5g or 7000m, in whole GiB, rounded up.
@@ -1261,6 +1349,8 @@ resize() {
         # The owner may have raised it for a larger model.
         LOCAL_LLM_GIB=$(limit_in_gib "$(env_value OLLAMA_MEM_LIMIT)")
     fi
+    read_gpu_for_local_llm
+    say_gpu_problem
     share=$(env_value RESOURCE_SHARE) people=$(env_value CONCURRENT_PEOPLE)
     case "$share" in most | three-quarters | balanced | quarter | small) ;; *) share=most word=recommended ;; esac
     case " $PEOPLE_CHOICES " in *" ${people:-none} "*) ;; *) people=$DEFAULT_PEOPLE ;; esac
@@ -1281,6 +1371,8 @@ resize() {
     say_change "Most memory for each emotion analysis" "$(env_value HEAVY_WORKER_MEM_LIMIT)" "$HEAVY_WORKER_MEM_LIMIT"
     say_change "Processor cores for each emotion analysis" "$(env_value OMP_NUM_THREADS)" "$OMP_NUM_THREADS"
     say_change "Processor cores for the local model (0: automatic)" "$(env_value OLLAMA_NUM_THREADS)" "$OLLAMA_NUM_THREADS"
+    say_change "Local model on the GPU" "$(env_value OLLAMA_GPU)" "$OLLAMA_GPU"
+    say_change "Authors the local model answers for at a time" "$(env_value OLLAMA_NUM_PARALLEL)" "$OLLAMA_NUM_PARALLEL"
     say_change "Connections to the database" "$(env_value POSTGRES_MAX_CONNECTIONS)" "$POSTGRES_MAX_CONNECTIONS"
     say_change "Processor cores the system may use" "$(cores_in_use "$(env_value CPU_SET)")" "$(cores_in_use "$CPU_SET")"
     say ""

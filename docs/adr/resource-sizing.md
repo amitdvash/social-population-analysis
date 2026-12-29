@@ -1,6 +1,6 @@
 # 0007: Sizing an installation from its machine (Issue #281)
 
-Date: 29/12/2026 · Status: accepted, implemented for the cores and the memory (#281) · Revisit: when the first large machine is measured (#285, #135).
+Date: 29/12/2026 · Status: accepted, implemented for the cores and the memory (#281), and for the local model on a GPU (#283) · Revisit: when the first large machine is measured (#285, #135).
 
 ## Context
 
@@ -46,19 +46,35 @@ system assumes 5.
 
 | Part | Minimum | Maximum |
 |---|---|---|
-| Local model (Ollama) | The model's memory, one request at a time | One request per person. Each adds its own context memory |
+| Local model (Ollama) | The model's memory, one request at a time | On a GPU: one request per person, 16 at most. Each adds its own context memory. On the processor: one |
 | Heavy workers | 1 worker, 6 GiB | One per person, at least 8 cores each. Threads: the cores divided among them |
 | Light workers | 2 workers, 512 MiB each | `MAX_ACTIVE_JOBS_PER_USER` (2) per person |
 
 A GPU goes to the local model first and then to the heavy workers, if its memory holds both. The part has to
-support it: the local model with #283, the emotion models with #284. Until then the planner only looks for
-an NVIDIA GPU, and says that it is not used. #283 adds the check that Docker can pass it, and the assignment.
+support it: the local model does, and the emotion models will with #284.
+
+The local model and the GPU:
+
+- **The check:** when the host has an NVIDIA GPU, the planner runs `nvidia-smi` in a container. That proves that
+  Docker can pass the GPU, and gives its memory. If it fails, the owner sees Docker's reason, and the model runs on
+  the processor.
+- **The whole model or nothing:** a GPU is used only if it holds the model with one request, and 1 GiB for the driver
+  and the screen. A model that is partly on the processor is slow.
+- **Other programs:** the planner counts the memory that is free on the GPU when it runs. When the model is
+  already there, it counts all of it.
+- **Several local models** get one request at a time, because they may not fit in the GPU together.
+- **The share** limits the GPU's memory too, through the number of requests, but never below the model itself.
+- **All the GPUs go to the container,** and Ollama puts a model that fits one GPU on one. The planner counts only the
+  largest.
+- **On the processor the number stays 1.** On 4 cores, two requests at once were no faster together (0.71 authors
+  per minute against 0.69), and each took twice as long. A machine with many cores is not measured yet.
+- **16 is a guess,** until a GPU is measured. With too many at once, a reply reaches the timeout.
 
 The planner also sets how many connections Postgres accepts, because every running job holds a few.
 
 A new part, such as another analysis with its own worker, is one more row. The steps do not name any part.
 
-With the local model and 5 people, before any extra requests at once for the local model:
+With the local model and 5 people:
 
 | Machine | Today: light / heavy / threads | `most` | `balanced` |
 |---|---|---|---|
@@ -97,31 +113,40 @@ How much of this computer may the system use?
   Your choice decides how many analyses can run at the same time. The others wait
   in line and start by themselves. It does not change the results of an analysis.
   An emotion analysis with more cores can finish sooner.
-  Questionnaires on the local model take turns, so when several run at once, each is
+  Questionnaires on the local model share it, so when several run at once, each is
   slower.
 
   1) Most of it   (recommended)
      Best when this computer is used only for this system.
      At the same time: up to 10 questionnaires and 5 emotion analyses.
      Each emotion analysis gets 12 cores.
+     The local model runs on the processor and answers for 1 author at a time.
      Uses up to 64 cores and about 46 GB of memory. No core is kept free.
 
   2) About half
      Best when other programs also run here.
      At the same time: up to 10 questionnaires and 4 emotion analyses.
      Each emotion analysis gets 7 cores.
+     The local model runs on the processor and answers for 1 author at a time.
      Uses up to 32 cores and about 40 GB of memory. The other 32 cores stay free.
 
   3) As little as possible
      Best for trying the system, or for one or two people.
      At the same time: up to 2 questionnaires and 1 emotion analysis.
      Each emotion analysis gets 6 cores.
+     The local model runs on the processor and answers for 1 author at a time.
      Uses up to 8 cores and about 18 GB of memory. The other 56 cores stay free.
 
   4) Another amount
      Shows what you get before you choose.
 
 Press Enter for 1, or type 1, 2, 3 or 4:
+```
+
+With a GPU of 24 GB, the line about the local model under the first option is:
+
+```text
+     The local model runs on the GPU, answers for 5 authors at a time and uses about 11 of its 24 GB.
 ```
 
 After the choice:
@@ -133,6 +158,7 @@ Up to 10 questionnaires can run at once, enough for about 5 people running
 analyses at the same moment. Any others wait in line.
 
   - It takes only what it can use, so about 210 GB of memory stay free.
+  - The local model runs on the processor and answers for 1 author at a time.
   - When no analysis runs, the processor is almost idle.
   - You can change this at any time with: ./setup.sh resize
 
@@ -186,7 +212,7 @@ built, and a Mac or a server may not have Python.
 ## Consequences
 
 - A machine larger than the need stays partly idle, on purpose. More people, or a larger share, uses more of it.
-- One run gets faster only with #283, #284 and #285. This decision gives the resources; those use them.
+- One emotions run gets faster only with #284 and #285. This decision gives the resources; those use them.
 - `OMP_NUM_THREADS` stays, as the planner's value for the heavy workers.
 - `docs/team-guide.md` no longer says to design for one machine without a GPU: 8 cores and 16 GB is the smallest
   full installation, and not the target.

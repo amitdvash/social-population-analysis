@@ -1,5 +1,7 @@
 import json
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import fakeredis
 import httpx
@@ -13,20 +15,20 @@ from src.clients.llm.exceptions import (
     PromptTooLongError,
 )
 from src.clients.llm.ollama import (
-    LOCK_EXPIRES_AFTER,
     MAX_REPLY_TOKENS,
     READINESS_KEPT_FOR,
+    SLOT_EXPIRES_AFTER,
     TIMEOUT,
     OllamaProvider,
 )
 from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
-from src.config import settings
+from src.config import LLMModel, settings
 
 
 @pytest.fixture(autouse=True)
 def redis(redis_server: fakeredis.FakeServer) -> fakeredis.FakeRedis:
-    """The Redis that holds the lock on Ollama."""
+    """The Redis that holds the slots of Ollama."""
     return fakeredis.FakeRedis(server=redis_server)
 
 
@@ -110,24 +112,74 @@ def test_a_request_that_takes_too_long_has_its_own_error() -> None:
         complete(httpx.ReadTimeout("slow"), [])
 
 
-def test_ollama_gets_one_request_at_a_time(redis: fakeredis.FakeRedis) -> None:
-    locked: list[bool] = []
+def test_a_request_holds_a_slot_until_it_is_answered(redis: fakeredis.FakeRedis) -> None:
+    held: list[object] = []
 
     def handler(_: httpx.Request) -> httpx.Response:
-        locked.append(redis.lock("lock:ollama").locked())
+        held.append(redis.zcard("slots:ollama"))
         return httpx.Response(200, json={"message": {"content": "{}"}})
 
     provider = OllamaProvider(httpx.MockTransport(handler))
     provider.complete(model="llama3.1:8b", system="instructions", user="posts")
 
-    assert locked == [True]
-    assert not redis.lock("lock:ollama").locked()
+    assert held == [1]
+    assert redis.zcard("slots:ollama") == 0
 
 
-def test_a_run_on_ollama_sends_one_request_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_on_ollama_sends_one_request_at_a_time_unless_the_installation_allows_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(settings, "llm_parallel_requests", 8)
-
     assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 1
+
+    monkeypatch.setattr(settings, "ollama_num_parallel", 3)
+    assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 3
+
+
+def test_several_local_models_get_one_request_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    models = [LLMModel(provider="ollama", model=name, label=name) for name in ("a:1b", "b:1b")]
+    monkeypatch.setattr(settings, "llm_models", models)
+    monkeypatch.setattr(settings, "ollama_num_parallel", 3)
+
+    assert OllamaProvider().parallel_requests("a:1b", None) == 1
+
+
+@pytest.mark.parametrize("allowed", [1, 3])
+def test_all_runs_together_never_send_more_requests_than_allowed(
+    monkeypatch: pytest.MonkeyPatch, allowed: int
+) -> None:
+    monkeypatch.setattr(settings, "ollama_num_parallel", allowed)
+    monkeypatch.setattr(ollama, "PAUSE_FOR_OTHER_RUNS", 0)
+    counting = threading.Lock()
+    # Passes only when that many requests are open together, so fewer fail the test too.
+    together = threading.Barrier(allowed, timeout=10)
+    now = most = 0
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal now, most
+        with counting:
+            now += 1
+            most = max(most, now)
+        together.wait()
+        with counting:
+            now -= 1
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    def ask(_: int) -> LLMReply:
+        # A provider of its own, like a run in another worker.
+        provider = OllamaProvider(httpx.MockTransport(handler))
+        return provider.complete(model="llama3.1:8b", system="instructions", user="posts")
+
+    with ThreadPoolExecutor(6) as runs:
+        assert len(list(runs.map(ask, range(6)))) == 6
+
+    assert most == allowed
+
+
+def test_the_slot_of_a_worker_that_died_is_freed(redis: fakeredis.FakeRedis) -> None:
+    redis.zadd("slots:ollama", {"died": time.time() - 1})
+
+    assert complete(httpx.Response(200, json={"message": {"content": "{}"}}), [])[0] == "{}"
 
 
 def test_runs_that_overlap_take_turns() -> None:
@@ -158,11 +210,11 @@ def test_a_failed_request_frees_ollama_for_the_next_one(redis: fakeredis.FakeRed
     with pytest.raises(LLMTimeoutError):
         complete(httpx.ReadTimeout("slow"), [])
 
-    assert not redis.lock("lock:ollama").locked()
+    assert redis.zcard("slots:ollama") == 0
 
 
-def test_the_lock_outlives_the_longest_request() -> None:
-    assert TIMEOUT.connect + TIMEOUT.read < LOCK_EXPIRES_AFTER
+def test_a_slot_outlives_the_longest_request() -> None:
+    assert TIMEOUT.connect + TIMEOUT.read < SLOT_EXPIRES_AFTER
 
 
 def test_a_prompt_over_the_context_window_has_its_own_error() -> None:
