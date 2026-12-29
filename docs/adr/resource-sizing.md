@@ -31,15 +31,15 @@ environment always wins.
 
 1. **What there is:** the cores and memory Docker can use, and the GPUs, with their memory, that Docker can pass to
    a container. A GPU that Docker cannot pass is reported with what is missing, and is not counted.
-2. **What the owner agrees to:** two questions.
-   - How much of the machine the system may take: `small` (each part's minimum), `balanced` (half) or `most`
-     (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database. The default is `most`
-     on a server and `balanced` in local mode, which is usually someone's own computer.
-   - How many people will run analyses at the same time. The default is 5.
+2. **What the owner agrees to:** the share of the machine the system may take: `small` (each part's minimum),
+   `balanced` (half) or `most` (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database.
+   `small` and `balanced` also pin all the containers to that many cores, so the choice is a real limit.
 3. **What each part can use:** one row per part, below.
 4. **The division:** every part that is on gets its minimum first. What is left goes to the parts in the order of the
    rows, each up to its maximum. The rest stays free.
-5. **The owner sees the result** and accepts or edits it, as today. If the minimums do not fit, it warns.
+5. **The owner approves** the result, in the words of section 3.
+
+"Per person" in the table counts the people who run analyses at the same time. The system assumes 5.
 
 | Part | Minimum | Maximum |
 |---|---|---|
@@ -57,33 +57,91 @@ With the local model and 5 people, before any extra requests at once for the loc
 
 | Machine | Today: light / heavy / threads | `most` | `balanced` |
 |---|---|---|---|
-| 8 cores, 15 GiB | 2 / 1 / 6 | 2 / 1 / 6, warns | 2 / 1 / 2, warns |
-| 16 cores, 32 GiB | 16 / 2 / 7 | 10 / 2 / 7 | 2 / 1 / 6, warns |
+| 8 cores, 15 GiB | 2 / 1 / 6 | 2 / 1 / 6, warns | not offered |
+| 16 cores, 32 GiB | 16 / 2 / 7 | 10 / 2 / 7 | not offered |
 | 64 cores, 256 GiB | 64 / 8 / 7 | 10 / 5 / 12 | 10 / 4 / 7 |
 | 128 cores, 512 GiB | 128 / 16 / 7 | 10 / 5 / 25 | 10 / 5 / 12 |
 
-"Warns" means that the minimums need more memory than the share. They still run, because the limits seldom peak
-together, but the owner should know.
+A share that cannot hold the minimums is not offered. `most` always is: when even the whole machine is short of
+memory, as in the first row, it says so. The parts still run, because the limits seldom peak together.
 
 The maximums are starting values. How many threads help one emotions run is not known: #285 measures it and adds a
 ceiling.
 
-### 3. Changing it later
+### 3. What the owner sees
+
+The person who installs may know nothing about cores or workers, so:
+
+- **The system decides and the owner approves.** Enter always takes the recommendation.
+- **A choice, never a number to invent.** Each option says when it fits and what it gives, in analyses at the same time.
+- **One question.** The number of people is not asked, because most owners would guess. The summary states the
+  assumption, and only an owner it does not fit changes it.
+- **No internal words:** no workers, threads, queues or variable names. Exact values stay in `.env` for experts.
+
+The question about the local model, just before it, gets the same treatment.
+
+On a server with 64 cores and 256 GB, with the local model:
+
+```text
+How much of this computer may the system use?
+
+  This computer has 64 processor cores, 256 GB of memory and no GPU.
+  Your choice decides how many analyses can run at the same time. The others wait
+  in line. It does not change the results of an analysis.
+
+  1) Most of it   (recommended)
+     Best when this computer is used only for this system.
+     At the same time: up to 10 questionnaires and 5 emotion analyses.
+     Uses up to all 64 cores and 46 GB of memory.
+
+  2) About half
+     Best when other programs also run here.
+     At the same time: up to 10 questionnaires and 4 emotion analyses.
+     Uses up to 32 cores and 40 GB of memory.
+
+  3) As little as possible
+     Best for trying the system, or for one or two people.
+     At the same time: up to 2 questionnaires and 1 emotion analysis.
+     Uses up to 8 cores and 18 GB of memory.
+
+Press Enter for 1, or type 1, 2 or 3:
+```
+
+After the choice:
+
+```text
+The system will use most of this computer, set up for about 5 people who run
+analyses at the same time.
+
+  - It takes only what it can use, so about 210 GB of memory stay free.
+  - When no analysis runs, the processor is almost idle.
+  - You can change this at any time with: ./setup.sh resize
+
+Press Enter to accept, b to go back, or p if more people will use it at once:
+```
+
+`p` offers three sizes, again without a free number: up to 5, up to 20 or up to 50 people.
+
+In local mode the recommendation is "About half", because it is usually someone's own computer. If only one option
+fits the machine, there is no question: the summary says what was chosen and why, and waits for Enter.
+
+### 4. Changing it later
 
 - `./setup.sh resize` runs the planner again, shows the old and new values side by side, and writes `.env` only after
   a yes. It keeps a copy of the old file. The new sizes apply at the next start, which stops running jobs, so it says
   so first.
-- The owner's two answers are saved in `.env`, so the next resize offers them as the defaults.
+- The share and the number of people are saved in `.env`, so the next resize starts from them.
 - A normal update never changes a size. If the machine changed, it prints one line that suggests a resize.
 
-### 4. Where the code lives
+### 5. Where the code lives
 
-A file of its own, `infra/sizing.sh`, that `setup.sh` loads: it takes the machine and the two answers and prints the
+A file of its own, `infra/sizing.sh`, that `setup.sh` loads: it takes the machine, the share and the number of people, and prints the
 values, with no other effect, so tests can run it for any machine. In shell, because it runs before any image is
 built, and a Mac or a server may not have Python.
 
 ## Rejected
 
+- **Asking for the number of workers, cores or people:** a number without a basis is a guess, and it confuses.
 - **Sizing again at every start:** a restart would change how the system behaves without anyone asking.
 - **No limits, letting the parts compete:** one emotions run could take the memory that the database needs.
 - **The planner in the API or the admin screen:** changing containers needs control of Docker, which is root on the
