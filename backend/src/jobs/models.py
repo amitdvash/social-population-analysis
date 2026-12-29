@@ -76,6 +76,10 @@ class JobAttempt(Base):
     # Who started or resumed the job, so an attempt runs with their own API keys. Null for a
     # system job, and for an attempt from before this column.
     requested_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    # The LLM this attempt asks; the job's params keep what the run started with. Null for a job
+    # type without one.
+    llm_provider: Mapped[str | None] = mapped_column(Text)
+    llm_model: Mapped[str | None] = mapped_column(Text)
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The last heartbeat of an interrupted attempt; the job's finished_at for any other.

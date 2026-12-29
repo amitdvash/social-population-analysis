@@ -1,6 +1,6 @@
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import islice
 from pathlib import Path
 from string import Template
@@ -18,6 +18,7 @@ from src.clients.llm.exceptions import (
 )
 from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
+from src.jobs.types import LLMChoice
 from src.questionnaires.constants import (
     MAX_POSTS_BYTES,
     MIN_WORDS,
@@ -49,7 +50,10 @@ REPLY = TypeAdapter(dict[str, str])
 
 
 def build_processor(
-    params: QuestionnaireRunParams, questionnaire: Questionnaire, api_key: SecretStr | None
+    params: QuestionnaireRunParams,
+    questionnaire: Questionnaire,
+    llm: LLMChoice,
+    read_api_key: Callable[[], SecretStr | None],
 ) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
 
@@ -59,9 +63,11 @@ def build_processor(
     without an answer in time propagates and stops the run, which can then be resumed.
 
     Args:
-        api_key: The user's own key, for a provider that needs one.
+        llm: What to ask; a resume may have chosen another provider than params.
+        read_api_key: Returns the user's own key, or None for a provider without one. Called
+            again before each author, so a key its user removed is not used for another one.
     """
-    provider = get_provider(params.provider)
+    provider = get_provider(llm.provider)
     system = build_system_prompt(questionnaire)
     timed_out_in_a_row = 0
 
@@ -72,39 +78,40 @@ def build_processor(
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
         user = build_user_prompt(posts, questionnaire)
         post_ids = [post.post_id for post in posts]
+        api_key = read_api_key()
         outages = 0
         failed_replies = 0
         model_reported = None
         while failed_replies < MAX_FAILED_REPLIES:
             try:
                 reply = provider.complete(
-                    model=params.model, system=system, user=user, api_key=api_key
+                    model=llm.model, system=system, user=user, api_key=api_key
                 )
                 timed_out_in_a_row = 0
                 model_reported = reply.model_reported
-                return parse_reply(reply, author_id, questionnaire, post_ids, params.provider)
+                return parse_reply(reply, author_id, questionnaire, post_ids, llm.provider)
             except PromptTooLongError:
                 # Posts of mostly emoji can pass MAX_POSTS_BYTES and still not fit.
-                logger.warning("An author's posts are too long for model %s", params.model)
+                logger.warning("An author's posts are too long for model %s", llm.model)
                 return unscored_rows(
                     author_id,
                     questionnaire,
                     AnswerStatus.POSTS_TOO_LONG,
                     post_ids,
-                    params.provider,
+                    llm.provider,
                 )
             except PostsRefusedError:
                 # One author's posts, e.g. about self-harm; a resume would meet them again.
-                logger.warning("The provider of model %s refused an author's posts", params.model)
+                logger.warning("The provider of model %s refused an author's posts", llm.model)
                 return unscored_rows(
                     author_id,
                     questionnaire,
                     AnswerStatus.POSTS_REFUSED,
                     post_ids,
-                    params.provider,
+                    llm.provider,
                 )
             except LLMTimeoutError:
-                logger.warning("Model %s did not answer in time", params.model)
+                logger.warning("Model %s did not answer in time", llm.model)
                 failed_replies += 1
                 if failed_replies == MAX_FAILED_REPLIES:
                     timed_out_in_a_row += 1
@@ -115,17 +122,17 @@ def build_processor(
                         questionnaire,
                         AnswerStatus.TIMED_OUT,
                         post_ids,
-                        params.provider,
+                        llm.provider,
                     )
             except LLMUnavailableError:
                 if outages == len(RETRY_DELAYS):
                     raise
-                logger.warning("The provider of model %s is unavailable", params.model)
+                logger.warning("The provider of model %s is unavailable", llm.model)
                 time.sleep(RETRY_DELAYS[outages])
                 outages += 1
             except InvalidResponseError:
                 # Not the reply itself: it may quote the author's posts.
-                logger.warning("Invalid questionnaire reply from model %s", params.model)
+                logger.warning("Invalid questionnaire reply from model %s", llm.model)
                 if provider.repeats_replies:
                     break
                 failed_replies += 1
@@ -134,7 +141,7 @@ def build_processor(
             questionnaire,
             AnswerStatus.INVALID_RESPONSE,
             post_ids,
-            params.provider,
+            llm.provider,
             model_reported,
         )
 

@@ -16,6 +16,12 @@ export type ListedRun = components["schemas"]["JobListItemOut"];
 /** One run with its attempts, the first run and every resume, oldest first. */
 export type RunDetail = components["schemas"]["JobDetailOut"];
 
+/** One provider a run may resume with; every one offers the model the run started with. */
+export type ResumeOption = components["schemas"]["ResumeOptionOut"];
+
+/** The provider and model a run resumes with, from its options. */
+export type ResumeChoice = components["schemas"]["ResumeJobIn"];
+
 /** How often an open run page or list asks the server again while a run is active. */
 export const REFRESH_MS = 5000;
 
@@ -41,14 +47,25 @@ export function getRun(projectId: number, runId: number): Promise<RunDetail> {
   );
 }
 
+/** What this user may resume the run with; empty for a run with nothing to choose. */
+export function listResumeOptions(projectId: number, runId: number): Promise<ResumeOption[]> {
+  return unwrap(
+    api.GET("/api/projects/{project_id}/jobs/{job_id}/resume-options", {
+      params: { path: { project_id: projectId, job_id: runId } },
+    }),
+  );
+}
+
 /**
- * Continues a failed, interrupted or stopped run from its last finished batch. A 409
- * `active_job_limit_reached` or `job_not_resumable`, or a 503 `queue_unavailable`.
+ * Continues a failed, interrupted or stopped run from its last finished batch, with the choice
+ * or else with what its last attempt used. A 409 such as `active_job_limit_reached`,
+ * `job_not_resumable` or `llm_key_missing`, or a 503 `queue_unavailable`.
  */
-export function resumeRun(projectId: number, runId: number): Promise<Run> {
+export function resumeRun(projectId: number, runId: number, choice?: ResumeChoice): Promise<Run> {
   return unwrap(
     api.POST("/api/projects/{project_id}/jobs/{job_id}/resume", {
       params: { path: { project_id: projectId, job_id: runId } },
+      body: choice,
     }),
   );
 }

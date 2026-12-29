@@ -137,7 +137,7 @@ function RemoveKeyCard({ llmKey, onChange }: KeyCardProps) {
       <FormDialog
         open={isAsking}
         title={`Remove your ${llmKey.label} API key?`}
-        description="You can add a key again at any time."
+        description="Runs that use this key stop before their next author. They keep what they finished and can be resumed. You can add a key again at any time."
         confirmLabel="Remove key"
         destructive
         onConfirm={remove}

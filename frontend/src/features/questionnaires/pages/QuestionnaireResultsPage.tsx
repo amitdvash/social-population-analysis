@@ -135,7 +135,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         title={title}
         description={[
           `Run #${run.id}`,
-          describeRunModel(params, choices.models),
+          describeRunModel(params, choices.models, summary.providers),
           ...(summary.models_reported.length > 0
             ? [`answered by ${summary.models_reported.join(", ")}`]
             : []),

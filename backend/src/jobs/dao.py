@@ -13,7 +13,7 @@ from src.jobs.constants import (
     JobStatus,
 )
 from src.jobs.models import Job, JobAttempt
-from src.jobs.types import TimedAttempt
+from src.jobs.types import LLMChoice, TimedAttempt
 from src.shared.dao import BaseDAO
 
 # For a job that ended: its worker cleared the heartbeat when it exited, or died. Until then
@@ -24,10 +24,10 @@ _WORKER_HAS_EXITED = or_(Job.heartbeat_at.is_(None), Job.heartbeat_at < func.now
 class JobDAO(BaseDAO[Job]):
     model = Job
 
-    def create(self, row: Job) -> Job:
-        """Add the job and its first attempt, and flush."""
+    def create(self, row: Job, llm: LLMChoice | None = None) -> Job:
+        """Add the job and its first attempt, which asks this LLM, and flush."""
         job = super().create(row)
-        self._add_attempt(job, job.requested_by)
+        self._add_attempt(job, job.requested_by, llm)
         return job
 
     def get_in_project(self, project_id: int, job_id: int) -> tuple[Job, User] | None:
@@ -166,7 +166,9 @@ class JobDAO(BaseDAO[Job]):
         self.end_attempts()
         return interrupted
 
-    def requeue_if_resumable(self, job_id: int, attempt: int, user_id: int | None) -> Job | None:
+    def requeue_if_resumable(
+        self, job_id: int, attempt: int, user_id: int | None, llm: LLMChoice | None = None
+    ) -> Job | None:
         """Move the job back to queued at the next attempt, if it is resumable at this attempt.
 
         Resumable: interrupted, failed, queued for over RESUMABLE_QUEUED_AFTER, or stopped once
@@ -175,6 +177,7 @@ class JobDAO(BaseDAO[Job]):
 
         Args:
             user_id: Who resumes it; None for a system job.
+            llm: What the new attempt asks; None for a job type without an LLM.
         """
         job = self.session.scalar(
             update(Job)
@@ -215,7 +218,7 @@ class JobDAO(BaseDAO[Job]):
                 )
                 .values(outcome=JobStatus.INTERRUPTED, ended_at=func.now())
             )
-            self._add_attempt(job, user_id)
+            self._add_attempt(job, user_id, llm)
         return job
 
     def list_attempts(self, job_id: int) -> list[TimedAttempt]:
@@ -240,13 +243,9 @@ class JobDAO(BaseDAO[Job]):
             for attempt, ran_for, processed_for in rows
         ]
 
-    def get_attempt_requester(self, job: Job) -> int | None:
-        """Return who started or resumed the job's current attempt; None if it is not recorded."""
-        return self.session.scalar(
-            select(JobAttempt.requested_by).where(
-                JobAttempt.job_id == job.id, JobAttempt.attempt == job.attempt
-            )
-        )
+    def get_attempt(self, job: Job) -> JobAttempt | None:
+        """Return the job's current attempt; None for one from before attempts were recorded."""
+        return self.session.get(JobAttempt, (job.id, job.attempt))
 
     def start_attempt(self, job: Job) -> None:
         """Record that the job's current attempt started, for a job just moved to running."""
@@ -294,13 +293,15 @@ class JobDAO(BaseDAO[Job]):
             statement = statement.where(Job.id == job_id)
         self.session.execute(statement)
 
-    def _add_attempt(self, job: Job, user_id: int | None) -> None:
+    def _add_attempt(self, job: Job, user_id: int | None, llm: LLMChoice | None) -> None:
         self.session.add(
             JobAttempt(
                 job_id=job.id,
                 attempt=job.attempt,
                 queued_at=job.queued_at,
                 requested_by=user_id,
+                llm_provider=llm.provider if llm else None,
+                llm_model=llm.model if llm else None,
             )
         )
         self.session.flush()

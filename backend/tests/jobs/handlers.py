@@ -5,9 +5,12 @@ from collections.abc import Callable
 
 import pyarrow as pa
 from rq.timeouts import JobTimeoutException
+from sqlalchemy.orm import Session
 
-from src.exceptions import AppError
-from src.jobs.types import JobContext
+from src.accounts.models import User
+from src.exceptions import AppError, RunStoppingError
+from src.jobs.models import Job
+from src.jobs.types import JobContext, LLMChoice, ResumeOption
 from src.shared.pipeline import run_pipeline
 from src.shared.result_store import ParquetResultStore
 from src.shared.types import Batch, BatchResult, RunMetadata
@@ -34,12 +37,20 @@ BATCHES_METADATA = RunMetadata(
     dataset_id="dataset-7", batch_unit="POST", batch_size=1, processor_id="test-v1"
 )
 
+# What list_options returns, as an analysis module's own list would be, apart from is_current; the
+# job_types fixture empties it.
+options: list[ResumeOption] = []
+
 INTERNAL_DETAIL = "connection to /srv/secret/path refused"
 
 
 class InvalidPromptError(AppError):
     status_code = 400
     code = "invalid_prompt"
+
+
+class QuotaUsedUpError(RunStoppingError):
+    code = "test_quota_used_up"
 
 
 def record_context(context: JobContext) -> None:
@@ -61,6 +72,27 @@ def report_twice(context: JobContext) -> None:
 
 def raise_app_error(context: JobContext) -> None:
     raise InvalidPromptError("The prompt has no questions.")
+
+
+def run_out_of_quota(context: JobContext) -> None:
+    """Save one batch's progress, then need a person, as when a provider's quota ends."""
+    context.report_progress(1, 2)
+    if between_reports is not None:
+        between_reports()
+    raise QuotaUsedUpError("Your account reached its limit.")
+
+
+def list_options(
+    session: Session, user: User, job: Job, current: LLMChoice | None
+) -> list[ResumeOption]:
+    return [
+        option.model_copy(
+            update={
+                "is_current": current == LLMChoice(provider=option.provider, model=option.model)
+            }
+        )
+        for option in options
+    ]
 
 
 def crash(context: JobContext) -> None:

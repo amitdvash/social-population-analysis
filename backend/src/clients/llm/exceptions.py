@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from src.exceptions import AppError
+from src.exceptions import AppError, RunStoppingError
 
 
 def _in_utc(time: datetime) -> str:
@@ -31,7 +31,7 @@ class PostsRefusedError(LLMRequestError):
     """A content filter refused this prompt; other prompts may pass."""
 
 
-class LLMQuotaUsedUpError(LLMRequestError):
+class LLMQuotaUsedUpError(LLMRequestError, RunStoppingError):
     """The user's account at the provider reached a limit that a short wait does not lift."""
 
     status_code = 429
@@ -44,7 +44,7 @@ class LLMQuotaUsedUpError(LLMRequestError):
         )
 
 
-class LLMModelBusyError(LLMRequestError):
+class LLMModelBusyError(LLMRequestError, RunStoppingError):
     """The company that runs the model for the provider refused; the user's account is fine."""
 
     status_code = 503
@@ -59,7 +59,7 @@ class LLMModelBusyError(LLMRequestError):
         )
 
 
-class LLMNoCreditError(LLMRequestError):
+class LLMNoCreditError(LLMRequestError, RunStoppingError):
     """The user's account or key has no credit left at the provider."""
 
     status_code = 402
@@ -72,7 +72,7 @@ class LLMNoCreditError(LLMRequestError):
         )
 
 
-class LLMKeyRejectedError(LLMRequestError):
+class LLMKeyRejectedError(LLMRequestError, RunStoppingError):
     """The provider does not accept the user's key."""
 
     status_code = 409
@@ -85,7 +85,7 @@ class LLMKeyRejectedError(LLMRequestError):
         )
 
 
-class LLMKeyMissingError(LLMRequestError):
+class LLMKeyMissingError(LLMRequestError, RunStoppingError):
     """The provider needs the user's own key, and they saved none."""
 
     status_code = 409
@@ -95,3 +95,13 @@ class LLMKeyMissingError(LLMRequestError):
         super().__init__(
             f"This model needs your own {label} API key. Add it in Settings > LLM account."
         )
+
+
+class LLMModelUnavailableError(AppError):
+    """The model is on the list, but cannot answer now."""
+
+    status_code = 503
+    code = "llm_model_unavailable"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"{reason} Try again later.")

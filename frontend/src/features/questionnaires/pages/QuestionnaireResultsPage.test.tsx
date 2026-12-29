@@ -77,6 +77,7 @@ const summary: RunSummary = {
   params: succeeded.params,
   questionnaire: bigFive,
   provenance: { prompt_version: "author_v3", questionnaire_version: 1, model_revision: "46e0c1" },
+  providers: [],
   models_reported: [],
   authors_total: 6,
   authors_by_outcome: {
@@ -150,16 +151,23 @@ function renderPage(results: RunSummary = summary, run: QuestionnaireRun = succe
   return requests;
 }
 
-test("says which provider and model answered", async () => {
+test("says which providers and model answered", async () => {
   const run = {
     ...succeeded,
     params: { ...succeeded.params, provider: "groq", model: "openai/gpt-oss-20b" },
   };
-  renderPage({ ...summary, models_reported: ["openai/gpt-oss-20b-2508"] }, run);
+  renderPage(
+    {
+      ...summary,
+      providers: ["Groq", "OpenRouter"],
+      models_reported: ["openai/gpt-oss-20b-2508"],
+    },
+    run,
+  );
 
   expect(
     await screen.findByText(
-      /openai\/gpt-oss-20b on groq · answered by openai\/gpt-oss-20b-2508 · /,
+      /openai\/gpt-oss-20b on Groq and OpenRouter · answered by openai\/gpt-oss-20b-2508 · /,
     ),
   ).toBeTruthy();
 });

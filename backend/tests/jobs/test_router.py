@@ -67,6 +67,7 @@ def test_a_member_gets_the_job(
                 "started_at": None,
                 "ended_at": None,
                 "outcome": None,
+                "provider_label": None,
                 "batches_at_start": None,
                 "processing_seconds": None,
                 "running_seconds": 0,

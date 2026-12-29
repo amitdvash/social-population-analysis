@@ -19,6 +19,7 @@ from src.emotions.constants import MODULE, RESULT_SCHEMA
 from src.emotions.processor import build_processor
 from src.emotions.schemas import EmotionsRunParams
 from src.jobs import runner
+from src.jobs import service as jobs_service
 from src.jobs.constants import JOB_TYPES, JobQueue, JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import load_handler, run_job
@@ -142,6 +143,7 @@ def test_a_resume_scores_only_the_batches_that_are_not_finished(
     assert first_attempt == [0, 1]
 
     second_attempt = wrap_processor(monkeypatch, fail_at=None)
+    assert jobs_service.list_resume_options(db_session, access, job.id) == []
     runner.resume(db_session, access, job.id)
     run_job(job.id, 2)
 

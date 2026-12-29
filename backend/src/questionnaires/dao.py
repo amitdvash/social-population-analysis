@@ -2,7 +2,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import duckdb
 import pyarrow as pa
@@ -20,7 +20,8 @@ _OUTCOMES = f"""
         CASE
             WHEN bool_or(status = '{AnswerStatus.ANSWERED}') THEN 'scored'
             ELSE any_value(status)
-        END AS outcome
+        END AS outcome,
+        any_value(provider) AS provider
     FROM answers
     GROUP BY author_id
 """
@@ -51,6 +52,8 @@ class AuthorScores(NamedTuple):
     author_id: str
     population: str | None
     outcome: str
+    # By its registered name; None if the author's posts were not sent, or it was not recorded.
+    provider: str | None
     scores: dict[str, float | None]
 
 
@@ -129,9 +132,15 @@ class QuestionnaireResultDAO:
 
     def list_reported_models(self) -> list[str]:
         """Return the model names the provider reported, by name."""
+        return self._list_distinct("model_reported")
+
+    def list_providers(self) -> list[str]:
+        """Return the registered names of the providers asked, by name."""
+        return self._list_distinct("provider")
+
+    def _list_distinct(self, column: Literal["model_reported", "provider"]) -> list[str]:
         rows = self._conn.execute(
-            "SELECT DISTINCT model_reported FROM answers "
-            "WHERE model_reported IS NOT NULL ORDER BY model_reported"
+            f"SELECT DISTINCT {column} FROM answers WHERE {column} IS NOT NULL ORDER BY {column}"
         ).fetchall()
         return [name for (name,) in rows]
 
@@ -146,6 +155,7 @@ class QuestionnaireResultDAO:
                 author_id,
                 any_value(page.population),
                 any_value(outcome),
+                any_value(page.provider),
                 map_from_entries(list((trait, trait_score)))
             FROM page JOIN ({_TRAIT_SCORES}) USING (author_id)
             GROUP BY author_id
@@ -191,12 +201,12 @@ def open_results(
         conn.execute(
             f"""
             CREATE TEMP TABLE answers AS
-            SELECT author_id, item_id, status, score, model_reported, population
-            -- Runs of module version 1 have no model_reported column: the empty table adds it.
+            SELECT author_id, item_id, status, score, provider, model_reported, population
+            -- Runs of module version 1 have neither of these columns: the empty table adds them.
             FROM (
                 SELECT * EXCLUDE (post_ids) FROM read_parquet({parts})
                 UNION ALL BY NAME
-                SELECT NULL::VARCHAR AS model_reported WHERE false
+                SELECT NULL::VARCHAR AS provider, NULL::VARCHAR AS model_reported WHERE false
             ) LEFT JOIN authors USING (author_id)
             """
         )

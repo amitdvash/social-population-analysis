@@ -7,7 +7,14 @@ from sqlalchemy.orm import Session
 from src.clients.postgres import get_db
 from src.jobs import runner, service
 from src.jobs.constants import JobStatus
-from src.jobs.schemas import JobDetailOut, JobListItemOut, JobOut
+from src.jobs.schemas import (
+    JobDetailOut,
+    JobListItemOut,
+    JobOut,
+    ResumeJobIn,
+    ResumeOptionOut,
+)
+from src.jobs.types import LLMChoice
 from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat
@@ -75,13 +82,25 @@ def download_results(
     return file_response(filename, content, export_format)
 
 
+@router.get("/{job_id}/resume-options")
+def list_resume_options(
+    job_id: int,
+    access: Annotated[ProjectAccess, Depends(get_project_member)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ResumeOptionOut]:
+    options = service.list_resume_options(db, access, job_id)
+    return [ResumeOptionOut.model_validate(option) for option in options]
+
+
 @router.post("/{job_id}/resume")
 def resume_job(
     job_id: int,
     access: Annotated[ProjectAccess, Depends(get_project_member)],
     db: Annotated[Session, Depends(get_db)],
+    choice: ResumeJobIn | None = None,
 ) -> JobOut:
-    job, requester = runner.resume(db, access, job_id)
+    llm = None if choice is None else LLMChoice(**choice.model_dump())
+    job, requester = runner.resume(db, access, job_id, llm)
     return JobOut.from_job(job, requester)
 
 

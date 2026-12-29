@@ -21,15 +21,5 @@ class LLMModelNotAllowedError(AppError):
         super().__init__("This model is not available. Choose one from the list.")
 
 
-class LLMModelUnavailableError(AppError):
-    """The model is on the list, but cannot answer now."""
-
-    status_code = 503
-    code = "llm_model_unavailable"
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(f"{reason} Try again later.")
-
-
 class InvalidResponseError(Exception):
     """The LLM's reply does not answer the questionnaire; never shown to users."""

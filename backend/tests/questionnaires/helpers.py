@@ -7,12 +7,14 @@ from typing import override
 from pydantic import SecretStr
 
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.types import LLMReply
+from src.clients.llm.types import LLMReply, ModelPrice, RecommendedModel
+from src.jobs.types import LLMChoice
 from src.questionnaires.schemas import QuestionnaireRunParams
 
 PARAMS = QuestionnaireRunParams(
     dataset_id=1, questionnaire_id="big_five_demo", provider="fake", model="test-model"
 )
+LLM = LLMChoice(provider=PARAMS.provider, model=PARAMS.model)
 ITEM_IDS = ["O01", "O02", "C01", "C02", "E01", "E02", "A01", "A02", "N01", "N02"]
 
 
@@ -73,6 +75,23 @@ class FakeProvider(LLMProvider):
     @override
     def model_revision(self, model: str) -> str | None:
         return self.revision
+
+
+def outside_provider(label: str, model: str, model_id: str = "shared-model") -> FakeProvider:
+    """An outside provider that takes each user's own key and offers one model."""
+
+    class Outside(FakeProvider):
+        needs_api_key = True
+        sends_posts_out = True
+        options = {"temperature": 0, "only_for": label}
+        recommended_models = (
+            RecommendedModel(model_id=model_id, model=model, label="Shared", price=ModelPrice.PAID),
+        )
+
+    Outside.label = label
+    provider = Outside()
+    provider.revision = None
+    return provider
 
 
 def as_class(provider: FakeProvider) -> type[LLMProvider]:

@@ -186,7 +186,7 @@ No provider is allowed until you turn it on. An installation from before this se
 LLM_PROVIDERS=openrouter,groq
 ```
 
-Use one name, or both with a comma. An empty value allows none. A wrong name stops the API from starting, and its log says which name is wrong. After you remove a provider, its models and its field in Settings disappear, and its unfinished runs cannot resume. The keys that users saved stay encrypted in the database and work again if you allow it again.
+Use one name, or both with a comma. An empty value allows none. A wrong name stops the API from starting, and its log says which name is wrong. After you remove a provider, its models and its field in Settings disappear, and its unfinished runs can resume only with another allowed provider of the same model. The keys that users saved stay encrypted in the database and work again if you allow it again.
 
 Each user adds their own API key in Settings > LLM account, and pays the provider. Whoever resumes a run uses their own key from there on.
 
@@ -195,7 +195,7 @@ Each user adds their own API key in Settings > LLM account, and pays the provide
 | OpenRouter | GLM 5.3; GPT-OSS 120B and 20B | GLM 5.3 is free up to a daily limit. The others are paid, from the credit in the user's account | Keep prompt logging off. In the [privacy settings](https://openrouter.ai/settings/privacy), require ZDR for "All models" and turn off every switch under "Safety Retention exceptions". The platform always asks for companies that do not train on the posts or routinely store them, from a fixed list without the "Safety Retention" companies, which may keep posts and replies to prevent abuse. This setting also excludes a listed company that becomes one later. OpenRouter itself screens every request for child sexual abuse material, and may keep what it flags. |
 | Groq | GPT-OSS 120B and 20B | The account decides: a free plan with a daily limit, or paid | Turn on Zero Data Retention in the data controls. |
 
-On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. OpenRouter allowed 50 requests a day to its free models, or 1,000 for an account that has bought at least $10 of credit in all. A questionnaire takes one request per author. The run form and Settings > LLM account show how much is left when the provider reports it; for Groq this is what its last reply said, so it is unknown until the first run. When the limit is used up, the run fails with a message that says when to try again, if the provider gave a time, and a project member can then resume it.
+On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. OpenRouter allowed 50 requests a day to its free models, or 1,000 for an account that has bought at least $10 of credit in all. A questionnaire takes one request per author. The run form and Settings > LLM account show how much is left when the provider reports it; for Groq this is what its last reply said, so it is unknown until the first run. When the limit is used up, the run stops with a message that says when to try again, and keeps the authors it finished. A project member can then resume it, with the same provider or with another allowed one that offers the same model.
 
 To change a setting in `.env`, for example to add email later, edit the file and run `./setup.sh` again. Then turn the feature on in Admin > Features.
 
@@ -358,6 +358,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 - **The emotions setup failed, or stays on Needs setup.** Admin > Features shows the reason. The server needs to reach `huggingface.co`. If it is blocked, copy the model files from another machine, as [`infra/README.md`](../infra/README.md#emotion-models) describes, and press Run setup.
 - **`New runs can't start yet.` on a run page.** The reason follows the message, and Admin > Features shows it too. For questionnaires it is, for example, `No language model can answer yet` (the model is still downloading, or `ollama` is not running) or `No language model is configured`. See [The local language model](#the-local-language-model).
 - **A run failed or was interrupted.** Look at the log of `worker-light` or `worker-heavy`. A heavy worker that runs out of memory is stopped by Docker, which is the memory warning above. After you fix the cause, open the run and press Resume run, so it continues where it stopped.
+- **A run stopped by itself.** Its page shows the reason: the user's quota or credit at the LLM provider ended, their API key is missing or was rejected, or the company that runs the model there is busy. The server needs no fix. Any project member can press Resume run, and it then uses their own account.
 - **A user forgot the password.** If email is not set up, an admin resets it in Admin > Users, and the user gets a temporary password.
 
 ## More
