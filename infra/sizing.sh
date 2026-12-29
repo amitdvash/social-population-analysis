@@ -4,7 +4,8 @@
 #
 #     bash infra/sizing.sh <cores> <memory GiB> <local model GiB, or 0> <share> <people>
 #
-# share: most (all of the machine), balanced (half) or small (the minimum of every part).
+# share: most (all of the machine), three-quarters, balanced (half), quarter or small (the
+# minimum of every part).
 # people: how many people's analyses may run at the same moment.
 #
 # Besides settings of .env it prints what setup.sh shows the owner: USED_CORES, USED_GIB (the
@@ -42,7 +43,9 @@ min() { echo $(($1 < $2 ? $1 : $2)); }
 minimum_gib=$((BASE_GIB + local_model_gib + HEAVY_GIB + MIN_LIGHT / LIGHT_PER_GIB))
 case "$share" in
     most) share_cores=$cores share_gib=$memory_gib ;;
+    three-quarters) share_cores=$((cores * 3 / 4)) share_gib=$((memory_gib * 3 / 4)) ;;
     balanced) share_cores=$((cores / 2)) share_gib=$((memory_gib / 2)) ;;
+    quarter) share_cores=$((cores / 4)) share_gib=$((memory_gib / 4)) ;;
     small)
         # What one heavy worker needs, but never more than balanced takes.
         share_cores=$(min "$cores" "$(max "$MIN_SHARE_CORES" "$(min "$HEAVY_CORES" $((cores / 2)))")")
@@ -67,9 +70,10 @@ light=$(max "$MIN_LIGHT" "$(min $((left_gib * LIGHT_PER_GIB)) $((people * JOBS_P
 threads=$(max 1 $(((share_cores - BASE_CORES) / heavy)))
 
 fits=yes
-if [ "$share_gib" -lt "$minimum_gib" ] || { [ "$share" = balanced ] && [ "$share_cores" -lt "$MIN_SHARE_CORES" ]; }; then
-    fits=no
-fi
+[ "$share_gib" -ge "$minimum_gib" ] || fits=no
+case "$share" in
+    three-quarters | balanced | quarter) [ "$share_cores" -ge "$MIN_SHARE_CORES" ] || fits=no ;;
+esac
 # Which cores the containers may use; empty for all of them.
 cpu_set=
 # Ollama counts the cores of the whole host, also in a container pinned to a few, and is then

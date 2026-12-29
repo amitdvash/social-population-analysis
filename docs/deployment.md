@@ -239,6 +239,8 @@ It asks the same question as the installation, starting from your current choice
 
 The changes start to work when the services restart, so it asks whether to do that now. A restart stops the analyses that are running. Each keeps what it finished, and someone presses Resume run on its page to continue it. An installation from before this command existed can use it too.
 
+To set one value yourself, such as how many emotion analyses run at once, edit it in `.env` and run `./setup.sh`. An update keeps your value. The next `./setup.sh resize` replaces it, after showing it and asking. The values are listed under "Server settings" in [`infra/README.md`](../infra/README.md#server-settings).
+
 ### Second installation on the same machine
 
 Docker names an installation's database volume after the folder it is in. So a second clone must have a different folder name, and the first installation must stay where it is:

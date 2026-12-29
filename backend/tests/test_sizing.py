@@ -67,6 +67,8 @@ def test_the_sizes_of_the_design(
         (16, 32, "balanced"),
         # Half of 6 cores is too few.
         (6, 64, "balanced"),
+        (12, 256, "quarter"),
+        (64, 71, "quarter"),
     ],
 )
 def test_a_share_too_small_for_every_part_says_so_and_keeps_the_minimums(
@@ -88,7 +90,7 @@ def test_a_tiny_machine_gets_a_smaller_heavy_worker() -> None:
     assert sizes["FITS"] == "no"
 
 
-@pytest.mark.parametrize("share", ["most", "balanced", "small"])
+@pytest.mark.parametrize("share", ["most", "three-quarters", "balanced", "quarter", "small"])
 @pytest.mark.parametrize("cores", [4, 16, 64, 128])
 @pytest.mark.parametrize("gib", [18, 23, 24, 29, 37, 64, 512])
 @pytest.mark.parametrize("people", [5, 50])
@@ -100,7 +102,9 @@ def test_no_part_gets_more_than_the_share_or_the_need(
     assert int(sizes["LIGHT_WORKERS"]) <= people * 2
     assert int(sizes["HEAVY_WORKERS"]) <= people
     if sizes["FITS"] == "yes":
-        assert int(sizes["USED_GIB"]) <= (gib // 2 if share == "balanced" else gib)
+        quarters = {"three-quarters": 3, "balanced": 2, "quarter": 1}.get(share, 4)
+        assert int(sizes["USED_GIB"]) <= gib * quarters // 4
+        assert int(sizes["USED_CORES"]) <= cores * quarters // 4
         used = int(sizes["HEAVY_WORKERS"]) * int(sizes["OMP_NUM_THREADS"])
         assert used <= int(sizes["USED_CORES"]) - 2
 

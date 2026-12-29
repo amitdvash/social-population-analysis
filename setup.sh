@@ -503,23 +503,32 @@ describe_machine() {
 share_name() {
     case "$1" in
         most) printf 'most of' ;;
+        three-quarters) printf 'three quarters of' ;;
         balanced) printf 'about half of' ;;
+        quarter) printf 'a quarter of' ;;
         small) printf 'as little as possible of' ;;
     esac
 }
 
 say_share_option() {
-    local number=$1 share=$2 size=$3 mark=$4 title fit
+    local number=$1 share=$2 size=$3 mark=$4 title fit="" cores rest
     case "$share" in
         most) title="Most of it" fit="Best when this computer is used only for this system." ;;
+        three-quarters) title="Three quarters" ;;
         balanced) title="About half" fit="Best when other programs also run here." ;;
+        quarter) title="A quarter" ;;
         small) title="As little as possible" fit="Best for trying the system, or for one or two people." ;;
     esac
+    cores=$(value USED_CORES "$size")
+    rest="The other $((CORES - cores)) cores stay free."
+    [ $((CORES - cores)) -ne 1 ] || rest="The other core stays free."
+    [ "$cores" -lt "$CORES" ] || rest="No core is kept free."
     say ""
     say "  $number) $title$mark"
-    say "     $fit"
+    [ -z "$fit" ] || say "     $fit"
     say "     At the same time: up to $(runs_at_once "$size")."
-    say "     Uses up to $(count_of "$(value USED_CORES "$size")" core cores) and $(value USED_GIB "$size") GB of memory."
+    say "     Each emotion analysis gets $(count_of "$(value OMP_NUM_THREADS "$size")" core cores)."
+    say "     Uses up to $(count_of "$cores" core cores) and about $(value USED_GIB "$size") GB of memory. $rest"
 }
 
 # offered_shares <people>: most always, and each smaller share that holds every part and
@@ -540,12 +549,30 @@ offered_shares() {
     done
 }
 
-# ask_choice VAR <how many> <default>: a number from a list that was just shown.
+# other_shares <people> <the shares already on the list>: the amounts behind "Another amount",
+# each only when it holds every part. A quarter must also be more than "As little as possible".
+other_shares() {
+    local share size smallest
+    smallest=$(value USED_CORES "$(size_for small "$1")")
+    for share in three-quarters quarter; do
+        case " $2 " in *" $share "*) continue ;; esac
+        size=$(size_for "$share" "$1")
+        [ "$(value FITS "$size")" = yes ] && [ "$(value USED_CORES "$size")" -gt "$smallest" ] || continue
+        printf '%s ' "$share"
+    done
+}
+
+# ask_choice VAR <how many> <default, or empty for none>: a number from a list just shown.
 ask_choice() {
-    local _choice _numbers="1 or 2"
-    [ "$2" -gt 2 ] && _numbers="1, 2 or 3"
+    local _choice _numbers=1 _n
+    for ((_n = 2; _n < $2; _n++)); do _numbers="$_numbers, $_n"; done
+    _numbers="$_numbers or $2"
     while :; do
-        ask _choice "Press Enter for $3, or type $_numbers" ""
+        if [ -n "$3" ]; then
+            ask _choice "Press Enter for $3, or type $_numbers" ""
+        else
+            ask _choice "Type $_numbers" ""
+        fi
         _choice=${_choice// /}
         _choice=${_choice:-$3}
         case "$_choice" in
@@ -556,25 +583,71 @@ ask_choice() {
     printf -v "$1" '%s' "$_choice"
 }
 
+# ask_other_share <shares>: sets RESOURCE_SHARE, or returns 1 when the owner goes back.
+ask_other_share() {
+    local share number=0 choice
+    say ""
+    say "Another amount:"
+    for share in $1; do
+        number=$((number + 1))
+        say_share_option "$number" "$share" "$(size_for "$share" "$CONCURRENT_PEOPLE")" ""
+    done
+    say ""
+    say "  $((number + 1))) Go back"
+    say ""
+    ask_choice choice "$((number + 1))" ""
+    [ "$choice" -le "$number" ] || return 1
+    # shellcheck disable=SC2086 # one argument per share
+    set -- $1
+    RESOURCE_SHARE=${!choice}
+}
+
 # ask_share <share> <word>: sets RESOURCE_SHARE. Enter takes the given share, which the word
 # marks. When it is not offered here, Enter takes the smallest one, so that an owner who did
 # not want the system to take everything never gives it more by pressing Enter.
 ask_share() {
-    local offered share number=0 default=1 mark choice
+    local offered others share number default mark choice
     offered=$(offered_shares "$CONCURRENT_PEOPLE")
+    # An amount chosen before from "Another amount" is on the list itself, so Enter keeps it.
+    case " $(other_shares "$CONCURRENT_PEOPLE" "$offered")" in
+        *" $1 "*)
+            case "$1" in
+                three-quarters) offered="most three-quarters${offered#most}" ;;
+                quarter) offered="${offered% small} quarter small" ;;
+            esac
+            ;;
+    esac
+    others=$(other_shares "$CONCURRENT_PEOPLE" "$offered")
     case " $offered " in *" $1 "*) ;; *) set -- "${offered##* }" recommended ;; esac
-    say "How much of this computer may the system use?"
-    say ""
-    describe_machine
-    say "  Your choice decides how many analyses can run at the same time. The others wait"
-    say "  in line. It does not change the results of an analysis."
-    for share in $offered; do
-        number=$((number + 1)) mark=
-        [ "$share" = "$1" ] && default=$number mark="   ($2)"
-        say_share_option "$number" "$share" "$(size_for "$share" "$CONCURRENT_PEOPLE")" "$mark"
+    while :; do
+        number=0 default=1
+        say "How much of this computer may the system use?"
+        say ""
+        describe_machine
+        say "  Your choice decides how many analyses can run at the same time. The others wait"
+        say "  in line and start by themselves. It does not change the results of an analysis."
+        say "  An emotion analysis with more cores can finish sooner."
+        if [ "$LOCAL_LLM_GIB" -gt 0 ]; then
+            say "  Questionnaires on the local model take turns, so when several run at once, each is"
+            say "  slower."
+        fi
+        for share in $offered; do
+            number=$((number + 1)) mark=
+            [ "$share" = "$1" ] && default=$number mark="   ($2)"
+            say_share_option "$number" "$share" "$(size_for "$share" "$CONCURRENT_PEOPLE")" "$mark"
+        done
+        if [ -n "$others" ]; then
+            number=$((number + 1))
+            say ""
+            say "  $number) Another amount"
+            say "     Shows what you get before you choose."
+        fi
+        say ""
+        ask_choice choice "$number" "$default"
+        [ -n "$others" ] && [ "$choice" -eq "$number" ] || break
+        ask_other_share "$others" && return 0
+        say ""
     done
-    say ""
-    ask_choice choice "$number" "$default"
     # shellcheck disable=SC2086 # one argument per share
     set -- $offered
     RESOURCE_SHARE=${!choice}
@@ -606,7 +679,7 @@ ask_people() {
         number=$((number + 1))
         [ "$people" -le "$CONCURRENT_PEOPLE" ] && default=$number
         size=$(size_for "$RESOURCE_SHARE" "$people")
-        say "  $number) About $people: up to $(runs_at_once "$size"), $(value USED_GIB "$size") GB of memory"
+        say "  $number) About $people: up to $(runs_at_once "$size") with $(count_of "$(value OMP_NUM_THREADS "$size")" core cores) each, $(value USED_GIB "$size") GB of memory"
     done
     say ""
     ask_choice choice "$number" "$default"
@@ -1189,7 +1262,7 @@ resize() {
         LOCAL_LLM_GIB=$(limit_in_gib "$(env_value OLLAMA_MEM_LIMIT)")
     fi
     share=$(env_value RESOURCE_SHARE) people=$(env_value CONCURRENT_PEOPLE)
-    case "$share" in most | balanced | small) ;; *) share=most word=recommended ;; esac
+    case "$share" in most | three-quarters | balanced | quarter | small) ;; *) share=most word=recommended ;; esac
     case " $PEOPLE_CHOICES " in *" ${people:-none} "*) ;; *) people=$DEFAULT_PEOPLE ;; esac
     ask_size "$share" "$people" "$word"
 

@@ -287,6 +287,51 @@ def test_a_reply_with_a_space_goes_back_and_accepts_nothing(installation: Path) 
     assert "RESOURCE_SHARE=small\n" in env.read_text()
 
 
+def test_another_amount_is_kept_by_enter_on_the_next_resize(installation: Path) -> None:
+    env = write_env(installation, SIZED_ENV)
+    set_machine(installation, 64, 256)
+
+    # Another amount, back, another amount, a quarter, its summary, yes, no restart.
+    chosen = run(installation, "bash", "setup.sh", "resize", answers="4\n3\n4\n2\n\ny\nn\n")
+    saved = env.read_text()
+    again = run(installation, "bash", "setup.sh", "resize", answers="\n\n")
+
+    assert chosen.returncode == 0, chosen.stderr
+    assert "RESOURCE_SHARE=quarter\n" in saved
+    assert "CPU_SET=0-15\n" in saved
+    assert again.returncode == 0, again.stderr
+    assert "A quarter   (now)" in again.stdout
+    assert "nothing changes" in again.stdout
+    assert env.read_text() == saved
+
+
+def test_another_amount_leaves_out_what_the_machine_cannot_hold(installation: Path) -> None:
+    write_env(installation, SIZED_ENV)
+    set_machine(installation, 16, 32)
+
+    # Another amount, whose list has only three quarters and going back.
+    result = run(installation, "bash", "setup.sh", "resize", answers="4\n1\n\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "1) Three quarters" in result.stdout
+    assert "A quarter" not in result.stdout
+
+
+def test_the_question_explains_turns_only_with_the_local_model(installation: Path) -> None:
+    write_env(installation, SIZED_ENV)
+    set_machine(installation, 64, 256)
+    without = run(installation, "bash", "setup.sh", "resize", answers="\n\nn\n")
+    write_env(
+        installation,
+        SIZED_ENV.replace("'[]'", '\'[{"provider":"ollama"}]\'') + "OLLAMA_MEM_LIMIT=7g\n",
+    )
+    with_model = run(installation, "bash", "setup.sh", "resize", answers="\n\nn\n")
+
+    assert "take turns" not in without.stdout
+    assert "take turns" in with_model.stdout
+    assert "Each emotion analysis gets 12 cores." in with_model.stdout
+
+
 def test_an_update_on_a_machine_that_lost_cores_names_the_fix(installation: Path) -> None:
     write_env(installation, SIZED_ENV.replace("CPU_SET=", "CPU_SET=0-15"))
 

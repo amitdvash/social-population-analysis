@@ -32,9 +32,10 @@ environment always wins.
 1. **What there is:** the cores and memory Docker can use, and the GPUs, with their memory, that Docker can pass to
    a container. A GPU that Docker cannot pass is reported with what is missing, and is not counted.
 2. **What the owner agrees to:** the share of the machine the system may take: `small` (each part's minimum),
-   `balanced` (half) or `most` (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database.
-   `small` and `balanced` also pin all the containers to that many cores, so the choice is a real limit.
-   Ollama does not see that limit by itself, so the planner also gives it a number of threads.
+   `quarter`, `balanced` (half), `three-quarters` or `most` (all of it). From that share, 2 cores and 4 GiB are kept
+   for the API and the database. Every share but `most` also pins all the containers to that many cores, so the
+   choice is a real limit. Ollama does not see it by itself, so the planner also gives it a number of threads.
+   The memory shown is an estimate: only the heavy workers and the local model have a memory limit.
 3. **What each part can use:** one row per part, below.
 4. **The division:** every part that is on gets its minimum first. What is left goes to the parts in the order of the
    rows, each up to its maximum. The rest stays free.
@@ -77,7 +78,10 @@ ceiling.
 The person who installs may know nothing about cores or workers, so:
 
 - **The system decides and the owner approves.** Enter always takes the recommendation.
-- **A choice, never a number to invent.** Each option says when it fits and what it gives, in analyses at the same time.
+- **A choice, never a number to invent.** Each option says when it fits and what people will notice: how many analyses
+  run at the same time, how many cores each emotion analysis gets, and what stays free for other programs.
+- **Three options, and "Another amount" for the rest.** Behind it are three quarters and a quarter, each with the same
+  explanation, and only if it fits. One chosen before is on the main list at the next resize, so Enter keeps it.
 - **One question.** The number of people is not asked, because most owners would guess. The summary states the
   assumption, and only an owner it does not fit changes it.
 - **No internal words:** no workers, threads, queues or variable names. Exact values stay in `.env` for experts.
@@ -91,24 +95,33 @@ How much of this computer may the system use?
 
   This computer has 64 processor cores, 256 GB of memory and no NVIDIA GPU.
   Your choice decides how many analyses can run at the same time. The others wait
-  in line. It does not change the results of an analysis.
+  in line and start by themselves. It does not change the results of an analysis.
+  An emotion analysis with more cores can finish sooner.
+  Questionnaires on the local model take turns, so when several run at once, each is
+  slower.
 
   1) Most of it   (recommended)
      Best when this computer is used only for this system.
      At the same time: up to 10 questionnaires and 5 emotion analyses.
-     Uses up to 64 cores and 46 GB of memory.
+     Each emotion analysis gets 12 cores.
+     Uses up to 64 cores and about 46 GB of memory. No core is kept free.
 
   2) About half
      Best when other programs also run here.
      At the same time: up to 10 questionnaires and 4 emotion analyses.
-     Uses up to 32 cores and 40 GB of memory.
+     Each emotion analysis gets 7 cores.
+     Uses up to 32 cores and about 40 GB of memory. The other 32 cores stay free.
 
   3) As little as possible
      Best for trying the system, or for one or two people.
      At the same time: up to 2 questionnaires and 1 emotion analysis.
-     Uses up to 8 cores and 18 GB of memory.
+     Each emotion analysis gets 6 cores.
+     Uses up to 8 cores and about 18 GB of memory. The other 56 cores stay free.
 
-Press Enter for 1, or type 1, 2 or 3:
+  4) Another amount
+     Shows what you get before you choose.
+
+Press Enter for 1, or type 1, 2, 3 or 4:
 ```
 
 After the choice:
@@ -134,9 +147,9 @@ How many people may be running analyses at the same moment?
   Count only people whose analyses are running, not everyone with an account or
   everyone looking at results. If more people start one, it waits in line.
 
-  1) About 5: up to 10 questionnaires and 5 emotion analyses, 46 GB of memory
-  2) About 20: up to 40 questionnaires and 8 emotion analyses, 79 GB of memory
-  3) About 50: up to 100 questionnaires and 8 emotion analyses, 109 GB of memory
+  1) About 5: up to 10 questionnaires and 5 emotion analyses with 12 cores each, 46 GB of memory
+  2) About 20: up to 40 questionnaires and 8 emotion analyses with 7 cores each, 79 GB of memory
+  3) About 50: up to 100 questionnaires and 8 emotion analyses with 7 cores each, 109 GB of memory
 
 Press Enter for 1, or type 1, 2 or 3:
 ```
