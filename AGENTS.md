@@ -32,10 +32,10 @@ Everything in the repo, issues, PRs, comments, commits and screenshots is public
   or make one up: "run 12 fails on an emoji-only post", `@example_user`.
 - **Screenshots with real data:** take them on a local stack with made-up data.
 - **Our server and network** (domain, addresses, sizes, ports, VPN, backup and IT procedures):
-  the team's private operations repository (`social-analysis-ops`). Here write
-  `<SITE_DOMAIN>` or "the server".
-- **Open security problems:** tell the maintainers privately (a direct message, or that
-  private repository), never a public issue, PR or comment.
+  write `<SITE_DOMAIN>` or "the server", and steps that fit any installation. The real values
+  are in the server's `.env`. Hardware next to a benchmark result is fine.
+- **Open security problems:** tell the maintainers privately (a direct message),
+  never a public issue, PR or comment.
 - **Personal details of people:** name lab people by role ("the client", "an advisor", "IT")
   unless they agreed to be named; team members may be named. No emails or phone numbers.
 - **Secrets and lab data:** the rule under "How to write code".

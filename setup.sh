@@ -21,7 +21,7 @@ MIN_COMPOSE_MINOR=24
 HEAVY_WORKER_GIB=6
 # Kept free for the API, Postgres and Redis.
 RESERVED_GIB=4
-# The ollama service's limit for the local model below (infra/README.md).
+# The ollama service's limit for the local model below, as on our server (infra/README.md).
 OLLAMA_GIB=7
 # The default of LLM_MODELS in backend/src/config.py: the model the ollama service downloads.
 LOCAL_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
@@ -463,9 +463,9 @@ ask_outside_llm_providers() {
 }
 
 # Starting values from the machine's size. Memory is counted by limits: the reserve, the
-# local model if any, then the heavy workers, and the light workers get what is left. With
-# the local model on a small machine this gives few light workers; more can work, because the
-# limits seldom peak together.
+# local model if any, then the heavy workers, and the light workers get what is left. Our
+# server (8 cores, 15 GiB, Ollama on) would get 2 light workers this way; it runs 8, tuned
+# with docker stats, because the limits seldom peak together.
 ask_worker_sizes() {
     local by_memory by_cores heavy_gib left_mib budget_gib
     # The heavy limit ignores the local model: a smaller one would fail emotions even when it

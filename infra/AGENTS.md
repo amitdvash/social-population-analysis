@@ -28,8 +28,9 @@ nginx (`infra/nginx/`) and Docker Compose. Production deploy steps are in
   image and runs `nginx -t` on every change under `infra/nginx/`; read its result in the
   PR.
 - The server steps a change needs (new env var, nginx restart, volume change) go in the
-  PR's "Deploy" line and, when any installation needs them, in `infra/README.md`. Steps
-  only our server needs go in the team's private operations repository, not here or in the PR.
+  PR's "Deploy" line and, when any installation needs them, in `infra/README.md`. For a
+  step that only one server needs, the "Deploy" line says that there is one, without its
+  details, and whoever deploys gets them privately.
 - A change to what an installation depends on (a `.env` variable, a service, volume or
   port, a host requirement, a one-time server step beyond the automatic migrations, a new
   feature or a feature's setup step, or anything else the deployment guide describes)

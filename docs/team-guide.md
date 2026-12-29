@@ -278,7 +278,7 @@ The lab has no model of its own. A local model runs through Ollama on the server
 not leave it. OpenRouter and Groq are outside providers (#240), for installations that allow
 them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
-- **Free:** the local model. Without a GPU, a model of
+- **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
   authors; thousands would take days.
 - **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
@@ -393,16 +393,15 @@ never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md)
 | Where | What it holds |
 | --- | --- |
 | This repository | Code, instructions any installation needs, made-up examples |
-| The team's private operations repository (`social-analysis-ops`) | Everything about our own server and network |
-| The installation's server | Uploaded data, results, secrets in `.env` |
+| The installation's server | Uploaded data, results, and in `.env` its secrets and settings |
 | A private message to the maintainers | Security problems that are still open |
 
 ### Deployment
 
-CI builds and tests but does not deploy. A maintainer runs `./infra/deploy.sh` on the server;
-the steps are in [`infra/README.md`](../infra/README.md), and how to reach our server is in the
-team's private operations repository (`social-analysis-ops`). A runner on the server that
-deploys every merge is an open task (#41).
+GitHub's machines are outside the university's network and cannot reach the server, so CI
+builds and tests but does not deploy. Someone connects through the VPN and runs
+`./infra/deploy.sh`; the steps are in [`infra/README.md`](../infra/README.md). A runner on the
+server that deploys every merge is an open task (#41).
 
 ## Open questions
 

@@ -1,9 +1,8 @@
 # Server setup
 
-A production server runs `docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only
-service exposed to the network; Postgres and the API listen on `127.0.0.1` only.
-`<SITE_DOMAIN>` below is your site's domain. This file is for any installation: notes about
-one particular server do not go here ("Public repository" in [`AGENTS.md`](../AGENTS.md)).
+Production runs on the BGU VM (`social-analysis.cis.bgu.ac.il`) with
+`docker-compose.yml` + `docker-compose.prod.yml`. nginx is the only service exposed
+to the network; Postgres and the API listen on `127.0.0.1` only.
 
 All commands below run on the server from the repository root. To install on a new machine,
 follow [`docs/deployment.md`](../docs/deployment.md); this file is for operating a server
@@ -116,34 +115,34 @@ Everything that differs from one server to another is in `.env`, and
 `docker-compose.prod.yml` refuses to start without it (`deploy.sh` checks it first, with
 a message naming what is missing). `.env.example` describes each variable.
 
-| Variable | What |
-| --- | --- |
-| `SITE_DOMAIN` | The site's domain: nginx's server name and redirect, and `PUBLIC_BASE_URL` (`https://` + it) |
-| `TLS_CERT_MODE` | `letsencrypt` or `own` (HTTPS certificate, below) |
-| `LETSENCRYPT_EMAIL` | `letsencrypt` only: the contact address of the Let's Encrypt account |
-| `TLS_CERT_DIR` | `own` only (`deploy.sh` refuses it with `letsencrypt`): the host directory with the certificate, mounted whole |
-| `TLS_CERT_FILE` | `own` only: the full chain, relative to `TLS_CERT_DIR` |
-| `TLS_KEY_FILE` | `own` only: the private key, relative to `TLS_CERT_DIR` |
-| `LIGHT_WORKERS` | Light-queue workers |
-| `HEAVY_WORKERS` | Heavy-queue workers |
-| `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need |
-| `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database |
-| `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
-| `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas; empty allows none (Outside LLM providers, below) |
-| `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container |
+| Variable | What | Our server |
+| --- | --- | --- |
+| `SITE_DOMAIN` | The site's domain: nginx's server name and redirect, and `PUBLIC_BASE_URL` (`https://` + it) | `social-analysis.cis.bgu.ac.il` |
+| `TLS_CERT_MODE` | `letsencrypt` or `own` (HTTPS certificate, below) | `own` |
+| `LETSENCRYPT_EMAIL` | `letsencrypt` only: the contact address of the Let's Encrypt account | (not set) |
+| `TLS_CERT_DIR` | `own` only (`deploy.sh` refuses it with `letsencrypt`): the host directory with the certificate, mounted whole | `/etc/letsencrypt` |
+| `TLS_CERT_FILE` | `own` only: the full chain, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/fullchain.pem` |
+| `TLS_KEY_FILE` | `own` only: the private key, relative to `TLS_CERT_DIR` | `live/social-analysis.cis.bgu.ac.il/privkey.pem` |
+| `LIGHT_WORKERS` | Light-queue workers | `8` |
+| `HEAVY_WORKERS` | Heavy-queue workers | `1` |
+| `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need | `6g` |
+| `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database | `6` |
+| `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes (Local LLM, below) | `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` |
+| `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas (Outside LLM providers, below) | (not set: none) |
+| `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container | `7g` |
 
-The worker numbers are starting values, to tune with `docker stats`. A changed value applies
-on the next `./infra/deploy.sh`. `./setup.sh` suggests the four from the cores and memory
-Docker can use. It counts memory by limits: 4 GiB for the API, Postgres and Redis, then
-`OLLAMA_MEM_LIMIT` (7 GiB) if the local model runs, then a `6g` limit per heavy worker (what
-the emotion models and DuckDB need, `docs/adr/emotions-module.md`), at most one per 8 cores
-and at least one, and a light worker per 512 MiB of what is left, at most one per core and at
-least two. The cores minus two are shared among the heavy workers. For example, on a machine
-with 16 cores and 32 GiB it suggests 16 light workers and 2 heavy workers with a `6g` limit
-and 7 threads each. On a smaller machine with the local model the sum gives few light
-workers; more can work, because the limits seldom peak together. The heavy limit stays `6g`:
-a smaller one would fail emotions even when it runs alone. Ollama is suggested from 18 GiB
-(the reserve, the model, one heavy worker and two light ones).
+Our server has 8 cores and 15 GiB; its worker numbers are starting values, to tune with
+`docker stats`. A changed value applies on the next `./infra/deploy.sh`. `./setup.sh`
+suggests the four from the cores and memory Docker can use. It counts memory by limits:
+4 GiB for the API, Postgres and Redis, then `OLLAMA_MEM_LIMIT` (7 GiB) if the local model
+runs, then a `6g` limit per heavy worker (what the emotion models and DuckDB need,
+`docs/adr/emotions-module.md`), at most one per 8 cores and at least one, and a light
+worker per 512 MiB of what is left, at most one per core and at least two. The cores minus
+two are shared among the heavy workers. Without the local model our server gets the values
+above; with it (as it runs) the sum says 2 light workers, but it runs 8, because the
+limits seldom peak together. The heavy limit stays `6g` either way: a smaller one would
+fail emotions even when it runs alone. Ollama is suggested from 18 GiB (the reserve, the
+model, one heavy worker and two light ones).
 
 ## Installer
 
@@ -176,8 +175,8 @@ put the old `.env` back.
   steps: a first run of `infra/backup-db.sh`, then the crontab line, unless the line is
   already there. A later run only reports whether it is scheduled.
 
-It recognises its own `.env` by `SETUP_MODE`. An older `.env`, written before the installer or
-by hand, needs `SETUP_MODE=server` (or `local`) added before `./setup.sh` runs with it.
+It recognises its own `.env` by `SETUP_MODE`. Our server's `.env` predates it; before
+running `./setup.sh` there (after the hackathon), add `SETUP_MODE=server`.
 
 Every `docker compose` command with `docker-compose.prod.yml` reads them, including the
 nightly backup (`infra/backup-db.sh`, Backups below): with one missing, the backup fails
@@ -296,13 +295,13 @@ volumes take:
 ## Monitoring
 
 A server cannot report its own outage: if it is down, nothing on it runs to send the
-alert. So an external uptime monitor checks the site from outside. Any such service works,
-for example UptimeRobot. Set up two monitors, each checking hourly and alerting your team by
+alert. So an external uptime monitor checks the site from outside. Any such service works;
+we use UptimeRobot. Set up two monitors, each checking hourly and alerting the team by
 email:
 
-- `https://<SITE_DOMAIN>/api/health`: the site is down. It passes only
+- `https://social-analysis.cis.bgu.ac.il/api/health`: the site is down. It passes only
   when nginx and the API both answer.
-- `https://<SITE_DOMAIN>/api/health/disk`: the disk is low. It returns
+- `https://social-analysis.cis.bgu.ac.il/api/health/disk`: the disk is low. It returns
   503 when the disk that holds `data/` has less than 20 GB free, room for two maximum
   uploads. Then check `df -h` and `docker system df` (above) and free space.
 
@@ -319,17 +318,20 @@ with the error code `disk_low`.
 
 Two things protect the server's data.
 
-**Snapshots of the host**, if your host or cloud provider takes them. They usually cover the
-whole machine: the database, `data/` (uploaded datasets and results), Redis, `models/`,
-`.env`, the certificates and the dumps. Find out how often they are taken, how long they are
-kept and who can restore them, and write it down where your team can find it. Use them when
-the disk is lost, the machine is broken or a file is gone. After a restore, check that the
-site is up (`https://<SITE_DOMAIN>/api/health`), that `.env` and the certificate files are
-there, and that the database has the expected data. If it does not start or is damaged,
-restore it from a dump (below).
+**BGU IT's snapshots** cover the whole VM: the database, `data/` (uploaded datasets and
+results), Redis, `models/`, `.env`, the certificates and our dumps. IT keeps hourly
+snapshots for the last 24 hours, daily ones for the last 2 weeks and monthly ones for the
+last 2 months. Use them when the disk is lost, the VM is broken or a file is gone. Only IT
+can restore, the whole VM or single files: email cis-helpdesk@bgu.ac.il with the server
+name (`social-analysis.cis.bgu.ac.il`), what to restore and the date and time of the
+snapshot, the last one before the problem. After a restore, check that the site is up
+(`https://social-analysis.cis.bgu.ac.il/api/health`), that `.env` and
+`/etc/letsencrypt/live/social-analysis.cis.bgu.ac.il/` are there, and that the
+database has the expected data. If it does not start or is damaged, restore it from a dump
+(below).
 
-**The nightly dump** covers the database only, so a mistake made inside the app (a bad
-migration, a wrong deletion) can be undone without a snapshot. `infra/backup-db.sh` writes
+**Our nightly dump** covers the database only, so a mistake made inside the app (a bad
+migration, a wrong deletion) can be undone without IT. `infra/backup-db.sh` writes
 `~/backups/postgres/<db>-YYYY-MM-DD.dump` in the home of the user who runs it and keeps 7
 days. A second run on the same day replaces that day's dump. A failed run leaves the older
 dumps as they are. Nothing sends an alert yet, so check the log from time to time.
@@ -433,7 +435,7 @@ This replaces the whole database with the dump: everything written after it is l
 
 The database dump and `data/` are from different times. After restoring only the database,
 some dataset or result rows may point to files that are missing, and some files may have
-no row. If the files are needed too, restore them from a snapshot of the host, if there is one.
+no row. If the files are needed too, ask IT to restore them from a snapshot.
 
 When you are done, delete the `keep-` and `before-restore-` dumps and the
 `data/results-after-restore-*` folder: nothing deletes them automatically.
@@ -465,9 +467,9 @@ is still downloading (Local LLM, above).
 The emotions module's models (`Horizon-Labs/multilingual-sentiment-base` and
 `multilingual-emotions-base`, about 2.5 GB) live in `models/` in the repository
 folder, as `models/<org>/<name>/<revision>/<file>`. `worker-heavy` mounts it at
-`/app/models`; the API and `worker-light` do not. A snapshot of the host includes it, but
-the nightly database dump does not (Backups, above): the files can always be downloaded
-again.
+`/app/models`; the API and `worker-light` do not. It is on the VM's disk, so BGU IT's
+snapshots include it, but the nightly database dump does not (Backups, above): the files
+can always be downloaded again.
 
 Turning emotions on runs its setup job on the heavy queue: it downloads each missing or
 changed file from Hugging Face, checks it against the repository's `SHA256SUMS`, and keeps
@@ -511,7 +513,7 @@ on the server over HTTP/1.1 (expect `401` and `0` bytes sent):
     head -c 100M /dev/zero > /tmp/big.bin
     curl -s --http1.1 -o /dev/null -w '%{http_code} %{size_upload}\n' \
         -F authors_file=@/tmp/big.bin -F posts_file=@/tmp/big.bin \
-        https://<SITE_DOMAIN>/api/projects/1/datasets
+        https://social-analysis.cis.bgu.ac.il/api/projects/1/datasets
     rm /tmp/big.bin
 
 ## Local LLM (Ollama)
@@ -558,7 +560,7 @@ or is an outside one.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
-The container is limited to `OLLAMA_MEM_LIMIT` of memory (`setup.sh` writes `7g`) and answers one
+The container is limited to `OLLAMA_MEM_LIMIT` of memory (7g on our server) and answers one
 request at a time, so questionnaire runs that overlap wait for each other. Both are starting
 values, to tune on the server with `docker stats`.
 
@@ -586,26 +588,26 @@ It fails, and changes nothing, if a user with that email already exists.
 
 ## Password reset email (Gmail)
 
-"Forgot password" sends its links from a Gmail account that you keep for the installation,
-with an app password. It is the `password_reset_email` feature (Features, above): until `SMTP_HOST` is
+"Forgot password" sends its links from the project's own Gmail account, with an app
+password. It is the `password_reset_email` feature (Features, above): until `SMTP_HOST` is
 set, or while the feature is off, the login page offers no "Forgot password?" link, and
 the admin reset on the Admin page is the way to give someone a new password.
 
 Create the app password (once, and again to rotate it):
 
-1. Log in to that Gmail account. 2-Step Verification must be on (Google
+1. Log in to the project's Gmail account. 2-Step Verification must be on (Google
    Account > Security); app passwords do not exist without it.
 2. Open https://myaccount.google.com/apppasswords, create one named after the server
-   (e.g. `analysis server`), and copy the 16 characters. Google shows it once.
+   (e.g. `social-analysis server`), and copy the 16 characters. Google shows it once.
 3. Put it in the server's `.env` only, never in git, a chat or a ticket:
 
        SMTP_HOST=smtp.gmail.com
        SMTP_PORT=587
-       SMTP_USER=<the Gmail address>
+       SMTP_USER=<the project's Gmail address>
        SMTP_PASSWORD=<the app password, without spaces>
 
-   Port 587 uses STARTTLS and 465 uses TLS from the start; the server must be able to reach
-   the one you choose. The `api` never sends mail without TLS: if the server does not
+   Port 587 uses STARTTLS and 465 uses TLS from the start; both are open from the server
+   (checked 23/11/2026). The `api` never sends mail without TLS: if the server does not
    offer it, sending fails and the error is in the `api` log.
 4. Recreate the `api` so it reads the new values:
 
@@ -679,25 +681,29 @@ symlinks inside it work. nginx does not start if a file is missing, and its log 
 To replace the certificate, replace the files; nginx reloads within a minute. Renewing
 it is the owner's job; this mode runs no `certbot` container.
 
-### A certbot installed on the host
+### Our server
 
-A server whose certificate was issued by certbot installed on the host, in
-`/etc/letsencrypt`, and renewed through `/var/www/certbot` (which nginx serves on port 80),
-runs in own mode with those files: `TLS_CERT_DIR=/etc/letsencrypt`,
-`TLS_CERT_FILE=live/<SITE_DOMAIN>/fullchain.pem` and
-`TLS_KEY_FILE=live/<SITE_DOMAIN>/privkey.pem`. nginx reloads itself after each renewal, so
-no deploy hook is needed. To check that renewal works (`--dry-run` touches nothing):
+Our server's certificate was issued by certbot installed on the host, in
+`/etc/letsencrypt`, renewed by the Ubuntu package's systemd timer through
+`/var/www/certbot`. Until the move below it runs in own mode with those files (Server
+settings, above). nginx reloads itself after each renewal, so the old deploy hook is no
+longer needed; remove it:
+
+    sudo rm /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
+
+To check that renewal works (`--dry-run` touches nothing):
 
     sudo certbot renew --dry-run
     systemctl list-timers certbot.timer
 
-### Moving a host certbot to the container
+### Moving our server to Let's Encrypt in a container
 
-The container uses the same host paths as the host's certbot, so the existing certificate,
-account and renewal settings carry over and nothing is issued again:
+Planned after the hackathon (24/12), not before. The container uses the same host paths
+as the host's certbot, so the existing certificate, account and renewal settings carry
+over and nothing is issued again:
 
 1. Check that no renewal is due in the next hour (`sudo certbot certificates`), then stop
-   the host's certbot from renewing, and remove it (the Ubuntu package):
+   the host's certbot from renewing, and remove it:
 
        sudo systemctl disable --now certbot.timer
        sudo apt remove certbot
@@ -736,22 +742,24 @@ All runs on one key share its per-minute limit through Redis, under a hash of th
 
 Jobs on the server reach Ollama's model registry (local model downloads), Hugging Face
 (topic model weights) and the outside LLM providers that `LLM_PROVIDERS` allows, through each
-user's own key. A network can block them, so the check below shows which hosts a worker container can reach.
+user's own key. The BGU network could block them, so the check below shows which hosts a worker container can reach.
 Emotion model weights are downloaded by the emotions feature's setup job, from `worker-heavy` (Emotion models, above).
 
-| Host | Used for |
-| --- | --- |
-| `registry.ollama.ai` | Ollama model manifests |
-| `*.r2.cloudflarestorage.com` | Ollama model files (redirect from the registry) |
-| `huggingface.co` | Hugging Face model config |
-| `us.aws.cdn.hf.co` | Hugging Face weights (redirect from `huggingface.co`) |
-| `openrouter.ai` | OpenRouter model list and chat |
+Result on 11/12/2026, from the `worker-light` container, with no proxy: everything is
+reachable over HTTPS.
 
-If something is blocked, these are the hosts to give whoever runs the network. The two
-storage hosts are where the files were served from when the list was written; the CDN host
-names can change.
+| Host | Used for | Result | Time |
+| --- | --- | --- | --- |
+| `registry.ollama.ai` | Ollama model manifests | 200 | 1.1s |
+| `*.r2.cloudflarestorage.com` | Ollama model files (redirect from the registry) | 200 | 0.6s |
+| `huggingface.co` | Hugging Face model config | 200 | 0.3s |
+| `us.aws.cdn.hf.co` | Hugging Face weights (redirect from `huggingface.co`) | 200 | 0.9s |
+| `openrouter.ai` | OpenRouter model list and chat | 200 | 0.3s / 1.0s |
 
-To run the check, run this from the repository root. Without `OPENROUTER_API_KEY` in
+If something gets blocked later, these are the hosts to give BGU IT. The two storage
+hosts are where the files were served from that day; the CDN host names can change.
+
+To repeat the check, run this from the repository root. Without `OPENROUTER_API_KEY` in
 `.env` the chat step is skipped; the output never prints the key. `worker-light` loads
 `.env` itself, so a key added there reaches the worker only after it is recreated: the
 next `up -d`, or
@@ -817,5 +825,6 @@ next `up -d`, or
 
 The product does not use a server-wide OpenRouter key: each user enters their own in
 Settings (#240). `OPENROUTER_API_KEY` in the server's `.env` is a test key that exists only
-so this check can make one chat completion, on a `:free` model; without it the chat step is
-skipped. In that account's settings, keep prompt logging and training on inputs off.
+so this check can make one chat completion; without it the chat step is skipped. The
+account is a free one with no credit, so only `:free` models work. In the account
+settings, prompt logging and training on inputs stay off.
