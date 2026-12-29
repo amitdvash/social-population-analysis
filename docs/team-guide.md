@@ -278,9 +278,8 @@ The lab has no model of its own. A local model runs through Ollama on the server
 not leave it. OpenRouter and Groq are outside providers (#240), for installations that allow
 them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
-- **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
-  about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
-  authors; thousands would take days.
+- **Free:** the local model. Without a GPU, a model of about 8B takes an estimated 30 to 60
+  seconds per author. That suits a sample of tens of authors; thousands would take days.
 - **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
   GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
   On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
@@ -385,10 +384,8 @@ merged, deployed to the server, and documented if needed.
 
 ### Deployment
 
-GitHub's machines are outside the university's network and cannot reach the server, so CI
-builds and tests but does not deploy. Someone connects through the VPN and runs
-`./infra/deploy.sh`; the steps are in [`infra/README.md`](../infra/README.md). A runner on the
-server that deploys every merge is an open task (#41).
+CI builds and tests but does not deploy. A team member runs `./infra/deploy.sh` on the server;
+the steps are in [`infra/README.md`](../infra/README.md).
 
 ## Open questions
 
