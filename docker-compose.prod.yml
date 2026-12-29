@@ -11,9 +11,12 @@ x-production-environment: &production-environment
   # ollama. Set here too, so the app and the ollama service always read the same list.
   LLM_MODELS: &llm-models ${LLM_MODELS:?add LLM_MODELS to .env, see .env.example}
 
-# Docker keeps container logs forever by default, so without a cap they would fill the
-# disk; 5 files of 10 MB per container.
-x-logging: &logging
+# Every service here.
+x-service: &service
+  # The cores the owner lets the system use, such as 0-7; empty for all of them.
+  cpuset: ${CPU_SET:-}
+  # Docker keeps container logs forever by default, so without a cap they would fill the
+  # disk; 5 files of 10 MB per container.
   logging:
     driver: json-file
     options:
@@ -22,30 +25,30 @@ x-logging: &logging
 
 services:
   db:
-    <<: *logging
+    <<: *service
     restart: unless-stopped
 
   api:
-    <<: *logging
+    <<: *service
     environment: *production-environment
     restart: unless-stopped
 
   redis:
-    <<: *logging
+    <<: *service
     restart: unless-stopped
 
   # Sized for the machine, in .env (infra/README.md). Required here, and .env.example leaves
   # them unset, so a server .env without them stops the deploy instead of running the
   # development defaults of docker-compose.yml.
   worker-light:
-    <<: *logging
+    <<: *service
     environment: *production-environment
     deploy:
       replicas: ${LIGHT_WORKERS:?add LIGHT_WORKERS to .env, see .env.example}
     restart: unless-stopped
 
   worker-heavy:
-    <<: *logging
+    <<: *service
     environment:
       <<: *production-environment
       # Inference threads, so the heavy workers leave cores for the API and the database.
@@ -57,7 +60,7 @@ services:
     restart: unless-stopped
 
   ollama:
-    <<: *logging
+    <<: *service
     environment:
       LLM_MODELS: *llm-models
     # The model must not take memory the database and the API need.
@@ -65,7 +68,7 @@ services:
     restart: unless-stopped
 
   nginx:
-    <<: *logging
+    <<: *service
     # Builds the frontend and serves it; see frontend/Dockerfile.
     build: ./frontend
     ports:
@@ -104,7 +107,7 @@ services:
   # mount of the certificate directory. The host paths are those of the certbot docs, so
   # certificates from a certbot installed on the host carry over (infra/README.md).
   certbot:
-    <<: *logging
+    <<: *service
     profiles: [letsencrypt]
     image: certbot/certbot:v5.12.1
     entrypoint: ["/bin/sh", "/usr/local/bin/certbot.sh"]

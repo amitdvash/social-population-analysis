@@ -1,9 +1,11 @@
 import json
 import threading
+from collections.abc import Mapping
 
 import fakeredis
 import httpx
 import pytest
+from pydantic import JsonValue
 
 from src.clients.llm import ollama
 from src.clients.llm.exceptions import (
@@ -30,7 +32,11 @@ def redis(redis_server: fakeredis.FakeServer) -> fakeredis.FakeRedis:
     return fakeredis.FakeRedis(server=redis_server)
 
 
-def complete(response: httpx.Response | Exception, requests: list[httpx.Request]) -> LLMReply:
+def complete(
+    response: httpx.Response | Exception,
+    requests: list[httpx.Request],
+    options: Mapping[str, JsonValue] = OllamaProvider.options,
+) -> LLMReply:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if isinstance(response, Exception):
@@ -39,7 +45,7 @@ def complete(response: httpx.Response | Exception, requests: list[httpx.Request]
 
     provider = OllamaProvider(httpx.MockTransport(handler))
     return provider.complete(
-        model="llama3.1:8b", system="instructions", user="posts", options=OllamaProvider.options
+        model="llama3.1:8b", system="instructions", user="posts", options=options
     )
 
 
@@ -65,6 +71,35 @@ def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
     assert body["options"]["num_predict"] == MAX_REPLY_TOKENS
     # Posts are untrusted, so the model must not get tools a post could make it use.
     assert "tools" not in body
+
+
+def test_the_number_of_threads_is_sent_but_not_recorded_as_an_option(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    answer = httpx.Response(200, json={"message": {"content": "{}"}})
+
+    complete(answer, requests)
+    monkeypatch.setattr(settings, "ollama_num_threads", 6)
+    complete(answer, requests)
+
+    unset, limited = (json.loads(request.content)["options"] for request in requests)
+    assert unset == OllamaProvider.options
+    assert limited == {**OllamaProvider.options, "num_thread": 6}
+    # A run records the options, and a resume after a resize must still match them.
+    assert "num_thread" not in OllamaProvider.options
+
+
+def test_the_number_of_threads_keeps_the_options_of_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    answer = httpx.Response(200, json={"message": {"content": "{}"}})
+    monkeypatch.setattr(settings, "ollama_num_threads", 6)
+
+    complete(answer, requests, {"temperature": 0.5})
+
+    assert json.loads(requests[0].content)["options"] == {"temperature": 0.5, "num_thread": 6}
 
 
 @pytest.mark.parametrize(

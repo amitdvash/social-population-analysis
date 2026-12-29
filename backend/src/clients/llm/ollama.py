@@ -92,7 +92,7 @@ class OllamaProvider(LLMProvider):
         options: Mapping[str, JsonValue],
         api_key: SecretStr | None = None,
     ) -> LLMReply:
-        body = {
+        body: dict[str, Any] = {
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
@@ -104,6 +104,10 @@ class OllamaProvider(LLMProvider):
             "truncate": False,
             "options": dict(options),
         }
+        # Not in self.options, which a run records as part of what decides its answers: a resume
+        # must still work after the installation was resized.
+        if settings.ollama_num_threads:
+            body["options"] = {**options, "num_thread": settings.ollama_num_threads}
         # Ollama answers one request at a time. Waiting here and not in its queue keeps the
         # wait out of the timeout, so runs that overlap do not fail each other.
         with get_lock("ollama", LOCK_EXPIRES_AFTER):
