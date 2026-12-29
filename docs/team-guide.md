@@ -278,7 +278,7 @@ The lab has no model of its own. A local model runs through Ollama on the server
 not leave it. OpenRouter and Groq are outside providers (#240), for installations that allow
 them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
-- **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
+- **Free:** the local model. Without a GPU, a model of
   about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
   authors; thousands would take days.
 - **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
