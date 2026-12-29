@@ -39,6 +39,11 @@ before you report it; never report a guess. If the user names a PR, review that 
 - An implementer could build it without asking anyone. Terms are defined, and examples are
   given where the text alone is ambiguous.
 
+## 6. Public repository
+- Check the diff, the PR description, the commit messages and any screenshots against "Public
+  repository" in `AGENTS.md`. A leak is blocking. Your comment is public too: say where it is
+  and what kind it is, never repeat it, and tell the user so the team can act.
+
 ## How to report
 - Put each finding as an inline review comment on the exact lines of the document it is
   about (a single line or a range). Use a general comment only for findings that have no

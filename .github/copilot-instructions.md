@@ -13,4 +13,5 @@ work. Architecture and decisions are in `docs/team-guide.md`. The most important
   no files for future sprints.
 - Type hints everywhere; Google-style docstrings, short; comments explain why.
 - Never load a full dataset into memory; use the batch pipeline.
-- No secrets or lab data in the repo.
+- No secrets or lab data in the repo. It is public: follow "Public repository" in
+  `AGENTS.md`, in code, commit messages and review comments.
