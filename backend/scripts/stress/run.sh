@@ -19,6 +19,7 @@ esac
 lscpu | grep -E '^(Model name|Socket|Core|Thread|CPU\(s\))'
 free -g | sed -n 2p
 if command -v nvidia-smi > /dev/null; then
-    nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
+    # It fails on a machine that has the program and no GPU.
+    nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv || true
 fi
 exec "$2/$venv/bin/python" round1.py "$1" --work-dir "$2"

@@ -160,3 +160,28 @@ def test_a_small_dataset_is_the_start_of_a_large_one(
     )
     assert small.equals(large)
     assert ParquetDAO(tmp_path / "large").count_selection(EVERY_POST).authors == 5
+
+
+def test_a_gpu_that_reports_no_utilization_is_still_summarized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = tmp_path / "nvidia-smi"
+    program.write_text(
+        """#!/bin/sh
+for option in "$@"; do [ "$option" = "--id=3" ] && found=1; done
+[ -n "$found" ] || exit 1
+echo "Example GPU, 100, [N/A]"
+echo "Example GPU, 300, [N/A]"
+"""
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "3,4")
+    monkeypatch.syspath_prepend(STRESS)
+    from gpu import GpuMonitor
+
+    with GpuMonitor() as monitor:
+        assert monitor._process is not None
+        monitor._process.wait(timeout=10)
+
+    assert monitor.summary() == {"gpu": "Example GPU", "gpu_memory_mib": 300}

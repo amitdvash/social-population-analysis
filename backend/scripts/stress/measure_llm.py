@@ -126,9 +126,14 @@ def main() -> None:
         with ThreadPoolExecutor(args.parallel) as executor:
             answers = list(executor.map(ask, measured))
         seconds = time.perf_counter() - started
+        # Fails if Ollama stopped on the way, for example for lack of memory. Its requests failed
+        # at once, so the numbers would describe nothing.
+        loaded_model(url)
 
     outcomes = Counter(outcome for outcome, _ in answers)
     answered = outcomes["valid"] + outcomes["invalid"]
+    if answered == 0:
+        raise SystemExit(f"no author was answered: {dict(outcomes)}")
     times = [taken for _, taken in answers]
     print(
         json.dumps(
