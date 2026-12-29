@@ -28,7 +28,13 @@ import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { REFRESH_MS } from "../../../shared/runs";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
+import {
+  loadRunChoices,
+  RUN_CHOICES_KEY,
+  startQuestionnaireRun,
+  type RunChoices,
+  type RunParams,
+} from "../api";
 import { ModelField } from "../components/ModelField";
 import { estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
@@ -209,6 +215,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           models={models}
           model={model}
           onChange={setChosenModel}
+          canAddModels={limits.can_add_models}
           usage={
             estimate && authors !== undefined
               ? {
@@ -264,7 +271,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
 export function RunQuestionnairePage() {
   const projectId = useProjectId();
   const { load, retry } = useLoad(
-    ["questionnaireRunChoices", projectId],
+    [...RUN_CHOICES_KEY, projectId],
     () => loadRunChoices(projectId),
     {
       refreshAfter: ({ models }) =>

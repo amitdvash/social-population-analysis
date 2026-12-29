@@ -16,14 +16,17 @@ export type FormDialogProps = {
   /** One or two sentences under the title. */
   description?: string;
   children?: React.ReactNode;
-  /** Says what the confirm button does, e.g. "Create project". */
-  confirmLabel: string;
+  /**
+   * Says what the confirm button does, e.g. "Create project". Without it the dialog has only its
+   * cancel button, for one whose rows act by themselves.
+   */
+  confirmLabel?: string;
   cancelLabel?: string;
   confirmDisabled?: boolean;
   /** Red confirm button, for an action that removes something. */
   destructive?: boolean;
   /** The dialog stays open, with its buttons disabled, until this settles. */
-  onConfirm: () => void | Promise<void>;
+  onConfirm?: () => void | Promise<void>;
   onCancel: () => void;
 };
 
@@ -47,7 +50,7 @@ export function FormDialog({
   async function confirm() {
     setIsConfirming(true);
     try {
-      await onConfirm();
+      await onConfirm?.();
     } finally {
       setIsConfirming(false);
     }
@@ -97,14 +100,16 @@ export function FormDialog({
         <Button variant="outlined" disabled={isConfirming} onClick={onCancel}>
           {cancelLabel}
         </Button>
-        <Button
-          variant="contained"
-          color={destructive ? "error" : "primary"}
-          disabled={confirmDisabled || isConfirming}
-          onClick={confirm}
-        >
-          {confirmLabel}
-        </Button>
+        {confirmLabel && (
+          <Button
+            variant="contained"
+            color={destructive ? "error" : "primary"}
+            disabled={confirmDisabled || isConfirming}
+            onClick={confirm}
+          >
+            {confirmLabel}
+          </Button>
+        )}
       </Box>
     </Dialog>
   );

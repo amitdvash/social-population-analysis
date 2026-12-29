@@ -54,6 +54,26 @@ export async function listQuestionnaireRuns(projectId: number): Promise<Question
   return runs.map((run) => ({ ...run, params: run.params as RunParams }));
 }
 
+/** What each allowed provider lists now, or why it could not be read. */
+export type ModelList = components["schemas"]["ModelListOut"];
+
+/** The models the user may add to their own list, from every allowed provider. */
+export const listAddableModels = (): Promise<ModelList[]> =>
+  unwrap(api.GET("/api/questionnaires/addable-models"));
+
+/** The first part of the key of `loadRunChoices`; the second is the project. */
+export const RUN_CHOICES_KEY = ["questionnaireRunChoices"];
+
+type ModelName = components["schemas"]["AddModelIn"];
+
+export async function addModel(model: ModelName): Promise<void> {
+  await unwrap(api.POST("/api/questionnaires/added-models", { body: model }));
+}
+
+export async function removeModel(model: ModelName): Promise<void> {
+  await unwrap(api.DELETE("/api/questionnaires/added-models", { params: { query: model } }));
+}
+
 /**
  * Starts the run in the background. A 409 `active_job_limit_reached`, or a 503
  * `llm_model_unavailable` or `queue_unavailable`.

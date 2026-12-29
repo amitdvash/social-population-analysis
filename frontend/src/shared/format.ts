@@ -17,6 +17,12 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "
 
 const usdFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
+const unitPriceFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  maximumFractionDigits: 3,
+});
+
 const HOUR_MS = 3600_000;
 
 type Resolution = components["schemas"]["Resolution"];
@@ -35,6 +41,9 @@ export const formatCount = (count: number) => count.toLocaleString("en-US");
 
 /** 17.5 -> "$17.50". */
 export const formatUsd = (amount: number) => usdFormat.format(amount);
+
+/** A price that may be under a cent: 0.1 -> "$0.10", 0.056 -> "$0.056". */
+export const formatUnitPrice = (amount: number) => unitPriceFormat.format(amount);
 
 /** "12 Nov 2026". */
 export const formatDate = (iso: string) => dateFormat.format(new Date(iso));

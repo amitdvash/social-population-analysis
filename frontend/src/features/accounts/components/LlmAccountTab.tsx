@@ -37,7 +37,8 @@ function KeyAdvice() {
         <li>
           If you use OpenRouter, keep prompt logging off there, and in its privacy settings require
           ZDR for &quot;All models&quot; and turn off every &quot;Safety Retention exception&quot;.
-          Otherwise a company that changes its policy may keep the posts to prevent abuse.
+          The platform already leaves out the companies that OpenRouter lists as keeping flagged
+          posts to prevent abuse, and these settings protect you if that list is wrong.
         </li>
         <li>If you use Groq, turn on Zero Data Retention in its data controls.</li>
         <li>Prefer services with zero data retention, which don&apos;t keep the posts.</li>

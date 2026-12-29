@@ -67,3 +67,19 @@ test("on a desktop it is a centred box, not full screen", () => {
     "MuiDialog-paperFullScreen",
   );
 });
+
+test("without a confirm label it has only its cancel button", () => {
+  render(
+    <ThemeProvider theme={theme}>
+      <FormDialog
+        open
+        title="Models"
+        description="Your list."
+        cancelLabel="Close"
+        onCancel={vi.fn()}
+      />
+    </ThemeProvider>,
+  );
+
+  expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Close"]);
+});

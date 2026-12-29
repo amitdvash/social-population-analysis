@@ -639,3 +639,10 @@ test("a warning on a number from an earlier reply says when it was read", async 
     /and only 88 were left as of \d\d:\d\d\. When/,
   );
 });
+
+test("without an allowed provider there is no Add a model", async () => {
+  renderPage();
+
+  await screen.findByRole("combobox", { name: "LLM" });
+  expect(screen.queryByRole("button", { name: "Add a model" })).toBeNull();
+});
