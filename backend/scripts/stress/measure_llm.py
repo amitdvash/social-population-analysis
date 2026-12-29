@@ -9,11 +9,13 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import socket
 import statistics
 import subprocess
 import time
 from collections import Counter
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +37,7 @@ SERVER_START_SECONDS = 60
 
 
 @contextlib.contextmanager
-def ollama_server(binary: Path, parallel: int, device: str):  # type: ignore[no-untyped-def]
+def ollama_server(binary: Path, parallel: int, device: str, log: Path) -> Iterator[str]:
     """Start Ollama on a free port, so other jobs on the machine are not in the way."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -43,7 +45,8 @@ def ollama_server(binary: Path, parallel: int, device: str):  # type: ignore[no-
     env = os.environ | {"OLLAMA_HOST": address, "OLLAMA_NUM_PARALLEL": str(parallel)}
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = "-1"
-    server = subprocess.Popen([str(binary), "serve"], env=env)
+    with log.open("w") as log_file:
+        server = subprocess.Popen([str(binary), "serve"], env=env, stderr=log_file)
     try:
         url = f"http://{address}"
         deadline = time.monotonic() + SERVER_START_SECONDS
@@ -52,7 +55,7 @@ def ollama_server(binary: Path, parallel: int, device: str):  # type: ignore[no-
                 httpx.get(f"{url}/api/tags")
                 break
             if server.poll() is not None or time.monotonic() > deadline:
-                raise SystemExit("Ollama did not start; see its messages above")
+                raise SystemExit(f"Ollama did not start; see {log}")
             time.sleep(0.5)
         yield url
     finally:
@@ -60,13 +63,20 @@ def ollama_server(binary: Path, parallel: int, device: str):  # type: ignore[no-
         server.wait()
 
 
-def loaded_model(url: str) -> dict[str, float]:
-    """How much memory the loaded model takes, and how much of it is on the GPU."""
+def model_gib(url: str) -> float:
+    """How much memory the loaded model takes; fails if Ollama is no longer running."""
     (model,) = httpx.get(f"{url}/api/ps").json()["models"]
-    return {
-        "model_gib": round(model["size"] / 1024**3, 1),
-        "model_on_gpu_gib": round(model.get("size_vram", 0) / 1024**3, 1),
-    }
+    return round(model["size"] / 1024**3, 1)
+
+
+def model_on_gpu_gib(server_log: Path) -> float:
+    """How much of the model is on the GPU, from Ollama's log.
+
+    Not from size_vram of /api/ps: on some processors without a GPU it counts memory for the
+    processor's own matrix unit (AMX).
+    """
+    buffers = re.findall(r"(\S+) model buffer size = +([\d.]+) MiB", server_log.read_text())
+    return round(sum(float(mib) for name, mib in buffers if name.startswith("CUDA")) / 1024, 1)
 
 
 def main() -> None:
@@ -78,6 +88,7 @@ def main() -> None:
     parser.add_argument("--parallel", type=int, required=True)
     parser.add_argument("--device", choices=["cpu", "gpu"], required=True)
     parser.add_argument("--threads", type=int, required=True, help="Ollama's CPU threads")
+    parser.add_argument("--server-log", type=Path, required=True)
     args = parser.parse_args()
 
     questionnaire = load_questionnaire(QUESTIONNAIRE)
@@ -113,14 +124,15 @@ def main() -> None:
             outcome = "failed"
         return outcome, time.perf_counter() - started
 
-    with ollama_server(args.ollama, args.parallel, args.device) as url, GpuMonitor() as monitor:
+    server = ollama_server(args.ollama, args.parallel, args.device, args.server_log)
+    with server as url, GpuMonitor() as monitor:
         settings.ollama_url = url
         provider = Provider()
         load_outcome, load_seconds = ask(warm_up)
         if load_outcome in ("failed", "timed_out"):
             raise SystemExit(f"the first request, which loads the model, {load_outcome}")
-        model = loaded_model(url)
-        if args.device == "gpu" and model["model_on_gpu_gib"] == 0:
+        on_gpu_gib = model_on_gpu_gib(args.server_log)
+        if args.device == "gpu" and on_gpu_gib == 0:
             raise SystemExit("Ollama loaded the model without the GPU")
         started = time.perf_counter()
         with ThreadPoolExecutor(args.parallel) as executor:
@@ -128,7 +140,7 @@ def main() -> None:
         seconds = time.perf_counter() - started
         # Fails if Ollama stopped on the way, for example for lack of memory. Its requests failed
         # at once, so the numbers would describe nothing.
-        loaded_model(url)
+        memory_gib = model_gib(url)
 
     outcomes = Counter(outcome for outcome, _ in answers)
     answered = outcomes["valid"] + outcomes["invalid"]
@@ -147,7 +159,8 @@ def main() -> None:
                 "invalid": outcomes["invalid"],
                 "timed_out": outcomes["timed_out"],
                 "failed": outcomes["failed"],
-                **model,
+                "model_gib": memory_gib,
+                "model_on_gpu_gib": on_gpu_gib,
                 **monitor.summary(),
             }
         )

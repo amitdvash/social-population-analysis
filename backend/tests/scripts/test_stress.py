@@ -16,7 +16,7 @@ from tests.emotions.fake_models import write_fake_models
 STRESS = REPO_ROOT / "backend" / "scripts" / "stress"
 # Answers every question, except in the reply to the author measured last.
 FAKE_OLLAMA = """#!{python}
-import json, os
+import json, os, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 replies = 0
@@ -30,7 +30,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        self.answer({{"models": [{{"size": 6 * 1024**3, "size_vram": 0}}]}})
+        self.answer({{"models": [{{"size": 6 * 1024**3, "size_vram": 4 * 1024**3}}]}})
 
     def do_POST(self):
         global replies
@@ -44,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+print("load_tensors:  AMX model buffer size =  4491.48 MiB", file=sys.stderr, flush=True)
 host, port = os.environ["OLLAMA_HOST"].split(":")
 ThreadingHTTPServer((host, int(port)), Handler).serve_forever()
 """
@@ -85,6 +86,7 @@ def test_smoke_plan_measures_both_analyses_once(work_dir: Path) -> None:
     assert emotions["posts"] == 512
     assert float(str(emotions["posts_per_s"])) > 0
     assert (llm["authors"], llm["invalid"], llm["failed"]) == (2, 1, 0)
+    assert (llm["model_gib"], llm["model_on_gpu_gib"]) == (6, 0)
     assert "| repeats |" in (work_dir / "summary-smoke.md").read_text()
 
     again = run_smoke_plan(work_dir)
