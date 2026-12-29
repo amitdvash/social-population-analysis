@@ -10,6 +10,7 @@ from src.accounts.constants import (
     LLM_PROVIDER_MAX_LENGTH,
     Role,
 )
+from src.clients.llm.listed import MODEL_LABEL_MAX_LENGTH, MODEL_NAME_MAX_LENGTH
 from src.clients.postgres import Base
 
 
@@ -62,3 +63,17 @@ class LlmApiKey(Base):
     encrypted_key: Mapped[bytes] = mapped_column(LargeBinary)
     # Kept in the clear, so showing the masked key does not decrypt it. Empty for a short key.
     last_characters: Mapped[str] = mapped_column(String(LLM_KEY_SHOWN_CHARACTERS))
+
+
+class AddedLlmModel(Base):
+    """A provider's model that a user added to their own list, besides the recommended ones."""
+
+    __tablename__ = "added_llm_models"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # A name in clients.llm.registry.PROVIDERS.
+    provider: Mapped[str] = mapped_column(String(LLM_PROVIDER_MAX_LENGTH), primary_key=True)
+    # The provider's own name for it.
+    model: Mapped[str] = mapped_column(String(MODEL_NAME_MAX_LENGTH), primary_key=True)
+    # As the provider listed it, so it still has a name once it leaves the provider's list.
+    label: Mapped[str] = mapped_column(String(MODEL_LABEL_MAX_LENGTH))

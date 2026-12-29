@@ -1,6 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, SecretStr
 
-from src.clients.llm.types import Quota, RecommendedModel
+from src.clients.llm.types import ListedModel, OfferedModel, Quota
 
 
 class SessionClaims(BaseModel):
@@ -40,8 +42,21 @@ class LlmUsageStatus(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    # Every model the provider offers here; one in no quota has an unknown amount left.
-    models: tuple[RecommendedModel, ...]
+    # Every model the user can choose there; one in no quota has an unknown amount left.
+    models: tuple[OfferedModel, ...]
     quotas: tuple[Quota, ...]
     # None when it is not known.
     is_paid: bool | None
+
+
+class LlmModelList(BaseModel):
+    """One allowed provider's models that a user may add, or why they could not be listed."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    provider_label: str
+    models: tuple[ListedModel, ...] = ()
+    # "missing_key" is the user's to fix in Settings, and "not_ready" may pass by itself.
+    unavailable_code: Literal["missing_key", "not_ready"] | None = None
+    unavailable_reason: str | None = None

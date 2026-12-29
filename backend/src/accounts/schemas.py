@@ -153,7 +153,7 @@ class LlmUsageOut(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    # Every model the provider offers; one in no quota has an unknown amount left.
+    # Every model the user can choose there; one in no quota has an unknown amount left.
     models: list[LlmModelNameOut]
     quotas: list[LlmQuotaOut]
     # Null when it is not known.

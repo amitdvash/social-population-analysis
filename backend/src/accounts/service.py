@@ -28,7 +28,7 @@ from src.accounts.constants import (
     RESET_LINK_LIFETIME,
     Role,
 )
-from src.accounts.dao import LlmApiKeyDAO, PasswordResetTokenDAO, UserDAO
+from src.accounts.dao import AddedLlmModelDAO, LlmApiKeyDAO, PasswordResetTokenDAO, UserDAO
 from src.accounts.exceptions import (
     EmailTakenError,
     InvalidAccountFieldError,
@@ -38,17 +38,30 @@ from src.accounts.exceptions import (
     InvalidResetLinkError,
     LastActiveAdminError,
     LlmKeyNotNeededError,
+    LlmModelNotOfferedError,
     UnknownLlmProviderError,
     UnreadableLlmKeyError,
     UserNotFoundError,
     WrongPasswordError,
 )
 from src.accounts.models import PasswordResetToken, User
-from src.accounts.types import LlmKeyStatus, LlmUsageStatus, PasswordResetEmail, SessionClaims
+from src.accounts.types import (
+    LlmKeyStatus,
+    LlmModelList,
+    LlmUsageStatus,
+    PasswordResetEmail,
+    SessionClaims,
+)
 from src.clients import smtp
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.exceptions import LLMKeyMissingError
-from src.clients.llm.registry import PROVIDERS, get_provider
+from src.clients.llm.exceptions import LLMKeyMissingError, LLMKeyRejectedError, LLMRequestError
+from src.clients.llm.registry import (
+    PROVIDERS,
+    describe_model,
+    get_provider,
+    is_allowed_outside,
+)
+from src.clients.llm.types import ListedModel, OfferedModel
 from src.config import settings
 from src.features import status as feature_status
 from src.features.constants import FeatureStatus
@@ -546,15 +559,119 @@ def get_llm_usage(session: Session, user: User, provider: str) -> LlmUsageStatus
         LLMUnavailableError: the provider did not report the usage.
     """
     api_key = get_llm_key(session, user.id, provider)
+    models = (
+        *get_provider(provider).recommended_models,
+        *(model for name, model in list_added_llm_models(session, user) if name == provider),
+    )
     # Nothing to save: this gives the connection back before the wait for the provider.
     session.commit()
     llm_provider = get_provider(provider)
     if api_key is None:
         raise LLMKeyMissingError(llm_provider.label)
-    usage = llm_provider.usage(api_key)
-    return LlmUsageStatus(
-        models=llm_provider.recommended_models, quotas=usage.quotas, is_paid=usage.is_paid
-    )
+    usage = llm_provider.usage(api_key, [item.model for item in models])
+    return LlmUsageStatus(models=models, quotas=usage.quotas, is_paid=usage.is_paid)
+
+
+# The models of outside providers that a user added to their own list. No admin approves them:
+# the installation decides only which providers are allowed.
+
+
+def list_added_llm_models(session: Session, user: User) -> list[tuple[str, OfferedModel]]:
+    """Return the models the user added, each with its provider's name.
+
+    Without those of a provider that is no longer allowed, and those recommended since.
+    """
+    return [
+        (row.provider, describe_model(row.provider, row.model, row.label))
+        for row in AddedLlmModelDAO(session).list_for_user(user.id)
+        if is_allowed_outside(row.provider)
+        and not _is_recommended(PROVIDERS[row.provider], row.model)
+    ]
+
+
+def list_addable_llm_models(
+    session: Session, user: User, min_prompt_tokens: int
+) -> list[LlmModelList]:
+    """Return what each allowed provider lists now, or why it could not be read.
+
+    Args:
+        min_prompt_tokens: The longest prompt that a model must have room for.
+    """
+    lists = []
+    for name in settings.llm_providers:
+        label = PROVIDERS[name].label
+        try:
+            models = _list_provider_models(session, user, name, min_prompt_tokens)
+        except (LLMKeyMissingError, LLMKeyRejectedError, UnreadableLlmKeyError) as error:
+            lists.append(
+                LlmModelList(
+                    provider=name,
+                    provider_label=label,
+                    unavailable_code="missing_key",
+                    unavailable_reason=error.message,
+                )
+            )
+        except LLMRequestError as error:
+            lists.append(
+                LlmModelList(
+                    provider=name,
+                    provider_label=label,
+                    unavailable_code="not_ready",
+                    unavailable_reason=error.message,
+                )
+            )
+        else:
+            lists.append(LlmModelList(provider=name, provider_label=label, models=tuple(models)))
+    return lists
+
+
+def add_llm_model(
+    session: Session, user: User, provider: str, model: str, min_prompt_tokens: int
+) -> None:
+    """Add a model to the user's own list, if its provider lists it now.
+
+    Raises:
+        UnknownLlmProviderError: the installation does not allow this provider.
+        LlmModelNotOfferedError: the provider does not list the model, or it does not fit.
+        LLMKeyMissingError, LLMKeyRejectedError, UnreadableLlmKeyError: the list needs the user's
+            key, and there is none that works.
+        LLMRequestError: the provider's list could not be read.
+    """
+    if not is_allowed_outside(provider):
+        raise UnknownLlmProviderError()
+    for listed in _list_provider_models(session, user, provider, min_prompt_tokens):
+        if listed.model == model:
+            AddedLlmModelDAO(session).save(user.id, provider, model, listed.label)
+            session.commit()
+            return
+    raise LlmModelNotOfferedError(PROVIDERS[provider].label)
+
+
+def remove_llm_model(session: Session, user: User, provider: str, model: str) -> None:
+    """Take a model off the user's own list; without it there, nothing changes.
+
+    Runs that started with it can still be resumed.
+    """
+    AddedLlmModelDAO(session).remove(user.id, provider, model)
+    session.commit()
+
+
+def _list_provider_models(
+    session: Session, user: User, name: str, min_prompt_tokens: int
+) -> list[ListedModel]:
+    provider = get_provider(name)
+    api_key = get_llm_key(session, user.id, name) if provider.needs_api_key else None
+    # Nothing to save: this gives the connection back before the wait for the provider.
+    session.commit()
+    return [
+        item
+        for item in provider.list_models(api_key)
+        if item.max_prompt_tokens >= min_prompt_tokens
+    ]
+
+
+def _is_recommended(provider: type[LLMProvider], model: str) -> bool:
+    return any(item.model == model for item in provider.recommended_models)
 
 
 def _provider_that_needs_a_key(name: str) -> type[LLMProvider]:

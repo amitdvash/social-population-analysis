@@ -27,6 +27,8 @@ from src.clients.llm.types import LLMUsage, Quota, QuotaUnit
 KEY = SecretStr("sk-secret-key-0123456789")
 MODEL = "openai/gpt-oss-20b"
 OTHER_MODEL = "openai/gpt-oss-120b"
+FREE_MODEL = "z-ai/glm-5.3:free"
+MODELS = [FREE_MODEL, OTHER_MODEL, MODEL]
 FREE_REQUESTS = {"used": 13, "limit": 50, "remaining": 37}
 BUDGET = {
     "scope": "key_limit",
@@ -50,7 +52,7 @@ def openrouter_usage(answer: httpx.Response | Exception) -> LLMUsage:
             raise answer
         return answer
 
-    return OpenRouterProvider(httpx.MockTransport(handle)).usage(KEY)
+    return OpenRouterProvider(httpx.MockTransport(handle)).usage(KEY, MODELS)
 
 
 def key_info(**changes: object) -> httpx.Response:
@@ -175,7 +177,7 @@ def test_a_slow_openrouter_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> No
 
     started = time.monotonic()
     with pytest.raises(LLMTimeoutError):
-        OpenRouterProvider(httpx.MockTransport(handle)).usage(KEY)
+        OpenRouterProvider(httpx.MockTransport(handle)).usage(KEY, MODELS)
     assert time.monotonic() - started < 0.4
 
 
@@ -193,7 +195,7 @@ def groq(
 
 
 def ask(provider: OpenAICompatibleProvider, model: str = MODEL, key: SecretStr = KEY) -> None:
-    provider.complete(model=model, system="s", user="u", api_key=key)
+    provider.complete(model=model, system="s", user="u", options={}, api_key=key)
 
 
 REPORTED = {
@@ -209,12 +211,12 @@ REPORTED = {
 @pytest.mark.usefixtures("redis_server")
 def test_groqs_last_reply_gives_the_models_daily_requests_and_when_they_were_read() -> None:
     provider = groq(**REPORTED)
-    assert provider.usage(KEY) == LLMUsage()
+    assert provider.usage(KEY, MODELS) == LLMUsage()
     before = datetime.now(UTC)
 
     ask(provider)
 
-    usage = provider.usage(KEY)
+    usage = provider.usage(KEY, MODELS)
     assert usage.is_paid is False
     [quota] = usage.quotas
     assert quota.read_at is not None
@@ -228,7 +230,7 @@ def test_groqs_last_reply_gives_the_models_daily_requests_and_when_they_were_rea
         read_at=quota.read_at,
     )
     # Another key has its own account.
-    assert provider.usage(SecretStr("gsk-another-key")) == LLMUsage()
+    assert provider.usage(SecretStr("gsk-another-key"), MODELS) == LLMUsage()
 
 
 @pytest.mark.usefixtures("redis_server")
@@ -237,7 +239,7 @@ def test_groq_counts_each_model_alone_and_the_newest_reply_replaces_the_last() -
     ask(groq(**REPORTED | {"remaining_requests": "87"}))
     ask(groq(**REPORTED | {"remaining_requests": "3", "limit_tokens": "300000"}), OTHER_MODEL)
 
-    usage = groq().usage(KEY)
+    usage = groq().usage(KEY, MODELS)
 
     assert {quota.models: quota.remaining for quota in usage.quotas} == {
         (MODEL,): 87,
@@ -254,7 +256,7 @@ def test_a_reply_that_refuses_the_request_reports_the_usage_too() -> None:
     with pytest.raises(LLMQuotaUsedUpError):
         ask(provider)
 
-    [quota] = provider.usage(KEY).quotas
+    [quota] = provider.usage(KEY, MODELS).quotas
     assert quota.remaining == 0
 
 
@@ -262,11 +264,11 @@ def test_groqs_number_is_dropped_once_its_reset_time_passed(
     redis_server: fakeredis.FakeServer,
 ) -> None:
     ask(groq(**REPORTED | {"reset_requests": "200ms"}))
-    assert len(groq().usage(KEY).quotas) == 1
+    assert len(groq().usage(KEY, MODELS).quotas) == 1
 
     time.sleep(1.1)
 
-    assert groq().usage(KEY) == LLMUsage()
+    assert groq().usage(KEY, MODELS) == LLMUsage()
 
 
 @pytest.mark.usefixtures("redis_server")
@@ -288,7 +290,7 @@ def test_groqs_numbers_are_unknown_when_one_is_missing_or_malformed(
 
     ask(provider)
 
-    assert provider.usage(KEY) == LLMUsage()
+    assert provider.usage(KEY, MODELS) == LLMUsage()
 
 
 @pytest.mark.usefixtures("redis_server")
@@ -297,7 +299,7 @@ def test_without_the_header_of_the_plan_it_is_unknown_if_the_account_pays() -> N
 
     ask(provider)
 
-    usage = provider.usage(KEY)
+    usage = provider.usage(KEY, MODELS)
     assert (len(usage.quotas), usage.is_paid) == (1, None)
 
 
@@ -312,7 +314,7 @@ def test_the_reset_time_is_read_in_every_form(
 
     ask(provider)
 
-    [quota] = provider.usage(KEY).quotas
+    [quota] = provider.usage(KEY, MODELS).quotas
     assert quota.resets_at is not None
     assert quota.read_at is not None
     assert (quota.resets_at - quota.read_at).total_seconds() == pytest.approx(seconds)
@@ -347,7 +349,7 @@ def test_usage_that_cannot_be_saved_does_not_fail_the_run(
 
     assert "usage was not saved: ConnectionError" in caplog.text
     with pytest.raises(LLMUnavailableError):
-        groq().usage(KEY)
+        groq().usage(KEY, MODELS)
 
 
 @pytest.mark.usefixtures("redis_server")
@@ -360,5 +362,5 @@ def test_a_provider_that_reports_nothing_needs_no_code_and_is_unknown() -> None:
     ask(third)
 
     # Its headers may count the requests of a minute, so they are not taken for the day's.
-    assert third.usage(KEY) == LLMUsage()
-    assert OllamaProvider().usage(KEY) == LLMUsage()
+    assert third.usage(KEY, MODELS) == LLMUsage()
+    assert OllamaProvider().usage(KEY, MODELS) == LLMUsage()

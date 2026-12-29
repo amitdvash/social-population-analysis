@@ -39,7 +39,8 @@ from tests.questionnaires.helpers import ITEM_IDS, LLM, PARAMS, FakeProvider, re
 
 
 def processor_for(params: QuestionnaireRunParams) -> Processor:
-    return build_processor(params, load_questionnaire(params.questionnaire_id), LLM, lambda: None)
+    questionnaire = load_questionnaire(params.questionnaire_id)
+    return build_processor(params, questionnaire, LLM, {"temperature": 0}, lambda: None)
 
 
 def author_batch(**texts_by_author: list[str]) -> Batch:

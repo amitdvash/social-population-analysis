@@ -5,7 +5,7 @@ from src.clients.llm.base import LLMProvider
 from src.clients.llm.groq import GroqProvider
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.openrouter import OpenRouterProvider
-from src.clients.llm.types import ModelPrice, RecommendedModel
+from src.clients.llm.types import ModelPrice, OfferedModel
 from src.config import settings
 
 PROVIDERS: dict[str, type[LLMProvider]] = {
@@ -39,18 +39,57 @@ def provider_label(name: str) -> str:
     return name if provider is None else provider.label
 
 
-def available_models() -> list[tuple[str, RecommendedModel]]:
-    """Return the models this installation offers, each with its provider's name.
+def is_allowed_outside(name: str) -> bool:
+    """Return whether the installation lets users send posts to this provider."""
+    return name in PROVIDERS and name in settings.llm_providers
+
+
+def model_id_of(name: str, model: str) -> str:
+    """Return the model's ``OfferedModel.model_id``, also for a provider no longer registered."""
+    provider = PROVIDERS.get(name)
+    if provider is None:
+        return f"{name}/{model}"
+    weights = provider.weights_of(model)
+    for recommended in provider.recommended_models:
+        if provider.weights_of(recommended.model) == weights:
+            return recommended.model_id
+    # Of this provider alone: we do not know that another one runs the same weights.
+    return f"{name}/{weights}"
+
+
+def describe_model(name: str, model: str, label: str | None = None) -> OfferedModel:
+    """Return what is known of an outside provider's model without asking the provider.
+
+    Args:
+        name: A registered provider.
+        model: The provider's own name for the model, on its list or not any more.
+        label: What to call a model that is not recommended; its own name if None.
+    """
+    provider = PROVIDERS[name]
+    for recommended in provider.recommended_models:
+        if recommended.model == model:
+            return recommended
+    return OfferedModel(
+        model_id=model_id_of(name, model),
+        model=model,
+        label=label or model,
+        price=provider.price_of(model),
+        free_plan=provider.free_plan_of(model),
+    )
+
+
+def available_models() -> list[tuple[str, OfferedModel]]:
+    """Return the models this installation offers everyone, each with its provider's name.
 
     The local ones come from ``settings.llm_models``, and the outside ones from the providers
-    that ``settings.llm_providers`` allows.
+    that ``settings.llm_providers`` allows. The ones each user added are in ``accounts``.
     """
     # A local model has an id of its own: it is usually a compressed version, so its scores
     # are not those of the same model at an outside provider.
     local = [
         (
             item.provider,
-            RecommendedModel(
+            OfferedModel(
                 model_id=f"{item.provider}/{item.model}",
                 model=item.model,
                 label=item.label,

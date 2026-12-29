@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.constants import Role
-from src.accounts.models import LlmApiKey, PasswordResetToken, User
+from src.accounts.models import AddedLlmModel, LlmApiKey, PasswordResetToken, User
 from src.shared.dao import BaseDAO
 
 
@@ -157,4 +157,38 @@ class LlmApiKeyDAO(BaseDAO[LlmApiKey]):
         """Delete the user's key for this provider, if there is one."""
         self.session.execute(
             delete(LlmApiKey).where(LlmApiKey.user_id == user_id, LlmApiKey.provider == provider)
+        )
+
+
+class AddedLlmModelDAO(BaseDAO[AddedLlmModel]):
+    model = AddedLlmModel
+
+    def list_for_user(self, user_id: int) -> list[AddedLlmModel]:
+        """Return the models the user added, by the name they see."""
+        return list(
+            self.session.scalars(
+                select(AddedLlmModel)
+                .where(AddedLlmModel.user_id == user_id)
+                .order_by(AddedLlmModel.label, AddedLlmModel.provider, AddedLlmModel.model)
+            )
+        )
+
+    def save(self, user_id: int, provider: str, model: str, label: str) -> None:
+        """Insert the model, or only replace its label if the user already has it."""
+        self.session.execute(
+            insert(AddedLlmModel)
+            .values(user_id=user_id, provider=provider, model=model, label=label)
+            .on_conflict_do_update(
+                index_elements=["user_id", "provider", "model"], set_={"label": label}
+            )
+        )
+
+    def remove(self, user_id: int, provider: str, model: str) -> None:
+        """Delete the model from the user's list, if it is there."""
+        self.session.execute(
+            delete(AddedLlmModel).where(
+                AddedLlmModel.user_id == user_id,
+                AddedLlmModel.provider == provider,
+                AddedLlmModel.model == model,
+            )
         )

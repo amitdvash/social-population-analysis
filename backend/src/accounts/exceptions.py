@@ -125,6 +125,19 @@ class LlmKeyNotNeededError(AppError):
         super().__init__(f"{label} does not need an API key.")
 
 
+class LlmModelNotOfferedError(AppError):
+    """The provider does not offer the model, or it does not fit what the platform needs."""
+
+    status_code = 422
+    code = "llm_model_not_offered"
+
+    def __init__(self, label: str) -> None:
+        super().__init__(
+            f"{label} does not offer this model in a form the platform can use. "
+            "Choose one from its list."
+        )
+
+
 class InvalidLlmKeyError(AppError):
     """The submitted value cannot be an API key; the message never quotes it."""
 

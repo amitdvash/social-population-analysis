@@ -3,6 +3,9 @@ from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
 
+# Fewer than English text has, so the estimate of a prompt's tokens is rather too high.
+BYTES_PER_TOKEN = 3
+
 
 class LLMReply(NamedTuple):
     """A model's reply, and the model name the provider reported, if it did."""
@@ -25,15 +28,16 @@ class FreePlanLimits:
     """What a provider allows one free account, as its documentation reports it."""
 
     requests_per_minute: int
-    requests_per_day: int
+    # None: not known, so users are not told one.
+    requests_per_day: int | None = None
     # Of the prompt and the reply together, like tokens_per_day. None: not limited.
     tokens_per_minute: int | None = None
     tokens_per_day: int | None = None
 
 
 @dataclass(frozen=True)
-class RecommendedModel:
-    """A model a provider offers on every installation that allows the provider."""
+class OfferedModel:
+    """A model users can choose: a recommended one, a local one, or one a user added."""
 
     # Names the weights: the same at every provider that serves this model, so runs on it can
     # be compared.
@@ -44,6 +48,22 @@ class RecommendedModel:
     price: ModelPrice
     # None when it is not free, or its use is not limited.
     free_plan: FreePlanLimits | None = None
+
+
+@dataclass(frozen=True)
+class ListedModel:
+    """A model in a provider's current list that a run could use, so a user may add it."""
+
+    # The provider's own name for it.
+    model: str
+    label: str
+    price: ModelPrice
+    context_tokens: int
+    # What the longest prompt may take of the context, with room left for the reply.
+    max_prompt_tokens: int
+    # In USD for a million tokens, at the company that asks least; None when not reported.
+    input_price: float | None = None
+    output_price: float | None = None
 
 
 class QuotaUnit(StrEnum):

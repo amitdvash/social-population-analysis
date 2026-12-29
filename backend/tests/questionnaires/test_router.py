@@ -185,6 +185,7 @@ def test_the_models_say_whether_posts_are_sent_out(
             "free_requests_per_day": None,
             "free_tokens_per_day": None,
             "sends_posts_out": False,
+            "is_added": False,
             "unavailable_code": "not_ready",
             "unavailable_reason": "Still downloading.",
         }
@@ -256,6 +257,18 @@ def test_the_run_limits_are_those_a_run_is_checked_against(
         assert client.post(runs_url(project), json=body).status_code == status
 
 
+@pytest.mark.parametrize("providers", [[], ["groq"]])
+def test_models_can_be_added_when_an_outside_provider_is_allowed(
+    client: TestClient, project: Project, monkeypatch: pytest.MonkeyPatch, providers: list[str]
+) -> None:
+    monkeypatch.setattr(settings, "llm_providers", providers)
+    log_in(client, OWNER_EMAIL)
+
+    limits = client.get("/api/questionnaires/run-limits").json()
+
+    assert limits["can_add_models"] is bool(providers)
+
+
 @pytest.mark.parametrize(
     "path",
     ["/api/questionnaires", "/api/questionnaires/models", "/api/questionnaires/run-limits"],
@@ -269,12 +282,13 @@ def test_a_member_starts_a_run(
 ) -> None:
     log_in(client, OWNER_EMAIL)
 
-    response = client.post(runs_url(project), json=run_body(dataset))
+    response = client.post(runs_url(project), json=run_body(dataset) | {"model_label": "Forged"})
 
     assert response.status_code == 201
     job = response.json()
     assert (job["type"], job["status"]) == ("questionnaire", "queued")
-    assert job["params"] == run_body(dataset)
+    # The name to show is the server's, whatever the request says.
+    assert job["params"] == run_body(dataset) | {"model_label": "Test"}
     assert job["title"] == "Big Five – Development Demo · Pilot tweets"
     [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
     assert queued.args == (job["id"], 1)

@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, ClassVar, override
 
 import httpx
@@ -83,7 +84,13 @@ class OllamaProvider(LLMProvider):
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         body = {
             "model": model,
@@ -95,7 +102,7 @@ class OllamaProvider(LLMProvider):
             "format": "json",
             # Fail instead of silently dropping the start of a long prompt.
             "truncate": False,
-            "options": self.options,
+            "options": dict(options),
         }
         # Ollama answers one request at a time. Waiting here and not in its queue keeps the
         # wait out of the timeout, so runs that overlap do not fail each other.

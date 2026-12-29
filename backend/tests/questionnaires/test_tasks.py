@@ -29,6 +29,7 @@ from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
 from src.shared.exceptions import RunConfigChangedError
 from tests.auth_helpers import make_user
+from tests.clients.llm.helpers import with_endpoints
 from tests.questionnaires.helpers import ITEM_IDS, PARAMS, FakeProvider, reply, sent_posts
 
 
@@ -108,6 +109,7 @@ def test_a_run_records_what_its_answers_depend_on(
         "questionnaire_version": 2,
         "min_words": MIN_WORDS,
         "max_posts_bytes": MAX_POSTS_BYTES,
+        "llm": {"provider": "fake", "model": "test-model"},
         "llm_options": {"temperature": 0},
         "model_id": "fake/test-model",
         "model_revision": "sha-1",
@@ -230,7 +232,7 @@ def test_a_questionnaire_runs_from_end_to_end_through_an_outside_provider(
 
     class Mocked(PROVIDERS[name]):
         def __init__(self) -> None:
-            super().__init__(httpx.MockTransport(answer))
+            super().__init__(with_endpoints(answer))
 
     monkeypatch.setitem(PROVIDERS, name, Mocked)
     monkeypatch.setattr(settings, "llm_models", [])

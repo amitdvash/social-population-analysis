@@ -1,7 +1,7 @@
 import logging
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -26,7 +26,7 @@ from src.clients.llm.exceptions import (
 )
 from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
 from src.clients.llm.reply_usage import read_reply_usage, save_reply_usage
-from src.clients.llm.types import FreePlanLimits, LLMReply, LLMUsage
+from src.clients.llm.types import BYTES_PER_TOKEN, FreePlanLimits, LLMReply, LLMUsage
 from src.config import settings
 
 logger = logging.getLogger(__name__)
@@ -34,8 +34,6 @@ logger = logging.getLogger(__name__)
 # Of the reasoning and the reply together: a questionnaire of 50 items needs about 600 for its
 # reply. With the longest prompt it stays under Groq's free 8,000 tokens a minute.
 MAX_REPLY_TOKENS = 2048
-# Fewer than English text has, so the estimate of a prompt's tokens is rather too high.
-BYTES_PER_TOKEN = 3
 # Seconds one call may wait for a limit, from its start. Two runs on one free key, whose
 # prompts each fill a minute, take turns, so each waits up to two windows.
 MAX_WAIT = 2 * WINDOW
@@ -45,6 +43,10 @@ MAX_WAIT = 2 * WINDOW
 MAX_CALL_SECONDS = 139
 REQUEST_SECONDS = 60
 CONNECT_SECONDS = 10
+# In all, for one of the provider's lists: a page or a call waits for it.
+LIST_SECONDS = 10
+# More than any provider's list or reply takes, so a broken one cannot fill the memory.
+MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 # Seconds to wait after a limit that comes without a time; doubled each time.
 FIRST_BACKOFF = 5
 # An epoch time over this is in milliseconds.
@@ -99,7 +101,6 @@ class OpenAICompatibleProvider(LLMProvider):
 
     needs_api_key = True
     sends_posts_out = True
-    # Sent as they are in every request.
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,
         "max_tokens": MAX_REPLY_TOKENS,
@@ -130,7 +131,13 @@ class OpenAICompatibleProvider(LLMProvider):
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         """See ``LLMProvider.complete``. Waits up to ``MAX_WAIT`` for the account's limits.
 
@@ -143,17 +150,17 @@ class OpenAICompatibleProvider(LLMProvider):
         """
         if api_key is None:
             raise LLMKeyMissingError(self.label)
-        free_plan = self._free_plan(model)
+        free_plan = self.free_plan_of(model)
         limiter = KeyRateLimiter(self.label, api_key, free_plan)
         started = time.monotonic()
         prompt_bytes = len(system.encode()) + len(user.encode())
-        body = {
+        body: dict[str, Any] = {
             "model": model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            **self.options,
+            **options,
         }
         tokens = prompt_bytes // BYTES_PER_TOKEN + MAX_REPLY_TOKENS
         wait = limiter.reserve(time.time(), tokens, MAX_WAIT)
@@ -162,6 +169,8 @@ class OpenAICompatibleProvider(LLMProvider):
             if time.monotonic() - started + wait > MAX_WAIT:
                 raise LLMQuotaUsedUpError(self.label, _time_after(wait))
             time.sleep(wait)
+            # Before every request, retries too: the answer may have changed during the wait.
+            body |= self._routing(model)
             time_left = started + MAX_CALL_SECONDS - time.monotonic()
             answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
             is_paid = self._is_paid_plan(free_plan, answer.headers)
@@ -216,7 +225,7 @@ class OpenAICompatibleProvider(LLMProvider):
         """
         if api_key is None:
             return 1
-        limiter = KeyRateLimiter(self.label, api_key, self._free_plan(model))
+        limiter = KeyRateLimiter(self.label, api_key, self.free_plan_of(model))
         try:
             return 1 if limiter.is_limited() else settings.llm_parallel_requests
         except RedisError as error:
@@ -234,17 +243,19 @@ class OpenAICompatibleProvider(LLMProvider):
         return None
 
     @override
-    def usage(self, api_key: SecretStr) -> LLMUsage:
+    def usage(self, api_key: SecretStr, models: Sequence[str]) -> LLMUsage:
         """See ``LLMProvider.usage``. Here it is what the last replies said."""
         if not self.reports_daily_requests:
             return LLMUsage()
-        models = [item.model for item in self.recommended_models]
         return read_reply_usage(self.label, api_key, models)
 
-    def _free_plan(self, model: str) -> FreePlanLimits | None:
-        return next(
-            (item.free_plan for item in self.recommended_models if item.model == model), None
-        )
+    def _routing(self, model: str) -> dict[str, JsonValue]:
+        """Return what a request must say about who may get the posts; it replaces any option.
+
+        Raises:
+            LLMRequestError: nobody may get them now, so nothing is sent.
+        """
+        return {}
 
     def _is_host_busy(self, answer: _Answer) -> bool:
         return (
@@ -258,17 +269,32 @@ class OpenAICompatibleProvider(LLMProvider):
         """Return whether the account pays, or None if the headers do not tell."""
         if plan is None or plan.tokens_per_minute is None or self.tokens_per_minute_header is None:
             return None
+        if plan.requests_per_day is None:
+            # The plan is a guess, so a higher limit does not prove that the account pays.
+            return None
         limit = headers.get(self.tokens_per_minute_header, "")
         return int(limit) > plan.tokens_per_minute if limit.isdecimal() else None
 
     def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
         return self._read(*self._request("POST", "/chat/completions", api_key, seconds, body))
 
+    def _get(self, path: str, api_key: SecretStr | None, seconds: float, missing: str) -> bytes:
+        """Return the content at this path; ``missing`` names it in the error."""
+        response, content = self._request("GET", path, api_key, seconds)
+        if response.status_code == httpx.codes.UNAUTHORIZED:
+            raise LLMKeyRejectedError(self.label)
+        if not response.is_success:
+            logger.warning(
+                "%s answered %s when asked for %s", self.label, response.status_code, path
+            )
+            raise LLMUnavailableError(f"{self.label} did not report {missing}.")
+        return content
+
     def _request(
         self,
         method: str,
         path: str,
-        api_key: SecretStr,
+        api_key: SecretStr | None,
         seconds: float,
         body: dict[str, Any] | None = None,
     ) -> tuple[httpx.Response, bytes]:
@@ -295,21 +321,24 @@ class OpenAICompatibleProvider(LLMProvider):
         self,
         method: str,
         path: str,
-        api_key: SecretStr,
+        api_key: SecretStr | None,
         seconds: float,
         body: dict[str, Any] | None,
     ) -> tuple[httpx.Response, bytes]:
         ends = time.monotonic() + seconds
         content = bytearray()
+        headers = {"Authorization": f"Bearer {api_key.get_secret_value()}"} if api_key else {}
         with self._client.stream(
             method,
             path,
             json=body,
-            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+            headers=headers,
             timeout=httpx.Timeout(seconds, connect=min(CONNECT_SECONDS, seconds)),
         ) as response:
             for chunk in response.iter_bytes():
                 content += chunk
+                if len(content) > MAX_RESPONSE_BYTES:
+                    raise httpx.DecodingError("")
                 # A provider may send blanks for as long as the model works. This ends the
                 # thread that nobody waits for any more.
                 if time.monotonic() > ends:
@@ -363,9 +392,12 @@ class OpenAICompatibleProvider(LLMProvider):
             )
         if status == httpx.codes.REQUEST_ENTITY_TOO_LARGE:
             return PromptTooLongError("The posts are too long for the model.")
-        if status == httpx.codes.NOT_FOUND:
+        # Groq answers 400 for a model it stopped offering, and 404 for one it never had.
+        if status == httpx.codes.NOT_FOUND or answer.error.code == "model_decommissioned":
             return LLMRequestError(
-                self.no_host_message or f"{self.label} does not offer this model to your account."
+                self.no_host_message
+                or f"{self.label} does not offer this model to your account, or stopped offering "
+                "it. Start a run with another model."
             )
         if status == httpx.codes.SERVICE_UNAVAILABLE and self.no_host_message:
             return LLMUnavailableError(self.no_host_message)
