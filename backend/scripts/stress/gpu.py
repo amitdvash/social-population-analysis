@@ -17,7 +17,7 @@ def numbers(values: Iterable[str]) -> list[int]:
 
 
 class GpuMonitor:
-    """Samples the job's first GPU once a second inside the ``with`` block; ``summary`` is for after."""
+    """Samples the job's first GPU once a second in a ``with`` block; ``summary`` is for after."""
 
     def __enter__(self) -> Self:
         # nvidia-smi ignores the variable, and card 0 may be another job's.
