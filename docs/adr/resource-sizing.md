@@ -39,7 +39,8 @@ environment always wins.
    rows, each up to its maximum. The rest stays free.
 5. **The owner approves** the result, in the words of section 3.
 
-"Per person" in the table counts the people who run analyses at the same time. The system assumes 5.
+"Per person" in the table counts the people whose analyses run at the same moment, not everyone with an account. The
+system assumes 5.
 
 | Part | Minimum | Maximum |
 |---|---|---|
@@ -110,17 +111,32 @@ Press Enter for 1, or type 1, 2 or 3:
 After the choice:
 
 ```text
-The system will use most of this computer, set up for about 5 people who run
-analyses at the same time.
+The system will use most of this computer.
+
+Up to 10 questionnaires can run at once, enough for about 5 people running
+analyses at the same moment. Any others wait in line.
 
   - It takes only what it can use, so about 210 GB of memory stay free.
   - When no analysis runs, the processor is almost idle.
   - You can change this at any time with: ./setup.sh resize
 
-Press Enter to accept, b to go back, or p if more people will use it at once:
+Press Enter to accept, b to go back, or p to let more analyses run at once:
 ```
 
-`p` offers three sizes, again without a free number: up to 5, up to 20 or up to 50 people.
+`p` asks this, again without a free number, and leaves out a size that does not fit the share:
+
+```text
+How many people may be running analyses at the same moment?
+
+  Count only people whose analyses are running, not everyone with an account or
+  everyone looking at results. If more people start one, it waits in line.
+
+  1) About 5     up to 10 questionnaires and 5 emotion analyses, 46 GB of memory
+  2) About 20    up to 40 questionnaires and 8 emotion analyses, 79 GB of memory
+  3) About 50    up to 100 questionnaires and 8 emotion analyses, 109 GB of memory
+
+Press Enter for 1, or type 1, 2 or 3:
+```
 
 In local mode the recommendation is "About half", because it is usually someone's own computer. If only one option
 fits the machine, there is no question: the summary says what was chosen and why, and waits for Enter.
