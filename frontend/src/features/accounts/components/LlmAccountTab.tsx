@@ -40,6 +40,11 @@ function KeyAdvice() {
           The platform already leaves out the companies that OpenRouter lists as keeping flagged
           posts to prevent abuse, and these settings protect you if that list is wrong.
         </li>
+        <li>
+          In OpenRouter&apos;s plugin settings, keep default plugins off, web search above all: a
+          plugin can send words of the posts to another service. The platform turns web search off
+          in every request, but &quot;Prevent overrides&quot; there wins over it.
+        </li>
         <li>If you use Groq, turn on Zero Data Retention in its data controls.</li>
         <li>Prefer services with zero data retention, which don&apos;t keep the posts.</li>
         <li>Set a credit limit on a paid key.</li>

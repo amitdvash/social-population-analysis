@@ -168,6 +168,7 @@ test("saving a key sends it once, shows only its end and empties the field", asy
       /keep prompt logging off there.*turn off every "Safety Retention exception"/,
     ),
   ).toBeTruthy();
+  expect(screen.getByText(/keep default plugins off, web search above all/)).toBeTruthy();
   expect(screen.getByText(/turn on Zero Data Retention in its data controls/)).toBeTruthy();
   expect(screen.queryByText("Danger zone")).toBeNull();
 

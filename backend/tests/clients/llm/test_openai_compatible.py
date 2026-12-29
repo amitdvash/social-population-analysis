@@ -143,6 +143,7 @@ def complete(
                     "only": ["good-host", "other-host"],
                     "require_parameters": True,
                 },
+                "plugins": [{"id": "web", "enabled": False}],
             },
         ),
         (

@@ -18,6 +18,7 @@ from src.clients.llm.listed import RawList, clean_label, is_model_name
 from src.clients.llm.openai_compatible import LIST_SECONDS, OpenAICompatibleProvider
 from src.clients.llm.openrouter_privacy import (
     ENDPOINTS_PATH,
+    PLUGINS,
     RULES,
     Endpoint,
     PrivateEndpoints,
@@ -82,6 +83,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         "reasoning": {"effort": "low", "exclude": True},
         # Without the companies, which are looked up again for every request.
         "provider": RULES,
+        "plugins": PLUGINS,
     }
     recommended_models = (
         # On 28/12/2026 the only free text model in openrouter.ai/api/v1/endpoints/zdr that

@@ -6,7 +6,7 @@ import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel, Field, JsonValue, ValidationError
 
@@ -33,6 +33,11 @@ RULES: dict[str, JsonValue] = {
     # Only companies that apply every option of the request, instead of ignoring one.
     "require_parameters": True,
 }
+# An account can turn plugins on for all its requests, and the rules above do not cover the services
+# behind them. Web search would send words of the posts to a search engine. An account that forbids
+# overriding its plugins still wins, so users are also told to turn it off there
+# (openrouter.ai/docs/guides/features/plugins).
+PLUGINS: list[JsonValue] = [{"id": "web", "enabled": False}]
 _COMPANY = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
 
 
@@ -94,6 +99,13 @@ def _read(content: bytes) -> dict[str, list[Endpoint]]:
     return {model: _allowed(endpoints) for model, endpoints in by_model.items()}
 
 
+class _Copy(NamedTuple):
+    """The offers that may get posts, and when they were read; one value, so threads see both."""
+
+    by_model: dict[str, list[Endpoint]]
+    read_at: float
+
+
 class PrivateEndpoints:
     """The offers that may get posts now, from OpenRouter's live list.
 
@@ -102,9 +114,9 @@ class PrivateEndpoints:
 
     def __init__(self, download: Callable[[], bytes]) -> None:
         self._download = download
-        self._lock = threading.Lock()
-        self._by_model: dict[str, list[Endpoint]] | None = None
-        self._read_at = 0.0
+        # Held by the one thread that reads the list.
+        self._reading = threading.Lock()
+        self._copy: _Copy | None = None
         self._next_try_at = 0.0
 
     def of(self, model: str) -> list[Endpoint]:
@@ -117,31 +129,46 @@ class PrivateEndpoints:
 
     def by_model(self) -> dict[str, list[Endpoint]]:
         """Return the offers of every model that may get posts; see ``of``."""
-        with self._lock:
-            now = time.monotonic()
-            if now >= self._next_try_at:
-                self._refresh(now)
-            if self._by_model is None or now - self._read_at >= MAX_AGE:
-                raise LLMUnavailableError(
-                    "OpenRouter's list of companies that do not keep posts could not be read, so "
-                    "no posts were sent. Try again in a few minutes; a run continues where it "
-                    "stopped."
-                )
-            return self._by_model
+        # Only a thread without a valid copy waits for another one's download.
+        if self._reading.acquire(blocking=self._valid_copy() is None):
+            try:
+                if time.monotonic() >= self._next_try_at:
+                    self._refresh()
+            finally:
+                self._reading.release()
+        # Looked up again: the copy may have become too old during the download.
+        by_model = self._valid_copy()
+        if by_model is None:
+            raise LLMUnavailableError(
+                "OpenRouter's list of companies that do not keep posts could not be read, so "
+                "no posts were sent. Try again in a few minutes; a run continues where it "
+                "stopped."
+            )
+        return by_model
+
+    def _valid_copy(self) -> dict[str, list[Endpoint]] | None:
+        copy = self._copy
+        if copy is None or time.monotonic() - copy.read_at >= MAX_AGE:
+            return None
+        return copy.by_model
 
     def routing(self, model: str) -> dict[str, JsonValue]:
-        """Return the request's "provider" field, or an empty one if no company may get posts."""
+        """Return the fields that keep the posts private; none if no company may get them."""
         companies = sorted({endpoint.company for endpoint in self.of(model)})
         # Never an empty "only", which could mean any company.
-        return {"provider": {**RULES, "only": list[JsonValue](companies)}} if companies else {}
+        if not companies:
+            return {}
+        return {"provider": {**RULES, "only": list[JsonValue](companies)}, "plugins": PLUGINS}
 
-    def _refresh(self, now: float) -> None:
+    def _refresh(self) -> None:
+        # Before the download, so a slow one does not make the copy look newer.
+        started = time.monotonic()
         try:
-            self._by_model = _read(self._download())
+            by_model = _read(self._download())
         except (LLMRequestError, ValidationError, ValueError) as error:
             # Its type only: a validation error quotes the reply.
             logger.warning("OpenRouter's ZDR list was not read: %s", type(error).__name__)
-            self._next_try_at = now + RETRY_AFTER
+            self._next_try_at = time.monotonic() + RETRY_AFTER
             return
-        self._read_at = now
-        self._next_try_at = now + REFRESH_AFTER
+        self._copy = _Copy(by_model, started)
+        self._next_try_at = started + REFRESH_AFTER
