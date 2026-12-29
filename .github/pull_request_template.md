@@ -18,3 +18,5 @@ Closes #
 
 ## Setup impact
 <!-- "none", or which of setup.sh, .env.example, docs/deployment.md and the install CI job were updated. -->
+
+- [ ] Public: the diff, this text, commits and screenshots follow "Public repository" (`AGENTS.md`)
