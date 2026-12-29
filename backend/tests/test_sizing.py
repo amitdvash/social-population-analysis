@@ -1,0 +1,107 @@
+"""infra/sizing.sh, which divides a machine among the parts (docs/adr/resource-sizing.md)."""
+
+import subprocess
+import sys
+
+import pytest
+
+from src.config import REPO_ROOT, Settings
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="runs bash scripts")
+
+LOCAL_MODEL_GIB = 7
+
+
+def size(cores: int, gib: int, local_model: int, share: str, people: int = 5) -> dict[str, str]:
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "infra" / "sizing.sh")]
+        + [str(cores), str(gib), str(local_model), share, str(people)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+
+@pytest.mark.parametrize(
+    ("cores", "gib", "share", "light", "heavy", "threads", "cpu_set", "used_gib"),
+    [
+        (16, 32, "most", 10, 2, 7, "", 28),
+        (16, 32, "small", 2, 1, 6, "0-7", 18),
+        (64, 256, "most", 10, 5, 12, "", 46),
+        (64, 256, "balanced", 10, 4, 7, "0-31", 40),
+        (64, 256, "small", 2, 1, 6, "0-7", 18),
+        (128, 512, "most", 10, 5, 25, "", 46),
+        (128, 512, "balanced", 10, 5, 12, "0-63", 46),
+    ],
+)
+def test_the_sizes_of_the_design(
+    cores: int,
+    gib: int,
+    share: str,
+    light: int,
+    heavy: int,
+    threads: int,
+    cpu_set: str,
+    used_gib: int,
+) -> None:
+    assert size(cores, gib, LOCAL_MODEL_GIB, share) == {
+        "LIGHT_WORKERS": str(light),
+        "HEAVY_WORKERS": str(heavy),
+        "HEAVY_WORKER_MEM_LIMIT": "6g",
+        "OMP_NUM_THREADS": str(threads),
+        "CPU_SET": cpu_set,
+        "USED_CORES": str({"most": cores, "balanced": cores // 2, "small": 8}[share]),
+        "USED_GIB": str(used_gib),
+        "FITS": "yes",
+    }
+
+
+@pytest.mark.parametrize(
+    ("cores", "gib", "share"),
+    [
+        # With the local model the parts need 18 GiB.
+        (8, 15, "most"),
+        (16, 32, "balanced"),
+        # Half of 6 cores is too few.
+        (6, 64, "balanced"),
+    ],
+)
+def test_a_share_too_small_for_every_part_says_so_and_keeps_the_minimums(
+    cores: int, gib: int, share: str
+) -> None:
+    sizes = size(cores, gib, LOCAL_MODEL_GIB, share)
+
+    assert sizes["FITS"] == "no"
+    assert int(sizes["LIGHT_WORKERS"]) >= 2
+    assert int(sizes["HEAVY_WORKERS"]) == 1
+    assert sizes["HEAVY_WORKER_MEM_LIMIT"] == "6g"
+
+
+def test_a_tiny_machine_gets_a_smaller_heavy_worker() -> None:
+    sizes = size(2, 7, 0, "most")
+
+    assert sizes["HEAVY_WORKER_MEM_LIMIT"] == "3g"
+    assert sizes["OMP_NUM_THREADS"] == "1"
+    assert sizes["FITS"] == "no"
+
+
+@pytest.mark.parametrize("share", ["most", "balanced", "small"])
+@pytest.mark.parametrize("cores", [4, 16, 64, 128])
+@pytest.mark.parametrize("gib", [24, 64, 512])
+@pytest.mark.parametrize("people", [5, 50])
+def test_no_part_gets_more_than_the_share_or_the_need(
+    share: str, cores: int, gib: int, people: int
+) -> None:
+    sizes = size(cores, gib, LOCAL_MODEL_GIB, share, people)
+
+    assert int(sizes["LIGHT_WORKERS"]) <= people * 2
+    assert int(sizes["HEAVY_WORKERS"]) <= people
+    if sizes["FITS"] == "yes":
+        assert int(sizes["USED_GIB"]) <= (gib // 2 if share == "balanced" else gib)
+        used = int(sizes["HEAVY_WORKERS"]) * int(sizes["OMP_NUM_THREADS"])
+        assert used <= int(sizes["USED_CORES"]) - 2
+
+
+def test_the_runs_of_a_person_match_the_apps_default() -> None:
+    assert Settings.model_fields["max_active_jobs_per_user"].default == 2

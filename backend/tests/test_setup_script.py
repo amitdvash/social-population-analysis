@@ -1,5 +1,5 @@
 """./setup.sh and infra/deploy.sh on an installation from before API_KEYS_SECRET (#239),
-and the questions of a first run.
+the questions of a first run, and ./setup.sh resize.
 """
 
 import os
@@ -39,6 +39,7 @@ def installation(tmp_path: Path) -> Path:
     (root / "infra").mkdir(parents=True)
     shutil.copy(REPO_ROOT / "setup.sh", root)
     shutil.copy(REPO_ROOT / "infra" / "deploy.sh", root / "infra")
+    shutil.copy(REPO_ROOT / "infra" / "sizing.sh", root / "infra")
     commands = tmp_path / "bin"
     commands.mkdir()
     for name, script in {"docker": FAKE_DOCKER, "git": FAKE_GIT}.items():
@@ -131,15 +132,17 @@ def test_a_new_installation_allows_only_the_outside_providers_its_owner_named(
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = str(free.getsockname()[1])
-    # The mode, the port, no local model, the providers, the suggested sizes, no email, no
-    # optional feature, the admin's email and name.
-    answers = ["local", port, "n", *replies, "", "", "", "admin@example.org", "Admin"]
+    # The mode, the port, no local model, the providers, the recommended share of the machine
+    # and its summary, no email, no optional feature, the admin's email and name.
+    answers = ["local", port, "n", *replies, "", "", "", "", "admin@example.org", "Admin"]
 
     result = run(installation, "bash", "setup.sh", answers="\n".join([*answers, ""]))
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "leave this machine" in result.stdout
-    assert f"LLM_PROVIDERS={providers}\n" in (installation / ".env").read_text()
+    env = (installation / ".env").read_text()
+    assert f"LLM_PROVIDERS={providers}\n" in env
+    assert "RESOURCE_SHARE=most\nCONCURRENT_PEOPLE=5\nSIZED_FOR='8 cores, 14 GiB'\n" in env
 
 
 def test_setup_offers_every_outside_provider() -> None:
@@ -150,3 +153,96 @@ def test_setup_offers_every_outside_provider() -> None:
     assert offered
     outside = {name for name, provider in PROVIDERS.items() if provider.sends_posts_out}
     assert set(offered[1].split()) == outside
+
+
+SIZED_ENV = """SETUP_MODE=local
+API_KEYS_SECRET=keep-me
+LIGHT_WORKERS=2
+HEAVY_WORKERS=1
+HEAVY_WORKER_MEM_LIMIT=6g
+OMP_NUM_THREADS=6
+LLM_MODELS='[]'
+CPU_SET=
+RESOURCE_SHARE=most
+CONCURRENT_PEOPLE=5
+SIZED_FOR='8 cores, 14 GiB'
+LOCAL_PORT=8080
+"""
+
+
+def set_machine(root: Path, cores: int, gib: int) -> None:
+    docker = root.parent / "bin" / "docker"
+    docker.write_text(FAKE_DOCKER.replace("8 16000000000", f"{cores} {gib * 1024**3}"))
+
+
+def test_resize_changes_only_the_sizes_and_only_after_a_yes(installation: Path) -> None:
+    env = write_env(installation, SIZED_ENV)
+    set_machine(installation, 64, 256)
+
+    # The share it has now, its summary, no.
+    refused = run(installation, "bash", "setup.sh", "resize", answers="\n\nn\n")
+    unchanged = env.read_text()
+    # About half, its summary, yes, no restart.
+    accepted = run(installation, "bash", "setup.sh", "resize", answers="2\n\ny\nn\n")
+
+    assert refused.returncode == 0, refused.stderr
+    assert "Most of it   (now)" in refused.stdout
+    assert unchanged == SIZED_ENV
+    assert accepted.returncode == 0, accepted.stderr
+    assert re.search(r"Questionnaires at the same time +2 -> 10\n", accepted.stdout)
+    assert re.search(r"Processor cores the system may use +all -> 32\n", accepted.stdout)
+    assert env.read_text() == SIZED_ENV.replace("LIGHT_WORKERS=2", "LIGHT_WORKERS=10").replace(
+        "HEAVY_WORKERS=1", "HEAVY_WORKERS=4"
+    ).replace("THREADS=6", "THREADS=7").replace("CPU_SET=", "CPU_SET=0-31").replace(
+        "SHARE=most", "SHARE=balanced"
+    ).replace("8 cores, 14 GiB", "64 cores, 256 GiB")
+    assert env.stat().st_mode & 0o777 == 0o600
+    backup = installation / ".env.before-resize"
+    assert backup.read_text() == SIZED_ENV
+    assert backup.stat().st_mode & 0o777 == 0o600
+
+
+def test_resize_works_on_a_server_whose_env_was_written_by_hand(installation: Path) -> None:
+    old = "SITE_DOMAIN=analysis.example.org\nLIGHT_WORKERS=8\nHEAVY_WORKERS=1"
+    env = write_env(
+        installation, f'{old}\nOLLAMA_MEM_LIMIT=9g\nLLM_MODELS=\'[{{"provider":"ollama"}}]\''
+    )
+    set_machine(installation, 64, 256)
+
+    # Most of it, more people, about 20, the summary, yes, no restart.
+    result = run(installation, "bash", "setup.sh", "resize", answers="\np\n2\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    # 4 GiB for the base, 9 for the local model, 8 heavy workers of 6 and 40 light ones of 0.5.
+    assert "about 175 GB of memory stay free" in result.stdout
+    updated = env.read_text()
+    assert updated.startswith("SITE_DOMAIN=analysis.example.org\nLIGHT_WORKERS=40\n")
+    assert "\nCONCURRENT_PEOPLE=20\n" in updated
+
+
+def test_an_update_keeps_the_sizes_and_says_when_the_machine_changed(installation: Path) -> None:
+    env = write_env(installation, SIZED_ENV)
+
+    same = run(installation, "bash", "setup.sh")
+    set_machine(installation, 64, 256)
+    grown = run(installation, "bash", "setup.sh")
+
+    assert same.returncode == 0, same.stderr
+    assert "This computer changed" not in same.stdout
+    assert grown.returncode == 0, grown.stderr
+    assert "This computer changed" in grown.stdout
+    assert env.read_text() == SIZED_ENV
+
+
+def test_an_unknown_command_changes_nothing(installation: Path) -> None:
+    result = run(installation, "bash", "setup.sh", "rezise")
+
+    assert result.returncode == 1
+    assert 'unknown command "rezise"' in result.stderr
+
+
+def test_resize_needs_an_installation(installation: Path) -> None:
+    result = run(installation, "bash", "setup.sh", "resize")
+
+    assert result.returncode == 1
+    assert "no installation to resize" in result.stderr

@@ -128,24 +128,27 @@ a message naming what is missing). `.env.example` describes each variable.
 | `HEAVY_WORKERS` | Heavy-queue workers |
 | `HEAVY_WORKER_MEM_LIMIT` | Memory limit of each heavy worker, so the models never take what the API and the database need |
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database |
+| `CPU_SET` | Optional: the cores that all the services may use, such as `0-7`. Empty for every core |
 | `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
 | `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas; empty allows none (Outside LLM providers, below) |
 | `LLM_PARALLEL_REQUESTS` | Requests one run may have at an outside provider at the same time, 8 by default (Outside LLM providers, below) |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container |
 
-The worker numbers are starting values, to tune with `docker stats`. A changed value applies
-on the next `./infra/deploy.sh`. `./setup.sh` suggests the four from the cores and memory
-Docker can use. It counts memory by limits: 4 GiB for the API, Postgres and Redis, then
-`OLLAMA_MEM_LIMIT` (7 GiB) if the local model runs, then a `6g` limit per heavy worker (what
-the emotion models and DuckDB need, `docs/adr/emotions-module.md`), at most one per 8 cores
-and at least one, and a light worker per 512 MiB of what is left, at most one per core and at
-least two. The cores minus two are shared among the heavy workers. For example, on a machine
-with 16 cores and 32 GiB it suggests 16 light workers and 2 heavy workers with a `6g` limit
-and 7 threads each. On a smaller machine with the local model the sum gives few light
-workers; more can work, because the limits seldom peak together. The heavy limit stays `6g`
-from 10 GiB up: a smaller one would fail emotions even when it runs alone. Below that the
-script suggests less, and warns. Ollama is suggested from 18 GiB
-(the reserve, the model, one heavy worker and two light ones).
+`./setup.sh` decides the first four and `CPU_SET` from the machine, the share of it that the
+owner lets the system use, and what each part needs. `infra/sizing.sh` holds the calculation, and
+[ADR 0007](../docs/adr/resource-sizing.md) explains it, with the values for several machines. To
+see them for any machine, without changing anything (cores, memory in GiB, the local model's
+memory or 0, share, people):
+
+    bash infra/sizing.sh 64 256 7 most 5
+
+To change them, run `./setup.sh resize`: when the machine grew, or to give the system more or less
+of it. It shows what changes, asks before it writes `.env` (the old file stays in
+`.env.before-resize`, with the same secrets), and asks again before it restarts the services. A
+normal update never changes a size. It also works on a server whose `.env` was written by hand.
+
+They are starting values. To tune one by hand, use `docker stats`, edit it in `.env` and deploy. The
+next resize replaces it, after showing it.
 
 ## Installer
 
@@ -169,8 +172,8 @@ put the old `.env` back.
   when Docker starts and logs are capped. It needs Compose 2.24 (`!reset`). Its `.env`
   sets `ENVIRONMENT=development` and `SESSION_COOKIE_SECURE=false`: without HTTPS a Secure
   cookie protects nothing, and a plain one works in every browser.
-- Both modes ask whether to run the local model (Local LLM, below), suggesting yes when the
-  memory sum above fits. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
+- Both modes ask whether to run the local model (Local LLM, below), recommending yes when the
+  memory holds the minimum of every part with it. No writes `LLM_MODELS='[]'`, so the `ollama` service does not run
   and questionnaires have only the outside providers, if any.
 - Both modes ask which outside LLM providers to allow, none by default (Outside LLM
   providers, below). An update asks nothing, so an older installation keeps none.

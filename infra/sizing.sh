@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Divides one machine among the parts of the system (docs/adr/resource-sizing.md). It only
+# prints values, as NAME=value lines, so it can run for any machine:
+#
+#     bash infra/sizing.sh <cores> <memory GiB> <local model GiB, or 0> <share> <people>
+#
+# share: most (all of the machine), balanced (half) or small (the minimum of every part).
+# people: how many people's analyses may run at the same moment.
+#
+# Besides settings of .env it prints what setup.sh shows the owner: USED_CORES, USED_GIB (the
+# sum of the memory limits) and FITS (no when the share is too small to run every part).
+#
+# Written for bash 3.2 too (macOS).
+set -euo pipefail
+
+cores=$1 memory_gib=$2 local_model_gib=$3 share=$4 people=$5
+
+# The API, Postgres and Redis.
+BASE_GIB=4
+BASE_CORES=2
+# What one heavy worker needs for the emotion models and DuckDB (docs/adr/emotions-module.md),
+# and the cores it needs before a second one is worth more than a faster first one.
+HEAVY_GIB=6
+HEAVY_CORES=8
+# A light worker mostly waits for the language model, but is a Python process with the app
+# loaded, plus the process its job forks.
+LIGHT_PER_GIB=2
+MIN_LIGHT=2
+# MAX_ACTIVE_JOBS_PER_USER in backend/src/config.py.
+JOBS_PER_PERSON=2
+
+max() { echo $(($1 > $2 ? $1 : $2)); }
+min() { echo $(($1 < $2 ? $1 : $2)); }
+
+minimum_gib=$((BASE_GIB + local_model_gib + HEAVY_GIB + MIN_LIGHT / LIGHT_PER_GIB))
+case "$share" in
+    most) share_cores=$cores share_gib=$memory_gib ;;
+    balanced) share_cores=$((cores / 2)) share_gib=$((memory_gib / 2)) ;;
+    small) share_cores=$(min "$cores" "$HEAVY_CORES") share_gib=$(min "$memory_gib" "$minimum_gib") ;;
+    *)
+        echo "unknown share: $share" >&2
+        exit 1
+        ;;
+esac
+
+# Every part gets its minimum, also when the share is too small for all of them: the limits
+# seldom peak together. FITS says so.
+heavy_gib=$HEAVY_GIB
+[ "$share_gib" -ge $((BASE_GIB + HEAVY_GIB)) ] || heavy_gib=$(max 2 $((share_gib - BASE_GIB)))
+
+left_gib=$((share_gib - BASE_GIB - local_model_gib))
+heavy=$(min $((left_gib / HEAVY_GIB)) $((share_cores / HEAVY_CORES)))
+heavy=$(max 1 "$(min "$heavy" "$people")")
+left_gib=$((left_gib - heavy * heavy_gib))
+light=$(max "$MIN_LIGHT" "$(min $((left_gib * LIGHT_PER_GIB)) $((people * JOBS_PER_PERSON)))")
+threads=$(max 1 $(((share_cores - BASE_CORES) / heavy)))
+
+fits=yes
+# Below 4 cores the site and an analysis would slow each other down.
+if [ "$share_gib" -lt "$minimum_gib" ] || { [ "$share" = balanced ] && [ "$share_cores" -lt 4 ]; }; then
+    fits=no
+fi
+# Which cores the containers may use; empty for all of them.
+cpu_set=
+[ "$share_cores" -eq "$cores" ] || cpu_set=0-$((share_cores - 1))
+
+echo "LIGHT_WORKERS=$light"
+echo "HEAVY_WORKERS=$heavy"
+echo "HEAVY_WORKER_MEM_LIMIT=${heavy_gib}g"
+echo "OMP_NUM_THREADS=$threads"
+echo "CPU_SET=$cpu_set"
+echo "USED_CORES=$share_cores"
+echo "USED_GIB=$((BASE_GIB + local_model_gib + heavy * heavy_gib + (light + 1) / LIGHT_PER_GIB))"
+echo "FITS=$fits"

@@ -206,11 +206,15 @@ def test_a_model_of_another_revision_is_not_loaded(
         build_processor(PARAMS)
 
 
-@pytest.mark.parametrize(("setting", "intra_op"), [(3, 3), (None, 0)])
+@pytest.mark.parametrize(
+    ("setting", "container_limit", "intra_op"),
+    [(3, None, 3), (3, 2, 3), (None, 2, 2), (None, None, 0)],
+)
 def test_the_thread_setting_reaches_the_session_options(
     fake_models: tuple[FakeModel, FakeModel],
     monkeypatch: pytest.MonkeyPatch,
     setting: int | None,
+    container_limit: int | None,
     intra_op: int,
 ) -> None:
     seen: list[ort.SessionOptions] = []
@@ -222,6 +226,7 @@ def test_the_thread_setting_reaches_the_session_options(
 
     monkeypatch.setattr(processor_module.ort, "InferenceSession", spy)
     monkeypatch.setattr(settings, "omp_num_threads", setting)
+    monkeypatch.setattr(processor_module, "container_cpu_limit", lambda: container_limit)
 
     build_processor(PARAMS)
 

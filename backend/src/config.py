@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     # setup job (#196); the emotions processor only opens files from here and never downloads.
     models_dir: Path = REPO_ROOT / "models"
     # onnxruntime ignores the OMP_NUM_THREADS variable itself, so the processor reads the
-    # value here. None lets onnxruntime choose.
+    # value here. None fits the container's CPU limit (shared/cpu.py).
     omp_num_threads: int | None = Field(default=None, ge=1)
 
     # Jobs one user may have queued or running at once, so one person's long runs cannot
