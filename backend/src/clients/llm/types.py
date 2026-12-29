@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -43,3 +44,39 @@ class RecommendedModel:
     price: ModelPrice
     # None when it is not free, or its use is not limited.
     free_plan: FreePlanLimits | None = None
+
+
+class QuotaUnit(StrEnum):
+    """What a quota counts."""
+
+    # Requests in one day, by the provider's own day.
+    DAILY_REQUESTS = "daily_requests"
+    USD = "usd"
+
+
+@dataclass(frozen=True)
+class Quota:
+    """How much of one limit is left on the user's account, as the provider reported it."""
+
+    # The provider's own names of the models that share it.
+    models: tuple[str, ...]
+    unit: QuotaUnit
+    # Both None: the provider says that no limit is set.
+    limit: float | None
+    remaining: float | None
+    # When the whole limit is available again; None when it never is, or there is no limit.
+    resets_at: datetime | None = None
+    # When an earlier reply gave the numbers; None when they were read just now.
+    read_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class LLMUsage:
+    """What a provider reports about the account behind one key.
+
+    A model that no quota covers has an unknown amount left, never a guess.
+    """
+
+    quotas: tuple[Quota, ...] = ()
+    # Whether the account pays the provider; None when it is not known.
+    is_paid: bool | None = None

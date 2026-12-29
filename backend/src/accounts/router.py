@@ -22,6 +22,7 @@ from src.accounts.schemas import (
     CreateUserIn,
     ForgotPasswordIn,
     LlmKeyOut,
+    LlmUsageOut,
     LoginIn,
     ProfileOut,
     ResetPasswordIn,
@@ -199,3 +200,8 @@ def save_llm_key(
 @llm_keys_router.delete("/{provider}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_llm_key(provider: str, user: ReadyUser, request: Request, db: DB) -> None:
     service.remove_llm_key(db, user, provider, client_ip(request))
+
+
+@llm_keys_router.get("/{provider}/usage")
+def get_llm_usage(provider: str, user: ReadyUser, db: DB) -> LlmUsageOut:
+    return LlmUsageOut.model_validate(service.get_llm_usage(db, user, provider))

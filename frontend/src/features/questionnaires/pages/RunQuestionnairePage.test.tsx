@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import type { LlmUsage } from "../../../shared/llmUsage";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import {
   choicesRoutes,
@@ -401,4 +402,240 @@ test("a project with no datasets says to upload one first", async () => {
   });
 
   expect(await screen.findByText(/This project has no datasets yet/)).toBeTruthy();
+});
+
+type Quota = LlmUsage["quotas"][number];
+
+/** The answer of a provider that reports one limit on the model. */
+const usageRoute = (
+  { provider, model, label }: typeof groqModel,
+  quota: Partial<Quota>,
+  is_paid: boolean | null = false,
+): FakeRoutes => ({
+  [`GET /api/llm-keys/${provider}/usage`]: {
+    status: 200,
+    body: {
+      models: [{ model, label }],
+      quotas: [
+        {
+          models: [model],
+          unit: "daily_requests",
+          limit: 50,
+          remaining: 37,
+          resets_at: "2031-05-10T12:00:00Z",
+          read_at: null,
+          ...quota,
+        },
+      ],
+      is_paid,
+    } satisfies LlmUsage,
+  },
+});
+
+async function scoreDoctors(count: number) {
+  await choose("Authors to score", "Choose per population");
+  await userEvent.click(screen.getByRole("checkbox", { name: "Nurses · 1,810 authors" }));
+  await userEvent.type(screen.getByLabelText("How many of Doctors"), String(count));
+}
+
+/** Chooses the model once the list shows what is left. */
+async function chooseReported(option: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: "LLM" }));
+  await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+test("the list and the chosen model show how many requests are really left", async () => {
+  const requests = renderPage({
+    ...withModels(localModel, freeModel, { ...groqModel, unavailable_code: "missing_key" }),
+    ...usageRoute(freeModel, {}),
+  });
+  await fillForm();
+  await chooseReported("GLM 5.3 · OpenRouter · free · 37 of 50 left today");
+
+  expect(
+    screen.getByText(/^37 of 50 requests left today, back to 50 by 10 May 2031, \d\d:\d\d\.$/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/about 50 requests a day/)).toBeNull();
+  // Neither the local model nor a provider without a key has anything to ask.
+  expect(requests.filter(({ url }) => url.endsWith("/usage"))).toHaveLength(1);
+});
+
+test("a run that needs more requests than are left warns with the real number, and can start", async () => {
+  renderPage({ ...withModels(freeModel), ...usageRoute(freeModel, {}) });
+  await fillForm();
+  await chooseReported("GLM 5.3 · OpenRouter · free · 37 of 50 left today");
+
+  // Within the documented 50 a day, but not within what is left of them.
+  await scoreDoctors(40);
+  expect(screen.getByText(/^This run needs up to/).textContent).toContain(
+    "up to 40 requests, one per author, and only 37 are left",
+  );
+  expect(startButton().disabled).toBe(false);
+
+  await userEvent.clear(screen.getByLabelText("How many of Doctors"));
+  await userEvent.type(screen.getByLabelText("How many of Doctors"), "37");
+  expect(screen.queryByText(/^This run needs up to/)).toBeNull();
+});
+
+test("a used-up limit says so and names the same model at other providers", async () => {
+  const openRouterModel = { ...lockedModel, unavailable_code: null, unavailable_reason: null };
+  renderPage({
+    ...withModels(localModel, freeModel, groqModel, openRouterModel),
+    ...usageRoute(groqModel, { limit: 100, remaining: 0, read_at: new Date().toISOString() }),
+    ...usageRoute(openRouterModel, { unit: "usd", limit: 20, remaining: 17.5 }, true),
+  });
+  await fillForm();
+  await userEvent.click(await screen.findByRole("combobox", { name: "LLM" }));
+  // A number from an earlier reply says when it was read.
+  await userEvent.click(
+    await screen.findByRole("option", {
+      name: /^GPT-OSS 120B · Groq · free · none left as of \d\d:\d\d$/,
+    }),
+  );
+
+  const warning = screen.getByText(/^Nothing was left for this model on your Groq account as of/);
+  expect(warning.textContent).toMatch(
+    /as of \d\d:\d\d, and some may be back since then\. A run you start now may stop at once\. You can resume it when the limit is back\./,
+  );
+  expect(warning.textContent).toContain(
+    "You can also choose GPT-OSS 120B · OpenRouter · paid · $17.50 of $20.00 left.",
+  );
+  expect(warning.textContent).not.toContain("GLM");
+  expect(startButton().disabled).toBe(false);
+});
+
+test("a paid account is not warned about the free plan's limits", async () => {
+  renderPage({
+    ...withModels(groqModel),
+    ...usageRoute(groqModel, { limit: 500_000, remaining: 499_000 }, true),
+  });
+  await fillForm();
+  await chooseReported("GPT-OSS 120B · Groq · paid · 499,000 of 500,000 left today");
+
+  expect(screen.getByText(/Your Groq account is on a paid plan/)).toBeTruthy();
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+});
+
+test("the documented tokens still warn when only the requests are reported", async () => {
+  renderPage({
+    ...withModels(groqModel),
+    ...usageRoute(groqModel, { limit: 100, remaining: 100 }),
+  });
+  await fillForm();
+  await chooseReported("GPT-OSS 120B · Groq · free · 100 of 100 left today");
+  await scoreDoctors(100);
+  expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+  const posts = screen.getByLabelText("Posts per author");
+  await userEvent.clear(posts);
+  await userEvent.type(posts, "80");
+
+  expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+  expect(screen.getByText(/how many of them are left is unknown/)).toBeTruthy();
+});
+
+test("a provider that is slow or fails leaves the form as it was, with the documented limit", async () => {
+  let answer = () => {};
+  renderPage(withModels(localModel, freeModel, groqModel));
+  const answerNow = vi.mocked(fetch).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (input, init) => {
+    const { pathname } = new URL((input as Request).url);
+    if (pathname === "/api/llm-keys/openrouter/usage") {
+      await new Promise<void>((resolve) => (answer = resolve));
+    }
+    return answerNow!(input, init);
+  });
+  await fillForm();
+  await choose("LLM", "GLM 5.3 · OpenRouter · free, about 50 requests a day");
+  expect(screen.getByText("Checking how much is left…")).toBeTruthy();
+  expect(screen.getByText(/will not finish in one day/)).toBeTruthy();
+  expect(startButton().disabled).toBe(false);
+
+  // No route answers, so the request fails.
+  act(() => answer());
+
+  expect(
+    await screen.findByText(
+      "How much is left is unknown now: it could not be read from OpenRouter.",
+    ),
+  ).toBeTruthy();
+  expect(startButton().disabled).toBe(false);
+});
+
+test("a number that can no longer be read leaves the screen", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let isUp = true;
+  const { [`GET /api/llm-keys/openrouter/usage`]: reported } = usageRoute(freeModel, {});
+  renderPage({
+    ...withModels(freeModel),
+    "GET /api/llm-keys/openrouter/usage": () =>
+      isUp && typeof reported === "object"
+        ? reported
+        : { status: 502, body: { code: "llm_request_failed", message: "Down." } },
+  });
+  await chooseReported("GLM 5.3 · OpenRouter · free · 37 of 50 left today");
+
+  isUp = false;
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+
+  expect(await screen.findByText(/^How much is left is unknown now/)).toBeTruthy();
+  expect(screen.queryByText(/37 of 50/)).toBeNull();
+});
+
+const openRouterGptOss = { ...lockedModel, unavailable_code: null, unavailable_reason: null };
+
+test.each([
+  { why: "needs a key", other: { ...groqModel, unavailable_code: "missing_key" }, routes: {} },
+  {
+    why: "is used up too",
+    other: groqModel,
+    routes: usageRoute(groqModel, { limit: 100, remaining: 0 }),
+  },
+])("a used-up limit does not offer the same model where it $why", async ({ other, routes }) => {
+  renderPage({
+    ...withModels(openRouterGptOss, other),
+    ...usageRoute(openRouterGptOss, { unit: "usd", limit: 20, remaining: 0 }),
+    ...routes,
+  });
+  await chooseReported("GPT-OSS 120B · OpenRouter · paid · none left");
+
+  expect(
+    await screen.findByText(/^Nothing is left for this model on your OpenRouter account\./),
+  ).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/You can also choose/)).toBeNull());
+});
+
+test.each([
+  {
+    resets_at: null,
+    advice: "Raise the limit in your OpenRouter account, and then resume the run.",
+  },
+  {
+    resets_at: "2031-05-10T12:00:00Z",
+    advice:
+      "Raise the limit in your OpenRouter account or wait until it is back, and then resume the run.",
+  },
+])("a used-up budget says how the run can go on: $advice", async ({ resets_at, advice }) => {
+  renderPage({
+    ...withModels(openRouterGptOss),
+    ...usageRoute(openRouterGptOss, { unit: "usd", limit: 20, remaining: 0, resets_at }),
+  });
+  await chooseReported("GPT-OSS 120B · OpenRouter · paid · none left");
+
+  const warning = screen.getByText(/^Nothing is left for this model/).textContent;
+  expect(warning).toContain(advice);
+  expect(warning).not.toContain("when the limit is back");
+});
+
+test("a warning on a number from an earlier reply says when it was read", async () => {
+  renderPage({
+    ...withModels(groqModel),
+    ...usageRoute(groqModel, { limit: 100, remaining: 88, read_at: new Date().toISOString() }),
+  });
+  await fillForm();
+  await userEvent.click(await screen.findByRole("combobox", { name: "LLM" }));
+  await userEvent.click(await screen.findByRole("option", { name: /88 of 100 left as of/ }));
+
+  expect(screen.getByText(/^This run needs up to/).textContent).toMatch(
+    /and only 88 were left as of \d\d:\d\d\. When/,
+  );
 });

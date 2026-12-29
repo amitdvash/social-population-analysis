@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, SecretStr
 
+from src.clients.llm.types import Quota, RecommendedModel
+
 
 class SessionClaims(BaseModel):
     """What a valid session token says about its user."""
@@ -31,3 +33,15 @@ class LlmKeyStatus(BaseModel):
     label: str
     # None when no key is saved.
     masked_key: str | None
+
+
+class LlmUsageStatus(BaseModel):
+    """What a provider reports about its user's own account there."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # Every model the provider offers here; one in no quota has an unknown amount left.
+    models: tuple[RecommendedModel, ...]
+    quotas: tuple[Quota, ...]
+    # None when it is not known.
+    is_paid: bool | None

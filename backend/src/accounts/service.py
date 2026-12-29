@@ -44,10 +44,11 @@ from src.accounts.exceptions import (
     WrongPasswordError,
 )
 from src.accounts.models import PasswordResetToken, User
-from src.accounts.types import LlmKeyStatus, PasswordResetEmail, SessionClaims
+from src.accounts.types import LlmKeyStatus, LlmUsageStatus, PasswordResetEmail, SessionClaims
 from src.clients import smtp
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.registry import PROVIDERS
+from src.clients.llm.exceptions import LLMKeyMissingError
+from src.clients.llm.registry import PROVIDERS, get_provider
 from src.config import settings
 from src.features import status as feature_status
 from src.features.constants import FeatureStatus
@@ -511,7 +512,7 @@ def remove_llm_key(session: Session, user: User, provider: str, client_ip: str |
 def get_llm_key(session: Session, user_id: int, provider: str) -> SecretStr | None:
     """Return the user's decrypted key for this provider, or None if they saved none.
 
-    Only for sending with ``LLMProvider.complete``: never store, log or return it.
+    Only for sending with ``LLMProvider.complete`` or ``usage``: never store, log or return it.
 
     Raises:
         UnknownLlmProviderError: this installation has no provider of this name.
@@ -531,6 +532,29 @@ def get_llm_key(session: Session, user_id: int, provider: str) -> SecretStr | No
         )
         raise UnreadableLlmKeyError(label)
     return SecretStr(key)
+
+
+def get_llm_usage(session: Session, user: User, provider: str) -> LlmUsageStatus:
+    """Return what the provider reports is left on the user's own account there.
+
+    Raises:
+        UnknownLlmProviderError: this installation has no provider of this name.
+        LlmKeyNotNeededError: the provider works without a key.
+        LLMKeyMissingError: the user saved no key for it.
+        UnreadableLlmKeyError: the saved key does not decrypt; the user must enter it again.
+        LLMKeyRejectedError: the provider does not accept the key.
+        LLMUnavailableError: the provider did not report the usage.
+    """
+    api_key = get_llm_key(session, user.id, provider)
+    # Nothing to save: this gives the connection back before the wait for the provider.
+    session.commit()
+    llm_provider = get_provider(provider)
+    if api_key is None:
+        raise LLMKeyMissingError(llm_provider.label)
+    usage = llm_provider.usage(api_key)
+    return LlmUsageStatus(
+        models=llm_provider.recommended_models, quotas=usage.quotas, is_paid=usage.is_paid
+    )
 
 
 def _provider_that_needs_a_key(name: str) -> type[LLMProvider]:

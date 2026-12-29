@@ -257,7 +257,9 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   `complete` receives the user's key with each request and Settings offers a field for it.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
   `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
-  and its free limits. An outside provider is also added to `OUTSIDE_LLM_PROVIDERS` in
+  and its free limits. A provider that can tell how much of an account's quota is left also
+  implements `usage`, and the run form and Settings then show it. An outside provider is also
+  added to `OUTSIDE_LLM_PROVIDERS` in
   `setup.sh`.
 
 ### Reproducibility
@@ -289,6 +291,10 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit and a rejected key are separate errors that stop the run until someone resumes it. So
   is a busy company behind OpenRouter, which is not a limit of the user's account.
+- **What is left of a quota** comes only from the provider, for the user's own key, and is
+  "unknown" when it does not say. OpenRouter is asked live. Groq reports it only in its replies,
+  so the last one per model is kept in Redis, with its time, until that limit is full again; the
+  daily tokens left are never known. A run that needs more gets a warning and may still start.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation
@@ -333,7 +339,7 @@ who started or resumed it. The rules are in
 - Never returned to the interface after saving. It shows only the end, such as `••••a3f9`.
 - The admin cannot see them, not even masked.
 - `accounts.service.get_llm_key` returns the decrypted key, only to pass to
-  `LLMProvider.complete`.
+  `LLMProvider.complete` or `usage`.
 
 ### Cost and quality
 
