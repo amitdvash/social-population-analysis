@@ -316,7 +316,7 @@ erDiagram
 | Wrong current password on change | `400` |
 | Invalid, expired, used or superseded reset token | `400`, one generic message |
 | LLM API key that breaks the rules | `400` with the reason, never the value |
-| Adding an LLM model the provider does not offer, or of a provider that is not allowed | `422` |
+| Adding an LLM model the provider does not offer | `422` |
 | Unknown LLM provider, or one the installation does not allow / one that needs no key | `404` / `400` |
 | Saved LLM API key does not decrypt | `409`, asking to enter it again |
 | Last active admin demotes or deactivates themselves | `400` |
