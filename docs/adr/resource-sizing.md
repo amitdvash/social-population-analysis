@@ -33,8 +33,8 @@ environment always wins.
    a container. A GPU that Docker cannot pass is reported with what is missing, and is not counted.
 2. **What the owner agrees to:** two questions.
    - How much of the machine the system may take: `small` (each part's minimum), `balanced` (half) or `most`
-     (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database. The default is `most` on a server and `balanced` in local mode, which is
-     usually someone's own computer.
+     (all of it). From that share, 2 cores and 4 GiB are kept for the API and the database. The default is `most`
+     on a server and `balanced` in local mode, which is usually someone's own computer.
    - How many people will run analyses at the same time. The default is 5.
 3. **What each part can use:** one row per part, below.
 4. **The division:** every part that is on gets its minimum first. What is left goes to the parts in the order of the
