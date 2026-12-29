@@ -86,7 +86,7 @@ services:
       - ./infra/nginx/security-headers.conf:/etc/nginx/security-headers.conf:ro
       - ./infra/nginx/tls.sh:/docker-entrypoint.d/40-tls.sh:ro
       # The ACME challenge, served on port 80 for the certbot service, or in own mode for a
-      # certbot on the host (our server until it moves, infra/README.md).
+      # certbot on the host (infra/README.md).
       - /var/www/certbot:/var/www/certbot:ro
       # The certificate directory: the owner's TLS_CERT_DIR in own mode, the certbot
       # service's /etc/letsencrypt in letsencrypt mode. Whole, because Let's Encrypt's live/
