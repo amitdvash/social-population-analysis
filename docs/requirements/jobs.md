@@ -340,7 +340,8 @@ starts no new batch, saves the ones in flight that still end well, and raises on
 other failure first, since that is the one to look at. `run_job` then moves the job to `stopped`
 with the error and with no `heartbeat_at`, in one `UPDATE`, so it can be resumed at once. If a
 user stopped the run meanwhile, their stop stays, without the error. The wait for the batches in
-flight is limited by their own time limit (ADR 0005), and the run stays `running` until then.
+flight, which finish as usual with their retries, is limited by their own time limit of about 10
+minutes (ADR 0005), and the run stays `running` until then.
 
 ### How a job is cancelled (#104)
 
@@ -361,7 +362,8 @@ Stop (#222) is the same `UPDATE` with `status = 'stopped'`, but a stopped job ca
 resumed, so the batches in flight are saved (#238). When storing the progress matches no
 `running` row, the worker stores it on a row that is `stopped` at its own attempt. If that
 matches, `report_progress` raises `JobStoppedError`, a `RunStoppingError`, and `run_pipeline`
-saves and reports what is in flight before it raises. If not, the job was cancelled or a newer
+saves and reports what is in flight before it raises. An author in flight finishes as usual,
+with its retries, so the worker can take up to about 10 minutes to exit. If not, the job was cancelled or a newer
 attempt owns it, and the batches in flight are abandoned. The job stays as the user left it.
 
 Resume waits for the worker, to keep one writer per run directory (ADR 0003). The worker keeps
