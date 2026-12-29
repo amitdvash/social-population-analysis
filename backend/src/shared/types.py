@@ -109,7 +109,8 @@ class RunMetadata(BaseModel):
 class ReportProgress(Protocol):
     """How a batched run reports its progress: batches done, and the total once known.
 
-    An exception it raises stops the run before the next batch. Runtime checkable, since
+    An exception it raises stops the run before the next batch; a RunStoppingError lets the
+    batches in flight finish and be saved first. Runtime checkable, since
     Pydantic checks the callbacks in a job's context.
     """
 

@@ -191,7 +191,7 @@ def test_run_pipeline_works_on_several_batches_at_once_and_never_reads_ahead() -
         together.wait(timeout=10)
         return _result_for(batch)
 
-    summary = run_pipeline(source(), process, store, max_in_flight=2)
+    summary = run_pipeline(source(), process, store, max_in_flight=lambda: 2)
 
     assert sorted(store.saved) == [0, 1, 2, 3]
     assert summary == RunSummary(processed=4, skipped=0)
@@ -225,7 +225,7 @@ def test_a_refused_batch_does_not_cancel_the_others_in_flight(
 
     monkeypatch.setattr(pipeline, "wait", watched_wait)
     with pytest.raises(QuotaError):
-        run_pipeline(_batches(6), process, store, done.append, max_in_flight=3)
+        run_pipeline(_batches(6), process, store, done.append, max_in_flight=lambda: 3)
 
     assert sorted(started) == [0, 1, 2]
     assert sorted(store.saved) == [1, 2]
@@ -238,7 +238,7 @@ def test_a_refused_batch_does_not_cancel_the_others_in_flight(
         resumed.append(batch.index)
         return _result_for(batch)
 
-    run_pipeline(_batches(6), process_again, store, max_in_flight=3)
+    run_pipeline(_batches(6), process_again, store, max_in_flight=lambda: 3)
 
     assert sorted(resumed) == [0, 3, 4, 5]
     assert sorted(store.saved) == [0, 1, 2, 3, 4, 5]
@@ -264,7 +264,7 @@ def test_several_failures_at_once_raise_one_error_and_a_real_failure_wins(
         raise errors[batch.index]
 
     with pytest.raises(raised):
-        run_pipeline(_batches(6), process, store, max_in_flight=3)
+        run_pipeline(_batches(6), process, store, max_in_flight=lambda: 3)
 
     assert sorted(started) == [0, 1, 2]
     assert store.saved == {}
@@ -286,12 +286,52 @@ def test_a_callback_that_raises_abandons_the_batches_in_flight() -> None:
 
     try:
         with pytest.raises(RuntimeError, match="superseded"):
-            run_pipeline(_batches(3), process, store, stop, max_in_flight=2)
+            run_pipeline(_batches(3), process, store, stop, max_in_flight=lambda: 2)
         # Without waiting for batch 1, which cannot end yet.
         assert not test_is_over.is_set()
         assert list(store.saved) == [0]
     finally:
         test_is_over.set()
+
+
+def test_a_callback_that_stops_the_run_lets_the_batches_in_flight_be_saved() -> None:
+    store = InMemoryResultStore()
+    all_started = threading.Barrier(3)
+    is_stopped = threading.Event()
+    started: list[int] = []
+    done: list[int] = []
+
+    def process(batch: Batch) -> BatchResult:
+        started.append(batch.index)
+        all_started.wait(timeout=10)
+        if batch.index > 0:
+            assert is_stopped.wait(timeout=10)
+        return _result_for(batch)
+
+    def stop(count: int) -> None:
+        done.append(count)
+        is_stopped.set()
+        raise QuotaError("stopped")
+
+    with pytest.raises(QuotaError):
+        run_pipeline(_batches(6), process, store, stop, max_in_flight=lambda: 3)
+
+    assert sorted(started) == [0, 1, 2]
+    assert sorted(store.saved) == [0, 1, 2]
+    assert done == [1, 2, 3]
+
+
+@pytest.mark.parametrize("completed", [set[int](), {0}])
+def test_a_stop_before_the_first_new_batch_starts_none(completed: set[int]) -> None:
+    store = InMemoryResultStore(completed=completed)
+
+    def stop(_: int) -> None:
+        raise QuotaError("stopped")
+
+    with pytest.raises(QuotaError):
+        run_pipeline(_batches(3), _result_for, store, stop, stop)
+
+    assert store.saved == {}
 
 
 def test_a_timeout_interrupts_the_wait_for_a_batch() -> None:
@@ -319,3 +359,71 @@ def test_a_timeout_interrupts_the_wait_for_a_batch() -> None:
     finally:
         test_is_over.set()
         signal.signal(signal.SIGUSR1, previous)
+
+
+def test_the_number_of_batches_in_flight_can_rise_during_a_run() -> None:
+    store = InMemoryResultStore()
+    started: list[int] = []
+    # Passes only if three batches are processed at the same time.
+    together = threading.Barrier(3)
+
+    def process(batch: Batch) -> BatchResult:
+        started.append(batch.index)
+        if batch.index > 0:
+            together.wait(timeout=10)
+        return _result_for(batch)
+
+    def source() -> Iterator[Batch]:
+        for batch in _batches(4):
+            # The first one alone, until its result raises the number.
+            assert started == [] or 0 in store.saved
+            yield batch
+
+    run_pipeline(source(), process, store, max_in_flight=lambda: 3 if store.saved else 1)
+
+    assert sorted(store.saved) == [0, 1, 2, 3]
+
+
+def test_the_number_of_batches_in_flight_can_fall_during_a_run() -> None:
+    store = InMemoryResultStore()
+    both_started = threading.Barrier(2)
+    pulled: list[int] = []
+
+    def source() -> Iterator[Batch]:
+        for batch in _batches(4):
+            if batch.index >= 2:
+                assert len(store.saved) == len(pulled)
+            pulled.append(batch.index)
+            yield batch
+
+    def process(batch: Batch) -> BatchResult:
+        if batch.index < 2:
+            both_started.wait(timeout=10)
+        return _result_for(batch)
+
+    run_pipeline(source(), process, store, max_in_flight=lambda: 1 if store.saved else 2)
+
+    assert sorted(store.saved) == [0, 1, 2, 3]
+
+
+def test_batches_that_finish_out_of_order_are_counted_as_they_finish() -> None:
+    store = InMemoryResultStore(completed={1})
+    may_finish = {index: threading.Event() for index in (0, 2, 3)}
+    may_finish[3].set()
+    done: list[tuple[int, list[int]]] = []
+
+    def process(batch: Batch) -> BatchResult:
+        assert may_finish[batch.index].wait(timeout=10)
+        return _result_for(batch)
+
+    def on_batch_done(count: int) -> None:
+        done.append((count, list(store.saved)))
+        if 3 in store.saved:
+            may_finish[2].set()
+        if 2 in store.saved:
+            may_finish[0].set()
+
+    run_pipeline(_batches(4), process, store, on_batch_done, max_in_flight=lambda: 3)
+
+    # Batch 1 was saved before the run.
+    assert done == [(1, []), (2, [3]), (3, [3, 2]), (4, [3, 2, 0])]

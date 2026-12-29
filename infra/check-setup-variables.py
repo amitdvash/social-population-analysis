@@ -18,6 +18,7 @@ ALLOWLIST = {
     "MODELS_DIR": "docker-compose.yml sets it for worker-heavy",
     "DUCKDB_MEMORY_LIMIT": "the default suits every installation",
     "MAX_ACTIVE_JOBS_PER_USER": "the default suits every installation",
+    "LLM_PARALLEL_REQUESTS": "the default suits every installation",
     "OPENROUTER_API_KEY": "a test key for the outbound check (infra/README.md); the app ignores it",
 }
 

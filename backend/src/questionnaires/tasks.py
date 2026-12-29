@@ -1,3 +1,4 @@
+import threading
 from hashlib import sha256
 
 from pydantic import JsonValue, SecretStr
@@ -46,8 +47,17 @@ def run(context: JobContext) -> None:
     with SessionLocal() as session:
         dataset_dir = resolve_dataset(session, context.project_id, params.dataset_id)
 
+    provider = get_provider(llm.provider)
+    api_key: SecretStr | None = None
+    key_lock = threading.Lock()
+
     def read_api_key() -> SecretStr | None:
-        return _read_api_key(context.requested_by, llm.provider)
+        nonlocal api_key
+        # One thread at a time, so a run holds one more database connection and not one for each
+        # author in flight: all the workers' runs share the database's limit.
+        with key_lock:
+            api_key = _read_api_key(context.requested_by, llm.provider)
+            return api_key
 
     # Before anything is loaded or saved, so a run without a key stops at once.
     read_api_key()
@@ -66,6 +76,8 @@ def run(context: JobContext) -> None:
         build_processor=lambda params: build_processor(params, questionnaire, llm, read_api_key),
         run_dir=context.run_dir,
         report_progress=context.report_progress,
+        # With the key read last: the user may replace it during the run by one of another plan.
+        max_in_flight=lambda: provider.parallel_requests(llm.model, api_key),
     )
 
 

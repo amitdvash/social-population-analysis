@@ -79,7 +79,43 @@ def test_record_heartbeat_updates_a_running_job_at_its_attempt(
     assert job.heartbeat_at == db_now(db_session)
 
 
-@pytest.mark.parametrize(("status", "attempt"), [(JobStatus.RUNNING, 2), (JobStatus.QUEUED, 1)])
+def test_a_stopped_job_gets_heartbeats_until_its_worker_exits(
+    db_session: Session, access: ProjectAccess
+) -> None:
+    # Without them, one already 14 minutes old would allow a resume a minute after the stop.
+    job = make_running(db_session, enqueue(db_session, access), timedelta(minutes=14))
+    service.stop_job(db_session, access, job.id)
+
+    assert service.record_heartbeat(db_session, job.id, 1) is True
+
+    db_session.refresh(job)
+    assert (job.status, job.heartbeat_at) == (JobStatus.STOPPED, db_now(db_session))
+
+
+def test_the_heartbeat_is_cleared_only_after_its_thread_ended(
+    db_session: Session, access: ProjectAccess, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = enqueue(db_session, access)
+    threads: list[list[threading.Thread]] = []
+    monkeypatch.setattr(
+        service, "record_stopped_worker_exit", lambda *_: threads.append(heartbeat_threads())
+    )
+
+    run_job(job.id, 1)
+
+    assert threads == [[]]
+
+
+@pytest.mark.parametrize(
+    ("status", "attempt"),
+    [
+        (JobStatus.RUNNING, 2),
+        (JobStatus.STOPPED, 2),
+        (JobStatus.QUEUED, 1),
+        (JobStatus.CANCELLED, 1),
+        (JobStatus.INTERRUPTED, 1),
+    ],
+)
 def test_record_heartbeat_matches_no_row_for_another_attempt_or_status(
     db_session: Session, access: ProjectAccess, status: JobStatus, attempt: int
 ) -> None:

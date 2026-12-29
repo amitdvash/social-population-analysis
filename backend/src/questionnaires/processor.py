@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 from collections.abc import Callable, Iterator
 from itertools import islice
@@ -42,8 +43,9 @@ RETRY_DELAYS = (10, 30)
 # Late or invalid replies before an author is skipped. One more try is enough for a first
 # request that was late because it also loaded the model.
 MAX_FAILED_REPLIES = 2
-# One slow author is skipped; this many in a row mean the provider itself is stuck, and going
-# on would leave the rest of the run without scores.
+# One slow author is skipped; this many in a row, with no reply to any other author while they
+# waited, mean the provider itself is stuck, and going on would leave the rest of the run without
+# scores.
 MAX_TIMED_OUT_IN_A_ROW = 3
 # Item number -> scale label or NO_ANSWER.
 REPLY = TypeAdapter(dict[str, str])
@@ -56,6 +58,9 @@ def build_processor(
     read_api_key: Callable[[], SecretStr | None],
 ) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
+
+    Several threads may call it at once. An author without an answer in time then counts toward
+    ``MAX_TIMED_OUT_IN_A_ROW`` only if no other author got a reply since its first request.
 
     It makes one LLM call per author, repeated if the reply is late, the provider is
     unavailable, or the reply is invalid and another one could differ. Any other provider
@@ -70,9 +75,31 @@ def build_processor(
     provider = get_provider(llm.provider)
     system = build_system_prompt(questionnaire)
     timed_out_in_a_row = 0
+    replies = 0
+    count_lock = threading.Lock()
+
+    def count_reply() -> None:
+        nonlocal timed_out_in_a_row, replies
+        with count_lock:
+            replies += 1
+            # Once the run has to stop, a late reply must not let the authors still in flight be
+            # saved as timed out: a resume would never ask them again.
+            if timed_out_in_a_row < MAX_TIMED_OUT_IN_A_ROW:
+                timed_out_in_a_row = 0
+
+    def count_timed_out_author(replies_before: int) -> bool:
+        """Return whether the provider is stuck, so the run has to stop.
+
+        Args:
+            replies_before: The replies up to the author's first request, and its own since.
+        """
+        nonlocal timed_out_in_a_row
+        with count_lock:
+            if replies == replies_before:
+                timed_out_in_a_row += 1
+            return timed_out_in_a_row >= MAX_TIMED_OUT_IN_A_ROW
 
     def answer_author(author_id: str, author_posts: list[Post]) -> list[dict[str, Any]]:
-        nonlocal timed_out_in_a_row
         posts = select_posts(author_posts, questionnaire, params.posts_per_author)
         if sum(count_words(post.text) for post in posts) < MIN_WORDS:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
@@ -82,12 +109,14 @@ def build_processor(
         outages = 0
         failed_replies = 0
         model_reported = None
+        replies_before = replies
         while failed_replies < MAX_FAILED_REPLIES:
             try:
                 reply = provider.complete(
                     model=llm.model, system=system, user=user, api_key=api_key
                 )
-                timed_out_in_a_row = 0
+                count_reply()
+                replies_before += 1
                 model_reported = reply.model_reported
                 return parse_reply(reply, author_id, questionnaire, post_ids, llm.provider)
             except PromptTooLongError:
@@ -114,8 +143,7 @@ def build_processor(
                 logger.warning("Model %s did not answer in time", llm.model)
                 failed_replies += 1
                 if failed_replies == MAX_FAILED_REPLIES:
-                    timed_out_in_a_row += 1
-                    if timed_out_in_a_row == MAX_TIMED_OUT_IN_A_ROW:
+                    if count_timed_out_author(replies_before):
                         raise
                     return unscored_rows(
                         author_id,
