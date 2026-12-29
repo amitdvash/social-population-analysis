@@ -37,8 +37,8 @@ function KeyAdvice() {
         <li>
           If you use OpenRouter, keep prompt logging off there, and in its privacy settings require
           ZDR for &quot;All models&quot; and turn off every &quot;Safety Retention exception&quot;.
-          The platform already leaves out the companies that OpenRouter lists as keeping flagged
-          posts to prevent abuse, and these settings protect you if that list is wrong.
+          The platform already leaves out the companies that OpenRouter lists as keeping posts to
+          prevent abuse, and these settings protect you if that list is wrong.
         </li>
         <li>
           In OpenRouter&apos;s plugin settings, keep default plugins off, web search above all: a

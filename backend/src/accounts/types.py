@@ -56,6 +56,8 @@ class LlmModelList(BaseModel):
 
     provider: str
     provider_label: str
+    # As in ``LLMProvider``.
+    posts_policy: str | None
     models: tuple[ListedModel, ...] = ()
     # "missing_key" is the user's to fix in Settings, and "not_ready" may pass by itself.
     unavailable_code: Literal["missing_key", "not_ready"] | None = None

@@ -132,6 +132,7 @@ function ModelSearch({ lists, models }: { lists: ModelList[]; models: Offered[] 
   const [search, setSearch] = useState("");
   const [changing, setChanging] = useState<string>();
   const [error, setError] = useState("");
+  const policies = lists.flatMap(({ posts_policy }) => posts_policy ?? []);
   const found = toRows(lists, models).filter((row) => matches(row, search.trim()));
 
   async function change(row: Row, save: typeof addModel) {
@@ -158,6 +159,7 @@ function ModelSearch({ lists, models }: { lists: ModelList[]; models: Offered[] 
         value={search}
         onChange={setSearch}
       />
+      {policies.length > 0 && <Callout>{policies.join(" ")}</Callout>}
       <MissingKeysCallout models={lists} />
       {lists
         .filter((list) => list.unavailable_code === "not_ready")

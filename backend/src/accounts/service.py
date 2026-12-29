@@ -600,6 +600,7 @@ def list_addable_llm_models(
     lists = []
     for name in settings.llm_providers:
         label = PROVIDERS[name].label
+        policy = PROVIDERS[name].posts_policy
         try:
             models = _list_provider_models(session, user, name, min_prompt_tokens)
         except (LLMKeyMissingError, LLMKeyRejectedError, UnreadableLlmKeyError) as error:
@@ -607,6 +608,7 @@ def list_addable_llm_models(
                 LlmModelList(
                     provider=name,
                     provider_label=label,
+                    posts_policy=policy,
                     unavailable_code="missing_key",
                     unavailable_reason=error.message,
                 )
@@ -616,12 +618,20 @@ def list_addable_llm_models(
                 LlmModelList(
                     provider=name,
                     provider_label=label,
+                    posts_policy=policy,
                     unavailable_code="not_ready",
                     unavailable_reason=error.message,
                 )
             )
         else:
-            lists.append(LlmModelList(provider=name, provider_label=label, models=tuple(models)))
+            lists.append(
+                LlmModelList(
+                    provider=name,
+                    provider_label=label,
+                    posts_policy=policy,
+                    models=tuple(models),
+                )
+            )
     return lists
 
 

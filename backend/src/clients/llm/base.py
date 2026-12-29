@@ -27,6 +27,9 @@ class LLMProvider(ABC):
     needs_api_key: ClassVar[bool]
     # Whether posts leave the server, which researchers are told before a run starts.
     sends_posts_out: ClassVar[bool]
+    # What users are told, where they add models, about who may store the posts or train on them.
+    # An outside provider has to say it.
+    posts_policy: ClassVar[str | None] = None
     # What a request sends besides the prompt, unless ``request_options`` says otherwise.
     options: ClassVar[dict[str, JsonValue]]
     # Offered wherever the provider is allowed. A local provider has none: its models are the

@@ -140,7 +140,12 @@ test("a long list shows its start and says how many there are", async () => {
 });
 
 test("a provider that could not be read is named, and the others still show", async () => {
-  const empty = { provider: "groq", provider_label: "Groq", models: [] };
+  const empty = {
+    provider: "groq",
+    provider_label: "Groq",
+    posts_policy: "Check Groq yourself.",
+    models: [],
+  };
   const { dialog } = await openDialog({
     lists: [
       modelList,
@@ -149,6 +154,7 @@ test("a provider that could not be read is named, and the others still show", as
         ...empty,
         provider: "other",
         provider_label: "Other",
+        posts_policy: null,
         unavailable_code: "missing_key",
         unavailable_reason: "No key.",
       },
@@ -156,6 +162,7 @@ test("a provider that could not be read is named, and the others still show", as
   });
 
   expect(dialog.getByText("Groq did not answer.")).toBeTruthy();
+  expect(dialog.getByText("OpenRouter stores no posts. Check Groq yourself.")).toBeTruthy();
   expect(dialog.getByText(/To use the models of Other, add your own API key/)).toBeTruthy();
   expect(dialog.getByText("Maker: Quartz 30B")).toBeTruthy();
 });

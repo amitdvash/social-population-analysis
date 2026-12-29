@@ -267,7 +267,9 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   [ADR 0005](adr/analysis-module-contract.md).
 - **An LLM provider** subclasses `LLMProvider` (`clients/llm/base.py`) and adds one line to
   `PROVIDERS` (`clients/llm/registry.py`). It declares `needs_api_key`, and when that is true
-  `complete` receives the user's key with each request and Settings offers a field for it.
+  `complete` receives the user's key with each request and Settings offers a field for it. An
+  outside one also states `posts_policy`, who may store the posts or train on them, which users
+  read where they add models.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
   `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
   and its free limits. To let users add its other models it implements `list_models`, which

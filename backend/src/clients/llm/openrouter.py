@@ -75,6 +75,11 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     """Passes each request to a company that runs the model (openrouter.ai/docs)."""
 
     label = "OpenRouter"
+    # What ``PrivateEndpoints`` and ``RULES`` ensure.
+    posts_policy = (
+        "OpenRouter models run only at companies that OpenRouter lists as not storing posts or "
+        "training on them."
+    )
     base_url = "https://openrouter.ai/api/v1"
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,

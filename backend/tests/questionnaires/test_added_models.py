@@ -203,6 +203,7 @@ def test_one_providers_failure_or_missing_key_leaves_the_others_list(
         raise LLMUnavailableError("Down could not be reached.")
 
     down, locked = outside_provider("Down", "a"), outside_provider("Locked", "b")
+    monkeypatch.setattr(type(down), "posts_policy", "Down stores nothing.")
     monkeypatch.setattr(down, "list_models", fail)
     monkeypatch.setattr(locked, "list_models", PROVIDERS["groq"]().list_models)
     monkeypatch.setitem(PROVIDERS, "down", as_class(down))
@@ -215,6 +216,7 @@ def test_one_providers_failure_or_missing_key_leaves_the_others_list(
         (item["provider_label"], item["unavailable_code"], len(item["models"])) for item in lists
     ] == [("Down", "not_ready", 0), ("Locked", "missing_key", 0), ("First", None, 3)]
     assert lists[0]["unavailable_reason"] == "Down could not be reached."
+    assert [item["posts_policy"] for item in lists] == ["Down stores nothing.", None, None]
     assert lists[2]["models"][1] == {
         "model": ADDED,
         "label": f"Label of {ADDED}",

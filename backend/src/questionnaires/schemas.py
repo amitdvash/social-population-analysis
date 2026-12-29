@@ -104,6 +104,8 @@ class ModelListOut(BaseModel):
 
     provider: str
     provider_label: str
+    # Who may store the posts or train on them, in words for users.
+    posts_policy: str | None
     models: list[ListedModelOut]
     # As in ModelOut.
     unavailable_code: Literal["missing_key", "not_ready"] | None

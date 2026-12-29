@@ -1456,6 +1456,8 @@ export interface components {
       provider: string;
       /** Provider Label */
       provider_label: string;
+      /** Posts Policy */
+      posts_policy: string | null;
       /** Models */
       models: components["schemas"]["ListedModelOut"][];
       /** Unavailable Code */

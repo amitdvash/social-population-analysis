@@ -119,6 +119,7 @@ export const succeeded: QuestionnaireRun = {
 export const modelList: ModelList = {
   provider: "openrouter",
   provider_label: "OpenRouter",
+  posts_policy: "OpenRouter stores no posts.",
   unavailable_code: null,
   unavailable_reason: null,
   models: [

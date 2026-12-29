@@ -46,6 +46,10 @@ class GroqProvider(OpenAICompatibleProvider):
     """Open models on Groq's own hardware, with a free plan (console.groq.com/docs)."""
 
     label = "Groq"
+    posts_policy = (
+        "For Groq models, turn on Zero Data Retention in your Groq account. This platform cannot "
+        "check it."
+    )
     base_url = "https://api.groq.com/openai/v1"
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,
