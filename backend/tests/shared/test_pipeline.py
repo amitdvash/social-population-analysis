@@ -294,6 +294,46 @@ def test_a_callback_that_raises_abandons_the_batches_in_flight() -> None:
         test_is_over.set()
 
 
+def test_a_callback_that_stops_the_run_lets_the_batches_in_flight_be_saved() -> None:
+    store = InMemoryResultStore()
+    all_started = threading.Barrier(3)
+    is_stopped = threading.Event()
+    started: list[int] = []
+    done: list[int] = []
+
+    def process(batch: Batch) -> BatchResult:
+        started.append(batch.index)
+        all_started.wait(timeout=10)
+        if batch.index > 0:
+            assert is_stopped.wait(timeout=10)
+        return _result_for(batch)
+
+    def stop(count: int) -> None:
+        done.append(count)
+        is_stopped.set()
+        raise QuotaError("stopped")
+
+    with pytest.raises(QuotaError):
+        run_pipeline(_batches(6), process, store, stop, max_in_flight=lambda: 3)
+
+    assert sorted(started) == [0, 1, 2]
+    assert sorted(store.saved) == [0, 1, 2]
+    assert done == [1, 2, 3]
+
+
+@pytest.mark.parametrize("completed", [set[int](), {0}])
+def test_a_stop_before_the_first_new_batch_starts_none(completed: set[int]) -> None:
+    store = InMemoryResultStore(completed=completed)
+
+    def stop(_: int) -> None:
+        raise QuotaError("stopped")
+
+    with pytest.raises(QuotaError):
+        run_pipeline(_batches(3), _result_for, store, stop, stop)
+
+    assert store.saved == {}
+
+
 def test_a_timeout_interrupts_the_wait_for_a_batch() -> None:
     store = InMemoryResultStore()
     test_is_over = threading.Event()

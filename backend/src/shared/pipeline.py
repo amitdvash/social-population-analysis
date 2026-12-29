@@ -30,14 +30,16 @@ def run_pipeline(
     Only ``process`` runs in other threads; batches are read, results saved and callbacks called
     in the caller's. A batch is read only when it can be processed at once.
 
-    When a batch fails, no new one starts, and the results of those already in flight are saved
-    before the error is raised. An exception from anywhere else (a callback, the store, the
-    source, or a timeout that interrupts the wait) is raised at once: this worker may no longer
-    be allowed to write, so nothing more is saved and the batches in flight are abandoned.
+    When a batch fails, or a callback raises a ``RunStoppingError``, no new batch starts, and the
+    results of those already in flight are saved and reported before the error is raised. Any other
+    exception from outside the processor (a callback, the store, the source, or a timeout that
+    interrupts the wait) is raised at once: this worker may no longer be allowed to write, so
+    nothing more is saved and the batches in flight are abandoned.
 
     Args:
         on_batch_done: Called after every batch, saved or skipped, with the number of
-            batches done so far. An exception it raises stops the run before the next batch.
+            batches done so far. An exception it raises stops the run before the next batch, as
+            above.
         on_first_new_batch: Called once, before the first batch the store does not have, with
             the number of batches skipped before it. An exception it raises stops the run.
         max_in_flight: Returns how many batches may be processed at the same time. Asked before
@@ -59,6 +61,14 @@ def run_pipeline(
             )
         return result
 
+    def report(callback: Callable[[int], None] | None, done: int) -> None:
+        if callback is None:
+            return
+        try:
+            callback(done)
+        except RunStoppingError as stop:
+            failures.append(stop)
+
     def save_finished(timeout: float | None = None) -> None:
         """Save the batches that ended, after waiting up to timeout for at least one."""
         nonlocal processed
@@ -71,8 +81,7 @@ def run_pipeline(
                 continue
             store.save(future.result())
             processed += 1
-            if on_batch_done is not None:
-                on_batch_done(processed + skipped)
+            report(on_batch_done, processed + skipped)
 
     def start(batch: Batch) -> None:
         # A thread of its own for each batch, since max_in_flight can rise and a pool cannot.
@@ -83,16 +92,16 @@ def run_pipeline(
     for batch in batches:
         if store.is_complete(batch.index):
             skipped += 1
-            if on_batch_done is not None:
-                on_batch_done(processed + skipped)
+            report(on_batch_done, processed + skipped)
+            if failures:
+                break
             continue
         save_finished(timeout=0)
+        if not failures and not has_new_batch:
+            has_new_batch = True
+            report(on_first_new_batch, skipped)
         if failures:
             break
-        if not has_new_batch:
-            has_new_batch = True
-            if on_first_new_batch is not None:
-                on_first_new_batch(skipped)
         start(batch)
         while not failures and len(in_flight) >= max_in_flight():
             save_finished()

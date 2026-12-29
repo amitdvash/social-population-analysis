@@ -16,7 +16,7 @@ from src.jobs.constants import (
     STOP_WITHOUT_HEARTBEAT_AFTER,
     JobStatus,
 )
-from src.jobs.exceptions import JobSupersededError
+from src.jobs.exceptions import JobStoppedError, JobSupersededError
 from src.jobs.types import JobContext, SystemJobContext
 from src.logging_setup import configure_logging
 from src.shared.imports import load_function
@@ -52,12 +52,13 @@ def run_job(job_id: int, attempt: int) -> None:
             ) -> None:
                 heartbeat.raise_if_superseded()
                 # Without this, a cancelled job would keep running until the next heartbeat.
-                if not service.record_progress(
+                if service.record_progress(
                     session, job_id, attempt, done, total, starts_new_batches=starts_new_batches
                 ):
-                    raise JobSupersededError(
-                        f"Job {job_id} is no longer running at attempt {attempt}"
-                    )
+                    return
+                if service.record_progress_after_stop(session, job_id, attempt, done, total):
+                    raise JobStoppedError()
+                raise JobSupersededError(f"Job {job_id} is no longer running at attempt {attempt}")
 
             context: SystemJobContext
             if job.project_id is None:
@@ -77,7 +78,7 @@ def run_job(job_id: int, attempt: int) -> None:
                 )
             try:
                 load_handler(job.type)(context)
-            except JobSupersededError:
+            except (JobStoppedError, JobSupersededError):
                 # No transition: the job was cancelled or stopped, or the newer attempt or the
                 # stale check owns it now.
                 logger.warning("Job %s attempt %s stopped before its next batch", job_id, attempt)
@@ -95,9 +96,9 @@ def run_job(job_id: int, attempt: int) -> None:
                 service.mark_failed(session, job_id, attempt, JobStatus.RUNNING, code, message)
             else:
                 service.mark_succeeded(session, job_id, attempt)
-            # However the handler ended: a job cancelled or stopped during its last batch, or
-            # one whose batch then failed, matched no transition above.
-            service.record_stopped_worker_exit(session, job_id, attempt)
+        # However the handler ended: a job cancelled or stopped during its last batch, or one
+        # whose batch then failed, matched no transition above.
+        service.record_stopped_worker_exit(session, job_id, attempt)
 
 
 class Heartbeat:

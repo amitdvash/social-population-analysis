@@ -153,9 +153,11 @@ does not wait for the others, and their results are not saved.
 **Given** a job is `queued` or `running`
 **When** a project member stops it
 **Then** its status becomes `stopped` and `finished_at` is set, the same as a cancel, and it
-no longer counts toward its user's active-job limit. Batches already finished stay on disk.
+no longer counts toward its user's active-job limit. Batches already finished stay on disk. The
+worker starts no new batch, saves every batch it has in flight (#238) and counts it in the
+progress, and exits.
 
-**Given** a job is `stopped`, and its worker has saved the batch it was on and exited
+**Given** a job is `stopped`, and its worker has saved the batches it was on and exited
 **When** a project member resumes it
 **Then** it is `queued` at its next attempt, and it continues from the last finished batch.
 
@@ -273,8 +275,8 @@ heartbeat matches no row (below).
 ### What marks a job `interrupted` (#67)
 
 - While a job runs, the worker writes `heartbeat_at = now()` every 30 seconds from a
-  background thread with its own database session, with the same `attempt` and
-  `status = 'running'` condition. Moving the job to `running` writes the first one, so a
+  background thread with its own database session, with the same `attempt` condition, while
+  the status is `running`, or `stopped` by a user (below). Moving the job to `running` writes the first one, so a
   worker that dies before its first beat is still caught.
 - A `running` job whose `heartbeat_at` is older than 15 minutes is marked `interrupted`.
   The check is one `UPDATE` that runs before every read of a job (the status endpoint
@@ -291,7 +293,8 @@ heartbeat matches no row (below).
   `run_pipeline` as `on_batch_done`, which runs after every saved or skipped batch. By the time the
   15-minute mark lets someone resume, the old worker has stopped writing.
   `run_pipeline` saves only from the thread that calls it, so this also holds with several
-  batches in flight: when `report_progress` raises, those are abandoned and never saved.
+  batches in flight: when `report_progress` raises because the worker may no longer write, those
+  are abandoned and never saved.
 - **This assumes one batch takes under 10 minutes.** A worker cannot stop in the middle
   of a batch. Job types with longer batches must use smaller ones.
 
@@ -355,8 +358,15 @@ queue is not touched.
   transition. It does not wait for the next heartbeat.
 
 Stop (#222) is the same `UPDATE` with `status = 'stopped'`, but a stopped job can be
-resumed. Its worker may still be in its batch, so resume waits for it, to keep one writer
-per run directory (ADR 0003): once the handler has ended, however it ended, `run_job` clears
+resumed, so the batches in flight are saved (#238). When storing the progress matches no
+`running` row, the worker stores it on a row that is `stopped` at its own attempt. If that
+matches, `report_progress` raises `JobStoppedError`, a `RunStoppingError`, and `run_pipeline`
+saves and reports what is in flight before it raises. If not, the job was cancelled or a newer
+attempt owns it, and the batches in flight are abandoned. The job stays as the user left it.
+
+Resume waits for the worker, to keep one writer per run directory (ADR 0003). The worker keeps
+writing heartbeats to a job stopped at its attempt. Once the handler and the heartbeat thread
+have ended, `run_job` clears
 `heartbeat_at` of a job stopped or cancelled at its attempt, and resume accepts `stopped` only with no
 heartbeat, or one older than 15 minutes (the worker died). Resume clears `heartbeat_at`,
 so an old one never blocks a stop of the queued attempt.

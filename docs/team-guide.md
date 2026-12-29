@@ -228,8 +228,8 @@ server puts a job on a Redis queue and a separate worker, built from the same im
 - **A run that needs a person stops, it does not fail:** a used-up quota, no credit, or a key that
   is missing or rejected. Answers already on their way are saved first. Resume can go on with
   another provider of the same model; a different model needs a new run.
-- **When a user stops or cancels a run** that has several requests in flight, the worker does not
-  wait for them. Their replies are not saved, so a resume asks those authors again.
+- **When a user stops a run,** the replies on their way are saved too, so a resume does not ask those
+  authors again. When a user cancels it, they are not saved.
 - **Every job type sets its timeout.** RQ's default is 3 minutes.
 - **Redis is saved to disk** (AOF), so the queue survives a restart.
 

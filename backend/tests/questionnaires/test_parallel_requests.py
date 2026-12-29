@@ -2,7 +2,7 @@
 
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any, override
@@ -10,6 +10,7 @@ from typing import Any, override
 import pyarrow.parquet as pq
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from src.clients.llm.exceptions import LLMQuotaUsedUpError
@@ -194,16 +195,79 @@ def test_a_used_up_quota_keeps_the_replies_on_their_way_and_a_resume_asks_only_t
     assert second.authors() == [1, 3, 4, 5]
 
 
-@pytest.mark.parametrize("status", [JobStatus.CANCELLED, JobStatus.STOPPED])
-def test_a_run_that_a_user_ends_sends_nothing_new_and_frees_its_worker(
+RecordDone = Callable[[int, int], None]
+
+
+@pytest.fixture
+def before_progress(monkeypatch: pytest.MonkeyPatch) -> Callable[[RecordDone], None]:
+    """Call a function with the job's id and the number of authors done, before each is stored."""
+    record_progress = jobs_service.record_progress
+
+    def install(call: RecordDone) -> None:
+        def record(
+            session: Session, job_id: int, attempt: int, done: int, *args: Any, **kwargs: Any
+        ) -> bool:
+            call(job_id, done)
+            return record_progress(session, job_id, attempt, done, *args, **kwargs)
+
+        monkeypatch.setattr(jobs_service, "record_progress", record)
+
+    return install
+
+
+def test_a_stop_saves_the_replies_on_their_way_and_a_resume_asks_only_the_rest(
     db_session: Session,
     access: ProjectAccess,
     new_job: Callable[[], Job],
     use_provider: UseProvider,
-    monkeypatch: pytest.MonkeyPatch,
-    status: JobStatus,
+    before_progress: Callable[[RecordDone], None],
 ) -> None:
-    end = jobs_service.cancel_job if status == JobStatus.CANCELLED else jobs_service.stop_job
+    together = threading.Barrier(3)
+    is_stopped = threading.Event()
+
+    def answer(author: int) -> str:
+        together.wait(timeout=10)
+        if author > 0:
+            assert is_stopped.wait(timeout=10)
+        return reply_for(author)
+
+    first = ParallelProvider(3, answer)
+    use_provider(first)
+    job = new_job()
+
+    def stop_after_the_first_author(job_id: int, done: int) -> None:
+        if done == 1:
+            jobs_service.stop_job(db_session, access, job_id)
+            is_stopped.set()
+
+    before_progress(stop_after_the_first_author)
+
+    run_job(job.id, 1)
+
+    db_session.refresh(job)
+    assert (job.status, job.error_code, job.heartbeat_at) == (JobStatus.STOPPED, None, None)
+    assert first.authors() == [0, 1, 2]
+    assert sorted(saved_parts(job)) == [0, 1, 2]
+    assert job.progress_done == 3
+
+    second = ParallelProvider(3, reply_for)
+    use_provider(second)
+    before_progress(lambda *_: None)
+    jobs_service.resume_job(db_session, access, job.id)
+    run_job(job.id, 2)
+
+    db_session.refresh(job)
+    assert (job.status, job.progress_done) == (JobStatus.SUCCEEDED, AUTHORS)
+    assert second.authors() == [3, 4, 5]
+
+
+def test_a_cancelled_run_sends_and_saves_nothing_more_and_frees_its_worker(
+    db_session: Session,
+    access: ProjectAccess,
+    new_job: Callable[[], Job],
+    use_provider: UseProvider,
+    before_progress: Callable[[RecordDone], None],
+) -> None:
     together = threading.Barrier(3)
     test_is_over = threading.Event()
 
@@ -216,25 +280,69 @@ def test_a_run_that_a_user_ends_sends_nothing_new_and_frees_its_worker(
     provider = ParallelProvider(3, answer)
     use_provider(provider)
     job = new_job()
-    record_progress = jobs_service.record_progress
 
-    def end_after_the_first_author(
-        session: Session, job_id: int, attempt: int, done: int, *args: Any, **kwargs: Any
-    ) -> bool:
+    def cancel_after_the_first_author(job_id: int, done: int) -> None:
         if done == 1:
-            end(db_session, access, job_id)
-        return record_progress(session, job_id, attempt, done, *args, **kwargs)
+            jobs_service.cancel_job(db_session, access, job_id)
 
-    monkeypatch.setattr(jobs_service, "record_progress", end_after_the_first_author)
+    before_progress(cancel_after_the_first_author)
     try:
         run_job(job.id, 1)
-        # Without waiting for the two requests that cannot end yet.
-        assert not test_is_over.is_set()
+        # Read while the other two requests cannot end yet.
+        db_session.refresh(job)
+        # No heartbeat: the worker writes nothing more, and takes its next job.
+        assert (job.status, job.heartbeat_at) == (JobStatus.CANCELLED, None)
+        assert provider.authors() == [0, 1, 2]
+        assert sorted(saved_parts(job)) == [0]
+    finally:
+        test_is_over.set()
+
+
+@pytest.mark.parametrize("doubt", ["a newer attempt", "no heartbeat"])
+def test_a_worker_that_may_have_lost_a_stopped_run_abandons_the_rest(
+    db_session: Session,
+    access: ProjectAccess,
+    new_job: Callable[[], Job],
+    use_provider: UseProvider,
+    before_progress: Callable[[RecordDone], None],
+    monkeypatch: pytest.MonkeyPatch,
+    doubt: str,
+) -> None:
+    together = threading.Barrier(3)
+    is_stopped = threading.Event()
+    test_is_over = threading.Event()
+
+    def answer(author: int) -> str:
+        together.wait(timeout=10)
+        if author == 1:
+            assert is_stopped.wait(timeout=10)
+        if author == 2:
+            test_is_over.wait(timeout=10)
+        return reply_for(author)
+
+    use_provider(ParallelProvider(3, answer))
+    job = new_job()
+
+    def lose_the_run_during_the_stop(job_id: int, done: int) -> None:
+        if done == 1:
+            jobs_service.stop_job(db_session, access, job_id)
+            if doubt == "no heartbeat":
+                # The next report finds that the last heartbeat is too old.
+                monkeypatch.setattr(jobs_tasks, "STOP_WITHOUT_HEARTBEAT_AFTER", timedelta(0))
+            is_stopped.set()
+        elif done == 2:
+            db_session.execute(
+                update(Job).where(Job.id == job_id).values(status=JobStatus.QUEUED, attempt=2)
+            )
+            db_session.commit()
+
+    before_progress(lose_the_run_during_the_stop)
+    try:
+        run_job(job.id, 1)
+        assert sorted(saved_parts(job)) == [0, 1]
     finally:
         test_is_over.set()
 
     db_session.refresh(job)
-    # No heartbeat: the worker writes nothing more, and takes its next job.
-    assert (job.status, job.heartbeat_at) == (status, None)
-    assert provider.authors() == [0, 1, 2]
-    assert sorted(saved_parts(job)) == [0]
+    expected = (JobStatus.QUEUED, 2) if doubt == "a newer attempt" else (JobStatus.STOPPED, 1)
+    assert (job.status, job.attempt, job.progress_done) == (*expected, 1)

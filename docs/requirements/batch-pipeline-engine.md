@@ -59,6 +59,7 @@ each author from all of their posts.
 |---|---|
 | The source or DAO raises | Propagates; no summary |
 | The processor raises | No new batch starts, results of batches already in flight are saved (#241), then it propagates; earlier results stay saved |
+| A callback raises | A `RunStoppingError` is handled like a processor's error (#238). Any other propagates at once, and the batches in flight are abandoned |
 | The store's `save` raises | Propagates |
 | A result's index doesn't match its batch | `ValueError`, nothing saved |
 | An invalid `Batch`, `BatchResult` or `RunSummary` field | Pydantic `ValidationError` |
