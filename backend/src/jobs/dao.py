@@ -2,7 +2,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any, Literal
 
-from sqlalchemy import Interval, and_, case, func, or_, select, type_coerce, update
+from sqlalchemy import Interval, and_, case, delete, func, or_, select, type_coerce, update
 
 from src.accounts.models import User
 from src.jobs.constants import (
@@ -15,6 +15,10 @@ from src.jobs.constants import (
 from src.jobs.models import Job, JobAttempt
 from src.jobs.types import TimedAttempt
 from src.shared.dao import BaseDAO
+
+# For a job that ended: its worker cleared the heartbeat when it exited, or died. Until then
+# it may still write to the run directory (ADR 0003: one writer per run directory).
+_WORKER_HAS_EXITED = or_(Job.heartbeat_at.is_(None), Job.heartbeat_at < func.now() - STALE_AFTER)
 
 
 class JobDAO(BaseDAO[Job]):
@@ -34,6 +38,27 @@ class JobDAO(BaseDAO[Job]):
             .where(Job.id == job_id, Job.project_id == project_id)
         ).one_or_none()
         return None if row is None else (row[0], row[1])
+
+    def lock_in_project(self, project_id: int, job_id: int) -> tuple[Job, bool] | None:
+        """Return the project's job and whether its worker has exited, and lock the job's row.
+
+        The lock holds until the transaction ends. Whether the worker has exited is meaningful
+        only for a job that ended.
+        """
+        row = self.session.execute(
+            select(Job, _WORKER_HAS_EXITED)
+            .where(Job.id == job_id, Job.project_id == project_id)
+            .with_for_update()
+            # Values read before the lock wait would otherwise stay on an already loaded row.
+            .execution_options(populate_existing=True)
+        ).one_or_none()
+        return None if row is None else (row[0], row[1])
+
+    def delete(self, job: Job) -> None:
+        """Delete the job and its attempts, and flush."""
+        self.session.execute(delete(JobAttempt).where(JobAttempt.job_id == job.id))
+        self.session.delete(job)
+        self.session.flush()
 
     def list_in_project(
         self,
@@ -158,15 +183,7 @@ class JobDAO(BaseDAO[Job]):
                 Job.attempt == attempt,
                 or_(
                     Job.status.in_([JobStatus.INTERRUPTED, JobStatus.FAILED]),
-                    # One writer per run directory (ADR 0003): not while the stopped
-                    # attempt's worker may still be finishing its batch.
-                    and_(
-                        Job.status == JobStatus.STOPPED,
-                        or_(
-                            Job.heartbeat_at.is_(None),
-                            Job.heartbeat_at < func.now() - STALE_AFTER,
-                        ),
-                    ),
+                    and_(Job.status == JobStatus.STOPPED, _WORKER_HAS_EXITED),
                     and_(
                         Job.status == JobStatus.QUEUED,
                         Job.queued_at < func.now() - RESUMABLE_QUEUED_AFTER,

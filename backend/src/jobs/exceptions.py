@@ -59,15 +59,33 @@ class JobNotStoppableError(AppError):
 
 
 class JobStillStoppingError(AppError):
-    """A stopped job's worker is still finishing its batch, so it cannot resume yet."""
+    """An ended job's worker is still finishing its batch, so nothing else may touch its files."""
 
     status_code = 409
     code = "job_still_stopping"
 
+    def __init__(self, next_step: str) -> None:
+        super().__init__(f"The run is finishing the batch it was on. {next_step}")
+
+
+class JobNotDeletableError(AppError):
+    """Only a succeeded, failed or cancelled job can be deleted."""
+
+    status_code = 409
+    code = "job_not_deletable"
+
     def __init__(self) -> None:
-        super().__init__(
-            "The run is finishing the batch it was on. Resume it once that batch is saved."
-        )
+        super().__init__("Only a run that finished, failed or was cancelled can be deleted.")
+
+
+class JobDeleteForbiddenError(AppError):
+    """Neither an owner of the project, an admin, nor the user who started the job."""
+
+    status_code = 403
+    code = "job_delete_forbidden"
+
+    def __init__(self) -> None:
+        super().__init__("Only a project owner or the person who started this run can delete it.")
 
 
 class JobNotSucceededError(AppError):

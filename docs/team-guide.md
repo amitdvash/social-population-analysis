@@ -193,15 +193,16 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   companies added there. If a listed company starts doing that, only the user's account there
   excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
-  dataset is not built yet (#209).
+  dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
+  with its results, by a project owner, an admin or the member who started it (#208).
 - **Git:** data never enters the repository, not even as an example.
 
 ## Projects and permissions
 
 - **Every dataset, run and result belongs to a project.** Members work on the same data
   without copying it.
-- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views). A project
-  can have several owners.
+- **Two roles:** owner (manages members, deletes) and member (uploads, runs, views, deletes
+  the runs they started). A project can have several owners.
 - **An admin sees everything except API keys.** Only an admin creates users.
 
 Details: [`projects.md`](requirements/projects.md) and [`auth.md`](requirements/auth.md).
@@ -286,7 +287,8 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   model has its own, because it is usually a compressed version.
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
-  credit and a rejected key are separate errors that stop the run until someone resumes it.
+  credit and a rejected key are separate errors that stop the run until someone resumes it. So
+  is a busy company behind OpenRouter, which is not a limit of the user's account.
 - Hugging Face is not used as an LLM provider, only as the source of model weights.
 
 ### Validation

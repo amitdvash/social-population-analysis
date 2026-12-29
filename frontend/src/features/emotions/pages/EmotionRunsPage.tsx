@@ -29,7 +29,7 @@ import {
   type ListedRun,
   type Run,
 } from "../../../shared/runs";
-import { describeRunScope, runAuthorCount } from "../../../shared/runScope";
+import { datasetLabel, describeRunScope, runAuthorCount } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
@@ -105,8 +105,7 @@ export function EmotionRunsPage() {
 
   const datasetOf = (run: Run): DatasetOut | undefined =>
     datasetList.find((candidate) => candidate.id === runDatasetId(run));
-  // A run keeps only the dataset's id, and the dataset may be gone by now.
-  const datasetName = (run: Run) => datasetOf(run)?.name ?? `Dataset #${runDatasetId(run)}`;
+  const datasetName = (run: Run) => datasetLabel(datasetOf(run), runDatasetId(run));
   const openRun = (run: Run) =>
     navigate(
       run.status === "succeeded"
