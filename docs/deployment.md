@@ -18,7 +18,7 @@ If you are not sure, start with local. You can install a server later; each inst
 
 ### What you need before you start
 
-- A computer with enough memory for Docker. The emotion models need about 6 GiB for one heavy worker, and about 4 GiB more are left for everything else. The script reads how much Docker can use (rounded down) and warns you below 10 GiB, so plan for 12 GiB or more if you want to use the emotions feature. A local language model for questionnaires adds about 7 GiB: Docker needs 18 GiB or more if you want both, so plan for a computer or virtual machine with some room above that (see [The local language model](#the-local-language-model)).
+- A computer with enough memory for Docker: 12 GiB or more, or 20 GiB or more with a local language model for questionnaires (see [The local language model](#the-local-language-model)). The system itself needs 11 GiB, and 18 GiB with that model. With less, the site works, but the script says that an analysis of a large dataset may be stopped.
 - Free disk space for the emotion models (about 2.5 GB) and your datasets. Each CSV file you upload can be up to 5 GB. The local language model also needs room for about 5 GB of model and a 3.5 GB Docker image.
 - Git.
 - Docker with Compose 2.24 or later (the `docker compose` command, not the old `docker-compose`; a recent Docker Desktop or Docker Engine has it):
@@ -49,7 +49,7 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For example, on a machine with 16 cores and 32 GiB it suggests 16 light workers and 2 heavy workers with a 6 GiB limit each. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so Docker needs 18 GiB or more to run both at the same time. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: 18 GiB of memory or more with a local language model, or 11 GiB without one. With less, the script says that an analysis of a large dataset may be stopped. More cores and memory let more analyses run at the same time, and the script fits the system to the machine. For example, 16 cores and 32 GiB with the local model run up to 10 questionnaires and 2 emotion analyses at once. A GPU is not used yet. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
 - **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
@@ -61,7 +61,7 @@ These are your part. The script checks them at the start and stops with a messag
 ### What the script does for you
 
 - Checks the system, Docker, `sudo`, the ports, the DNS record and your certificate files, and changes nothing until every check passes.
-- Writes `.env` with generated passwords and secrets, and the worker sizes suggested for the machine.
+- Writes `.env` with generated passwords and secrets, and sizes that fit the machine and the share of it you choose.
 - Gives the folders `data/` and `models/` to the user the app runs as (user id 1000), with `sudo`. The script names the command before it runs it.
 - Builds and starts all the services, set to restart after a reboot.
 - With Let's Encrypt: starts a `certbot` container that requests the certificate, renews it every time it is due, and makes the site switch to HTTPS within a minute. You install nothing on the server for it.
@@ -104,9 +104,9 @@ Here are the questions, in the order they come.
 | 8 | `Directory that holds the certificate files (absolute path)` | server, `own` | For example `/etc/ssl/analysis`. |
 | 9 | `Certificate file with its full chain, inside that directory` `[fullchain.pem]` | server, `own` | The file name. The script checks that it is a PEM file, matches the key, is for your domain and has not expired. |
 | 10 | `Private key file, inside that directory` `[privkey.pem]` | server, `own` | The file name. |
-| 11 | `Run a local model with Ollama? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine, so posts never leave it. `n` leaves questionnaires with the outside providers of the next question, if you allow any. The default is `y` when Docker has 18 GiB or more. With less, the script says `Suggested: no` and the default is `n`. If you answer `y` anyway, it warns that the model and an emotions run may not fit in memory at the same time. See [The local language model](#the-local-language-model). |
+| 11 | `Run a local language model? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine with Ollama, so posts never leave it. `n` leaves questionnaires with the outside providers of the next question, if you allow any. The script says what it recommends and why, and Enter takes that: yes when the machine has 18 GiB of memory or more. See [The local language model](#the-local-language-model). |
 | 12 | `Outside providers to allow, separated by spaces (Enter for none)` | both | Questionnaires can also run on models of OpenRouter or Groq, each user with their own API key there. **Posts then leave your machine:** a run on such a model sends the authors' posts to that provider. Press Enter to allow none, or type `openrouter`, `groq` or both. See [Outside language models](#outside-language-models). |
-| 13 | `Use these values? (y/n)` `[y]` | both | The script shows the suggested number of workers, the memory limit of each heavy worker and its inference threads, from the cores and memory Docker can use. The local model leaves less for the light workers, but the heavy worker keeps its 6 GiB limit, so that emotions runs still work on their own. Answer `y` unless you know better. If Docker has less than 10 GiB, a warning appears above the values (see [Troubleshooting](#while-installing)). On `n` it asks for each value. |
+| 13 | `How much of this computer may the system use?` | both | Choose from up to three options: most of it, about half, or as little as possible. Each says when it fits, how many analyses it can run at the same time, and the most it can use. Enter takes the recommended one. A summary follows, and Enter accepts it, `b` goes back, and `p` lets more analyses run at once, for a larger group. An option that your machine cannot hold is not shown, and with only one left you see just the summary. You can change it later: [Changing how much the system uses](#changing-how-much-the-system-uses). |
 | 14 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
 | 15 | `Turn on the nightly backup? (y/n)` `[y]` | server | Dumps the database every night at 03:00. See [Backups](#backups). |
 
@@ -172,7 +172,7 @@ If you answered `n` and want the model later, change this line in `.env`:
 LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'
 ```
 
-and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have only the outside models you allow, if any. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). The worker values are not recalculated. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
+and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have only the outside models you allow, if any. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). Then run `./setup.sh resize`, because the model changes how much memory is left for the rest. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
 
 ### Outside language models
 
@@ -216,6 +216,7 @@ On an existing installation it asks nothing. It:
 - rebuilds and restarts the services (the database is migrated automatically);
 - starts the setup again for a feature that is on and needs it after the update, such as new model files;
 - asks for the first admin only if the first install stopped before creating one;
+- does not change how much of the machine the system uses. If the machine changed since that was decided, it says so and names `./setup.sh resize`;
 - does not change the nightly backup. To turn it on later, follow "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups).
 
 If you changed files in the repository, `git pull` can refuse. Undo your changes or keep them on another branch, and run the script again.
@@ -225,6 +226,20 @@ The mode (local or server) is set by the first run and cannot be changed by runn
 Never rename or move an installation's folder. The database is tied to the folder name, so a renamed or moved folder starts with a new, empty database while the lab's data stays in the old one. The site then looks freshly installed and asks for a first admin. Moving the folder back brings the data back.
 
 Never delete or move away the `.env` of an installation that holds data. The database keeps the passwords it was created with, and a new `.env` would have different ones, so the site would not start. If the script finds a database or `data/` but no `.env`, it stops and says so. Put the old `.env` back and run `./setup.sh` again.
+
+### Changing how much the system uses
+
+Run this when the machine got more memory or cores, when more people use the site, or when the system should take less:
+
+```bash
+./setup.sh resize
+```
+
+It asks the same question as the installation, starting from your current choice, and shows what would change. It writes `.env` only after you say yes, and keeps the file from before as `.env.before-resize`. That copy holds the same passwords and secrets, so treat it like `.env`.
+
+The changes start to work when the services restart, so it asks whether to do that now. A restart stops the analyses that are running. Each keeps what it finished, and someone presses Resume run on its page to continue it. An installation from before this command existed can use it too.
+
+To set one value yourself, such as how many emotion analyses run at once, edit it in `.env` and run `./setup.sh`. An update keeps your value. The next `./setup.sh resize` replaces it, after showing it and asking. The values are listed under "Server settings" in [`infra/README.md`](../infra/README.md#server-settings).
 
 ### Second installation on the same machine
 
@@ -330,7 +345,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 
 ### While installing
 
-- **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the logs of the API, the workers and Ollama. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, a worker value), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
+- **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the logs of the API, the workers and Ollama. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, for example), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
 - **The language model did not download in time.** The deploy fails if the download does not finish within about 30 minutes, or fails 10 times. The `ollama` container keeps trying. Watch `docker compose <files> --profile ollama logs -f ollama`, and once it says `downloaded`, run `./setup.sh` again. The machine needs to reach `registry.ollama.ai`.
 - **`the folder's path contains a ' character, which the crontab line cannot hold`.** The backup is not scheduled. Add the line by hand, as "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups) describes, or install in a folder without `'` in its path.
 - **`the first dump failed` while turning on the backup.** The crontab line is added anyway. Run `./infra/backup-db.sh` to see the reason. Your user must be able to run Docker without `sudo`.
@@ -351,7 +366,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 - **`git pull failed`.** You changed files in the repository. Undo the changes, or keep them on another branch.
 - **With your own certificate, `nginx has not turned on HTTPS: it cannot find or read the certificate files`.** Check `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE` in `.env`, run `./setup.sh` again, and read nginx's log: `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh`.
 - **`.env exists but was not written by ./setup.sh`.** The folder has a `.env` from another setup, without `SETUP_MODE`. If this folder already runs the system with it, keep it, add `SETUP_MODE=local` or `SETUP_MODE=server`, and run again. Do not move it away once the folder has a database: a new `.env` would not match it.
-- **The warning about memory.** `Docker has <n> GiB of memory. The emotions feature needs about 6 GiB`. The site works, but emotion runs on large datasets may be stopped for lack of memory. With a local model you may also see `with the local model, Docker's <n> GiB may not hold it and an emotions run at the same time (about 18 GiB with the rest)`: run them at different times, or lower `OLLAMA_MEM_LIMIT` and the worker values in `.env` and run `./setup.sh` again. Give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit), or use a bigger server. Later runs of the script do not ask about workers again, so then edit `.env`: set `HEAVY_WORKER_MEM_LIMIT=6g` (and `LIGHT_WORKERS`, `HEAVY_WORKERS` and `OMP_NUM_THREADS` if you want other values), and run `./setup.sh` again.
+- **`When everything runs together it needs up to <n> GB of memory, more than the <m> GB here.`** The site works, but an analysis of a large dataset may be stopped for lack of memory. Run large ones one at a time. Or give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit) or use a bigger server, and then run `./setup.sh resize`.
 
 ### After installing
 

@@ -62,6 +62,8 @@ services:
     # Images are pinned to an exact version so a deploy never changes them on its own.
     # Postgres stays on major 18: the data volume cannot be opened by another major.
     image: postgres:18.7
+    # Every running job holds connections, so more workers need more than Postgres's 100.
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}

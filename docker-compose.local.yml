@@ -7,6 +7,8 @@
 # Like docker-compose.prod.yml: the site comes back when Docker starts (after a reboot),
 # and each container keeps at most 5 log files of 10 MB.
 x-local: &local
+  # The cores the owner lets the system use, such as 0-7; empty for all of them.
+  cpuset: ${CPU_SET:-}
   restart: unless-stopped
   logging:
     driver: json-file

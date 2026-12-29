@@ -401,20 +401,21 @@ There are two queues, each with its own workers:
 
 | Queue | For | Examples | Workers (development / server) |
 |---|---|---|---|
-| `light` | I/O-bound jobs: the work happens elsewhere and the worker mostly waits | LLM questionnaire | `LIGHT_WORKERS`: 2 / 8 |
-| `heavy` | CPU-bound jobs | emotion model, BERTopic | `HEAVY_WORKERS`: 1 / 1 |
+| `light` | I/O-bound jobs: the work happens elsewhere and the worker mostly waits | LLM questionnaire | `LIGHT_WORKERS`: 2 / by the machine |
+| `heavy` | CPU-bound jobs | emotion model, BERTopic | `HEAVY_WORKERS`: 1 / by the machine |
 
 - **Routing:** the job type decides the queue. Each registry entry names its queue, and
   `enqueue` puts the job there. Nobody picks a queue per job.
-- **Why eight light workers on an 8-core server:** a light job spends its time waiting
-  for the provider, so eight of them barely use the CPU. A heavy job uses every core it
-  is given, so one runs at a time.
-- **The heavy worker cannot starve the API and the database:** it has a memory limit in
-  `docker-compose.prod.yml`, and `OMP_NUM_THREADS=6` caps the threads torch uses. It and
+- **How many of each:** `./setup.sh` decides it from the machine, the owner's choice and the need
+  ([ADR 0007](../adr/resource-sizing.md)). A light job spends its time waiting for the provider, so
+  its workers follow the number of people and not the cores. A heavy job uses every core it is
+  given, so a second heavy worker needs 8 more cores.
+- **The heavy worker cannot starve the API and the database:** it has a memory limit, and
+  `OMP_NUM_THREADS` caps the threads its models use. It and
   `ollama`, the local LLM, also have a low CPU weight (`cpu_shares: 256` against the
   default 1024): when the CPU is busy the API, the database and nginx get it first, and
-  when it is idle the models use every core. A weight, not named cores, so it works on any
-  machine.
+  when it is idle the models use every core the owner allowed (`CPU_SET`). A weight, not named
+  cores, so it works on any machine.
 - **Light workers never load ML libraries.** The registry holds each handler as an import
   path, and `run_job` imports it only when it runs that job, so the modules of a heavy
   job type are imported only by the heavy worker.
