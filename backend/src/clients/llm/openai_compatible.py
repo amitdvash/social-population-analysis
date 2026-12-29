@@ -51,6 +51,9 @@ MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 FIRST_BACKOFF = 5
 # An epoch time over this is in milliseconds.
 _LATEST_EPOCH_SECONDS = 10**11
+# Every request has the same form, so these are about the model it names. No provider documents a
+# code that tells which part the model does not support.
+_UNSUPPORTED_REQUEST = (httpx.codes.BAD_REQUEST, httpx.codes.UNPROCESSABLE_ENTITY)
 # What OpenRouter's 403 has in its metadata when it is about the prompt and not the key: the
 # reasons of a moderation flag, the patterns a guardrail found, or one of these error types.
 _REFUSED_PROMPT_KEYS = {"reasons", "patterns"}
@@ -181,7 +184,7 @@ class OpenAICompatibleProvider(LLMProvider):
             if answer.reply is not None:
                 return answer.reply
             if not _is_limit(answer):
-                raise self._failure(answer)
+                raise self._failure(model, answer)
             stated_wait = _stated_wait(answer.headers)
             is_host_busy = self._is_host_busy(answer)
             wait = backoff if stated_wait is None else stated_wait
@@ -250,7 +253,7 @@ class OpenAICompatibleProvider(LLMProvider):
         return read_reply_usage(self.label, api_key, models)
 
     def _routing(self, model: str) -> dict[str, JsonValue]:
-        """Return what a request must say about who may get the posts; it replaces any option.
+        """Return what a request must say to keep the posts private; it replaces any option.
 
         Raises:
             LLMRequestError: nobody may get them now, so nothing is sent.
@@ -269,11 +272,12 @@ class OpenAICompatibleProvider(LLMProvider):
         """Return whether the account pays, or None if the headers do not tell."""
         if plan is None or plan.tokens_per_minute is None or self.tokens_per_minute_header is None:
             return None
-        if plan.requests_per_day is None:
-            # The plan is a guess, so a higher limit does not prove that the account pays.
-            return None
         limit = headers.get(self.tokens_per_minute_header, "")
-        return int(limit) > plan.tokens_per_minute if limit.isdecimal() else None
+        if not limit.isdecimal():
+            return None
+        if plan.most_free_tokens_per_minute is not None:
+            return True if int(limit) > plan.most_free_tokens_per_minute else None
+        return int(limit) > plan.tokens_per_minute
 
     def _send(self, body: dict[str, Any], api_key: SecretStr, seconds: float) -> _Answer:
         return self._read(*self._request("POST", "/chat/completions", api_key, seconds, body))
@@ -372,7 +376,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 answer.reply = LLMReply(choice.message.content or "", parsed.model)
         return answer
 
-    def _failure(self, answer: _Answer) -> LLMRequestError:
+    def _failure(self, model: str, answer: _Answer) -> LLMRequestError:
         status = answer.status
         # Neither the message nor the body: an error may quote the posts that were sent.
         logger.warning("%s answered %s", self.label, status)
@@ -404,6 +408,12 @@ class OpenAICompatibleProvider(LLMProvider):
         # 498 is Groq's "no capacity now".
         if status >= 500 or status in (httpx.codes.REQUEST_TIMEOUT, 498):
             return LLMUnavailableError(f"{self.label} is not available now. Resume the run later.")
+        is_recommended = any(item.model == model for item in self.recommended_models)
+        if status in _UNSUPPORTED_REQUEST and not is_recommended:
+            return LLMRequestError(
+                f"{self.label} did not accept the request for this model, so the model probably "
+                "cannot chat or return JSON, which a run needs. Start a run with another model."
+            )
         return LLMRequestError(f"{self.label} could not run the request.")
 
 

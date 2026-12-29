@@ -197,7 +197,8 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
   store them, also not to prevent abuse ("Safety Retention"). Which companies those are comes
   from OpenRouter's public list, read again during a run (#261). When the list cannot be read
   and the last copy is over an hour old, nothing is sent. The rule is in one file,
-  `clients/llm/openrouter_privacy.py`, and applies to recommended and added models alike. The
+  `clients/llm/openrouter_privacy.py`, and applies to recommended and added models alike. Every
+  request also turns off web search, which an account can have on by default. The
   user's account there is a second protection, in case the list is wrong.
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
@@ -271,7 +272,8 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
   `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
   and its free limits. To let users add its other models it implements `list_models`, which
-  returns only models that can answer in JSON and do not search the web or act by themselves;
+  returns only models that can answer in JSON, as far as the provider tells (Groq does not), and
+  that do not search the web or act by themselves;
   `price_of`, `free_plan_of`, `weights_of` and `request_options` answer for any of them.
   `parallel_requests` says how many requests a run may send at once; it is 1 unless the provider
   says otherwise. A provider that can tell how much of an account's quota is left also implements

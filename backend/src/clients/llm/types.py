@@ -33,6 +33,8 @@ class FreePlanLimits:
     # Of the prompt and the reply together, like tokens_per_day. None: not limited.
     tokens_per_minute: int | None = None
     tokens_per_day: int | None = None
+    # Set when tokens_per_minute is a guess: only an account with more than this is surely paid.
+    most_free_tokens_per_minute: int | None = None
 
 
 @dataclass(frozen=True)

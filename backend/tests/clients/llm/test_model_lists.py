@@ -18,8 +18,10 @@ from src.clients.llm.groq import FREE_PLAN, GroqProvider
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.openai_compatible import MAX_REPLY_TOKENS as GROQ_REPLY_TOKENS
 from src.clients.llm.openrouter import MAX_REPLY_TOKENS, OpenRouterProvider
+from src.clients.llm.rate_limit import KeyRateLimiter
 from src.clients.llm.registry import describe_model, model_id_of
 from src.clients.llm.types import ListedModel, ModelPrice, QuotaUnit
+from src.config import settings
 from tests.clients.llm.helpers import ALL_PARAMETERS, endpoint, with_endpoints
 
 KEY = SecretStr("sk-secret-key-0123456789")
@@ -302,6 +304,36 @@ def test_a_higher_limit_of_an_unknown_model_does_not_prove_a_paid_plan() -> None
         (("llama-3.3-70b-versatile",), 999)
     ]
     assert usage.is_paid is None
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_an_unknown_model_rises_once_the_limit_shows_a_paid_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "llm_parallel_requests", 8)
+    model = "llama-3.3-70b-versatile"
+    assert GroqProvider().parallel_requests(model, KEY) == 1
+
+    reported = {"x-ratelimit-limit-tokens": "300000", "x-ratelimit-limit-requests": "500000"}
+    body = {"choices": [{"message": {"content": "{}"}}]}
+    provider = ask_groq(httpx.Response(200, headers=reported, json=body))
+
+    assert provider.parallel_requests(model, KEY) == 8
+    # Far more tokens than the free limits: no wait for a place.
+    assert KeyRateLimiter("Groq", KEY, provider.free_plan_of(model)).reserve(0, 90_000, 0) == 0
+
+
+@pytest.mark.usefixtures("redis_server")
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_model_that_cannot_chat_or_return_json_is_named_as_the_problem(status: int) -> None:
+    error = {"error": {"code": "other", "message": "quotes the posts"}}
+
+    with pytest.raises(
+        LLMRequestError, match="cannot chat or return JSON.*another model"
+    ) as raised:
+        ask_groq(httpx.Response(status, json=error))
+
+    assert "quotes" not in str(raised.value)
 
 
 @pytest.mark.usefixtures("redis_server")

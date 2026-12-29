@@ -24,6 +24,9 @@ FREE_PLAN = FreePlanLimits(
 UNKNOWN_FREE_PLAN = FreePlanLimits(
     requests_per_minute=FREE_PLAN.requests_per_minute,
     tokens_per_minute=FREE_PLAN.tokens_per_minute,
+    # The highest free limit of any model on that page was 15,000 on 28/12/2026, and the limits of
+    # paid accounts are in the hundreds of thousands. In between, the account stays limited.
+    most_free_tokens_per_minute=60_000,
 )
 # Groq's own names are of systems that search the web and run code by themselves
 # (console.groq.com/docs/compound); the models have their makers' names.
@@ -85,7 +88,8 @@ class GroqProvider(OpenAICompatibleProvider):
     def list_models(self, api_key: SecretStr | None) -> list[ListedModel]:
         """See ``LLMProvider.list_models``.
 
-        Groq's list has no prices, and does not say which model can return JSON.
+        Groq's list has no prices, and does not say which model can chat or return JSON: a
+        run on one that cannot fails, and says so.
         """
         if api_key is None:
             raise LLMKeyMissingError(self.label)

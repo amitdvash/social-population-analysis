@@ -58,7 +58,8 @@ class LLMProvider(ABC):
     def list_models(self, api_key: SecretStr | None) -> list[ListedModel]:
         """Return the models a user may add: every one in the provider's current list that can run.
 
-        That means text in and out, JSON replies, and no tools or search of its own. A page waits
+        That means text in and out, JSON replies, and no tools or search of its own, as
+        far as the provider tells. A page waits
         for the answer. A local provider offers only what the installation set, and keeps this
         default.
 
