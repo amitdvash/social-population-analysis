@@ -30,6 +30,10 @@ for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), de
   posts. Never load all of it into memory.
 - **Load:** about 5 researchers in practice, but the system should hold 100 users at once.
   Heavy work waits in a queue and runs as capacity allows.
+- **One ordinary server:** the website, the database, the workers and the local models share one
+  machine. Design for about 8 cores, 16 GB of memory and no GPU: a full installation there runs
+  one heavy worker, limited to 6 GB. How the worker counts are set:
+  [`infra/README.md`](../infra/README.md#server-settings).
 - **Modularity:** a model or a provider is easy to replace.
 - **A full visual interface, in English.**
 - Statistical tests were removed from the requirements at Noa's request.
@@ -281,9 +285,8 @@ The lab has no model of its own. A local model runs through Ollama on the server
 not leave it. OpenRouter and Groq are outside providers (#240), for installations that allow
 them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
-- **Free:** the local model. The server has no GPU (8 cores, 15 GiB of memory), so a model of
-  about 8B takes an estimated 30 to 60 seconds per author. That suits a sample of tens of
-  authors; thousands would take days.
+- **Free:** the local model. Without a GPU, a model of about 8B takes an estimated 30 to 60
+  seconds per author. That suits a sample of tens of authors; thousands would take days.
 - **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
   GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
   On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
@@ -390,12 +393,24 @@ Every change enters `main` through a pull request that was approved and passed C
 **Done** means: the acceptance criteria hold, there are tests, CI passes, it is reviewed and
 merged, deployed to the server, and documented if needed.
 
+### Public repository
+
+The repository is public, so that other labs can read and install the platform. Everything on
+GitHub is read by strangers too, and stays in the history after it is edited. The work also
+involves real people's posts, a real server and people who did not ask to appear online. What
+never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
+
+| Where | What it holds |
+| --- | --- |
+| This repository | Code, instructions any installation needs, made-up examples |
+| The installation's server | Uploaded data, results, and in `.env` its secrets and settings |
+| A private message to the maintainers | Security problems that are still open |
+
 ### Deployment
 
-GitHub's machines are outside the university's network and cannot reach the server, so CI
-builds and tests but does not deploy. Someone connects through the VPN and runs
-`./infra/deploy.sh`; the steps are in [`infra/README.md`](../infra/README.md). A runner on the
-server that deploys every merge is an open task (#41).
+CI builds and tests but does not deploy, because GitHub's machines may not be able to reach the
+server. A merged change reaches users only after someone runs `./infra/deploy.sh` on the server;
+the steps are in [`infra/README.md`](../infra/README.md).
 
 ## Open questions
 

@@ -49,7 +49,7 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For reference, the lab's own server has 8 cores and 15 GiB of memory and runs 8 light workers and 1 heavy worker with a 6 GiB limit. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so Docker needs 18 GiB or more to run both at the same time. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: the script suggests worker counts from the cores and memory Docker can use. For example, on a machine with 16 cores and 32 GiB it suggests 16 light workers and 2 heavy workers with a 6 GiB limit each. The emotion models need about 6 GiB per heavy worker, plus about 4 GiB for the rest, and the script warns below 10 GiB. A local language model adds about 7 GiB, so Docker needs 18 GiB or more to run both at the same time. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
 - **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
@@ -263,7 +263,7 @@ It covers **the database only**: users, projects, dataset records and run record
 
 The dumps sit on the same disk as the database. Copy them, `data/` and `.env` to another machine, or use your provider's disk snapshots. A backup on the same disk does not survive the disk. You do not need to back up `models/` or the language model, because they download again.
 
-To restore a dump, follow "Test a restore" and "Restore the database" under Backups in [`infra/README.md`](../infra/README.md#backups). Read it through before you start: a restore replaces the whole database. The parts about BGU IT there apply only to the lab's own server.
+To restore a dump, follow "Test a restore" and "Restore the database" under Backups in [`infra/README.md`](../infra/README.md#backups). Read it through before you start: a restore replaces the whole database.
 
 ### If `API_KEYS_SECRET` is lost or changed
 
@@ -365,4 +365,4 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 
 ## More
 
-Maintainer operations (monitoring, our own server, the database roles, nginx and the certificate in detail) are in [`infra/README.md`](../infra/README.md).
+Maintainer operations (monitoring, backups, the database roles, nginx and the certificate in detail) are in [`infra/README.md`](../infra/README.md).
