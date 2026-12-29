@@ -85,6 +85,25 @@ def test_a_pause_holds_back_every_run_on_the_key(limits: FreePlanLimits | None) 
     assert limiter(limits=limits).reserve(NOW + 5, 100, max_wait=100) == 15
 
 
+def test_a_shorter_pause_does_not_cut_a_longer_one() -> None:
+    limiter().pause(NOW, 60)
+    limiter().pause(NOW + 1, 5)
+    assert limiter().reserve(NOW + 2, 100, max_wait=100) == 58
+
+    limiter().pause(NOW + 3, 90)
+    assert limiter().reserve(NOW + 3, 100, max_wait=100) == 90
+
+
+def test_an_account_is_limited_until_it_is_recorded_as_paid() -> None:
+    assert limiter().is_limited()
+    assert not limiter(limits=None).is_limited()
+
+    limiter().record_paid_plan()
+
+    assert not limiter().is_limited()
+    assert limiter("another-key").is_limited()
+
+
 def test_a_paid_plan_is_not_held_to_the_free_plans_limits() -> None:
     limiter().record_paid_plan()
 

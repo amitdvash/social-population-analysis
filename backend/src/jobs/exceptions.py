@@ -1,4 +1,4 @@
-from src.exceptions import AppError
+from src.exceptions import AppError, RunStoppingError
 
 
 class JobNotFoundError(AppError):
@@ -143,6 +143,16 @@ class QueueUnavailableError(AppError):
 
     def __init__(self) -> None:
         super().__init__(self.MESSAGE)
+
+
+class JobStoppedError(RunStoppingError):
+    """A user stopped the job at this worker's attempt; never shown to users.
+
+    The worker still owns the run directory until it exits, so it saves the batches in flight.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("A user stopped the run.")
 
 
 class JobSupersededError(Exception):

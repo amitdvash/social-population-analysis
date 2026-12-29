@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     # clients.llm.registry.PROVIDERS. Empty: no post leaves the server. In the environment,
     # names separated by commas.
     llm_providers: Annotated[list[str], NoDecode] = []
+    # Requests one run may have at an outside provider at the same time. A run on a free plan,
+    # and one on a local model, always sends one at a time.
+    llm_parallel_requests: int = Field(default=8, ge=1)
 
     data_dir: Path = REPO_ROOT / "data"
     duckdb_memory_limit: str = "2GB"

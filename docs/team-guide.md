@@ -232,6 +232,8 @@ server puts a job on a Redis queue and a separate worker, built from the same im
 - **A run that needs a person stops, it does not fail:** a used-up quota, no credit, or a key that
   is missing or rejected. Answers already on their way are saved first. Resume can go on with
   another provider of the same model; a different model needs a new run.
+- **When a user stops a run,** the replies on their way are saved too, so a resume does not ask those
+  authors again. When a user cancels it, they are not saved.
 - **Every job type sets its timeout.** RQ's default is 3 minutes.
 - **Redis is saved to disk** (AOF), so the queue survives a restart.
 
@@ -265,7 +267,8 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   `complete` receives the user's key with each request and Settings offers a field for it.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
   `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
-  and its free limits. A provider that can tell how much of an account's quota is left also
+  and its free limits. `parallel_requests` says how many requests a run may send at once; it is 1
+  unless the provider says otherwise. A provider that can tell how much of an account's quota is left also
   implements `usage`, and the run form and Settings then show it. An outside provider is also
   added to `OUTSIDE_LLM_PROVIDERS` in
   `setup.sh`.
@@ -298,6 +301,10 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
   resumes it. So is a busy company behind OpenRouter, which is not a limit of the user's account.
+- **Several requests at once:** a run on an outside provider has up to `LLM_PARALLEL_REQUESTS`
+  requests in flight, 8 by default (#238). A local model gets one at a time, and so does an account
+  on a free plan, whose few requests a minute would make the others wait until the run stops. A paid
+  Groq account is known only from its first reply, so its run starts with one and then rises.
 - **What is left of a quota** comes only from the provider, for the user's own key, and is
   "unknown" when it does not say. OpenRouter is asked live. Groq reports it only in its replies,
   so the last one per model is kept in Redis, with its time, until that limit is full again; the

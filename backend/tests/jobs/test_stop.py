@@ -35,7 +35,8 @@ def test_stopping_a_running_job_stops_it_at_its_next_progress_report(
     assert handlers.received == []
     assert f"Job {job.id} stopped by user {access.user.id}" in caplog.text
     db_session.refresh(job)
-    assert (job.status, job.progress_done, job.error_code) == (JobStatus.STOPPED, 1, None)
+    # The batch it was on when the stop came is saved, so it counts.
+    assert (job.status, job.progress_done, job.error_code) == (JobStatus.STOPPED, 2, None)
     assert job.finished_at is not None
     # Its worker has exited, so nothing writes to the run directory any more.
     assert job.heartbeat_at is None

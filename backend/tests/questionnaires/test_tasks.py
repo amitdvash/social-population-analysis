@@ -170,6 +170,13 @@ def test_every_attempt_sends_the_key_of_the_user_who_started_or_resumed_it(
     provider: FakeProvider,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    plans: list[str | None] = []
+
+    def parallel_requests(model: str, api_key: SecretStr | None) -> int:
+        plans.append(api_key.get_secret_value() if api_key else None)
+        return 1
+
+    monkeypatch.setattr(provider, "parallel_requests", parallel_requests)
     monkeypatch.setattr(FakeProvider, "needs_api_key", True)
     monkeypatch.setattr(settings, "llm_providers", ["fake"])
     monkeypatch.setattr(processor, "RETRY_DELAYS", ())
@@ -193,6 +200,9 @@ def test_every_attempt_sends_the_key_of_the_user_who_started_or_resumed_it(
     tasks.run(resumed)
 
     assert provider.api_keys == ["key-of-the-starter"] * 2 + ["key-of-the-resumer"]
+    # The account whose limits decide how many requests may be sent is the same one.
+    assert set(plans) == {"key-of-the-starter", "key-of-the-resumer"}
+    assert plans[-1] == "key-of-the-resumer"
     for path in context.run_dir.iterdir():
         assert b"key-of-the" not in path.read_bytes()
 
@@ -225,6 +235,8 @@ def test_a_questionnaire_runs_from_end_to_end_through_an_outside_provider(
     monkeypatch.setitem(PROVIDERS, name, Mocked)
     monkeypatch.setattr(settings, "llm_models", [])
     monkeypatch.setattr(settings, "llm_providers", [name])
+    # The threads that read the key share the test's one database connection with the run.
+    monkeypatch.setattr(settings, "llm_parallel_requests", 1)
     monkeypatch.setattr(processor, "MIN_WORDS", 1)
     monkeypatch.setattr(jobs_tasks, "SessionLocal", tasks.SessionLocal)
     key = "sk-the-users-own-key-0123456789"
