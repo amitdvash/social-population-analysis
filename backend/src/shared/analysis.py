@@ -190,6 +190,8 @@ def run_analysis[P: AnalysisParams](
     build_processor: Callable[[P], Processor],
     run_dir: Path,
     report_progress: ReportProgress,
+    *,
+    max_in_flight: Callable[[], int] = lambda: 1,
 ) -> RunSummary:
     """Run a module's processor over a dataset and save each batch's result in run_dir.
 
@@ -201,6 +203,9 @@ def run_analysis[P: AnalysisParams](
     provider is loaded. Calls report_progress(done, total) after every batch, and once with
     starts_new_batches before the first batch that is not saved yet. An exception it raises
     stops the run before the next batch.
+
+    Args:
+        max_in_flight: See run_pipeline. Above 1, the processor must be thread-safe.
 
     Raises:
         RunConfigChangedError: run_dir holds a run with other metadata.
@@ -251,6 +256,7 @@ def run_analysis[P: AnalysisParams](
         store,
         on_batch_done=lambda done: report_progress(done, total),
         on_first_new_batch=lambda done: report_progress(done, total, starts_new_batches=True),
+        max_in_flight=max_in_flight,
     )
 
 

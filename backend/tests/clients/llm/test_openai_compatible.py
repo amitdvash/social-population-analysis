@@ -8,9 +8,12 @@ from collections.abc import Callable, Iterator
 from string import ascii_letters
 
 import httpx
+import pyarrow as pa
 import pytest
 from pydantic import SecretStr
+from redis.exceptions import ConnectionError as RedisConnectionError
 
+from src.clients import redis as redis_client
 from src.clients.llm import openai_compatible, openrouter
 from src.clients.llm.exceptions import (
     LLMKeyMissingError,
@@ -35,6 +38,7 @@ from src.clients.llm.openai_compatible import (
 from src.clients.llm.openrouter import OpenRouterProvider
 from src.clients.llm.rate_limit import WINDOW
 from src.clients.llm.types import LLMReply
+from src.config import settings
 from src.questionnaires.constants import MAX_POSTS_BYTES
 from src.questionnaires.processor import (
     MAX_FAILED_REPLIES,
@@ -44,6 +48,9 @@ from src.questionnaires.processor import (
 )
 from src.questionnaires.service import list_questionnaires
 from src.questionnaires.types import Post
+from src.shared.pipeline import run_pipeline
+from src.shared.types import Batch, BatchResult
+from tests.shared.conftest import InMemoryResultStore
 
 pytestmark = pytest.mark.usefixtures("redis_server")
 
@@ -618,3 +625,86 @@ def test_openrouters_daily_free_limit_stops_the_run_and_says_when_it_ends(clock:
     with pytest.raises(LLMQuotaUsedUpError, match="Resume the run after 15 Jan 2027, 11:00 UTC"):
         provider.complete(model="z-ai/glm-5.3:free", system="", user="", api_key=SecretStr(KEY))
     assert len(server.requests) == 1
+
+
+def parallel_requests(provider: OpenAICompatibleProvider, model: str) -> int:
+    return provider.parallel_requests(model, SecretStr(KEY))
+
+
+def test_only_a_free_plan_keeps_a_run_at_one_request_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "llm_parallel_requests", 5)
+
+    assert parallel_requests(OpenRouterProvider(), "openai/gpt-oss-20b") == 5
+    assert parallel_requests(OpenRouterProvider(), "z-ai/glm-5.3:free") == 1
+    assert parallel_requests(GroqProvider(), "openai/gpt-oss-20b") == 1
+
+
+def test_an_unreadable_plan_does_not_end_the_run_before_its_replies_are_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail() -> None:
+        raise RedisConnectionError
+
+    monkeypatch.setattr(redis_client, "get_redis", fail)
+
+    assert parallel_requests(GroqProvider(), "openai/gpt-oss-20b") == 1
+
+
+def run_through(
+    provider: OpenAICompatibleProvider, count: int, user: str = "the posts"
+) -> InMemoryResultStore:
+    """Send one request per batch, through the pipeline, as a questionnaire run does."""
+    model = "openai/gpt-oss-20b"
+
+    def process(batch: Batch) -> BatchResult:
+        provider.complete(model=model, system="", user=user, api_key=SecretStr(KEY))
+        return BatchResult(index=batch.index, table=batch.table)
+
+    store = InMemoryResultStore()
+    batches = [Batch(index=index, table=pa.table({"post_seq": [index]})) for index in range(count)]
+    run_pipeline(batches, process, store, max_in_flight=lambda: parallel_requests(provider, model))
+    return store
+
+
+def test_a_run_on_a_free_plan_does_not_stop_on_a_quota_that_is_not_used_up(clock: Clock) -> None:
+    # Each request fills a free minute: with 8 at once, the fourth would wait over MAX_WAIT.
+    long = "x" * 5_000 * BYTES_PER_TOKEN
+    server = Server(success(**{"x-ratelimit-limit-tokens": "8000"}))
+
+    store = run_through(GroqProvider(httpx.MockTransport(server)), 8, long)
+
+    assert len(store.saved) == len(server.requests) == 8
+    assert clock.sleeps == [pytest.approx(WINDOW)] * 7
+
+
+def test_a_run_on_a_paid_plan_rises_to_the_setting_after_its_first_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "llm_parallel_requests", 3)
+    lock = threading.Lock()
+    # Passes only if three requests are at the provider at the same time.
+    together = threading.Barrier(3)
+    arrived = 0
+    replied = 0
+    in_flight: list[int] = []
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        nonlocal arrived, replied
+        with lock:
+            arrived += 1
+            is_first = arrived == 1
+            in_flight.append(arrived - replied)
+        if not is_first:
+            together.wait(timeout=10)
+        with lock:
+            replied += 1
+        return success(**{"x-ratelimit-limit-tokens": "250000"})
+
+    store = run_through(GroqProvider(httpx.MockTransport(answer)), 7)
+
+    assert len(store.saved) == 7
+    # The second request came only after the first reply.
+    assert in_flight[:2] == [1, 1]
+    assert max(in_flight) == 3

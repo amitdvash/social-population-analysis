@@ -137,7 +137,8 @@ batch there is no estimate.
 **When** a project member cancels it
 **Then** its status becomes `cancelled` at once, and it no longer counts toward its
 user's active-job limit. The worker finishes the batch it is on and stops before the
-next one. Batches already finished stay on disk.
+next one. Batches already finished stay on disk. A run with several batches in flight (#238)
+does not wait for the others, and their results are not saved.
 
 **Given** a job is `succeeded`, `failed`, `interrupted`, `cancelled` or `stopped`
 **When** I try to cancel it
@@ -719,8 +720,8 @@ its processor and prompt versions in `RunMetadata` and with its results (ADR 000
 - Automatic resume, and automatic retry of a failed job. Retries of transient errors
   inside a batch belong to the pipeline (team guide, "שמירת תוצאות והתאוששות").
 - Ingestion as a job: decided in `datasets-upload.md`, open question 1.
-- More than one batch in flight in a real run (#238); `run_pipeline` supports it since #241. A provider's rate limit is shared by all workers
-  through Redis in the LLM client (#240).
+- How many batches a run has in flight (#238, ADR 0005), and a provider's rate limit, which all
+  workers share through Redis in the LLM client (#240).
 
 ## Dependencies
 

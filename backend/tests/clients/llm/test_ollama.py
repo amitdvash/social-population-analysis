@@ -107,6 +107,12 @@ def test_ollama_gets_one_request_at_a_time(redis: fakeredis.FakeRedis) -> None:
     assert not redis.lock("lock:ollama").locked()
 
 
+def test_a_run_on_ollama_sends_one_request_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "llm_parallel_requests", 8)
+
+    assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 1
+
+
 def test_runs_that_overlap_take_turns() -> None:
     order: list[str] = []
     both_ready = threading.Barrier(2)

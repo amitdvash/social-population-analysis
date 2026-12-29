@@ -40,6 +40,14 @@ class LLMProvider(ABC):
         request because one instance serves every user; a provider must not keep it.
         """
 
+    def parallel_requests(self, model: str, api_key: SecretStr | None) -> int:
+        """Return how many requests one run may send at the same time now.
+
+        Asked before each new request, so the answer may change during a run. A model that runs
+        on this machine answers one at a time, and keeps this default.
+        """
+        return 1
+
     @abstractmethod
     def unavailable_reason(self, model: str) -> str | None:
         """Return why the model cannot answer now, in words for users, or None if it can."""

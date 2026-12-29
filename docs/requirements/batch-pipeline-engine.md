@@ -37,7 +37,7 @@ each author from all of their posts.
 | FR-2 | `TextRecord(post_id, author_id, text)`, frozen | #9 |
 | FR-3 | `PostBatchSource.iter_batches()` yields `Batch` lazily, keeping the DAO's order, index and table object | #10 |
 | FR-4 | DAO errors propagate through the source unchanged | #10 |
-| FR-5 | `run_pipeline` pulls, processes and saves one batch at a time, in order | #11 |
+| FR-5 | By default, `run_pipeline` pulls, processes and saves one batch at a time, in order. With `max_in_flight` above 1, results are saved in the order they finish | #11, #238 |
 | FR-6 | Batches the store reports complete are skipped before processing | #11 |
 | FR-7 | A result whose index differs from its batch raises `ValueError` before saving | #11 |
 | FR-8 | Source, processor and store errors propagate. Saved results remain, and a rerun with the same store skips them | #11 |
@@ -71,8 +71,8 @@ each author from all of their posts.
 
 | ID | Requirement |
 |---|---|
-| NFR-1 | Lazy, sequential iteration, with no `list()` over the source and, by default, no parallelism. With `max_in_flight` above 1 (#241) that many batches are processed at once, and none is read before it can start |
-| NFR-2 | Memory of about one batch in flight at a time (a design goal: one prolific author makes one large AUTHOR batch) |
+| NFR-1 | Lazy, sequential iteration, with no `list()` over the source and, by default, no parallelism. `max_in_flight` is a function, asked before each new batch, that returns how many may be processed at once (#241, #238); none is read before it can start |
+| NFR-2 | Memory of about the batches in flight, one by default (a design goal: one prolific author makes one large AUTHOR batch) |
 | NFR-3 | No Pydantic object per row inside the engine; a batch is one Arrow table |
 | NFR-4 | Completed batches cost no processing (for example, no LLM calls) |
 | NFR-5 | Engine tests use fakes, with no DuckDB or file I/O, except one test of `AuthorBatchSource` against the real DAO on the sample dataset |

@@ -1,5 +1,7 @@
 import json
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pyarrow as pa
@@ -310,6 +312,51 @@ def test_authors_who_time_out_one_after_another_stop_the_run(provider: FakeProvi
         process(author_batch(a1=["hello"]))
     with pytest.raises(LLMTimeoutError):
         process(author_batch(a1=["hello"]))
+
+
+def test_authors_still_in_flight_when_the_provider_is_stuck_are_not_saved_as_timed_out(
+    provider: FakeProvider,
+) -> None:
+    slow = [LLMTimeoutError("slow")] * MAX_FAILED_REPLIES
+    # The reply comes from an author sent before the run had to stop.
+    provider.respond = answer_in_turn(*slow * MAX_TIMED_OUT_IN_A_ROW, *slow, reply(), *slow)
+    process = processor_for(PARAMS)
+    for _ in range(MAX_TIMED_OUT_IN_A_ROW - 1):
+        process(author_batch(a1=["hello"]))
+
+    with pytest.raises(LLMTimeoutError):
+        process(author_batch(a1=["hello"]))
+    with pytest.raises(LLMTimeoutError):
+        process(author_batch(a1=["hello"]))
+    rows = process(author_batch(a1=["hello"])).table.to_pylist()
+    assert {row["status"] for row in rows} == {"answered"}
+    with pytest.raises(LLMTimeoutError):
+        process(author_batch(a1=["hello"]))
+
+
+def test_only_the_first_of_many_authors_who_time_out_together_are_saved(
+    provider: FakeProvider,
+) -> None:
+    all_sent = threading.Barrier(8)
+
+    def respond() -> str:
+        all_sent.wait(timeout=10)
+        raise LLMTimeoutError("slow")
+
+    provider.respond = respond
+    process = processor_for(PARAMS)
+
+    def is_saved(_: int) -> bool:
+        try:
+            process(author_batch(a1=["hello"]))
+        except LLMTimeoutError:
+            return False
+        return True
+
+    with ThreadPoolExecutor(8) as threads:
+        saved = list(threads.map(is_saved, range(8)))
+
+    assert saved.count(True) == MAX_TIMED_OUT_IN_A_ROW - 1
 
 
 @pytest.mark.parametrize(
