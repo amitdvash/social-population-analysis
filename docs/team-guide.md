@@ -30,10 +30,12 @@ for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), de
   posts. Never load all of it into memory.
 - **Load:** about 5 researchers in practice, but the system should hold 100 users at once.
   Heavy work waits in a queue and runs as capacity allows.
-- **One ordinary server:** the website, the database, the workers and the local models share one
-  machine. Design for about 8 cores, 16 GB of memory and no GPU: a full installation there runs
-  one heavy worker, limited to 6 GB. How the worker counts are set:
-  [`infra/README.md`](../infra/README.md#server-settings).
+- **Any one server, small or large:** the website, the database, the workers and the local models
+  share one machine. A full installation has to work on about 8 cores, 16 GB of memory and no GPU:
+  it runs one heavy worker, limited to 6 GB. On a larger machine the system should use more, as far
+  as the owner agrees and the work needs it. How the worker counts are set today:
+  [`infra/README.md`](../infra/README.md#server-settings). The design for sizing every part, GPU
+  included: [ADR 0007](adr/resource-sizing.md).
 - **Modularity:** a model or a provider is easy to replace.
 - **A full visual interface, in English.**
 - Statistical tests were removed from the requirements at Noa's request.
