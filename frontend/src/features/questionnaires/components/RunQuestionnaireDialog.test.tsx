@@ -109,6 +109,7 @@ test("Start run sends the chosen settings and opens the new run", async () => {
       provider: "ollama",
       model: "llama3.1:8b",
       posts_per_author: 20,
+      min_words: 1,
     },
   ]);
 });
@@ -428,6 +429,22 @@ test("a model that is not ready can't be chosen, and the first ready one is", as
 
   const option = screen.getByRole("option", { name: "Llama 3.1 8B (local) · not ready" });
   expect(option.getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a run can require more words per author, up to the API's limit", async () => {
+  const requests = await openDialog({ [START]: { status: 201, body: succeeded } });
+  await fillForm();
+  const words = screen.getByLabelText("Minimum words per author");
+
+  await userEvent.clear(words);
+  await userEvent.type(words, "1001");
+  expect(screen.getByText("Enter a whole number from 1 to 1,000.")).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
+
+  await userEvent.clear(words);
+  await userEvent.type(words, "100");
+  await userEvent.click(startButton());
+  expect(await startedRuns(requests)).toMatchObject([{ min_words: 100 }]);
 });
 
 test("posts per author must be a whole number up to the API's limit", async () => {

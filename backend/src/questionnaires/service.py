@@ -28,6 +28,7 @@ from src.questionnaires.exceptions import (
     QuestionnaireNotFoundError,
 )
 from src.questionnaires.schemas import (
+    DEFAULT_MIN_WORDS,
     AuthorScoresOut,
     AuthorsSummary,
     ItemSummary,
@@ -190,6 +191,8 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
+    if params.min_words is None:
+        params = params.model_copy(update={"min_words": DEFAULT_MIN_WORDS})
     find_model(params.provider, params.model)
     provider = get_provider(params.provider)
     questionnaire = load_questionnaire(params.questionnaire_id)

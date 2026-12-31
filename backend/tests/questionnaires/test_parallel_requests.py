@@ -25,7 +25,7 @@ from src.jobs.constants import JobStatus
 from src.jobs.models import Job
 from src.jobs.tasks import run_job
 from src.projects.types import ProjectAccess
-from src.questionnaires import processor, tasks
+from src.questionnaires import tasks
 from src.questionnaires.constants import MODULE
 from tests.datasets.helpers import MAPPING_JSON
 from tests.questionnaires.helpers import PARAMS, FakeProvider, as_class, reply, sent_posts
@@ -90,7 +90,6 @@ def use_provider(monkeypatch: pytest.MonkeyPatch, db_session: Session) -> UsePro
 
     monkeypatch.setattr(tasks, "SessionLocal", session)
     monkeypatch.setattr(jobs_tasks, "SessionLocal", session)
-    monkeypatch.setattr(processor, "MIN_WORDS", 1)
     model = LLMModel(provider=PARAMS.provider, model=PARAMS.model, label="Test")
     monkeypatch.setattr(settings, "llm_models", [model])
 

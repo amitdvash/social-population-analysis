@@ -12,7 +12,11 @@ from src.jobs.types import LLMChoice
 from src.questionnaires.schemas import QuestionnaireRunParams
 
 PARAMS = QuestionnaireRunParams(
-    dataset_id=1, questionnaire_id="big_five_demo", provider="fake", model="test-model"
+    dataset_id=1,
+    questionnaire_id="big_five_demo",
+    provider="fake",
+    model="test-model",
+    min_words=1,
 )
 LLM = LLMChoice(provider=PARAMS.provider, model=PARAMS.model)
 ITEM_IDS = ["O01", "O02", "C01", "C02", "E01", "E02", "A01", "A02", "N01", "N02"]

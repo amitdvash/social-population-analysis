@@ -21,7 +21,7 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
 from src.questionnaires import processor
-from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, RESULT_SCHEMA
+from src.questionnaires.constants import MAX_POSTS_BYTES, RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
 from src.questionnaires.processor import (
     MAX_FAILED_REPLIES,
@@ -143,26 +143,35 @@ def test_an_author_with_no_usable_posts_is_recorded_without_a_call(provider: Fak
     assert [row["post_ids"] for row in rows] == [[]] * len(ITEM_IDS)
 
 
-def test_an_author_with_too_little_text_is_recorded_without_a_call(
-    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
+def with_min_words(min_words: int) -> QuestionnaireRunParams:
+    return PARAMS.model_copy(update={"min_words": min_words})
+
+
+def test_one_word_is_enough_when_the_run_asks_for_one(provider: FakeProvider) -> None:
+    rows = processor_for(with_min_words(1))(author_batch(a1=["Hello"])).table.to_pylist()
+
+    assert sent_posts(provider.calls[0]) == ["Hello"]
+    assert {row["status"] for row in rows} == {"answered"}
+
+
+def test_an_author_with_fewer_words_than_the_run_asks_for_is_recorded_without_a_call(
+    provider: FakeProvider,
 ) -> None:
-    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
-    half = " ".join(["word"] * (MIN_WORDS // 2))
+    half = " ".join(["word"] * 50)
     # The excluded post has enough words, but it is not sent.
     short = [half, half.removesuffix(" word"), "My MBTI is INTJ " + half]
 
-    rows = processor_for(PARAMS)(author_batch(a1=short, a2=[half, half])).table.to_pylist()
+    rows = processor_for(with_min_words(100))(
+        author_batch(a1=short, a2=[half, half])
+    ).table.to_pylist()
 
     assert len(provider.calls) == 1
     assert {row["status"] for row in rows if row["author_id"] == "a1"} == {"not_enough_data"}
     assert {row["status"] for row in rows if row["author_id"] == "a2"} == {"answered"}
 
 
-def test_links_and_mentions_do_not_count_as_text(
-    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
-    posts = ["@user_a @user_b @user_c @user_d https://t.co/abc"] * (MIN_WORDS // 5)
+def test_links_and_mentions_do_not_count_as_text(provider: FakeProvider) -> None:
+    posts = ["@user_a @user_b @user_c @user_d https://t.co/abc"] * 20
 
     rows = processor_for(PARAMS)(author_batch(a1=posts)).table.to_pylist()
 
@@ -190,12 +199,8 @@ def test_a_post_with_no_room_left_is_not_sent(provider: FakeProvider) -> None:
     assert rows[0]["post_ids"] == ["a1-2"]
 
 
-def test_a_long_post_before_a_short_one_still_gives_enough_text(
-    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(processor, "MIN_WORDS", MIN_WORDS)
-
-    rows = processor_for(PARAMS)(
+def test_a_long_post_before_a_short_one_still_gives_enough_text(provider: FakeProvider) -> None:
+    rows = processor_for(with_min_words(100))(
         author_batch(a1=["word " * MAX_POSTS_BYTES, "ok thanks"])
     ).table.to_pylist()
 
@@ -424,15 +429,12 @@ def test_a_refused_request_stops_the_run_at_once(
     assert (len(provider.calls), waits) == (1, [])
 
 
-def test_every_row_says_which_provider_and_model_answered(
-    provider: FakeProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(processor, "MIN_WORDS", 2)
+def test_every_row_says_which_provider_and_model_answered(provider: FakeProvider) -> None:
     slow = [LLMTimeoutError("slow")] * MAX_FAILED_REPLIES
     provider.respond = answer_in_turn(reply(), "not JSON", *slow)
     posts = ["hello there"]
 
-    rows = processor_for(PARAMS)(
+    rows = processor_for(with_min_words(2))(
         author_batch(answered=posts, invalid=posts, slow=posts, short=["hi"])
     ).table.to_pylist()
 

@@ -22,7 +22,6 @@ from src.clients.llm.types import LLMReply
 from src.jobs.types import LLMChoice
 from src.questionnaires.constants import (
     MAX_POSTS_BYTES,
-    MIN_WORDS,
     NO_ANSWER,
     PROMPT_VERSION,
     RESULT_SCHEMA,
@@ -101,7 +100,7 @@ def build_processor(
 
     def answer_author(author_id: str, author_posts: list[Post]) -> list[dict[str, Any]]:
         posts = select_posts(author_posts, questionnaire, params.posts_per_author)
-        if sum(count_words(post.text) for post in posts) < MIN_WORDS:
+        if sum(count_words(post.text) for post in posts) < params.required_words:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
         user = build_user_prompt(posts, questionnaire)
         post_ids = [post.post_id for post in posts]

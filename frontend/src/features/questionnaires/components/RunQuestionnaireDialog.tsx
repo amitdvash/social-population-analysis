@@ -57,6 +57,7 @@ export function RunQuestionnaireDialog({
   // Undefined until a model is chosen; the first local one that is ready shows until then.
   const [chosenModel, setChosenModel] = useState<RunChoices["models"][number]>();
   const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
+  const [minWords, setMinWords] = useState(String(limits.default_min_words));
   const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
   const [error, setError] = useState("");
   const notReady = useNotReadyReason("questionnaires");
@@ -82,12 +83,16 @@ export function RunQuestionnaireDialog({
   const posts = Number(postsPerAuthor);
   const maxPosts = limits.max_posts_per_author;
   const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= maxPosts;
+  const words = Number(minWords);
+  const maxWords = limits.max_min_words;
+  const wordsAreValid = Number.isInteger(words) && words >= 1 && words <= maxWords;
   const params: RunParams | null =
     questionnaire &&
     dataset &&
     model &&
     model.unavailable_code === null &&
     postsAreValid &&
+    wordsAreValid &&
     chosenScope
       ? {
           questionnaire_id: questionnaire.questionnaire_id,
@@ -95,6 +100,7 @@ export function RunQuestionnaireDialog({
           provider: model.provider,
           model: model.model,
           posts_per_author: posts,
+          min_words: words,
           ...chosenScope,
         }
       : null;
@@ -186,6 +192,18 @@ export function RunQuestionnaireDialog({
         }
         value={postsPerAuthor}
         onChange={setPostsPerAuthor}
+      />
+      <TextInputField
+        label="Minimum words per author"
+        type="number"
+        helperText="Counted in all of an author's chosen posts together. Authors with fewer words get no score. With little text, such as under 100 words, scores are less reliable."
+        error={
+          minWords !== "" && !wordsAreValid
+            ? `Enter a whole number from 1 to ${formatCount(maxWords)}.`
+            : undefined
+        }
+        value={minWords}
+        onChange={setMinWords}
       />
       <ModelField
         models={models}
