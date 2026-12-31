@@ -39,18 +39,26 @@ const rowOf = async (name: string) =>
   (await screen.findByRole("gridcell", { name })).closest("[role=row]") as HTMLElement;
 
 test("lists each run with its questionnaire, dataset, LLM, scope and progress", async () => {
-  renderPage([{ ...succeeded, selection: { authors: 4100, posts: 81000, populations: [] } }]);
+  renderPage([{ ...succeeded, selection: { authors: 4100, posts: 88000, populations: [] } }]);
 
   const row = await rowOf("#12");
   expect(await within(row).findByText("Big Five · covid_healthcare_workers")).toBeTruthy();
-  expect(
-    within(row).getByText("All authors, all posts · Llama 3.1 8B (local) on Ollama"),
-  ).toBeTruthy();
+  expect(within(row).getByText("Llama 3.1 8B (local) on Ollama")).toBeTruthy();
+  expect(within(row).getByText("All authors, all posts")).toBeTruthy();
   expect(within(row).getByText("4,100")).toBeTruthy();
-  expect(within(row).getByText("81,000")).toBeTruthy();
+  expect(within(row).getByText("≤ 82,000")).toBeTruthy();
   expect(within(row).getByText("Done")).toBeTruthy();
   expect(within(row).getByRole("progressbar", { name: "Run #12 progress" })).toBeTruthy();
   expect(within(row).getByText("29 Nov 2026")).toBeTruthy();
+});
+
+test("runs keep the names they started with when the choices don't load", async () => {
+  renderPage([succeeded], {
+    "GET /api/questionnaires": { status: 500, body: { code: "http_error", message: "Down." } },
+  });
+
+  expect(await screen.findByText(/The questionnaires and datasets didn't load/)).toBeTruthy();
+  expect(screen.getByText("Big Five · covid_tweets")).toBeTruthy();
 });
 
 test("lists only questionnaire runs", async () => {
@@ -103,8 +111,8 @@ test("one model at two providers shows as two", async () => {
     "GET /api/questionnaires/models": { status: 200, body: [groqModel, lockedModel] },
   });
 
-  expect(await screen.findByText(/ · GPT-OSS 120B on Groq$/)).toBeTruthy();
-  expect(screen.getByText(/ · GPT-OSS 120B on OpenRouter$/)).toBeTruthy();
+  expect(await screen.findByText("GPT-OSS 120B on Groq")).toBeTruthy();
+  expect(screen.getByText("GPT-OSS 120B on OpenRouter")).toBeTruthy();
 });
 
 test("a run whose dataset and model are gone still shows what it ran on", async () => {
@@ -112,7 +120,7 @@ test("a run whose dataset and model are gone still shows what it ran on", async 
 
   const row = await rowOf("#12");
   expect(await within(row).findByText("Big Five · Dataset #9")).toBeTruthy();
-  expect(within(row).getByText(/ · old:1b on ollama$/)).toBeTruthy();
+  expect(within(row).getByText("old:1b on ollama")).toBeTruthy();
 });
 
 test.each([

@@ -22,23 +22,32 @@ import { runActionsWidth, useRunActions } from "./useRunActions";
 
 // Fits a run's name and two lines of the run's scope, as Runs fits a title and a number.
 const ROW_HEIGHT = 72;
+// One more line, for the detail.
+const DETAILED_ROW_HEIGHT = 88;
 // As wide as the results page's filters.
 const SEARCH_WIDTH = 320;
 const SCOPE_LINES = 2;
 
+type NameAndScopeCellProps = { name: string; detail: string | undefined; scope: string };
+
 /**
- * The run's name, and below it what the run chose to analyze in up to two lines; all of
- * both on hover. One column for both, so the list fits a 1280 px screen.
+ * The run's name, below it any detail in one line, and what the run chose to analyze in up to
+ * two; all of it on hover. One column for all, so the list fits a 1280 px screen.
  */
-function NameAndScopeCell({ name, scope }: { name: string; scope: string }) {
+function NameAndScopeCell({ name, detail, scope }: NameAndScopeCellProps) {
   return (
     <Box
-      title={`${name}\n${scope}`}
+      title={[name, detail, scope].filter(Boolean).join("\n")}
       sx={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" }}
     >
       <Typography variant="body" noWrap>
         {name}
       </Typography>
+      {detail && (
+        <Typography variant="small" noWrap sx={{ color: "text.secondary" }}>
+          {detail}
+        </Typography>
+      )}
       <Typography
         variant="small"
         sx={{
@@ -85,6 +94,10 @@ type AnalysisRunsTableProps<Row extends ListedRun> = {
   /** What tells the analysis's runs apart, e.g. the dataset; the search looks in it. */
   nameOf: (run: Row) => string;
   scopeOf: (run: Row) => string;
+  /** What else tells two runs of one name apart, e.g. their model. */
+  detailOf?: (run: Row) => string;
+  /** For an analysis that reads only some of the matching posts: at most how many per author. */
+  maxPostsPerAuthor?: (run: Row) => number;
   /** The run's dataset, for the authors of a run that recorded no count. */
   datasetOf: (run: Row) => DatasetOut | undefined;
   searchPlaceholder: string;
@@ -105,6 +118,8 @@ export function AnalysisRunsTable<Row extends ListedRun>({
   nameHeader,
   nameOf,
   scopeOf,
+  detailOf,
+  maxPostsPerAuthor,
   datasetOf,
   searchPlaceholder,
   searchAdvice,
@@ -137,7 +152,7 @@ export function AnalysisRunsTable<Row extends ListedRun>({
       flex: 1,
       valueGetter: (_value, row) => nameOf(row),
       renderCell: ({ row, value }) => (
-        <NameAndScopeCell name={value as string} scope={scopeOf(row)} />
+        <NameAndScopeCell name={value as string} detail={detailOf?.(row)} scope={scopeOf(row)} />
       ),
     },
     {
@@ -157,8 +172,13 @@ export function AnalysisRunsTable<Row extends ListedRun>({
       // Room for a count in the millions.
       width: 96,
       // Recorded when a run starts; blank before, and for runs from before runs recorded it.
-      valueGetter: (_value, row) => row.selection?.posts ?? null,
-      valueFormatter: (value: number | null) => (value === null ? "" : formatCount(value)),
+      valueGetter: (_value, row) => {
+        if (!row.selection) return null;
+        const { authors, posts } = row.selection;
+        return maxPostsPerAuthor ? Math.min(posts, authors * maxPostsPerAuthor(row)) : posts;
+      },
+      valueFormatter: (value: number | null) =>
+        value === null ? "" : `${maxPostsPerAuthor ? "≤ " : ""}${formatCount(value)}`,
     },
     {
       field: "status",
@@ -240,7 +260,7 @@ export function AnalysisRunsTable<Row extends ListedRun>({
         <DataTable
           rows={shownRuns}
           columns={columns}
-          rowHeight={ROW_HEIGHT}
+          rowHeight={detailOf ? DETAILED_ROW_HEIGHT : ROW_HEIGHT}
           onRowClick={({ row }) => openRun(row)}
         />
       )}
