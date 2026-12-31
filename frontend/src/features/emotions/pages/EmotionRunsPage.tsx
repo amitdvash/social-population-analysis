@@ -91,7 +91,7 @@ export function EmotionRunsPage() {
               feature="emotions"
               runs={loadedRuns}
               nameHeader="Dataset and scope"
-              nameOf={datasetName}
+              nameOf={(run) => [datasetName(run)]}
               // Without its dataset (gone, or not loaded yet) a choice reads by population name,
               // and the authors without one as "No population".
               scopeOf={(run) =>

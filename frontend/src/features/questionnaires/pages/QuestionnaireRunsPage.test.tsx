@@ -42,9 +42,10 @@ test("lists each run with its questionnaire, dataset, LLM, scope and progress", 
   renderPage([{ ...succeeded, selection: { authors: 4100, posts: 88000, populations: [] } }]);
 
   const row = await rowOf("#12");
-  expect(await within(row).findByText("Big Five · covid_healthcare_workers")).toBeTruthy();
+  expect(await within(row).findByText("covid_healthcare_workers")).toBeTruthy();
+  expect(within(row).getByText("Big Five")).toBeTruthy();
   expect(within(row).getByText("Llama 3.1 8B (local) on Ollama")).toBeTruthy();
-  expect(within(row).getByText("All authors, all posts")).toBeTruthy();
+  expect(within(row).getByText("All authors · up to 20 posts per author")).toBeTruthy();
   expect(within(row).getByText("4,100")).toBeTruthy();
   expect(within(row).getByText("≤ 82,000")).toBeTruthy();
   expect(within(row).getByText("Done")).toBeTruthy();
@@ -82,7 +83,7 @@ test("an active run can be stopped or cancelled from the list, and a stopped one
 
 test("a search finds runs by questionnaire", async () => {
   renderPage([succeeded]);
-  await screen.findByText("Big Five · covid_healthcare_workers");
+  await screen.findByText("covid_healthcare_workers");
 
   await userEvent.type(screen.getByLabelText("Find a run"), "big five");
   expect(screen.getByRole("gridcell", { name: "#12" })).toBeTruthy();
@@ -119,7 +120,8 @@ test("a run whose dataset and model are gone still shows what it ran on", async 
   renderPage([{ ...succeeded, params: { ...succeeded.params, dataset_id: 9, model: "old:1b" } }]);
 
   const row = await rowOf("#12");
-  expect(await within(row).findByText("Big Five · Dataset #9")).toBeTruthy();
+  expect(await within(row).findByText("Dataset #9")).toBeTruthy();
+  expect(within(row).getByText("Big Five")).toBeTruthy();
   expect(within(row).getByText("old:1b on ollama")).toBeTruthy();
 });
 

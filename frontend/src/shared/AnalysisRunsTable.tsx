@@ -20,29 +20,34 @@ import { runAuthorCount } from "./runScope";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { runActionsWidth, useRunActions } from "./useRunActions";
 
-// Fits a run's name and two lines of the run's scope, as Runs fits a title and a number.
+// Fits a name of one line and two lines of the run's scope, as Runs fits a title and a number.
 const ROW_HEIGHT = 72;
-// One more line, for the detail.
-const DETAILED_ROW_HEIGHT = 88;
+const NAME_LINE_HEIGHT = 20;
+const DETAIL_LINE_HEIGHT = 16;
 // As wide as the results page's filters.
 const SEARCH_WIDTH = 320;
 const SCOPE_LINES = 2;
 
-type NameAndScopeCellProps = { name: string; detail: string | undefined; scope: string };
+const NAME_SEPARATOR = " · ";
+
+type NameAndScopeCellProps = { name: string[]; detail: string | undefined; scope: string };
 
 /**
- * The run's name, below it any detail in one line, and what the run chose to analyze in up to
- * two; all of it on hover. One column for all, so the list fits a 1280 px screen.
+ * The run's name, each part in a line of its own so a long one never hides the next, below it
+ * any detail in one line, and what the run chose to analyze in up to two; all of it on hover.
+ * One column for all, so the list fits a 1280 px screen.
  */
 function NameAndScopeCell({ name, detail, scope }: NameAndScopeCellProps) {
   return (
     <Box
-      title={[name, detail, scope].filter(Boolean).join("\n")}
+      title={[name.join(NAME_SEPARATOR), detail, scope].filter(Boolean).join("\n")}
       sx={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" }}
     >
-      <Typography variant="body" noWrap>
-        {name}
-      </Typography>
+      {name.map((part, index) => (
+        <Typography key={index} variant="body" noWrap>
+          {part}
+        </Typography>
+      ))}
       {detail && (
         <Typography variant="small" noWrap sx={{ color: "text.secondary" }}>
           {detail}
@@ -91,8 +96,8 @@ type AnalysisRunsTableProps<Row extends ListedRun> = {
   runs: Row[];
   /** The header of the column with each run's name and scope. */
   nameHeader: string;
-  /** What tells the analysis's runs apart, e.g. the dataset; the search looks in it. */
-  nameOf: (run: Row) => string;
+  /** The parts that tell the analysis's runs apart, e.g. the dataset; the search looks in them. */
+  nameOf: (run: Row) => string[];
   scopeOf: (run: Row) => string;
   /** What else tells two runs of one name apart, e.g. their model. */
   detailOf?: (run: Row) => string;
@@ -128,7 +133,11 @@ export function AnalysisRunsTable<Row extends ListedRun>({
   const navigate = useNavigate();
   const { buttonsFor, feedback } = useRunActions(projectId);
   const [search, setSearch] = useState("");
-  const shownRuns = findRuns(runs, search, nameOf);
+  const fullNameOf = (run: Row) => nameOf(run).join(NAME_SEPARATOR);
+  const shownRuns = findRuns(runs, search, fullNameOf);
+  const nameLines = Math.max(1, ...shownRuns.map((run) => nameOf(run).length));
+  const rowHeight =
+    ROW_HEIGHT + (nameLines - 1) * NAME_LINE_HEIGHT + (detailOf ? DETAIL_LINE_HEIGHT : 0);
   const openRun = (run: Row) =>
     navigate(
       run.status === "succeeded"
@@ -150,9 +159,9 @@ export function AnalysisRunsTable<Row extends ListedRun>({
       field: "name",
       headerName: nameHeader,
       flex: 1,
-      valueGetter: (_value, row) => nameOf(row),
-      renderCell: ({ row, value }) => (
-        <NameAndScopeCell name={value as string} detail={detailOf?.(row)} scope={scopeOf(row)} />
+      valueGetter: (_value, row) => fullNameOf(row),
+      renderCell: ({ row }) => (
+        <NameAndScopeCell name={nameOf(row)} detail={detailOf?.(row)} scope={scopeOf(row)} />
       ),
     },
     {
@@ -260,7 +269,7 @@ export function AnalysisRunsTable<Row extends ListedRun>({
         <DataTable
           rows={shownRuns}
           columns={columns}
-          rowHeight={detailOf ? DETAILED_ROW_HEIGHT : ROW_HEIGHT}
+          rowHeight={rowHeight}
           onRowClick={({ row }) => openRun(row)}
         />
       )}

@@ -10,7 +10,7 @@ import { useNotReadyReason } from "../../../shared/features";
 import { Loaded } from "../../../shared/Loaded";
 import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { isActive, REFRESH_MS } from "../../../shared/runs";
-import { datasetLabel, describeRunScope } from "../../../shared/runScope";
+import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { listQuestionnaireRuns, loadRunChoices, type ListedQuestionnaireRun } from "../api";
@@ -34,16 +34,19 @@ export function QuestionnaireRunsPage() {
   const datasetOf = ({ params }: ListedQuestionnaireRun) =>
     loadedChoices?.datasets.find((candidate) => candidate.id === params.dataset_id);
   // A run keeps only ids, and what they point to may be gone by now.
-  function runName(run: ListedQuestionnaireRun): string {
-    if (!loadedChoices) return run.title;
+  function runName(run: ListedQuestionnaireRun): string[] {
+    if (!loadedChoices) return [run.title];
     const { questionnaire_id: id, dataset_id: datasetId } = run.params;
     const questionnaire = loadedChoices.questionnaires.find(
       (candidate) => candidate.questionnaire_id === id,
     );
-    return `${questionnaire?.title ?? id} · ${datasetLabel(datasetOf(run), datasetId)}`;
+    return [questionnaire?.title ?? id, datasetLabel(datasetOf(run), datasetId)];
   }
-  const runScope = (run: ListedQuestionnaireRun) =>
-    describeRunScope(run.params, datasetOf(run)?.report.population_counts !== null);
+  function runScope(run: ListedQuestionnaireRun): string {
+    const choice = describeRunChoice(run.params, datasetOf(run)?.report.population_counts !== null);
+    const { posts_per_author: posts } = run.params;
+    return `${choice} · up to ${posts} ${posts === 1 ? "post" : "posts"} per author`;
+  }
 
   // Disabled until the choices load, while the project has no dataset to run on, and while the
   // feature is not ready (e.g. its model is still downloading).
