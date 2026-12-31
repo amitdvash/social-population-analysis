@@ -327,9 +327,10 @@ a research decision.
 
 - **Today:** the latest posts, newest first, up to the run's limit and a fixed text budget.
 - **An author with too little text** gets "not enough data", not a score. The user sets the
-  minimum for each run, as words in all the author's chosen posts together. The default is one
-  word, so everyone who wrote anything is scored. With little text a score is less reliable:
-  the LLM may invent a profile instead of answering that there is not enough.
+  minimum for each run, as words in the posts sent to the LLM together, without links and
+  mentions. The default is one word, so everyone who wrote anything is scored. With little text
+  a score is less reliable: the LLM may invent a profile instead of answering that there is not
+  enough.
 - **To compare in the experiment:** a time window that matches what the questionnaire asks
   about (PHQ-9 asks about the last two weeks), a random sample, and scoring in parts and
   averaging, which is more accurate and several times more expensive.

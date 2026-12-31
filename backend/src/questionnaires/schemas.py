@@ -24,8 +24,8 @@ class QuestionnaireRunParams(AnalysisParams):
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
     posts_per_author: int = Field(default=DEFAULT_POSTS_PER_AUTHOR, ge=1, le=MAX_POSTS_PER_AUTHOR)
-    # An author whose chosen posts have fewer words together is not sent to the LLM. Set when the
-    # run is queued, so None, left out of the params, marks a run from before it was a choice.
+    # An author is not sent to the LLM when the posts it would get have fewer words together. Set
+    # when the run is queued, so None, left out of the params, marks a run from before the choice.
     min_words: int | None = Field(
         default=None, ge=1, le=MAX_MIN_WORDS, exclude_if=lambda value: value is None
     )

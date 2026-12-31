@@ -196,7 +196,7 @@ export function RunQuestionnaireDialog({
       <TextInputField
         label="Minimum words per author"
         type="number"
-        helperText="Counted in all of an author's chosen posts together. Authors with fewer words get no score. With little text, such as under 100 words, scores are less reliable."
+        helperText="Counted together in the author's posts that are sent to the LLM, without links and mentions. Authors with fewer words get no score. With little text, such as under 100 words, scores are less reliable."
         error={
           minWords !== "" && !wordsAreValid
             ? `Enter a whole number from 1 to ${formatCount(maxWords)}.`
