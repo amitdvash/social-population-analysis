@@ -17,11 +17,10 @@ import {
   StrongCell,
 } from "../../../design-system";
 import { ApiError } from "../../../api/client";
-import { describeChosenAuthors } from "../../../shared/authorsToScore";
 import { formatCount, formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { populationSeries } from "../../../shared/populations";
-import { datasetLabel } from "../../../shared/runScope";
+import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import {
@@ -35,7 +34,7 @@ import { AuthorsTable } from "../components/AuthorsTable";
 import { describeRunModel } from "../runModel";
 import { capitalize, formatScore } from "../scores";
 
-const TABS = ["Scores", "Per item", "Authors"] as const;
+const TABS = ["Overall", "Per item"] as const;
 type ResultsTab = (typeof TABS)[number];
 
 type AuthorsSummary = Pick<RunSummary, "authors_total" | "authors_by_outcome" | "traits" | "items">;
@@ -113,7 +112,7 @@ type ResultsProps = {
 };
 
 function Results({ projectId, run, summary, choices }: ResultsProps) {
-  const [tab, setTab] = useState<ResultsTab>("Scores");
+  const [tab, setTab] = useState<ResultsTab>("Overall");
   const { params } = run;
   // As it was when the run started, so a later change to it does not show here.
   const { questionnaire } = summary;
@@ -130,7 +129,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       <PageHeader
         breadcrumbs={[
           { label: "Questionnaires", to: `/projects/${projectId}/questionnaires` },
-          { label: title },
+          { label: `${title} · Run #${run.id}` },
         ]}
         title={title}
         description={[
@@ -139,7 +138,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           ...(summary.models_reported.length > 0
             ? [`answered by ${summary.models_reported.join(", ")}`]
             : []),
-          describeChosenAuthors(params.populations, summary.populations.length > 0),
+          describeRunChoice(params, summary.populations.length > 0),
           ...(run.finished_at ? [`finished ${formatDate(run.finished_at)}`] : []),
         ].join(" · ")}
         action={
@@ -172,7 +171,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
           <Tab key={label} label={label} value={label} />
         ))}
       </Tabs>
-      {tab === "Scores" && (
+      {tab === "Overall" && (
         <>
           <SectionCard
             title="Scores by population"
@@ -203,6 +202,13 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
               columns={traitColumns}
             />
           </SectionCard>
+          <AuthorsTable
+            projectId={projectId}
+            runId={run.id}
+            traits={summary.traits.map(({ name }) => name)}
+            authorCount={summary.authors_total}
+            hasPopulations={summary.populations.length > 0}
+          />
         </>
       )}
       {tab === "Per item" && (
@@ -212,15 +218,6 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         >
           <AnswersPerItemChart scale={scale} groups={groups} />
         </SectionCard>
-      )}
-      {tab === "Authors" && (
-        <AuthorsTable
-          projectId={projectId}
-          runId={run.id}
-          traits={summary.traits.map(({ name }) => name)}
-          authorCount={summary.authors_total}
-          hasPopulations={summary.populations.length > 0}
-        />
       )}
     </>
   );

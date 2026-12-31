@@ -1,4 +1,5 @@
-import type { RunChoices } from "./api";
+import type { SelectionCount } from "../../shared/runScope";
+import type { PopulationChoice, RunChoices } from "./api";
 
 /** Assumed, because the API doesn't count a dataset's words; the form says so. */
 export const WORDS_PER_POST = 25;
@@ -18,14 +19,29 @@ export type RunEstimate = {
 
 const countWords = (text: string) => text.split(/\s+/).length;
 
-/** Roughly what a run over this many of the dataset's authors sends to the LLM and gets back. */
+/** The authors a run scores: those the count found, or a population's sample of them. */
+export const countAuthorsToScore = (
+  count: SelectionCount,
+  populations: PopulationChoice[] | undefined,
+): number =>
+  populations === undefined
+    ? count.authors
+    : populations.reduce((total, { population, authors }) => {
+        const matching = count.populations.find((row) => row.population === population);
+        return total + (authors ?? matching?.authors ?? 0);
+      }, 0);
+
+/**
+ * Roughly what a run over this many authors sends to the LLM and gets back. `matchingPosts` are
+ * the posts its scope matches before samples, so a sample's own posts are at most that many.
+ */
 export function estimateRun(
   { items }: RunChoices["questionnaires"][number],
-  { report }: RunChoices["datasets"][number],
   postsPerAuthor: number,
   authors: number,
+  matchingPosts: number,
 ): RunEstimate {
-  const posts = Math.min(authors * postsPerAuthor, report.posts_kept);
+  const posts = Math.min(authors * postsPerAuthor, matchingPosts);
   const words = posts * WORDS_PER_POST;
   const itemWords = items.reduce((total, item) => total + countWords(item.text), 0);
   return {

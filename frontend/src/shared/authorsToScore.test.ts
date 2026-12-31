@@ -1,11 +1,6 @@
 import { expect, test } from "vitest";
 
-import {
-  authorGroups,
-  chooseAuthors,
-  describeChosenAuthors,
-  isValidChoice,
-} from "./authorsToScore";
+import { authorGroups, chooseAuthors, describeChosenAuthors } from "./authorsToScore";
 import type { IngestionReport } from "./authorsToScore";
 
 const report: IngestionReport = {
@@ -46,7 +41,7 @@ const groups = authorGroups(withPopulations({ Doctors: 2310, Nurses: 1810 }, 0))
 test("every author sends no populations", () => {
   const choice = chooseAuthors(groups, { Doctors: { checked: true, count: "20" } }, true);
 
-  expect(choice).toEqual({ populations: undefined, authors: 4120, errors: {}, description: "" });
+  expect(choice).toEqual({ populations: undefined, errors: {} });
 });
 
 test("a sample of one population and all of the other", () => {
@@ -56,12 +51,10 @@ test("a sample of one population and all of the other", () => {
     { population: "Doctors", authors: 20 },
     { population: "Nurses", authors: null },
   ]);
-  expect(choice.authors).toBe(1830);
-  expect(choice.description).toBe("Doctors 20 of 2,310 · Nurses 1,810");
-  expect(isValidChoice(choice)).toBe(true);
+  expect(choice.errors).toEqual({});
 });
 
-test("an unchecked population is not scored, and none checked can't start", () => {
+test("an unchecked population is not scored, and none checked chooses no population", () => {
   const nursesOnly = chooseAuthors(groups, { Doctors: { checked: false, count: "" } }, false);
   const none = chooseAuthors(
     groups,
@@ -70,14 +63,13 @@ test("an unchecked population is not scored, and none checked can't start", () =
   );
 
   expect(nursesOnly.populations).toEqual([{ population: "Nurses", authors: null }]);
-  expect(isValidChoice(none)).toBe(false);
+  expect(none.populations).toEqual([]);
 });
 
 test.each(["0", "2311", "2.5", "x"])("a count of %s is an error", (count) => {
   const choice = chooseAuthors(groups, { Doctors: { checked: true, count } }, false);
 
   expect(choice.errors).toEqual({ Doctors: "Enter a whole number from 1 to 2,310." });
-  expect(isValidChoice(choice)).toBe(false);
 });
 
 test("a sample of a dataset without populations needs no population name", () => {
@@ -86,7 +78,6 @@ test("a sample of a dataset without populations needs no population name", () =>
   const choice = chooseAuthors(all, { "": { checked: true, count: "50" } }, false);
 
   expect(choice.populations).toEqual([{ population: null, authors: 50 }]);
-  expect(choice.description).toBe("50 of 4,120");
 });
 
 test("a run's details name each chosen population and how many of it", () => {

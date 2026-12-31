@@ -1,0 +1,220 @@
+import Box from "@mui/material/Box";
+import Typography from "@mui/material/Typography";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+
+import {
+  Callout,
+  FormDialog,
+  KeyValueList,
+  SelectField,
+  TextInputField,
+} from "../../../design-system";
+import { tokens } from "../../../design-system/theme";
+import { messageOf } from "../../../shared/apiErrors";
+import { useNotReadyReason } from "../../../shared/features";
+import { formatCount } from "../../../shared/format";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
+import { WHOLE_DATASET, type RunScope } from "../../../shared/runScope";
+import { RunScopeSection } from "../../../shared/RunScopeSection";
+import { useReloadAfterChange } from "../../../shared/useLoad";
+import { useRunScope } from "../../../shared/useRunScope";
+import { startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
+import { countAuthorsToScore, estimateRun, WORDS_PER_POST } from "../estimate";
+import { scaleRange } from "../scores";
+import { ModelField } from "./ModelField";
+
+// Choices are kept by key, not by position: a reload of the lists can move every position.
+const optionsOf = <Item,>(
+  items: Item[],
+  key: (item: Item) => string,
+  label: (item: Item) => string,
+) => items.map((item) => ({ value: key(item), label: label(item) }));
+
+const questionnaireKey = (item: RunChoices["questionnaires"][number]) => item.questionnaire_id;
+const datasetKey = (item: RunChoices["datasets"][number]) => String(item.id);
+
+const describeQuestionnaire = (questionnaire: RunChoices["questionnaires"][number]) =>
+  `${questionnaire.title} (${questionnaire.items.length} items, ${scaleRange(questionnaire)})`;
+
+type RunQuestionnaireDialogProps = {
+  projectId: number;
+  choices: RunChoices;
+  onClose: () => void;
+};
+
+/** Starts a questionnaire on what the researcher chooses, then opens the new run. */
+export function RunQuestionnaireDialog({
+  projectId,
+  choices,
+  onClose,
+}: RunQuestionnaireDialogProps) {
+  const { questionnaires, datasets, models, limits } = choices;
+  const navigate = useNavigate();
+  const reloadAfterChange = useReloadAfterChange();
+  const [questionnaireId, setQuestionnaireId] = useState("");
+  const [datasetId, setDatasetId] = useState("");
+  // Undefined until a model is chosen; the first local one that is ready shows until then.
+  const [chosenModel, setChosenModel] = useState<RunChoices["models"][number]>();
+  const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
+  const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
+  const [error, setError] = useState("");
+  const notReady = useNotReadyReason("questionnaires");
+
+  const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
+  const dataset = datasets.find((item) => datasetKey(item) === datasetId);
+  const { params: chosenScope, count, populations } = useRunScope(dataset, scope);
+
+  // Another dataset has other populations, days and languages.
+  function chooseDataset(id: string) {
+    setDatasetId(id);
+    setScope(WHOLE_DATASET);
+    setError("");
+  }
+  // Posts leave the server only when the user chose a model that sends them out.
+  const localModels = models.filter((item) => !item.sends_posts_out);
+  const model = chosenModel
+    ? models.find(
+        ({ provider, model }) => provider === chosenModel.provider && model === chosenModel.model,
+      )
+    : (localModels.find((item) => item.unavailable_code === null) ?? localModels[0]);
+
+  const posts = Number(postsPerAuthor);
+  const maxPosts = limits.max_posts_per_author;
+  const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= maxPosts;
+  const params: RunParams | null =
+    questionnaire &&
+    dataset &&
+    model &&
+    model.unavailable_code === null &&
+    postsAreValid &&
+    chosenScope
+      ? {
+          questionnaire_id: questionnaire.questionnaire_id,
+          dataset_id: dataset.id,
+          provider: model.provider,
+          model: model.model,
+          posts_per_author: posts,
+          ...chosenScope,
+        }
+      : null;
+
+  async function startRun() {
+    if (!params) return;
+    setError("");
+    try {
+      const started = await startQuestionnaireRun(projectId, params);
+      navigate(`/projects/${projectId}/runs/${started.id}`);
+      // The run page and the menu's count need fresh data; this page is already left.
+      void reloadAfterChange();
+    } catch (caught) {
+      setError(messageOf(caught, "The run didn't start. Check your connection and try again."));
+    }
+  }
+
+  const matching = chosenScope && count?.load.state === "done" ? count.load.data : undefined;
+  const authors = matching && countAuthorsToScore(matching, populations);
+  const estimate =
+    questionnaire && matching && postsAreValid && authors !== undefined
+      ? estimateRun(questionnaire, posts, authors, matching.posts)
+      : undefined;
+  const summary = [
+    {
+      label: "Authors",
+      value: authors === undefined ? "—" : formatCount(authors),
+    },
+    {
+      label: "LLM calls",
+      value: authors === undefined ? "—" : `Up to ${formatCount(authors)} (one per author)`,
+    },
+    { label: "Posts", value: estimate ? `Up to ${formatCount(estimate.posts)}` : "—" },
+    { label: "Words", value: estimate ? `About ${formatCount(estimate.words)}` : "—" },
+    {
+      label: "Tokens",
+      value: estimate
+        ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out`
+        : "—",
+    },
+  ];
+
+  return (
+    <FormDialog
+      open
+      title="Run questionnaire"
+      description="The LLM reads each author's latest posts and answers every item on the author's behalf. It runs in the background."
+      confirmLabel="Start run"
+      confirmDisabled={params === null || notReady !== null}
+      onConfirm={startRun}
+      onCancel={onClose}
+    >
+      <SelectField
+        label="Questionnaire"
+        placeholder="Choose a questionnaire"
+        value={questionnaire ? questionnaireId : ""}
+        onChange={setQuestionnaireId}
+        options={optionsOf(questionnaires, questionnaireKey, describeQuestionnaire)}
+      />
+      <SelectField
+        label="Dataset"
+        placeholder="Choose a dataset"
+        value={dataset ? datasetId : ""}
+        onChange={chooseDataset}
+        options={optionsOf(
+          datasets,
+          datasetKey,
+          ({ name, report }) => `${name} · ${formatCount(report.posts_kept)} posts`,
+        )}
+      />
+      {dataset && (
+        <RunScopeSection
+          dataset={dataset}
+          value={scope}
+          onChange={(value) => {
+            setScope(value);
+            setError("");
+          }}
+        />
+      )}
+      <TextInputField
+        label="Posts per author"
+        type="number"
+        helperText="Each author's latest posts among those chosen above are sent to the LLM, as many as fit in its text limit."
+        error={
+          postsPerAuthor !== "" && !postsAreValid
+            ? `Enter a whole number from 1 to ${maxPosts}.`
+            : undefined
+        }
+        value={postsPerAuthor}
+        onChange={setPostsPerAuthor}
+      />
+      <ModelField
+        models={models}
+        model={model}
+        onChange={setChosenModel}
+        usage={
+          estimate && authors !== undefined
+            ? { requests: authors, tokens: estimate.inputTokens + estimate.outputTokens }
+            : undefined
+        }
+      />
+      <Box
+        component="section"
+        aria-label="Summary"
+        sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md }}
+      >
+        <Typography variant="label" component="h3">
+          Summary
+        </Typography>
+        <KeyValueList items={summary} />
+        <Typography variant="small" sx={{ color: "text.secondary" }}>
+          Words and tokens are a rough estimate that assumes {WORDS_PER_POST} words per post. The
+          run saves its questionnaire version, prompt, model and parameters, so the scores can be
+          reproduced.
+        </Typography>
+      </Box>
+      {/* The chosen model's own reason, above, already says the same. */}
+      {notReady && model?.unavailable_code !== "not_ready" && <NotReadyCallout reason={notReady} />}
+      {error && <Callout tone="warning">{error}</Callout>}
+    </FormDialog>
+  );
+}

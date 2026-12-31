@@ -1,0 +1,249 @@
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+import type { GridColDef } from "@mui/x-data-grid";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+
+import {
+  CellBox,
+  DataTable,
+  EmptyState,
+  ProgressBar,
+  StrongCell,
+  TextInputField,
+} from "../design-system";
+import type { DatasetOut } from "./datasets";
+import { formatCount, formatStarted } from "./format";
+import { describeProgress, percentDone, type ListedRun } from "./runs";
+import { runAuthorCount } from "./runScope";
+import { RunStatusBadge } from "./RunStatusBadge";
+import { runActionsWidth, useRunActions } from "./useRunActions";
+
+// Fits a run's name and two lines of the run's scope, as Runs fits a title and a number.
+const ROW_HEIGHT = 72;
+// As wide as the results page's filters.
+const SEARCH_WIDTH = 320;
+const SCOPE_LINES = 2;
+
+/**
+ * The run's name, and below it what the run chose to analyze in up to two lines; all of
+ * both on hover. One column for both, so the list fits a 1280 px screen.
+ */
+function NameAndScopeCell({ name, scope }: { name: string; scope: string }) {
+  return (
+    <Box
+      title={`${name}\n${scope}`}
+      sx={{ display: "flex", flexDirection: "column", justifyContent: "center", height: "100%" }}
+    >
+      <Typography variant="body" noWrap>
+        {name}
+      </Typography>
+      <Typography
+        variant="small"
+        sx={{
+          color: "text.secondary",
+          display: "-webkit-box",
+          WebkitBoxOrient: "vertical",
+          WebkitLineClamp: SCOPE_LINES,
+          overflow: "hidden",
+          // DataGrid cells do not wrap, and a run's or population's name can be one long word.
+          whiteSpace: "normal",
+          overflowWrap: "anywhere",
+        }}
+      >
+        {scope}
+      </Typography>
+    </Box>
+  );
+}
+
+/**
+ * The runs a search finds: by number, "12" or "#12", only that run; otherwise each run
+ * whose name holds the text, in any case.
+ */
+function findRuns<Row extends ListedRun>(
+  runs: Row[],
+  search: string,
+  nameOf: (run: Row) => string,
+): Row[] {
+  const text = search.trim();
+  if (text === "") return runs;
+  const number = /^#?(\d+)$/.exec(text);
+  if (number) return runs.filter((run) => run.id === Number(number[1]));
+  const lower = text.toLowerCase();
+  return runs.filter((run) => nameOf(run).toLowerCase().includes(lower));
+}
+
+type AnalysisRunsTableProps<Row extends ListedRun> = {
+  projectId: number;
+  /** The analysis's part of the address, whose page with a run's number shows its results. */
+  feature: string;
+  runs: Row[];
+  /** The header of the column with each run's name and scope. */
+  nameHeader: string;
+  /** What tells the analysis's runs apart, e.g. the dataset; the search looks in it. */
+  nameOf: (run: Row) => string;
+  scopeOf: (run: Row) => string;
+  /** The run's dataset, for the authors of a run that recorded no count. */
+  datasetOf: (run: Row) => DatasetOut | undefined;
+  searchPlaceholder: string;
+  /** What can be searched for, shown when no run matches. */
+  searchAdvice: string;
+  /** Shown above the table, e.g. that the names didn't load. */
+  warning?: React.ReactNode;
+};
+
+/**
+ * One analysis's runs with a search, the same for every analysis; a finished run opens its
+ * results, any other its progress. Stop keeps a run to resume later, Cancel ends it for good.
+ */
+export function AnalysisRunsTable<Row extends ListedRun>({
+  projectId,
+  feature,
+  runs,
+  nameHeader,
+  nameOf,
+  scopeOf,
+  datasetOf,
+  searchPlaceholder,
+  searchAdvice,
+  warning,
+}: AnalysisRunsTableProps<Row>) {
+  const navigate = useNavigate();
+  const { buttonsFor, feedback } = useRunActions(projectId);
+  const [search, setSearch] = useState("");
+  const shownRuns = findRuns(runs, search, nameOf);
+  const openRun = (run: Row) =>
+    navigate(
+      run.status === "succeeded"
+        ? `/projects/${projectId}/${feature}/${run.id}`
+        : `/projects/${projectId}/runs/${run.id}`,
+    );
+
+  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 668 px and
+  // the actions 50 to 224 px, so the name and scope get 248 px with no button, 193 px with
+  // Resume, 151 px with Stop and Cancel and 74 px on a run queued for over an hour.
+  const columns: GridColDef<Row>[] = [
+    {
+      field: "id",
+      headerName: "Run",
+      width: 64,
+      renderCell: ({ value }) => <StrongCell>#{value}</StrongCell>,
+    },
+    {
+      field: "name",
+      headerName: nameHeader,
+      flex: 1,
+      valueGetter: (_value, row) => nameOf(row),
+      renderCell: ({ row, value }) => (
+        <NameAndScopeCell name={value as string} scope={scopeOf(row)} />
+      ),
+    },
+    {
+      field: "authors",
+      headerName: "Authors",
+      width: 98,
+      valueGetter: (_value, row) => {
+        if (row.selection) return row.selection.authors;
+        const dataset = datasetOf(row);
+        return dataset ? runAuthorCount(row, dataset.report) : null;
+      },
+      valueFormatter: (value: number | null) => (value === null ? "—" : formatCount(value)),
+    },
+    {
+      field: "posts",
+      headerName: "Posts",
+      // Room for a count in the millions.
+      width: 96,
+      // Recorded when a run starts; blank before, and for runs from before runs recorded it.
+      valueGetter: (_value, row) => row.selection?.posts ?? null,
+      valueFormatter: (value: number | null) => (value === null ? "" : formatCount(value)),
+    },
+    {
+      field: "status",
+      headerName: "Status",
+      // Fits the longest label, "Interrupted".
+      width: 128,
+      renderCell: ({ row }) => (
+        <CellBox>
+          <RunStatusBadge status={row.status} />
+        </CellBox>
+      ),
+    },
+    {
+      field: "progress",
+      headerName: "Progress",
+      // Fits "400 / 400 batches" beside "100%".
+      width: 170,
+      sortable: false,
+      renderCell: ({ row }) => (
+        <CellBox>
+          <ProgressBar
+            value={percentDone(row)}
+            label={`Run #${row.id} progress`}
+            caption={describeProgress(row)}
+          />
+        </CellBox>
+      ),
+    },
+    {
+      field: "started_at",
+      headerName: "Started",
+      // Fits "Today 09:34".
+      width: 112,
+      valueFormatter: (value: Row["started_at"]) => (value === null ? "—" : formatStarted(value)),
+    },
+    {
+      field: "actions",
+      headerName: "",
+      width: runActionsWidth(shownRuns),
+      sortable: false,
+      align: "right",
+      renderCell: ({ row }) => <CellBox>{buttonsFor(row)}</CellBox>,
+    },
+  ];
+
+  return (
+    <>
+      <Box
+        component="form"
+        role="search"
+        aria-label="Runs"
+        sx={{ width: SEARCH_WIDTH, maxWidth: "100%" }}
+        onSubmit={(event: React.FormEvent) => {
+          event.preventDefault();
+          if (shownRuns.length === 1) openRun(shownRuns[0]);
+        }}
+      >
+        <TextInputField
+          label="Find a run"
+          value={search}
+          onChange={setSearch}
+          placeholder={searchPlaceholder}
+          helperText="Enter opens the run when only one matches."
+        />
+      </Box>
+      {warning}
+      {feedback(runs)}
+      {shownRuns.length === 0 ? (
+        <EmptyState
+          title={`No run matches "${search.trim()}"`}
+          description={searchAdvice}
+          action={
+            <Button variant="outlined" onClick={() => setSearch("")}>
+              Clear search
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable
+          rows={shownRuns}
+          columns={columns}
+          rowHeight={ROW_HEIGHT}
+          onRowClick={({ row }) => openRun(row)}
+        />
+      )}
+    </>
+  );
+}

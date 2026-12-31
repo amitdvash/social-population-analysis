@@ -1,6 +1,7 @@
 import { API_BASE_URL, api, unwrap } from "../../api/client";
 import type { components } from "../../api/schema";
 import { fetchAllPages } from "../../shared/fetchAllPages";
+import { listRuns, type ListedRun } from "../../shared/runs";
 
 type Run = components["schemas"]["JobOut"];
 
@@ -10,6 +11,9 @@ export type PopulationChoice = components["schemas"]["PopulationChoice"];
 
 /** One background run of a questionnaire, as the API's job with its own parameters. */
 export type QuestionnaireRun = Omit<Run, "params"> & { params: RunParams };
+
+/** The same in a list, with the authors and posts it recorded it reads. */
+export type ListedQuestionnaireRun = Omit<ListedRun, "params"> & { params: RunParams };
 
 /** What a run can be started with; the runs list also takes its names from here. */
 export type RunChoices = {
@@ -42,14 +46,8 @@ export async function loadRunChoices(projectId: number): Promise<RunChoices> {
 }
 
 /** The project's questionnaire runs, newest first. */
-export async function listQuestionnaireRuns(projectId: number): Promise<QuestionnaireRun[]> {
-  const runs = await fetchAllPages((page, pageSize) =>
-    unwrap(
-      api.GET("/api/projects/{project_id}/questionnaire-runs", {
-        params: { path: { project_id: projectId }, query: { page, page_size: pageSize } },
-      }),
-    ),
-  );
+export async function listQuestionnaireRuns(projectId: number): Promise<ListedQuestionnaireRun[]> {
+  const runs = (await listRuns(projectId)).filter((run) => run.type === "questionnaire");
   // The API types a job's params loosely, since every job type shares them.
   return runs.map((run) => ({ ...run, params: run.params as RunParams }));
 }

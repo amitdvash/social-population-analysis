@@ -57,10 +57,6 @@ const QuestionnaireRunsPage = lazyPage(
   () => import("../features/questionnaires/pages/QuestionnaireRunsPage"),
   "QuestionnaireRunsPage",
 );
-const RunQuestionnairePage = lazyPage(
-  () => import("../features/questionnaires/pages/RunQuestionnairePage"),
-  "RunQuestionnairePage",
-);
 const QuestionnaireResultsPage = lazyPage(
   () => import("../features/questionnaires/pages/QuestionnaireResultsPage"),
   "QuestionnaireResultsPage",
@@ -148,7 +144,6 @@ export function AppRoutes() {
               <Route path="datasets/:datasetId" element={<DatasetPage />} />
               <Route element={<RequireFeature feature="questionnaires" />}>
                 <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
-                <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
                 <Route path="questionnaires/library" element={<QuestionnaireLibraryPage />} />
                 <Route path="questionnaires/library/new" element={<AddQuestionnairePage />} />
                 <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
