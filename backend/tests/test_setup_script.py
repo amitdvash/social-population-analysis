@@ -383,8 +383,8 @@ def test_resize_moves_the_local_model_to_the_gpu_and_updates_start_it_there(
 
     assert resized.returncode == 0, resized.stderr
     assert "an NVIDIA GPU with 24 GB" in resized.stdout
-    assert "answers for 5 authors at a time and uses about 11 of its 24 GB" in resized.stdout
-    assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=5\n" in saved
+    assert "answers for 8 authors at a time and uses about 14 of its 24 GB" in resized.stdout
+    assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=8\n" in saved
     assert "SIZED_FOR='64 cores, 256 GiB, GPU 24 GiB'" in saved
     assert updated.returncode == 0, updated.stderr
     assert "This computer changed" not in updated.stdout
@@ -495,7 +495,7 @@ def test_a_deploy_stops_before_it_replaces_anything_when_the_gpu_is_gone(
     ("loaded", "requests"),
     [
         # 5 GB are free, and the system's model holds 9 of the rest.
-        ("echo 'llama3.1:8b abc 9.7 GB 100% GPU 8192 4 minutes'", 5),
+        ("echo 'llama3.1:8b abc 9.7 GB 100% GPU 8192 4 minutes'", 7),
         # Mostly on the processor: only 4 GB of it are on the GPU.
         ("echo 'llama3.1:8b abc 9.7 GB 55%/45% CPU/GPU 8192 4 minutes'", 2),
         # Not loaded now, so the rest belongs to other programs.

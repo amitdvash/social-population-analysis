@@ -321,9 +321,10 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   credit, a rejected key and a missing key are separate errors that stop the run until someone
   resumes it. So is a busy company behind OpenRouter, which is not a limit of the user's account.
 - **Several requests at once:** a run on an outside provider has up to `LLM_PARALLEL_REQUESTS`
-  requests in flight, 8 by default (#238). A local model gets one at a time, and so does an account
-  on a free plan, whose few requests a minute would make the others wait until the run stops. A paid
-  Groq account is known only from its first reply, so its run starts with one and then rises.
+  requests in flight, 8 by default (#238). An account on a free plan gets one at a time, because its
+  few requests a minute would make the others wait until the run stops. A paid Groq account is known
+  only from its first reply, so its run starts with one and then rises. A local model gets one on the
+  processor and up to 8 on a GPU, shared by all runs; the installer sets the number (#283).
 - **What is left of a quota** comes only from the provider, for the user's own key, and is
   "unknown" when it does not say. OpenRouter is asked live. Groq reports it only in its replies,
   so the last one per model is kept in Redis, with its time, until that limit is full again; the
@@ -424,9 +425,13 @@ GitHub is read by strangers too, and stays in the history after it is edited. Th
 involves real people's posts, a real server and people who did not ask to appear online. What
 never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
 
+It is also a generic product, so new work goes in only if another lab or an outside contributor
+would use it. Check this before the work starts, by "What belongs in the repository" in the same file.
+
 | Where | What it holds |
 | --- | --- |
 | This repository | Code, instructions any installation needs, made-up examples |
+| A private repository, or a person's own setup | Tools that serve only our team or one person, such as automation of our own project board |
 | The installation's server | Uploaded data, results, and in `.env` its secrets and settings |
 | A private message to the maintainers | Security problems that are still open |
 
