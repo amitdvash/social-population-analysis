@@ -167,6 +167,36 @@ def test_a_release_candidate_is_not_the_version_and_moving_its_tag_blocks_nothin
     assert (change(root), built(root)) == ("three", "v1.1.0")
 
 
+def test_following_main_from_a_version_says_how_to_get_on_the_branch(remote: Remote) -> None:
+    remote.commit("one", "v1.0.0")
+    root = clone(remote)
+    write_env(root, f"{ENV}UPDATE_CHANNEL=main\n")
+    git(root, "checkout", "v1.0.0")
+    remote.commit("two")
+
+    stuck = run(root, "bash", "setup.sh")
+    git(root, "checkout", "main")
+    after = run(root, "bash", "setup.sh")
+
+    assert stuck.returncode == 1
+    assert "Run git checkout main" in stuck.stderr
+    assert after.returncode == 0, after.stderr
+    assert change(root) == "two"
+
+
+def test_of_two_versions_on_one_commit_the_site_gets_the_higher(remote: Remote) -> None:
+    remote.commit("one", "v1.10.0", "v1.9.0")
+    # The tag that `git describe` prefers: annotated.
+    git(remote.root, "tag", "--force", "-a", "-m", "old", "v1.9.0")
+    root = clone(remote)
+    write_env(root, ENV)
+
+    result = run(root, "bash", "setup.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert built(root) == "v1.10.0"
+
+
 def test_an_unknown_channel_changes_nothing(remote: Remote) -> None:
     remote.commit("one", "v1.0.0")
     root = clone(remote)

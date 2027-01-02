@@ -280,6 +280,7 @@ const newVersion: FakeRoutes = {
         url: "https://github.com/example",
         published_at: "2027-01-10T08:00:00Z",
       },
+      check_failed: false,
     },
   },
 };

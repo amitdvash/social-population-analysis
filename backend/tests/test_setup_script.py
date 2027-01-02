@@ -40,6 +40,7 @@ def installation(tmp_path: Path) -> Path:
     shutil.copy(REPO_ROOT / "setup.sh", root)
     shutil.copy(REPO_ROOT / "infra" / "deploy.sh", root / "infra")
     shutil.copy(REPO_ROOT / "infra" / "sizing.sh", root / "infra")
+    shutil.copy(REPO_ROOT / "infra" / "app-version.sh", root / "infra")
     commands = tmp_path / "bin"
     commands.mkdir()
     for name, script in {"docker": FAKE_DOCKER, "git": FAKE_GIT}.items():

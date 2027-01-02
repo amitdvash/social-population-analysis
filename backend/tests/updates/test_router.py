@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from src.accounts.constants import Role
 from src.clients import github
 from src.clients import redis as redis_client
-from src.clients.github import GitHubRelease
+from src.clients.github import GitHubRelease, GitHubUnavailableError
 from src.config import UpdateChannel, settings
 from tests.auth_helpers import EMAIL, log_in, make_user
 from tests.features.helpers import set_toggle
@@ -16,6 +16,8 @@ from tests.features.helpers import set_toggle
 pytestmark = pytest.mark.usefixtures("redis_server")
 
 ADMIN_EMAIL = "admin@lab.example"
+NOTHING_NEW = {"release": None, "check_failed": False}
+CHECK_FAILED = {"release": None, "check_failed": True}
 
 Publish = Callable[[str | None], list[None]]
 
@@ -29,7 +31,7 @@ def admin_client(client: TestClient, db_session: Session) -> TestClient:
 
 @pytest.fixture
 def publish(monkeypatch: pytest.MonkeyPatch) -> Publish:
-    """Make a tag the newest release (None: GitHub gives nothing); returns the checks made."""
+    """Make a tag the newest release (None: there is none); returns the checks made."""
 
     def publish(tag: str | None) -> list[None]:
         checks: list[None] = []
@@ -91,7 +93,8 @@ def test_an_admin_learns_only_of_a_newer_version(
             "published_at": "2027-01-10T08:00:00Z",
         }
         if is_newer
-        else None
+        else None,
+        "check_failed": False,
     }
 
 
@@ -110,6 +113,23 @@ def test_github_is_not_asked_again_on_the_next_page(
     assert len(checks) == 1
 
 
+def test_a_failed_check_is_told_apart_from_no_new_version_and_not_repeated(
+    admin_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[None] = []
+
+    def fail() -> None:
+        checks.append(None)
+        raise GitHubUnavailableError
+
+    monkeypatch.setattr(github, "get_newest_release", fail)
+    monkeypatch.setattr(settings, "app_version", "v1.2.0")
+
+    assert admin_client.get("/api/admin/update").json() == CHECK_FAILED
+    assert admin_client.get("/api/admin/update").json() == CHECK_FAILED
+    assert len(checks) == 1
+
+
 def test_the_notice_goes_away_once_the_version_is_installed(
     admin_client: TestClient, publish: Publish, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,7 +139,7 @@ def test_the_notice_goes_away_once_the_version_is_installed(
 
     monkeypatch.setattr(settings, "app_version", "v1.3.0")
 
-    assert admin_client.get("/api/admin/update").json() == {"release": None}
+    assert admin_client.get("/api/admin/update").json() == NOTHING_NEW
 
 
 def test_an_installation_that_follows_main_never_asks_github(
@@ -129,7 +149,7 @@ def test_an_installation_that_follows_main_never_asks_github(
     monkeypatch.setattr(settings, "app_version", "v1.2.0")
     monkeypatch.setattr(settings, "update_channel", UpdateChannel.MAIN)
 
-    assert admin_client.get("/api/admin/update").json() == {"release": None}
+    assert admin_client.get("/api/admin/update").json() == NOTHING_NEW
     assert checks == []
 
 
@@ -164,7 +184,7 @@ def test_without_redis_there_is_no_notice_and_no_error(
     monkeypatch.setattr(settings, "app_version", "v1.2.0")
     monkeypatch.setattr(redis_client, "get_redis", DownRedis)
 
-    assert admin_client.get("/api/admin/update").json() == {"release": None}
+    assert admin_client.get("/api/admin/update").json() == CHECK_FAILED
     assert checks == []
 
 

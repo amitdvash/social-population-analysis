@@ -455,11 +455,12 @@ When you are done, delete the `keep-` and `before-restore-` dumps and the
 
 ## Features
 
-Questionnaires, emotions, topic modeling and password reset by email are optional features
-(#196). An admin turns each on or off in Admin › Features, and the state is kept in the
+Questionnaires, emotions, topic modeling, password reset by email and the new version notice
+are optional features (#196). An admin turns each on or off in Admin › Features, and the state is kept in the
 database, not in `.env`. A feature that is off is hidden from the site, its endpoints answer 404 and
 its runs cannot start; its data stays, and turning it back on brings everything back.
-Services keep running either way. A new installation starts with every feature off; the
+Services keep running either way. A new installation starts with every feature off except the
+new version notice, which asks GitHub for the newest version at most once an hour; the
 migration that added them kept every feature on for installations that already had users.
 
 The same from the server, for example from an installer:

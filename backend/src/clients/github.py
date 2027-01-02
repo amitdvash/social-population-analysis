@@ -1,15 +1,15 @@
-import logging
-
 import httpx
 from pydantic import AwareDatetime, BaseModel, ValidationError
-
-logger = logging.getLogger(__name__)
 
 NEWEST_RELEASE_URL = (
     "https://api.github.com/repos/amitdvash/social-population-analysis/releases/latest"
 )
 # An admin's page waits for it.
 TIMEOUT_SECONDS = 5
+
+
+class GitHubUnavailableError(Exception):
+    """GitHub cannot be reached or gave an unusable answer."""
 
 
 class GitHubRelease(BaseModel):
@@ -23,7 +23,10 @@ class GitHubRelease(BaseModel):
 
 
 def get_newest_release(transport: httpx.BaseTransport | None = None) -> GitHubRelease | None:
-    """Return the newest release, or None when there is none or GitHub cannot be reached."""
+    """Return the newest release, or None when there is none.
+
+    Raises GitHubUnavailableError when that cannot be checked.
+    """
     try:
         with httpx.Client(
             transport=transport, timeout=TIMEOUT_SECONDS, follow_redirects=True
@@ -34,6 +37,4 @@ def get_newest_release(transport: httpx.BaseTransport | None = None) -> GitHubRe
         response.raise_for_status()
         return GitHubRelease.model_validate_json(response.content)
     except (httpx.HTTPError, ValidationError) as error:
-        # Expected on a server without internet access, so no traceback.
-        logger.warning("Could not check for a new version: %s", type(error).__name__)
-        return None
+        raise GitHubUnavailableError(type(error).__name__) from error

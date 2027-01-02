@@ -2068,6 +2068,8 @@ export interface components {
     /** UpdateOut */
     UpdateOut: {
       release: components["schemas"]["ReleaseOut"] | null;
+      /** Check Failed */
+      check_failed: boolean;
     };
     /**
      * UpdateUserIn

@@ -32,3 +32,5 @@ class ReleaseOut(BaseModel):
 class UpdateOut(BaseModel):
     # Null when no version newer than this installation is known.
     release: ReleaseOut | None
+    # True when the server could not check, for example without internet access.
+    check_failed: bool

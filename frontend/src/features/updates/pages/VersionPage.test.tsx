@@ -22,7 +22,7 @@ function renderPage(routes: FakeRoutes = {}) {
       status: 200,
       body: { version: "1.2.0", update_channel: "releases" },
     },
-    "GET /api/admin/update": { status: 200, body: { release } },
+    "GET /api/admin/update": { status: 200, body: { release, check_failed: false } },
     ...routes,
   });
   const { container } = renderWithProviders(<VersionPage />);
@@ -45,10 +45,21 @@ test("a newer version shows its notes and the command that installs it", async (
 });
 
 test("with nothing newer it says so, and shows no command", async () => {
-  renderPage({ "GET /api/admin/update": { status: 200, body: { release: null } } });
+  renderPage({
+    "GET /api/admin/update": { status: 200, body: { release: null, check_failed: false } },
+  });
 
   expect(await screen.findByText(/No newer version was found/)).toBeTruthy();
   expect(screen.queryByText("./setup.sh")).toBeNull();
+});
+
+test("when the server could not check it does not say that nothing is newer", async () => {
+  renderPage({
+    "GET /api/admin/update": { status: 200, body: { release: null, check_failed: true } },
+  });
+
+  expect(await screen.findByText(/could not check for new versions/)).toBeTruthy();
+  expect(screen.queryByText(/No newer version was found/)).toBeNull();
 });
 
 test("with the notice turned off it shows the version and does not check", async () => {
@@ -81,7 +92,7 @@ test("an installation that follows main says that versions are not announced", a
       status: 200,
       body: { version: "1.2.0-5-gabc1234", update_channel: "main" },
     },
-    "GET /api/admin/update": { status: 200, body: { release: null } },
+    "GET /api/admin/update": { status: 200, body: { release: null, check_failed: false } },
   });
 
   expect(await screen.findByText(/updates to every change/)).toBeTruthy();

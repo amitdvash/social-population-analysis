@@ -7,7 +7,7 @@ import { tokens } from "../../../design-system/theme";
 import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
-import { getVersion, useNewerRelease, type Release } from "../api";
+import { getVersion, useUpdate, type Release } from "../api";
 
 const UPDATE_COMMAND = "./setup.sh";
 
@@ -46,7 +46,7 @@ function NewRelease({ release }: { release: Release }) {
 }
 
 function Updates({ followsReleases }: { followsReleases: boolean }) {
-  const { load, retry, isOff } = useNewerRelease();
+  const { load, retry, isOff } = useUpdate();
 
   if (!followsReleases) {
     return (
@@ -71,13 +71,18 @@ function Updates({ followsReleases }: { followsReleases: boolean }) {
       errorMessage="The check for a new version didn't load."
       loadingVariant="spinner"
     >
-      {(release) =>
-        release ? (
-          <NewRelease release={release} />
-        ) : (
-          <Callout>No newer version was found. The server checks once a day.</Callout>
-        )
-      }
+      {({ release, check_failed }) => {
+        if (release) return <NewRelease release={release} />;
+        if (check_failed) {
+          return (
+            <Callout tone="warning">
+              The server could not check for new versions, so there may be one. It needs internet
+              access to GitHub, and tries again within about an hour.
+            </Callout>
+          );
+        }
+        return <Callout>No newer version was found. The server checks once a day.</Callout>;
+      }}
     </Loaded>
   );
 }

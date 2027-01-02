@@ -969,8 +969,7 @@ start_stack() {
         SKIP_GIT_PULL=1 "$REPO_ROOT/infra/deploy.sh" </dev/null
         return 0
     fi
-    # As in infra/deploy.sh.
-    APP_VERSION=$(git describe --tags --match 'v[0-9]*' --exclude '*-*' --always 2>/dev/null || true)
+    APP_VERSION=$("$REPO_ROOT/infra/app-version.sh")
     export APP_VERSION
     if ! compose up -d --build --wait </dev/null; then
         die "the services did not start (error above). Each service's log says why: docker compose ${LOCAL_FILES[*]} logs --tail=50. If a setting is wrong (LOCAL_PORT for a port that is busy, a worker value), change that line in .env and run ./setup.sh again. Do not delete .env: the database keeps the passwords in it."
@@ -995,7 +994,15 @@ update_code() {
         *" $channel "*) ;;
         *) die "UPDATE_CHANNEL is \"$channel\". It can be: $UPDATE_CHANNELS." ;;
     esac
-    if [ "$channel" = main ]; then pull_branch; else move_to_newest_release; fi
+    if [ "$channel" = releases ]; then
+        move_to_newest_release
+        return 0
+    fi
+    # After a version the checkout is on no branch, and would silently never update.
+    if git rev-parse --git-dir >/dev/null 2>&1 && ! git symbolic-ref --quiet HEAD >/dev/null; then
+        die "UPDATE_CHANNEL is \"main\", but the code here is not on a branch, so it cannot update. Run git checkout main, then start setup.sh again the same way."
+    fi
+    pull_branch
 }
 
 # A version is a tag such as v1.2.0, which publishing a GitHub release creates.

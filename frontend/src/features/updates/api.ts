@@ -7,6 +7,8 @@ import { useLoad } from "../../shared/useLoad";
 export type Version = components["schemas"]["VersionOut"];
 /** A version that is newer than this installation. */
 export type Release = components["schemas"]["ReleaseOut"];
+/** What the last check found. */
+export type Update = components["schemas"]["UpdateOut"];
 
 // The key of the notice in the backend's features/constants.py.
 const FEATURE = "update_notice";
@@ -15,22 +17,22 @@ export function getVersion(): Promise<Version> {
   return unwrap(api.GET("/api/admin/version"));
 }
 
-async function getNewerRelease(): Promise<Release | null> {
-  return (await unwrap(api.GET("/api/admin/update"))).release;
+function getUpdate(): Promise<Update> {
+  return unwrap(api.GET("/api/admin/update"));
 }
 
 /**
- * The newer release, or null when there is none. Loads only while the notice is on, and for
+ * What the last check for a newer release found. Loads only while the notice is on, and for
  * admins only. `isOff` is true when an admin turned the notice off.
  */
-export function useNewerRelease() {
+export function useUpdate() {
   const features = useEnabledFeatures();
   const isOn =
     features.load.state === "done" && features.load.data.some((feature) => feature.key === FEATURE);
-  const release = useLoad(["newerRelease"], getNewerRelease, { enabled: isOn });
-  // Without the list of features the release never starts loading.
+  const update = useLoad(["update"], getUpdate, { enabled: isOn });
+  // Without the list of features the check never starts loading.
   const { load, retry } =
-    features.load.state === "error" ? { ...features, load: features.load } : release;
+    features.load.state === "error" ? { ...features, load: features.load } : update;
   return {
     isOff: features.load.state === "done" && !isOn,
     load,
