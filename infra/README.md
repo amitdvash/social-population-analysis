@@ -130,6 +130,8 @@ a message naming what is missing). `.env.example` describes each variable.
 | `OMP_NUM_THREADS` | Inference threads of each heavy worker, leaving cores for the API and the database |
 | `CPU_SET` | Optional: the cores that all the services may use, such as `0-7`. Empty for every core |
 | `OLLAMA_NUM_THREADS` | Optional: threads of the local model. Needed with `CPU_SET`, because Ollama counts every core of the machine. `0`: Ollama chooses |
+| `OLLAMA_GPU` | Optional: `yes` gives the local model the machine's NVIDIA GPUs (`docker-compose.gpu.yml`) |
+| `OLLAMA_NUM_PARALLEL` | Optional, `1` by default: requests the local model answers at the same time, for all runs together |
 | `POSTGRES_MAX_CONNECTIONS` | Optional, `100` by default: connections the database accepts. Each running job holds up to three |
 | `UPDATE_CHANNEL` | Optional, `releases` by default: what `./setup.sh` updates to, or `main` (Installer, below). With `main` the site does not announce new versions |
 | `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
@@ -137,13 +139,13 @@ a message naming what is missing). `.env.example` describes each variable.
 | `LLM_PARALLEL_REQUESTS` | Requests one run may have at an outside provider at the same time, 8 by default (Outside LLM providers, below) |
 | `OLLAMA_MEM_LIMIT` | Memory limit of the `ollama` container |
 
-`./setup.sh` decides the worker values, `CPU_SET`, `OLLAMA_NUM_THREADS` and `POSTGRES_MAX_CONNECTIONS` from the machine, the share of it that the
+`./setup.sh` decides the worker values, `CPU_SET`, the `OLLAMA_GPU`, `OLLAMA_NUM_*` values and `POSTGRES_MAX_CONNECTIONS` from the machine, the share of it that the
 owner lets the system use, and what each part needs. `infra/sizing.sh` holds the calculation, and
 [ADR 0007](../docs/adr/resource-sizing.md) explains it, with the values for several machines. To
 see them for any machine, without changing anything (cores, memory in GiB, the local model's
-memory or 0, share, people):
+memory or 0, share, people, the GPU's free memory or 0, how many local models):
 
-    bash infra/sizing.sh 64 256 7 most 5
+    bash infra/sizing.sh 64 256 7 most 5 24 1
 
 To change them, run `./setup.sh resize`: when the machine grew, or to give the system more or less
 of it. It shows what changes, asks before it writes `.env` (the old file stays in
@@ -574,9 +576,20 @@ or is an outside one.
 An old model stays in the volume until `ollama rm <model>` is run in the container. Until a
 model is downloaded the site shows it as not ready, and no run can start on it.
 
-The container is limited to `OLLAMA_MEM_LIMIT` of memory (`setup.sh` writes `7g`) and answers one
-request at a time, so questionnaire runs that overlap wait for each other. Both are starting
-values, to tune on the server with `docker stats`.
+The container is limited to `OLLAMA_MEM_LIMIT` of memory (`setup.sh` writes `7g`) and answers
+`OLLAMA_NUM_PARALLEL` requests at a time, which all the runs share: one on the processor, and more
+on a GPU that has the memory. Both are starting values, to tune on the server with `docker stats`
+and `nvidia-smi`. Leave the number at 1 on the processor: two at once gave no speedup on 4 cores, and
+each took twice as long. With several local models in `LLM_MODELS` the app sends one request at a
+time, whatever the number, because the models may not fit in memory together.
+
+With `OLLAMA_GPU=yes`, `deploy.sh` and `setup.sh` add `-f docker-compose.gpu.yml`. Add it by hand to
+an `up` that you run yourself, or the container is recreated without the GPU. Docker needs the
+[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
+If the container loses the GPU while it runs, its health check ends it and Docker starts it again
+with the GPU. To check that the model is on the GPU, run `nvidia-smi` on the server during a questionnaire run: it
+lists an Ollama process with several GB. Do not rely on `ollama ps`, which can report a GPU on a
+machine without one.
 
 It and `worker-heavy` have a low CPU weight (`cpu_shares: 256`; the other services keep the
 default 1024). This reserves no cores: when the CPU is busy, the API, the database and nginx

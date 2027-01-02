@@ -49,7 +49,7 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: 18 GiB of memory or more with a local language model, or 11 GiB without one. With less, the script says that an analysis of a large dataset may be stopped. More cores and memory let more analyses run at the same time, and the script fits the system to the machine. For example, 16 cores and 32 GiB with the local model run up to 10 questionnaires and 2 emotion analyses at once. A GPU is not used yet. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: 18 GiB of memory or more with a local language model, or 11 GiB without one. With less, the script says that an analysis of a large dataset may be stopped. More cores and memory let more analyses run at the same time, and the script fits the system to the machine. For example, 16 cores and 32 GiB with the local model run up to 10 questionnaires and 2 emotion analyses at once. An NVIDIA GPU with 8 GB or more makes the local model much faster, and is optional: see [A GPU for the local model](#a-gpu-for-the-local-model). Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
 - **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
@@ -165,7 +165,7 @@ While a feature is on but not ready (Setting up or Needs setup), past results st
 
 ### The local language model
 
-Questionnaires need a language model: a local one, described here, or an [outside one](#outside-language-models). The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
+Questionnaires need a language model: a local one, described here, or an [outside one](#outside-language-models). The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory. On the processor it answers for one author at a time, so it is slow: it can take minutes per author. On a GPU it is much faster and can answer for several at once. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
 
 The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason, and no new questionnaire run can start.
 
@@ -176,6 +176,16 @@ LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (l
 ```
 
 and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have only the outside models you allow, if any. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). Then run `./setup.sh resize`, because the model changes how much memory is left for the rest. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
+
+### A GPU for the local model
+
+The script looks for an NVIDIA GPU by itself. It uses one with 8 GB of free memory or more, and shows how much of that memory the model may take before you accept. Without such a GPU the model runs on the processor. The emotion analysis does not use a GPU yet.
+
+Docker needs two things to use the GPU: the NVIDIA driver, and on Linux the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). The script does not install them. If the computer has a GPU that Docker cannot use, it says so with Docker's reason and continues on the processor. After you fix it, or add a GPU later, run `./setup.sh resize`.
+
+To keep the GPU for other programs, set `OLLAMA_GPU=no` and `OLLAMA_NUM_PARALLEL=1` in `.env` and run `./setup.sh`. An update keeps that. If another program often needs the GPU's memory, do that too: when the model does not fit, part of it runs on the processor and it becomes slow. The next `./setup.sh resize` chooses the GPU again.
+
+A model may answer slightly differently on a GPU than on the processor. To compare runs with each other, make them all on the same one.
 
 ### Outside language models
 
@@ -240,7 +250,7 @@ Never delete or move away the `.env` of an installation that holds data. The dat
 
 ### Changing how much the system uses
 
-Run this when the machine got more memory or cores, when more people use the site, or when the system should take less:
+Run this when the machine got more memory, cores or a GPU, when more people use the site, or when the system should take less:
 
 ```bash
 ./setup.sh resize
@@ -316,7 +326,7 @@ The commands need the compose files of your mode. Run them in the repository fol
 | Server, Let's Encrypt | `-f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt` |
 | Server, own certificate | `-f docker-compose.yml -f docker-compose.prod.yml` |
 
-With a local language model, add `--profile ollama` as well. Without it, `stop` leaves the model running. A local installation prints its exact `stop` and `up -d` commands at the end of the script.
+With a local language model, add `--profile ollama` as well, and `-f docker-compose.gpu.yml` when `.env` has `OLLAMA_GPU=yes`. Without it, `stop` leaves the model running. A local installation prints its exact `stop` and `up -d` commands at the end of the script.
 
 For example, to stop a local installation:
 
@@ -357,6 +367,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 ### While installing
 
 - **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the logs of the API, the workers and Ollama. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, for example), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
+- **`the local model is set to use the GPU, and Docker cannot use one here now`.** The GPU, its driver or the NVIDIA Container Toolkit no longer works, for example after a driver update. Fix it (often a restart of the server), or run `./setup.sh resize` to move the model to the processor.
 - **The language model did not download in time.** The deploy fails if the download does not finish within about 30 minutes, or fails 10 times. The `ollama` container keeps trying. Watch `docker compose <files> --profile ollama logs -f ollama`, and once it says `downloaded`, run `./setup.sh` again. The machine needs to reach `registry.ollama.ai`.
 - **`the folder's path contains a ' character, which the crontab line cannot hold`.** The backup is not scheduled. Add the line by hand, as "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups) describes, or install in a folder without `'` in its path.
 - **`the first dump failed` while turning on the backup.** The crontab line is added anyway. Run `./infra/backup-db.sh` to see the reason. Your user must be able to run Docker without `sudo`.

@@ -38,12 +38,19 @@ def installation(tmp_path: Path) -> Path:
     root = tmp_path / "installation"
     (root / "infra").mkdir(parents=True)
     shutil.copy(REPO_ROOT / "setup.sh", root)
+    shutil.copy(REPO_ROOT / "docker-compose.yml", root)
     shutil.copy(REPO_ROOT / "infra" / "deploy.sh", root / "infra")
     shutil.copy(REPO_ROOT / "infra" / "sizing.sh", root / "infra")
+    shutil.copy(REPO_ROOT / "infra" / "gpu-memory.sh", root / "infra")
     shutil.copy(REPO_ROOT / "infra" / "app-version.sh", root / "infra")
     commands = tmp_path / "bin"
     commands.mkdir()
-    for name, script in {"docker": FAKE_DOCKER, "git": FAKE_GIT}.items():
+    for name, script in {
+        "docker": FAKE_DOCKER,
+        "git": FAKE_GIT,
+        # No GPU, also when the machine that runs the tests has one.
+        "nvidia-smi": "#!/bin/sh\nexit 1\n",
+    }.items():
         (commands / name).write_text(script)
         (commands / name).chmod(0o755)
     return root
@@ -165,6 +172,8 @@ HEAVY_WORKER_MEM_LIMIT=6g
 OMP_NUM_THREADS=6
 LLM_MODELS='[]'
 OLLAMA_NUM_THREADS=0
+OLLAMA_GPU=no
+OLLAMA_NUM_PARALLEL=1
 CPU_SET=
 POSTGRES_MAX_CONNECTIONS=100
 RESOURCE_SHARE=most
@@ -319,7 +328,7 @@ def test_another_amount_leaves_out_what_the_machine_cannot_hold(installation: Pa
     assert "A quarter" not in result.stdout
 
 
-def test_the_question_explains_turns_only_with_the_local_model(installation: Path) -> None:
+def test_the_question_explains_sharing_only_with_the_local_model(installation: Path) -> None:
     write_env(installation, SIZED_ENV)
     set_machine(installation, 64, 256)
     without = run(installation, "bash", "setup.sh", "resize", answers="\n\nn\n")
@@ -329,8 +338,8 @@ def test_the_question_explains_turns_only_with_the_local_model(installation: Pat
     )
     with_model = run(installation, "bash", "setup.sh", "resize", answers="\n\nn\n")
 
-    assert "take turns" not in without.stdout
-    assert "take turns" in with_model.stdout
+    assert "local model" not in without.stdout
+    assert "share it" in with_model.stdout
     assert "Each emotion analysis gets 12 cores." in with_model.stdout
 
 
@@ -341,3 +350,201 @@ def test_an_update_on_a_machine_that_lost_cores_names_the_fix(installation: Path
 
     assert result.returncode == 1
     assert "./setup.sh resize" in result.stderr
+
+
+LOCAL_MODEL_ENV = SIZED_ENV.replace("'[]'", '\'[{"provider":"ollama"}]\'') + "OLLAMA_MEM_LIMIT=7g\n"
+
+
+def set_gpu(root: Path, docker_answer: str) -> None:
+    """Give the machine an NVIDIA GPU; ``docker_answer`` is what a container with it does."""
+    commands = root.parent / "bin"
+    (commands / "nvidia-smi").write_text("#!/bin/sh\necho 'GPU 0: Example'\n")
+    docker = commands / "docker"
+    log = root.parent / "docker.log"
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$*" in',
+            f'echo "$*" >> {log}\ncase "$*" in\n    "run --rm --gpus all "*) {docker_answer} ;;',
+        )
+    )
+
+
+def test_resize_moves_the_local_model_to_the_gpu_and_updates_start_it_there(
+    installation: Path,
+) -> None:
+    env = write_env(installation, LOCAL_MODEL_ENV)
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "printf '8188, 8000\\n24564, 24100\\n'")
+
+    # The share it has now, its summary, yes, no restart.
+    resized = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+    saved = env.read_text()
+    updated = run(installation, "bash", "setup.sh")
+
+    assert resized.returncode == 0, resized.stderr
+    assert "an NVIDIA GPU with 24 GB" in resized.stdout
+    assert "answers for 5 authors at a time and uses about 11 of its 24 GB" in resized.stdout
+    assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=5\n" in saved
+    assert "SIZED_FOR='64 cores, 256 GiB, GPU 24 GiB'" in saved
+    assert updated.returncode == 0, updated.stderr
+    assert "This computer changed" not in updated.stdout
+    started = re.search(
+        r"^compose .* up .*$", (installation.parent / "docker.log").read_text(), re.M
+    )
+    assert started
+    assert "-f docker-compose.gpu.yml" in started[0]
+
+
+def test_a_gpu_that_docker_cannot_use_is_explained_and_not_used(installation: Path) -> None:
+    env = write_env(installation, LOCAL_MODEL_ENV)
+    # Docker 29's answer without the NVIDIA Container Toolkit.
+    set_gpu(
+        installation,
+        "printf '%s\\n' 'docker: Error response from daemon: no known GPU vendor found' ''"
+        " \"Run 'docker run --help' for more information\" >&2; exit 125",
+    )
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\n")
+
+    assert result.returncode == 0, result.stderr
+    assert (
+        "cannot use it: docker: Error response from daemon: no known GPU vendor found\n"
+        in result.stdout
+    )
+    assert "OLLAMA_GPU=no\n" in env.read_text()
+
+
+def test_an_update_says_when_there_is_a_new_gpu(installation: Path) -> None:
+    write_env(installation, LOCAL_MODEL_ENV)
+    set_gpu(installation, "echo '24564, 24100'")
+
+    result = run(installation, "bash", "setup.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert "This computer changed" in result.stdout
+
+
+def test_an_update_stops_when_the_gpu_in_use_no_longer_works(installation: Path) -> None:
+    write_env(installation, LOCAL_MODEL_ENV.replace("OLLAMA_GPU=no", "OLLAMA_GPU=yes"))
+    set_gpu(installation, "echo 'no devices found' >&2; exit 1")
+
+    result = run(installation, "bash", "setup.sh")
+
+    assert result.returncode == 1
+    assert "no devices found" in result.stderr
+    assert "./setup.sh resize" in result.stderr
+
+
+def server_env(gpu: str) -> str:
+    return (
+        LOCAL_MODEL_ENV.replace("OLLAMA_GPU=no", f"OLLAMA_GPU={gpu}")
+        + "POSTGRES_APP_PASSWORD=x\nAPI_KEYS_SECRET=x\nSITE_DOMAIN=x\nTLS_CERT_MODE=own\n"
+        "TLS_CERT_DIR=x\nTLS_CERT_FILE=x\nTLS_KEY_FILE=x\nHEAVY_WORKER_MEM_LIMIT=6g\n"
+    )
+
+
+@pytest.mark.parametrize("gpu", ["yes", "no"])
+def test_a_deploy_adds_the_gpu_only_when_it_is_on(installation: Path, gpu: str) -> None:
+    write_env(installation, server_env(gpu))
+    set_gpu(installation, "echo '24564, 24100'")
+    chown_free = installation.parent / "bin" / "find"
+    chown_free.write_text("#!/bin/sh\n")
+    chown_free.chmod(0o755)
+
+    result = run(installation, "bash", "infra/deploy.sh")
+
+    assert result.returncode == 0, result.stderr
+    log = (installation.parent / "docker.log").read_text()
+    assert ("-f docker-compose.gpu.yml" in log) == (gpu == "yes")
+
+
+def test_memory_that_other_programs_use_is_not_offered(installation: Path) -> None:
+    env = write_env(installation, LOCAL_MODEL_ENV)
+    set_gpu(installation, "echo '24564, 6100'")
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "The GPU has 6 of its 24 GB free, too little for it." in result.stdout
+    assert "OLLAMA_GPU=no\n" in env.read_text()
+
+
+def test_an_update_accepts_a_working_gpu_of_unknown_size(installation: Path) -> None:
+    write_env(installation, LOCAL_MODEL_ENV.replace("OLLAMA_GPU=no", "OLLAMA_GPU=yes"))
+    set_gpu(installation, "echo '[N/A], [N/A]'")
+
+    result = run(installation, "bash", "setup.sh")
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_deploy_stops_before_it_replaces_anything_when_the_gpu_is_gone(
+    installation: Path,
+) -> None:
+    write_env(installation, server_env(gpu="yes"))
+    set_gpu(installation, "echo 'no devices found' >&2; exit 1")
+
+    result = run(installation, "bash", "infra/deploy.sh")
+
+    assert result.returncode == 1
+    assert "no devices found" in result.stderr
+    assert "compose" not in (installation.parent / "docker.log").read_text()
+
+
+@pytest.mark.parametrize(
+    ("loaded", "requests"),
+    [
+        # 5 GB are free, and the system's model holds 9 of the rest.
+        ("echo 'llama3.1:8b abc 9.7 GB 100% GPU 8192 4 minutes'", 5),
+        # Mostly on the processor: only 4 GB of it are on the GPU.
+        ("echo 'llama3.1:8b abc 9.7 GB 55%/45% CPU/GPU 8192 4 minutes'", 2),
+        # Not loaded now, so the rest belongs to other programs.
+        (":", 1),
+    ],
+)
+def test_a_second_resize_counts_only_its_own_model_as_free(
+    installation: Path, loaded: str, requests: int
+) -> None:
+    env = write_env(
+        installation,
+        LOCAL_MODEL_ENV.replace("GPU=no", "GPU=yes").replace("PARALLEL=1", "PARALLEL=4"),
+    )
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "echo '24564, 5120'")
+    docker = installation.parent / "bin" / "docker"
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$*" in\n', f'case "$*" in\n *"ollama ps") {loaded} ;;\n', 1
+        )
+    )
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert f"OLLAMA_NUM_PARALLEL={requests}\n" in env.read_text()
+
+
+def test_resize_promises_one_request_with_several_local_models(installation: Path) -> None:
+    models = '[{"provider":"ollama","model":"a"},{"provider": "ollama","model":"b"}]'
+    env = write_env(installation, LOCAL_MODEL_ENV.replace('[{"provider":"ollama"}]', models))
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "echo '24564, 24100'")
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "runs on the GPU, answers for 1 author at a time" in result.stdout
+    assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=1\n" in env.read_text()
+
+
+def test_a_busy_larger_gpu_does_not_hide_the_one_that_gets_the_model(installation: Path) -> None:
+    env = write_env(installation, LOCAL_MODEL_ENV)
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "printf '24564, 2000\\n12288, 12000\\n'")
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "uses about 11 of its 12 GB" in result.stdout
+    # The largest, so an update does not see a change when the busy one is free again.
+    assert "GPU 24 GiB'" in env.read_text()

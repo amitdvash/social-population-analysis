@@ -34,7 +34,8 @@ for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), de
   share one machine. A full installation has to work on about 8 cores, 16 GB of memory and no GPU:
   it runs one heavy worker, limited to 6 GB. On a larger machine the system should use more, as far
   as the owner agrees and the work needs it. `./setup.sh` sizes every part, and `./setup.sh resize`
-  does it again: [ADR 0007](adr/resource-sizing.md). A GPU is not used yet (#283, #284).
+  does it again: [ADR 0007](adr/resource-sizing.md). The local model uses an NVIDIA GPU when
+  there is one; the emotion models do not yet (#284).
 - **Modularity:** a model or a provider is easy to replace.
 - **A full visual interface, in English.**
 - Statistical tests were removed from the requirements at Noa's request.
@@ -227,7 +228,8 @@ server puts a job on a Redis queue and a separate worker, built from the same im
   one queue everyone would wait behind a run of several days. The number of workers comes from
   `LIGHT_WORKERS` and `HEAVY_WORKERS`.
 - **With a local model** a questionnaire job only waits for Ollama, which shares the cores with
-  `worker-heavy`. Several such runs wait for each other (#195).
+  `worker-heavy` unless it runs on a GPU. It answers `OLLAMA_NUM_PARALLEL` requests at a time, which
+  all the runs share, so several such runs wait for each other (#195).
 - **A limit per user:** `MAX_ACTIVE_JOBS_PER_USER`, 2 by default.
 - **A job never resumes by itself.** A running job with no heartbeat for 15 minutes becomes
   "interrupted", and a project member clicks Resume.

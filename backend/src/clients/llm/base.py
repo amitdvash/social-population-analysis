@@ -100,8 +100,7 @@ class LLMProvider(ABC):
     def parallel_requests(self, model: str, api_key: SecretStr | None) -> int:
         """Return how many requests one run may send at the same time now.
 
-        Asked before each new request, so the answer may change during a run. A model that runs
-        on this machine answers one at a time, and keeps this default.
+        Asked before each new request, so the answer may change during a run.
         """
         return 1
 
