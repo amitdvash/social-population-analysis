@@ -74,7 +74,11 @@ def gpu_plan(cores: int) -> list[Measurement]:
 
 def llm_cpu_plan(cores: int) -> list[Measurement]:
     return [
-        Measurement("llm", SMALL, {"device": "cpu", "threads": cores, "parallel": n, "authors": 8})
+        Measurement(
+            "llm", SMALL, {"device": "cpu", "threads": threads, "parallel": n, "authors": 8}
+        )
+        for threads in (16, 32, 64)
+        if threads <= cores
         for n in (1, 2, 4)
     ]
 
