@@ -1449,6 +1449,8 @@ export interface components {
       provider: string;
       /** Label */
       label: string;
+      /** Sends Posts Out */
+      sends_posts_out: boolean;
     };
     /**
      * LlmQuotaOut

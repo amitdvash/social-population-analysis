@@ -56,6 +56,7 @@ class LlmProviderName(BaseModel):
 
     provider: str
     label: str
+    sends_posts_out: bool
 
 
 class LlmModelStatus(BaseModel):

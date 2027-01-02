@@ -172,7 +172,7 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
     return (
       <EmptyState
         title="No API key needed"
-        description="No language model on this installation uses a personal API key, so there is nothing to set up here."
+        description="No language model on this installation uses a personal API key."
       />
     );
   }
@@ -206,15 +206,29 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
 }
 
 /** The models that run on the installation's own server, if it has any. */
-function LocalModels({ llmKeys }: { llmKeys: LlmKey[] }) {
-  const { load } = useLoad(["llmModelProviders"], listModelProviders);
-  if (load.state !== "done") return null;
-  const needKey = new Set(llmKeys.map(({ provider }) => provider));
-  return load.data
-    .filter(({ provider }) => !needKey.has(provider))
-    .map(({ provider }) => (
-      <LlmModelsCard key={provider} provider={provider} title="Models on our own server" isLocal />
-    ));
+function LocalModels() {
+  const { load, retry } = useLoad(["llmModelProviders"], listModelProviders);
+  return (
+    <Loaded
+      load={load}
+      onRetry={retry}
+      errorMessage="The models on our own server didn't load."
+      loadingVariant="spinner"
+    >
+      {(providers) =>
+        providers
+          .filter(({ sends_posts_out }) => !sends_posts_out)
+          .map(({ provider }) => (
+            <LlmModelsCard
+              key={provider}
+              provider={provider}
+              title="Models on our own server"
+              isLocal
+            />
+          ))
+      }
+    </Loaded>
+  );
 }
 
 /** Settings › LLM account: the user's API keys, and the models they can choose for a run. */
@@ -244,7 +258,7 @@ export function LlmAccountTab() {
       {(llmKeys) => (
         <>
           <LlmKeys llmKeys={llmKeys} onChange={update} />
-          <LocalModels llmKeys={llmKeys} />
+          <LocalModels />
         </>
       )}
     </Loaded>

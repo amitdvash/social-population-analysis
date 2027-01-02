@@ -344,7 +344,11 @@ def test_a_local_model_can_be_turned_off_and_its_run_still_resumes(
     refuse_after(local, 1, LLMUnavailableError("Down."))
     work(db_session, job)
     local.respond = reply
-    assert [item["provider"] for item in client.get(PROVIDER_MODELS).json()] == ["ollama", "first"]
+    providers = client.get(PROVIDER_MODELS).json()
+    assert [(item["provider"], item["sends_posts_out"]) for item in providers] == [
+        ("ollama", False),
+        ("first", True),
+    ]
     assert states(client, "ollama") == [("quartz:8b", "default", "on")]
 
     assert turn_off(client, "quartz:8b", "ollama") == 204

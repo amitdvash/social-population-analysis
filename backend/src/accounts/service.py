@@ -602,7 +602,11 @@ def list_chosen_llm_models(session: Session, user: User) -> list[tuple[str, Offe
 def list_llm_model_providers() -> list[LlmProviderName]:
     """Return the providers whose models users can turn on and off, local ones included."""
     return [
-        LlmProviderName(provider=name, label=PROVIDERS[name].label)
+        LlmProviderName(
+            provider=name,
+            label=PROVIDERS[name].label,
+            sends_posts_out=PROVIDERS[name].sends_posts_out,
+        )
         for name in dict.fromkeys(name for name, _ in available_models())
     ]
 

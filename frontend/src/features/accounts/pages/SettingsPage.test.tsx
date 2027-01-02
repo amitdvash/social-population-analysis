@@ -143,7 +143,7 @@ async function chooseProvider(label: string) {
   await userEvent.click(screen.getByRole("option", { name: label }));
 }
 
-test("without a provider that needs a key, the LLM account tab says there is nothing to set up", async () => {
+test("without a provider that needs a key, the LLM account tab says that none is needed", async () => {
   await openLlmAccount([]);
 
   expect(await screen.findByText("No API key needed")).toBeTruthy();
@@ -497,14 +497,28 @@ test("the models on our own server can be turned off too, also without an outsid
     context_tokens: null,
   });
   await openLlmAccount([], {
-    "GET /api/llm-models": { status: 200, body: [{ provider: "local", label: "Local" }] },
+    "GET /api/llm-models": {
+      status: 200,
+      body: [
+        { provider: "local", label: "Local", sends_posts_out: false },
+        // An outside provider that needs no key of the user's is still not our own server.
+        { provider: "keyless", label: "Keyless", sends_posts_out: true },
+      ],
+    },
     "GET /api/llm-models/local": { status: 200, body: readModels(local) },
   });
 
-  expect(await screen.findByText("Models on our own server")).toBeTruthy();
+  expect(await screen.findAllByText("Models on our own server")).toHaveLength(1);
   expect(await modelGroup("On from the start")).toEqual(["Quartz 8B (local)freeTurn off"]);
   // There is no list of more models to search.
   expect(screen.queryByLabelText("Search models")).toBeNull();
+});
+
+test("when the models on our own server do not load, the tab says so and can try again", async () => {
+  await openLlmAccount([], { "GET /api/llm-models": { status: 500, body: {} } });
+
+  expect(await screen.findByText(/The models on our own server didn't load/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 });
 
 test("a limit that covers many models names only the first", async () => {
