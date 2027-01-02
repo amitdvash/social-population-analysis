@@ -42,36 +42,25 @@ export function authorGroups(report: IngestionReport): AuthorGroup[] {
 export type AuthorsChoice = {
   /** What the run sends; undefined scores every author. */
   populations: PopulationChoice[] | undefined;
-  authors: number;
   /** The error of each group's count, by its key. */
   errors: Record<string, string>;
-  /** E.g. "Doctors 20 of 2,310 · Nurses 1,810"; "" when every author is scored. */
-  description: string;
 };
 
-/** What the chosen groups and counts send to the API, and how many authors they score. */
+/** What the chosen groups and counts send to the API. */
 export function chooseAuthors(
   groups: AuthorGroup[],
   picks: Record<string, GroupPick>,
   everyone: boolean,
 ): AuthorsChoice {
-  const allAuthors = groups.reduce((total, group) => total + group.authors, 0);
-  if (everyone) return { populations: undefined, authors: allAuthors, errors: {}, description: "" };
-  // A dataset without populations has one group, which needs no name.
-  const named = groups.some((group) => group.population !== null);
+  if (everyone) return { populations: undefined, errors: {} };
   const populations: PopulationChoice[] = [];
   const errors: Record<string, string> = {};
-  const parts: string[] = [];
-  let authors = 0;
   for (const group of groups) {
     const pick = picks[group.key] ?? WHOLE_GROUP;
     if (!pick.checked) continue;
-    const name = named ? `${group.label} ` : "";
     const count = pick.count.trim();
     if (count === "") {
       populations.push({ population: group.population, authors: null });
-      authors += group.authors;
-      parts.push(`${name}${formatCount(group.authors)}`);
       continue;
     }
     const sample = Number(count);
@@ -80,10 +69,8 @@ export function chooseAuthors(
       continue;
     }
     populations.push({ population: group.population, authors: sample });
-    authors += sample;
-    parts.push(`${name}${formatCount(sample)} of ${formatCount(group.authors)}`);
   }
-  return { populations, authors, errors, description: parts.join(" · ") };
+  return { populations, errors };
 }
 
 /**
@@ -109,7 +96,3 @@ export function describeChosenAuthors(
     })
     .join(" · ");
 }
-
-/** Whether the run can start with this choice: no bad count, and some author to score. */
-export const isValidChoice = ({ populations, errors }: AuthorsChoice) =>
-  Object.keys(errors).length === 0 && (populations === undefined || populations.length > 0);

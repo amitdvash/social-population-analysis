@@ -232,7 +232,9 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
               .map(describe)}
           />
         ) : (
-          <Callout>Author posts are not sent to any outside service for this run.</Callout>
+          <Callout tone="success">
+            Author posts are not sent to any outside service for this run.
+          </Callout>
         ))}
     </>
   );

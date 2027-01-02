@@ -92,6 +92,15 @@ describe("in a table narrower than its columns", () => {
     expect(screen.getByRole("columnheader", { name: "Name" }).style.width).toBe("160px");
   });
 
+  test("on a phone a column's smaller desktop minimum does not narrow it", () => {
+    layOutTable200PxWide();
+    mockScreenWidth(390);
+    const narrow = columns.map((column) => (column.flex ? { ...column, minWidth: 112 } : column));
+    render(<DataTable rows={rows} columns={narrow} />, { wrapper });
+
+    expect(screen.getByRole("columnheader", { name: "Name" }).style.width).toBe("160px");
+  });
+
   test("on a desktop a flexible column takes only the space left, as before", () => {
     layOutTable200PxWide();
     render(<DataTable rows={rows} columns={columns} />, { wrapper });

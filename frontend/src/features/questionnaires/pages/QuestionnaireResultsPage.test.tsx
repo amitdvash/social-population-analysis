@@ -241,6 +241,10 @@ test("a dataset without populations shows one group", async () => {
   expect(screen.getAllByText(/^of /)).toHaveLength(1);
 });
 
+/** The table of authors, below the one of the populations' scores. */
+const authorsTable = () =>
+  screen.getByRole("row", { name: /^a1/ }).closest("[role=grid]") as HTMLElement;
+
 const cellsOf = (row: HTMLElement) =>
   within(row)
     .getAllByRole("gridcell")
@@ -249,7 +253,7 @@ const cellsOf = (row: HTMLElement) =>
 test("Authors shows each author's population and scores, a page at a time", async () => {
   mockElementWidths(() => 1200);
   renderPage();
-  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+  await screen.findByRole("link", { name: "Download authors as CSV" });
 
   expect(cellsOf(await screen.findByRole("row", { name: /^a1/ }))).toEqual([
     "a1",
@@ -266,7 +270,9 @@ test("Authors shows each author's population and scores, a page at a time", asyn
     "—",
   ]);
 
-  await userEvent.click(screen.getByRole("button", { name: /next page/i }));
+  // The populations' table above has its own pages.
+  const [, nextAuthors] = screen.getAllByRole("button", { name: /next page/i });
+  await userEvent.click(nextAuthors);
 
   expect(cellsOf(await screen.findByRole("row", { name: /^a30/ }))).toEqual([
     "a30",
@@ -280,7 +286,7 @@ test("Authors shows each author's population and scores, a page at a time", asyn
 test("Authors of a dataset without populations has no population column", async () => {
   mockElementWidths(() => 1200);
   renderPage({ ...summary, populations: [] });
-  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+  await screen.findByRole("link", { name: "Download authors as CSV" });
 
   expect(cellsOf(await screen.findByRole("row", { name: /^a1/ }))).toEqual([
     "a1",
@@ -288,12 +294,12 @@ test("Authors of a dataset without populations has no population column", async 
     "2.50",
     "—",
   ]);
-  expect(screen.queryByRole("columnheader", { name: "Population" })).toBeNull();
+  expect(within(authorsTable()).queryByRole("columnheader", { name: "Population" })).toBeNull();
 });
 
 test("the authors download as CSV and Excel", async () => {
   renderPage();
-  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+  await screen.findByRole("link", { name: "Download authors as CSV" });
 
   const url = `${window.location.origin}/api/projects/1/questionnaire-runs/12/scores`;
   const href = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
@@ -304,7 +310,7 @@ test("the authors download as CSV and Excel", async () => {
 test("authors too many for an Excel file download as CSV only", async () => {
   // Five columns: 400,000 authors are exactly the 2,000,000 cells a file can hold.
   renderPage({ ...summary, authors_total: 400_001 });
-  await userEvent.click(await screen.findByRole("tab", { name: "Authors" }));
+  await screen.findByRole("link", { name: "Download authors as CSV" });
 
   expect(screen.getByRole("link", { name: "Download authors as CSV" })).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Download authors as Excel" })).toBeNull();
@@ -329,7 +335,21 @@ test("the header says which authors a run chose, and there is no Run details tab
   );
 });
 
-test("the Scores tab has no Answers per item preview", async () => {
+test("the header says which dates and languages a run read", async () => {
+  const post_filters: QuestionnaireRun["params"]["post_filters"] = [
+    { kind: "date_range", first_day: "2021-01-01", last_day: "2021-12-31" },
+    { kind: "languages", languages: ["he"] },
+  ];
+  renderPage(summary, { ...succeeded, params: { ...succeeded.params, post_filters } });
+
+  expect(
+    await screen.findByText(
+      /All authors · Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: he · finished/,
+    ),
+  ).toBeTruthy();
+});
+
+test("the Overall tab has no Answers per item preview", async () => {
   renderPage();
 
   expect(await screen.findByRole("heading", { name: "Scores by population" })).toBeTruthy();
