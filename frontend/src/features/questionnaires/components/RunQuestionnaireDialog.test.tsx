@@ -419,6 +419,51 @@ test("a provider that is down hides only the price, and the run can start", asyn
   expect(posted(requests)).toHaveLength(1);
 });
 
+test("a local model starts at once, with nothing to confirm", async () => {
+  const requests = await openDialog({ [START]: { status: 201, body: succeeded } });
+  await fillForm();
+
+  await userEvent.click(startButton());
+
+  expect(await screen.findByRole("heading", { name: "Run progress" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: /^Send posts/ })).toBeNull();
+  expect(posted(requests)).toHaveLength(1);
+});
+
+test("what the user confirmed is what is sent, also when the model list reloads", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let isListed = true;
+  const requests = await openDialog({
+    // The local model is not ready, so the list refreshes by itself.
+    "GET /api/questionnaires/models": () => ({
+      status: 200,
+      body: [
+        { ...localModel, unavailable_code: "not_ready", unavailable_reason: "Missing." },
+        ...(isListed ? [groqModel] : []),
+      ],
+    }),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+  await userEvent.click(startButton());
+  const dialog = within(await confirmation("Groq"));
+
+  isListed = false;
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+  expect(dialog.getByText(/^Posts of up to 4,120 authors/)).toBeTruthy();
+  await userEvent.click(dialog.getByRole("button", { name: "Send and start run" }));
+  await waitFor(() => expect(posted(requests)).toHaveLength(1));
+  expect(await posted(requests)[0].clone().json()).toEqual({
+    questionnaire_id: "big_five_demo",
+    dataset_id: 2,
+    provider: "groq",
+    model: "openai/gpt-oss-120b",
+    posts_per_author: 20,
+  });
+});
+
 test("a model without the user's key can't be chosen, and links to where to add it", async () => {
   await openDialog(withModels(localModel, lockedModel));
   const field = await screen.findByRole("combobox", { name: "LLM" });
