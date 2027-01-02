@@ -7,9 +7,12 @@ from src.config import UpdateChannel
 
 
 class VersionOut(BaseModel):
-    # "1.2.0", "1.2.0-5-gabc1234" for five commits after it, or a commit from before the first
-    # version. Null in development.
+    # "1.2.0". Null for code from before the first version, and in development.
     version: str | None
+    # How many commits the code has after that version.
+    later_changes: int
+    # The code's commit, when it is not exactly a version. Null in development.
+    commit: str | None
     update_channel: UpdateChannel
 
 

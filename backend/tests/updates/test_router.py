@@ -64,6 +64,8 @@ def publish(monkeypatch: pytest.MonkeyPatch) -> Publish:
         ("v1.2.0-5-gabc1234", "v1.2.0", False),
         ("v1.2.0-5-gabc1234", "v1.3.0", True),
         ("v2.0.0", "v1.9.9", False),
+        ("v0.9.0", "v1.0.0", True),
+        ("v0.10.1", "v0.9.0", False),
         # A commit from before the first version.
         ("abc1234", "v1.0.0", True),
         ("v1.2.0", "nightly", False),
@@ -111,6 +113,35 @@ def test_github_is_not_asked_again_on_the_next_page(
     assert first == second
     assert (first["release"] is None) == (newest is None)
     assert len(checks) == 1
+
+
+@pytest.mark.parametrize(
+    ("app_version", "version", "later_changes", "commit"),
+    [
+        ("v0.9.0", "0.9.0", 0, None),
+        ("v0.9.0-12-gabc1234", "0.9.0", 12, "abc1234"),
+        # A commit from before the first version.
+        ("abc1234", None, 0, "abc1234"),
+        # Development.
+        ("", None, 0, None),
+    ],
+)
+def test_the_version_is_told_apart_from_the_changes_after_it(
+    admin_client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    app_version: str,
+    version: str | None,
+    later_changes: int,
+    commit: str | None,
+) -> None:
+    monkeypatch.setattr(settings, "app_version", app_version)
+
+    assert admin_client.get("/api/admin/version").json() == {
+        "version": version,
+        "later_changes": later_changes,
+        "commit": commit,
+        "update_channel": "releases",
+    }
 
 
 def test_a_failed_check_is_told_apart_from_no_new_version_and_not_repeated(
@@ -169,6 +200,8 @@ def test_turned_off_it_never_asks_github_and_the_version_stays(
     assert checks == []
     assert admin_client.get("/api/admin/version").json() == {
         "version": "1.2.0",
+        "later_changes": 0,
+        "commit": None,
         "update_channel": "releases",
     }
 

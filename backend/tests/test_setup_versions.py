@@ -113,6 +113,19 @@ def test_an_update_moves_to_the_next_version_only_once_it_is_released(remote: Re
     assert (change(root), built(root)) == ("three", "v1.2.0")
 
 
+def test_a_trial_version_updates_to_the_first_full_one(remote: Remote) -> None:
+    remote.commit("trial", "v0.9.0")
+    remote.commit("trial fix", "v0.10.0")
+    root = clone(remote)
+    write_env(root, ENV)
+    remote.commit("full", "v1.0.0")
+
+    result = run(root, "bash", "setup.sh")
+
+    assert result.returncode == 0, result.stderr
+    assert (change(root), built(root)) == ("full", "v1.0.0")
+
+
 def test_an_installation_ahead_of_the_newest_version_waits_for_one_with_its_changes(
     remote: Remote,
 ) -> None:
