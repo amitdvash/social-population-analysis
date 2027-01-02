@@ -103,6 +103,17 @@ before its next author, keeps what it finished, and says that the key is missing
 **Then** it uses my key until it ends or someone else resumes it. Without a key it does not
 start or resume, and I am told to add one here.
 
+**Given** the installation allows an outside LLM provider
+**When** I open Settings › LLM account
+**Then** I see its models in three groups: on for everyone, turned on by me, and the rest, each
+with its price and context size when the provider tells them (#261).
+
+**Given** the same
+**When** I turn on one of the other models, or turn off one that I turned on
+**Then** only my own list changes. A model the provider does not offer in a form a run can use, or
+one of a provider that is not allowed, is refused. Runs that used a model I turned off stay, with
+its name.
+
 **Given** I am any other user, or an admin
 **When** I use the platform
 **Then** I cannot see, change or use someone else's key, and I cannot see whether they have
@@ -168,7 +179,7 @@ already exists, the command fails and changes nothing.
 
 ### Endpoints
 
-All under `/api/auth`, `/api/llm-keys` and `/api/admin/users`. JSON in and out, errors in the shared
+All under `/api/auth`, `/api/llm-keys`, `/api/llm-models` and `/api/admin/users`. JSON in and out, errors in the shared
 `ErrorResponse` shape.
 
 | Method | Path | Who | Body | Success |
@@ -183,6 +194,9 @@ All under `/api/auth`, `/api/llm-keys` and `/api/admin/users`. JSON in and out, 
 | PUT | `/api/llm-keys/{provider}` | logged in, own key | `api_key` | `200` the same fields for this provider |
 | DELETE | `/api/llm-keys/{provider}` | logged in, own key | none | `204`, also when none was saved |
 | GET | `/api/llm-keys/{provider}/usage` | logged in, own key | none | `200` what the provider reports is left on my account, or `409` without a key or with a rejected one |
+| GET | `/api/llm-models/{provider}` | logged in | none | `200` the provider's models and why its own list could not be read, if it could not |
+| POST | `/api/llm-models` | logged in, own list | `provider`, `model` | `204`, also when it is on already |
+| DELETE | `/api/llm-models` | logged in, own list | query: `provider`, `model` | `204`, also when it is not on |
 | GET | `/api/admin/users` | admin | query: `page`, `page_size`, `include_inactive` | `200` `Page[UserOut]` |
 | POST | `/api/admin/users` | admin | `email`, `full_name`, `role`, `temporary_password` | `201` `UserOut` |
 | PATCH | `/api/admin/users/{id}` | admin | any of `email`, `full_name`, `role`, `is_active` | `200` `UserOut` |
@@ -197,6 +211,7 @@ All under `/api/auth`, `/api/llm-keys` and `/api/admin/users`. JSON in and out, 
 erDiagram
     users ||--o{ password_reset_tokens : has
     users ||--o{ llm_api_keys : has
+    users ||--o{ added_llm_models : has
     users {
         int id PK
         string email UK "stored lowercase"
@@ -222,6 +237,12 @@ erDiagram
         string provider PK
         bytes encrypted_key "nonce + AES-256-GCM ciphertext"
         string last_characters "for the mask; empty for a short key"
+    }
+    added_llm_models {
+        int user_id PK, FK
+        string provider PK
+        string model PK
+        string label "the provider's name for it when it was turned on"
     }
 ```
 
@@ -300,6 +321,7 @@ erDiagram
 | Wrong current password on change | `400` |
 | Invalid, expired, used or superseded reset token | `400`, one generic message |
 | LLM API key that breaks the rules | `400` with the reason, never the value |
+| Turning on an LLM model the provider does not offer | `422` |
 | Unknown LLM provider, or one the installation does not allow / one that needs no key | `404` / `400` |
 | Saved LLM API key does not decrypt | `409`, asking to enter it again |
 | Last active admin demotes or deactivates themselves | `400` |

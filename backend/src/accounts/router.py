@@ -22,12 +22,14 @@ from src.accounts.schemas import (
     CreateUserIn,
     ForgotPasswordIn,
     LlmKeyOut,
+    LlmModelListOut,
     LlmUsageOut,
     LoginIn,
     ProfileOut,
     ResetPasswordIn,
     ResetPasswordWithLinkIn,
     SaveLlmKeyIn,
+    TurnOnLlmModelIn,
     UpdateUserIn,
     UserOut,
 )
@@ -42,6 +44,8 @@ admin_router = APIRouter(prefix="/api/admin/users", tags=["admin"])
 # The logged-in user's own keys only: no path or parameter names another user, so an admin
 # cannot reach anyone else's.
 llm_keys_router = APIRouter(prefix="/api/llm-keys", tags=["llm-keys"])
+# The models of outside providers that the logged-in user can choose, for every analysis.
+llm_models_router = APIRouter(prefix="/api/llm-models", tags=["llm-models"])
 
 CurrentUser = Annotated[User, Depends(get_current_user_allow_password_change)]
 ReadyUser = Annotated[User, Depends(get_current_user)]
@@ -205,3 +209,19 @@ def remove_llm_key(provider: str, user: ReadyUser, request: Request, db: DB) -> 
 @llm_keys_router.get("/{provider}/usage")
 def get_llm_usage(provider: str, user: ReadyUser, db: DB) -> LlmUsageOut:
     return LlmUsageOut.model_validate(service.get_llm_usage(db, user, provider))
+
+
+@llm_models_router.get("/{provider}")
+def list_llm_models(provider: str, user: ReadyUser, db: DB) -> LlmModelListOut:
+    return LlmModelListOut.model_validate(service.list_llm_models(db, user, provider))
+
+
+# The model is in the body or the query, never in the path: its name may have "/" and ":".
+@llm_models_router.post("", status_code=status.HTTP_204_NO_CONTENT)
+def turn_on_llm_model(body: TurnOnLlmModelIn, user: ReadyUser, db: DB) -> None:
+    service.add_llm_model(db, user, body.provider, body.model)
+
+
+@llm_models_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+def turn_off_llm_model(provider: str, model: str, user: ReadyUser, db: DB) -> None:
+    service.remove_llm_model(db, user, provider, model)

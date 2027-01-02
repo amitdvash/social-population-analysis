@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Mapping
 from typing import Any, ClassVar, override
 
 import httpx
@@ -83,7 +84,13 @@ class OllamaProvider(LLMProvider):
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         body: dict[str, Any] = {
             "model": model,
@@ -95,12 +102,12 @@ class OllamaProvider(LLMProvider):
             "format": "json",
             # Fail instead of silently dropping the start of a long prompt.
             "truncate": False,
-            "options": self.options,
+            "options": dict(options),
         }
         # Not in self.options, which a run records as part of what decides its answers: a resume
         # must still work after the installation was resized.
         if settings.ollama_num_threads:
-            body["options"] = {**self.options, "num_thread": settings.ollama_num_threads}
+            body["options"] = {**options, "num_thread": settings.ollama_num_threads}
         # Ollama answers one request at a time. Waiting here and not in its queue keeps the
         # wait out of the timeout, so runs that overlap do not fail each other.
         with get_lock("ollama", LOCK_EXPIRES_AFTER):

@@ -113,7 +113,9 @@ def main() -> None:
     def ask(user: str) -> tuple[str, float]:
         started = time.perf_counter()
         try:
-            reply = provider.complete(model=args.model, system=system, user=user)
+            reply = provider.complete(
+                model=args.model, system=system, user=user, options=provider.options
+            )
             processor.parse_reply(reply, "author", questionnaire, [], "ollama")
             outcome = "valid"
         except InvalidResponseError:

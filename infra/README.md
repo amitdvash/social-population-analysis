@@ -738,7 +738,7 @@ server. To change it, edit the line and deploy: the API and both workers read it
 three must agree. The API does not start on an unknown name. No key goes in `.env`: each
 user saves their own in Settings › LLM account.
 
-The workers call `https://openrouter.ai` and `https://api.groq.com`. Check Groq from the
+The API and the workers call `https://openrouter.ai` and `https://api.groq.com`. Check Groq from the
 server before allowing it (any HTTP status means that the host is reachable):
 
     docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T worker-light \
@@ -766,7 +766,7 @@ Emotion model weights are downloaded by the emotions feature's setup job, from `
 | `huggingface.co` | Hugging Face model config |
 | `us.aws.cdn.hf.co` | Hugging Face weights (redirect from `huggingface.co`) |
 | `openrouter.ai` | OpenRouter model list and chat |
-| `api.groq.com` | Groq chat (its own check is in Outside LLM providers, above) |
+| `api.groq.com` | Groq model list and chat (its own check is in Outside LLM providers, above) |
 
 If something is blocked, these are the hosts to give whoever runs the network. The two
 storage hosts are where the files were served from when the list was written; the CDN host

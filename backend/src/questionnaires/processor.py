@@ -1,7 +1,7 @@
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from itertools import islice
 from pathlib import Path
 from string import Template
@@ -9,7 +9,7 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from pydantic import SecretStr, TypeAdapter, ValidationError
+from pydantic import JsonValue, SecretStr, TypeAdapter, ValidationError
 
 from src.clients.llm.exceptions import (
     LLMTimeoutError,
@@ -55,6 +55,7 @@ def build_processor(
     params: QuestionnaireRunParams,
     questionnaire: Questionnaire,
     llm: LLMChoice,
+    options: Mapping[str, JsonValue],
     read_api_key: Callable[[], SecretStr | None],
 ) -> Processor:
     """Return a processor that answers the questionnaire for every author in a batch.
@@ -69,6 +70,7 @@ def build_processor(
 
     Args:
         llm: What to ask; a resume may have chosen another provider than params.
+        options: What each request sends besides the prompt, as the run stores them.
         read_api_key: Returns the user's own key, or None for a provider without one. Called
             again before each author, so a key its user removed is not used for another one.
     """
@@ -113,7 +115,7 @@ def build_processor(
         while failed_replies < MAX_FAILED_REPLIES:
             try:
                 reply = provider.complete(
-                    model=llm.model, system=system, user=user, api_key=api_key
+                    model=llm.model, system=system, user=user, options=options, api_key=api_key
                 )
                 count_reply()
                 replies_before += 1
