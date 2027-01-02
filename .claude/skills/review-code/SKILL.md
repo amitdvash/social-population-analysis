@@ -13,6 +13,10 @@ you report it; never report a guess. If the user names a PR, review that PR.
   ADRs, `docs/team-guide.md`).
 - State in one or two sentences what the change is meant to achieve.
 - Flag scope creep: changes the issue did not ask for.
+- Check every added part against "What belongs in the repository" in `AGENTS.md`, also when the
+  issue asked for it. Something that serves only our team, server, university or one person's
+  tools is blocking: say where it fits instead, or what its generic form is. A borderline case
+  is a question for the user, not a finding.
 - If the change is on a subject listed under "4CAT as a reference" in `AGENTS.md`, check that
   the description's "4CAT" section says what 4CAT does and what was taken or why not. A
   missing or wrong "not relevant" is a non-blocking finding.

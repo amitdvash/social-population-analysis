@@ -11,6 +11,9 @@ before you report it; never report a guess. If the user names a PR, review that 
 ## 1. Purpose
 - Read the issue and `docs/roadmap.md`. Does the document solve the problem the issue
   describes, at the scope the current iteration allows?
+- Does what it describes pass "What belongs in the repository" in `AGENTS.md`? Something that
+  serves only our team, server, university or one person's tools is blocking. A borderline case
+  is a question for the user, not a finding.
 - Does it follow the product principles in `AGENTS.md`: results traceable to authors,
   extensibility through interfaces and registries, scores as research estimates and never
   a diagnosis?
