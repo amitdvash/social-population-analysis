@@ -10,6 +10,9 @@ Closes #
 ## Decisions for the reviewer
 <!-- Only the non-obvious ones, one line each, or "none". -->
 
+## 4CAT
+<!-- On a subject listed in AGENTS.md, "4CAT as a reference": what 4CAT does, and what we took or why not. Otherwise "not relevant". -->
+
 ## Tested
 <!-- What you ran and any manual check, in one or two lines. -->
 

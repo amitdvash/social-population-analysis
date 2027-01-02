@@ -13,6 +13,9 @@ you report it; never report a guess. If the user names a PR, review that PR.
   ADRs, `docs/team-guide.md`).
 - State in one or two sentences what the change is meant to achieve.
 - Flag scope creep: changes the issue did not ask for.
+- If the change is on a subject listed under "4CAT as a reference" in `AGENTS.md`, check that
+  the description's "4CAT" section says what 4CAT does and what was taken or why not. A
+  missing or wrong "not relevant" is a non-blocking finding.
 
 ## 2. Correctness: does it do what it claims, and is it tested?
 - Check every acceptance criterion against the code, one by one.
