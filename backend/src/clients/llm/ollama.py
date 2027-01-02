@@ -117,8 +117,13 @@ class OllamaProvider(LLMProvider):
 
     @override
     def parallel_requests(self, model: str, api_key: SecretStr | None) -> int:
-        """See ``LLMProvider.parallel_requests``. All runs together share this number."""
-        return _requests_at_once()
+        """See ``LLMProvider.parallel_requests``. All runs together share the slots.
+
+        With several slots, one more author than that: it waits for a slot, and takes the one that
+        would otherwise stay empty during ``PAUSE_FOR_OTHER_RUNS``.
+        """
+        slots = _requests_at_once()
+        return slots + 1 if slots > 1 else 1
 
     @override
     def unavailable_reason(self, model: str) -> str | None:

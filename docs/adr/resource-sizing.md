@@ -65,7 +65,7 @@ The local model and the GPU:
 - **Several local models** get one request at a time, because they may not fit in the GPU together.
 - **The share** limits the GPU's memory too, through the number of requests, but never below the model itself.
 - **All the GPUs go to the container,** and Ollama puts a model that fits one GPU on one. The planner counts only the
-  largest.
+  one with the most free memory.
 - **A GPU lost at run time:** the container's health check notices, and ends the container so that Docker starts it
   again with the GPU. Otherwise Ollama would go on, on the processor, with too many requests at once.
 - **On the processor the number stays 1.** On 4 cores, two requests at once were no faster together (0.71 authors

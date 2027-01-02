@@ -493,10 +493,12 @@ def test_a_deploy_stops_before_it_replaces_anything_when_the_gpu_is_gone(
 @pytest.mark.parametrize(
     ("loaded", "requests"),
     [
-        # 10 GB are free, and the system's model holds 9 of the rest.
+        # 5 GB are free, and the system's model holds 9 of the rest.
         ("echo 'llama3.1:8b abc 9.7 GB 100% GPU 8192 4 minutes'", 5),
+        # Mostly on the processor: only 4 GB of it are on the GPU.
+        ("echo 'llama3.1:8b abc 9.7 GB 55%/45% CPU/GPU 8192 4 minutes'", 2),
         # Not loaded now, so the rest belongs to other programs.
-        (":", 3),
+        (":", 1),
     ],
 )
 def test_a_second_resize_counts_only_its_own_model_as_free(
@@ -507,7 +509,7 @@ def test_a_second_resize_counts_only_its_own_model_as_free(
         LOCAL_MODEL_ENV.replace("GPU=no", "GPU=yes").replace("PARALLEL=1", "PARALLEL=4"),
     )
     set_machine(installation, 64, 256)
-    set_gpu(installation, "echo '24564, 10240'")
+    set_gpu(installation, "echo '24564, 5120'")
     docker = installation.parent / "bin" / "docker"
     docker.write_text(
         docker.read_text().replace(
@@ -532,3 +534,16 @@ def test_resize_promises_one_request_with_several_local_models(installation: Pat
     assert result.returncode == 0, result.stderr
     assert "runs on the GPU, answers for 1 author at a time" in result.stdout
     assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=1\n" in env.read_text()
+
+
+def test_a_busy_larger_gpu_does_not_hide_the_one_that_gets_the_model(installation: Path) -> None:
+    env = write_env(installation, LOCAL_MODEL_ENV)
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "printf '24564, 2000\\n12288, 12000\\n'")
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "uses about 11 of its 12 GB" in result.stdout
+    # The largest, so an update does not see a change when the busy one is free again.
+    assert "GPU 24 GiB'" in env.read_text()

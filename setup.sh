@@ -426,12 +426,13 @@ has_nvidia_gpu() {
     nvidia-smi -L >/dev/null 2>&1
 }
 
-# Sets GPU_WORKS (yes when Docker can pass an NVIDIA GPU to a container), GPU_GIB (the memory of
-# the largest one, 0 when there is none or it is unknown) and GPU_FREE_GIB (what is free on the one
-# with the most, where Ollama puts the model). A GPU that the system cannot use sets GPU_PROBLEM.
+# Sets GPU_WORKS (yes when Docker can pass an NVIDIA GPU to a container), GPU_GIB and GPU_FREE_GIB
+# (the memory of the one with the most free, where Ollama puts the model; 0 when there is none or
+# it is unknown) and GPU_LARGEST_GIB, which does not change with what other programs use. A GPU that
+# the system cannot use sets GPU_PROBLEM.
 read_gpu() {
     local output
-    GPU_WORKS=no GPU_GIB=0 GPU_FREE_GIB=0 GPU_PROBLEM=
+    GPU_WORKS=no GPU_GIB=0 GPU_FREE_GIB=0 GPU_LARGEST_GIB=0 GPU_PROBLEM=
     has_nvidia_gpu || return 0
     if ! output=$("$REPO_ROOT/infra/gpu-memory.sh" 2>&1); then
         GPU_PROBLEM=$output
@@ -439,10 +440,10 @@ read_gpu() {
     fi
     GPU_WORKS=yes
     # Rounded, because a card of 24 GB reports a little less.
-    read -r GPU_GIB GPU_FREE_GIB <<<"$(printf '%s\n' "$output" | awk -F, '
-        $1 + 0 > total { total = $1 + 0 }
-        $2 + 0 > free { free = $2 + 0 }
-        END { print int(total / 1024 + 0.5), int(free / 1024 + 0.5) }')"
+    read -r GPU_GIB GPU_FREE_GIB GPU_LARGEST_GIB <<<"$(printf '%s\n' "$output" | awk -F, '
+        $2 + 0 > free { total = $1 + 0; free = $2 + 0 }
+        $1 + 0 > largest { largest = $1 + 0 }
+        END { print int(total / 1024 + 0.5), int(free / 1024 + 0.5), int(largest / 1024 + 0.5) }')"
     [ "$GPU_GIB" -gt 0 ] || GPU_PROBLEM="its memory size is unknown"
     # The system's own model is not in its own way.
     GPU_FREE_GIB=$((GPU_FREE_GIB + $(own_model_on_gpu_gib)))
@@ -456,14 +457,15 @@ own_model_on_gpu_gib() {
         printf 0
         return 0
     fi
-    # NAME, ID, SIZE in two words, such as "6.5 GB", and PROCESSOR, such as "100% GPU".
+    # NAME, ID, SIZE in two words, such as "6.5 GB", and PROCESSOR, such as "100% GPU"
+    # or, for a model that is only partly there, "55%/45% CPU/GPU".
     { compose exec -T ollama ollama ps </dev/null 2>/dev/null || true; } |
-        awk '/GPU/ && $4 == "GB" { gb += $3 } END { print int(gb * 1e9 / 1073741824 + 0.5) }'
+        awk '/GPU/ && $4 == "GB" { n = split($5, percent, "/"); gb += $3 * percent[n] / 100 } END { print int(gb * 1e9 / 1073741824 + 0.5) }'
 }
 
 # Only the local model can use a GPU, so without it nothing is checked.
 read_gpu_for_local_llm() {
-    GPU_GIB=0 GPU_FREE_GIB=0 GPU_PROBLEM=
+    GPU_GIB=0 GPU_FREE_GIB=0 GPU_LARGEST_GIB=0 GPU_PROBLEM=
     [ "$LOCAL_LLM_GIB" -eq 0 ] || read_gpu
 }
 
@@ -832,7 +834,7 @@ ask_size() {
         printf -v "$name" '%s' "$(value "$name" "$size")"
     done
     SIZED_FOR="$CORES cores, $MEMORY_GIB GiB"
-    [ "$GPU_GIB" -eq 0 ] || SIZED_FOR="$SIZED_FOR, GPU $GPU_GIB GiB"
+    [ "$GPU_LARGEST_GIB" -eq 0 ] || SIZED_FOR="$SIZED_FOR, GPU $GPU_LARGEST_GIB GiB"
 }
 
 ask_number() {
@@ -1305,10 +1307,10 @@ suggest_resize() {
     [ -n "$old_gib" ] || return 0
     read_machine_size
     difference=$((MEMORY_GIB > old_gib ? MEMORY_GIB - old_gib : old_gib - MEMORY_GIB))
-    GPU_GIB=0
+    GPU_LARGEST_GIB=0
     ! uses_local_llm || read_gpu
     [ "$CORES" -eq "$old_cores" ] && [ $((difference * 8)) -le "$old_gib" ] &&
-        [ "$GPU_GIB" -eq "${old_gpu_gib:-0}" ] && return 0
+        [ "$GPU_LARGEST_GIB" -eq "${old_gpu_gib:-0}" ] && return 0
     say "This computer changed since the system was sized for it. To fit it again: ./setup.sh resize"
 }
 

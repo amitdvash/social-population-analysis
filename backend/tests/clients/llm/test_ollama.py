@@ -148,14 +148,14 @@ def test_a_request_holds_a_slot_until_it_is_answered(redis: fakeredis.FakeRedis)
     assert redis.zcard("slots:ollama") == 0
 
 
-def test_a_run_on_ollama_sends_one_request_at_a_time_unless_the_installation_allows_more(
+def test_a_run_on_ollama_has_one_author_at_a_time_or_one_more_than_the_slots(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "llm_parallel_requests", 8)
     assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 1
 
     monkeypatch.setattr(settings, "ollama_num_parallel", 3)
-    assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 3
+    assert OllamaProvider().parallel_requests("llama3.1:8b", None) == 3 + 1
 
 
 def test_several_local_models_get_one_request_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
