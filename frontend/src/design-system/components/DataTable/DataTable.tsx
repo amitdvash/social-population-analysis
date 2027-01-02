@@ -11,7 +11,7 @@ const ROW_HEIGHT = 37;
 export const PAGE_SIZE = 25;
 // On a phone a flexible column shrinks no further than this; past it the table scrolls
 // sideways inside its card, instead of squeezing the column or widening the page. Desktop
-// keeps DataGrid's own minimum, so its layout stays as drawn.
+// keeps the column's own minimum, or else DataGrid's, so its layout stays as drawn.
 const PHONE_FLEX_COLUMN_MIN_WIDTH = 160;
 
 export type DataTableProps = Pick<DataGridProps, "rows" | "columns" | "getRowId" | "onRowClick"> & {
@@ -51,8 +51,8 @@ export function DataTable({
     () =>
       isPhone
         ? columns.map((column) =>
-            column.flex && column.minWidth === undefined
-              ? { ...column, minWidth: PHONE_FLEX_COLUMN_MIN_WIDTH }
+            column.flex
+              ? { ...column, minWidth: Math.max(column.minWidth ?? 0, PHONE_FLEX_COLUMN_MIN_WIDTH) }
               : column,
           )
         : columns,
