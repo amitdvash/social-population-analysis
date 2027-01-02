@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import {
   Callout,
+  CardGrid,
   EmptyState,
   FormDialog,
   SectionCard,
@@ -30,6 +31,7 @@ import { LlmModelsCard } from "./LlmModelsCard";
 import { LlmUsageCard } from "./LlmUsageCard";
 
 const LLM_KEYS = ["llmKeys"];
+const COLUMNS = "repeat(2, minmax(0, 1fr))";
 
 /** What to set at the provider itself, since the platform cannot do it for the user. */
 function KeyAdvice() {
@@ -164,44 +166,66 @@ function RemoveKeyCard({ llmKey, onChange }: KeyCardProps) {
   );
 }
 
-function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardProps["onChange"] }) {
+/** Cards one under the other, in one of the tab's two columns. */
+function CardColumn({ children }: { children: React.ReactNode }) {
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.md, minWidth: 0 }}>
+      {children}
+    </Box>
+  );
+}
+
+type LlmAccountProps = { llmKeys: LlmKey[]; onChange: KeyCardProps["onChange"] };
+
+/** The account at the chosen provider, and beside it the models of that provider and our own. */
+function LlmAccount({ llmKeys, onChange }: LlmAccountProps) {
   const [provider, setProvider] = useState("");
   const llmKey = llmKeys.find((candidate) => candidate.provider === provider) ?? llmKeys[0];
 
   if (!llmKey) {
     return (
-      <EmptyState
-        title="No API key needed"
-        description="No language model on this installation uses a personal API key."
-      />
+      <CardGrid columns={COLUMNS}>
+        <EmptyState
+          title="No API key needed"
+          description="No language model on this installation uses a personal API key."
+        />
+        <CardColumn>
+          <LocalModels />
+        </CardColumn>
+      </CardGrid>
     );
   }
   return (
-    <>
-      <SectionCard
-        title="Personal LLM account"
-        description="An outside LLM provider works with your own account there and charges it. You can save one key for each provider."
-      >
-        <KeyAdvice />
-        <SelectField
-          label="Provider"
-          value={llmKey.provider}
-          onChange={setProvider}
-          options={llmKeys.map(({ provider: value, label }) => ({ value, label }))}
+    <CardGrid columns={COLUMNS}>
+      <CardColumn>
+        <SectionCard
+          title="Personal LLM account"
+          description="An outside LLM provider works with your own account there and charges it. You can save one key for each provider."
+        >
+          <KeyAdvice />
+          <SelectField
+            label="Provider"
+            value={llmKey.provider}
+            onChange={setProvider}
+            options={llmKeys.map(({ provider: value, label }) => ({ value, label }))}
+          />
+          {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
+          <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
+        </SectionCard>
+        {llmKey.masked_key && <LlmUsageCard llmKey={llmKey} />}
+        {llmKey.masked_key && (
+          <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
+        )}
+      </CardColumn>
+      <CardColumn>
+        <LlmModelsCard
+          key={llmKey.provider}
+          provider={llmKey.provider}
+          title={`${llmKey.label} models`}
         />
-        {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
-        <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
-      </SectionCard>
-      <LlmModelsCard
-        key={llmKey.provider}
-        provider={llmKey.provider}
-        title={`${llmKey.label} models`}
-      />
-      {llmKey.masked_key && <LlmUsageCard llmKey={llmKey} />}
-      {llmKey.masked_key && (
-        <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
-      )}
-    </>
+        <LocalModels />
+      </CardColumn>
+    </CardGrid>
   );
 }
 
@@ -255,12 +279,7 @@ export function LlmAccountTab() {
       errorMessage="Your API keys didn't load."
       loadingVariant="spinner"
     >
-      {(llmKeys) => (
-        <>
-          <LlmKeys llmKeys={llmKeys} onChange={update} />
-          <LocalModels />
-        </>
-      )}
+      {(llmKeys) => <LlmAccount llmKeys={llmKeys} onChange={update} />}
     </Loaded>
   );
 }
