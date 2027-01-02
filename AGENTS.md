@@ -1,8 +1,8 @@
 # Project rules for AI coding tools
 
-Population-analysis platform for research labs, first built for one at BGU: researchers upload social-media
-datasets (mainly X/Twitter: authors + posts) and run LLM questionnaires, emotion
-analysis and topic modeling on them.
+Population-analysis platform for research labs, first built for one at BGU: researchers
+upload social-media datasets (mainly X/Twitter: authors + posts) and run LLM
+questionnaires, emotion analysis and topic modeling on them.
 
 Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScript,
 Vite, MUI).
