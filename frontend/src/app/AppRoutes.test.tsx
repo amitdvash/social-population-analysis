@@ -343,6 +343,13 @@ test("a researcher is not told about a new version", async () => {
   expect(screen.queryByText(/is available/)).toBeNull();
 });
 
+test("the old run form's address opens the runs list", async () => {
+  fakeApi(loggedIn);
+  renderAt("/projects/1/questionnaires/new");
+
+  expect(await screen.findByRole("heading", { level: 1, name: "Questionnaires" })).toBeTruthy();
+});
+
 test("the questionnaire library opens inside the project, with Questionnaires still current", async () => {
   renderAt("/projects/1/questionnaires/library");
 

@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
-import { Link, Outlet, Route, Routes } from "react-router";
+import { Link, Navigate, Outlet, Route, Routes } from "react-router";
 
 import { LoadingState, PageHeader } from "../design-system";
 import { DatasetUploadsProvider } from "../features/datasets/DatasetUploadsProvider";
@@ -148,6 +148,11 @@ export function AppRoutes() {
                 <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
                 <Route path="questionnaires/library" element={<QuestionnaireLibraryPage />} />
                 <Route path="questionnaires/library/new" element={<AddQuestionnairePage />} />
+                {/* The address of the old run form, still in bookmarks and browser history. */}
+                <Route
+                  path="questionnaires/new"
+                  element={<Navigate to="../questionnaires" replace />}
+                />
                 <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
               </Route>
               <Route element={<RequireFeature feature="emotions" />}>
