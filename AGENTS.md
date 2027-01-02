@@ -101,6 +101,10 @@ as a source to copy.
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
 - Before opening a pull request, run `/code-review` on the change, unless a separate review
   agent will review the pull request.
+- A pull request of more than about 400 changed lines, not counting generated files, gets a
+  review posted on GitHub before it is merged. A person or a review agent may write it, also
+  one that the author runs. A smaller one needs only the `/code-review` above.
+- Every review comment is answered before the merge, on a pull request of any size.
 - A pull request description follows `.github/pull_request_template.md`: about 25 lines at
   most, and it describes behavior, not code (the diff shows the code).
 - Change `docs/roadmap.md` only when the user asks; it is updated at the sprint meeting.
