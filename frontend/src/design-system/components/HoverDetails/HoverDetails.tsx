@@ -7,6 +7,14 @@ import { TOUCH_TARGET_SIZE, tokens } from "../../theme";
 
 const MAX_WIDTH = 380;
 
+let closeLastOpened = () => {};
+
+/** One at a time on a page, so the details of one thing never cover those of another. */
+function closeOthers(closeThis: () => void) {
+  closeLastOpened();
+  closeLastOpened = closeThis;
+}
+
 export type HoverDetailsProps = {
   /** What opens: text, or a few lines such as a `KeyValueList`. Nothing to click in it. */
   details: React.ReactNode;
@@ -31,8 +39,13 @@ export function HoverDetails({ details, placement = "top", children }: HoverDeta
     setIsPinned(false);
   }
 
-  function pin() {
+  function open() {
+    closeOthers(close);
     setIsOpen(true);
+  }
+
+  function pin() {
+    open();
     setIsPinned(true);
   }
 
@@ -43,7 +56,7 @@ export function HoverDetails({ details, placement = "top", children }: HoverDeta
         title={details}
         placement={placement}
         open={isOpen}
-        onOpen={() => setIsOpen(true)}
+        onOpen={open}
         onClose={(event) => {
           if (!(isPinned && event.type === "mouseleave")) close();
         }}

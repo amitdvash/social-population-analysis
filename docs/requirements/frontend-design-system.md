@@ -277,9 +277,9 @@ type HoverDetailsProps = {
 ```
 
 - Keeps a screen short: the details open on pointing, on keyboard focus and on a tap, and
-  close with Escape, on moving away or with a tap elsewhere. A click or a tap keeps them
-  open when the mouse moves away. A screen reader reads them after
-  the content.
+  close with Escape, on moving away or with a tap elsewhere. A click or a tap keeps them open
+  when the mouse moves away. Only one is open at a time. A screen reader reads them after the
+  content.
 - Only for extra information. What a user must know before acting stays in view.
 
 ## C5: Datasets list page

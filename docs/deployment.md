@@ -203,7 +203,7 @@ Use one name, or both with a comma. An empty value allows none. A wrong name sto
 
 Each user adds their own API key in Settings > LLM account, and pays the provider. Whoever resumes a run uses their own key from there on.
 
-Some models are on from the start. In the same place each user can turn any of them off, and turn on more models of an allowed provider, for themselves only. This needs no change in `.env` and no admin approval. Most models are marked "Not tested": one may not return the format a run needs, and the quality of its scores is unknown.
+Some models are on from the start. In the same place each user can turn any of them off, and turn on more models of an allowed provider, for themselves only. This needs no change in `.env` and no admin approval. The details of a model there, and the run form, say when it was not tested, as most were not: it may not return the format a run needs, and the quality of its scores is unknown.
 
 | Provider | On from the start | Cost | To consider in your account there |
 | --- | --- | --- | --- |

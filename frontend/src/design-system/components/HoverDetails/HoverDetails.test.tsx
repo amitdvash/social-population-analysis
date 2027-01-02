@@ -8,6 +8,7 @@ const renderDetails = () =>
   render(
     <>
       <HoverDetails details="All about quartz">Quartz</HoverDetails>
+      <HoverDetails details="All about opal">Opal</HoverDetails>
       <p>Elsewhere</p>
     </>,
   );
@@ -52,4 +53,21 @@ test("a tap opens the details, and a tap elsewhere closes them", async () => {
 
   fireEvent.click(screen.getByText("Elsewhere"));
   await isClosed();
+});
+
+test.each([
+  ["a click", () => userEvent.click(screen.getByRole("button", { name: "Quartz" }))],
+  ["the keyboard", () => userEvent.tab()],
+])("details that %s opened close when others open", async (_how, openFirst) => {
+  renderDetails();
+  await openFirst();
+  expect((await screen.findByRole("tooltip")).textContent).toBe("All about quartz");
+
+  await userEvent.hover(screen.getByRole("button", { name: "Opal" }));
+
+  await waitFor(() =>
+    expect(screen.getAllByRole("tooltip").map((details) => details.textContent)).toEqual([
+      "All about opal",
+    ]),
+  );
 });
