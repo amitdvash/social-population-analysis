@@ -60,7 +60,7 @@ if grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"';
     profile+=(--profile ollama)
 fi
 
-# ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
+# ./setup.sh chooses the code before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
 # (a tag, on purpose) has nothing to pull.
 if [ -n "${SKIP_GIT_PULL:-}" ]; then
     :
@@ -69,6 +69,10 @@ elif git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; the
 else
     echo "This checkout tracks no branch, so git pull is skipped and the checked-out code is deployed."
 fi
+# The version the site shows: v1.2.0, or v1.2.0-5-gabc1234 for five commits after it.
+# Not a release candidate (v1.3.0-rc1), which the site cannot compare with a version.
+APP_VERSION=$(git describe --tags --match 'v[0-9]*' --exclude '*-*' --always 2>/dev/null || true)
+export APP_VERSION
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data, and the
 # emotions setup job to ./models. Docker creates a missing bind-mount directory as root, so
 # create them first.

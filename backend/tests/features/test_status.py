@@ -22,19 +22,30 @@ assert DEMO_SETUP is not None
 pytestmark = pytest.mark.usefixtures("demo_feature")
 
 
-def test_a_new_installation_has_every_feature_off(db_session: Session) -> None:
+def test_a_new_installation_has_only_the_features_that_start_on(db_session: Session) -> None:
     states = status.list_states(db_session)
 
     assert [state.feature.key for state in states] == list(FEATURES)
-    assert {state.status for state in states} == {FeatureStatus.OFF}
-    assert status.list_enabled(db_session) == []
+    assert [state.feature.key for state in status.list_enabled(db_session)] == ["update_notice"]
+
+
+def test_a_feature_that_starts_on_can_be_turned_off(db_session: Session) -> None:
+    status.require_enabled(db_session, "update_notice")
+
+    set_toggle(db_session, "update_notice", False)
+
+    with pytest.raises(FeatureDisabledError):
+        status.require_enabled(db_session, "update_notice")
 
 
 def test_a_feature_with_nothing_to_set_up_is_ready_once_on(db_session: Session) -> None:
     set_toggle(db_session, "topics", True)
 
     assert status.get_state(db_session, "topics").status is FeatureStatus.READY
-    assert [state.feature.key for state in status.list_enabled(db_session)] == ["topics"]
+    assert [state.feature.key for state in status.list_enabled(db_session)] == [
+        "topics",
+        "update_notice",
+    ]
     status.require_usable(db_session, "topics")
 
 

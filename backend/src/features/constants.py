@@ -51,6 +51,8 @@ class Feature:
     # the registry imports no module and the check runs only when a state is read.
     ready_check: str | None = None
     setup: FeatureSetup | None = None
+    # On until an admin turns it off, so the installer does not offer it.
+    on_by_default: bool = False
 
 
 FEATURES: dict[str, Feature] = {
@@ -86,6 +88,12 @@ FEATURES: dict[str, Feature] = {
             name="Password reset by email",
             description="Users who forgot their password get a reset link by email.",
             required_settings=("smtp_host",),
+        ),
+        Feature(
+            key="update_notice",
+            name="New version notice",
+            description="Tells admins about a new version. The server asks GitHub once a day.",
+            on_by_default=True,
         ),
     )
 }

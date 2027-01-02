@@ -1,0 +1,66 @@
+"""Which version this installation runs, and whether a newer one was released."""
+
+import logging
+import re
+
+from redis.exceptions import RedisError
+
+from src.clients import github
+from src.clients import redis as redis_client
+from src.clients.github import GitHubRelease
+from src.config import UpdateChannel, settings
+from src.updates.constants import CHECK_AGAIN_AFTER, CHECK_EVERY
+
+logger = logging.getLogger(__name__)
+
+# v1.2.0, or what `git describe` adds after it for later commits.
+_VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(-\d+-g[0-9a-f]+)?")
+_CACHE_KEY = "updates:newest_release"
+
+
+def get_version() -> str | None:
+    """Return the version this installation runs, or None in development."""
+    return settings.app_version.removeprefix("v") or None
+
+
+def find_newer_release() -> GitHubRelease | None:
+    """Return the newest release if it is newer than this installation.
+
+    GitHub is asked when an admin opens the site, at most once a day.
+    """
+    if not settings.app_version or settings.update_channel is not UpdateChannel.RELEASES:
+        return None
+    release = _newest_release()
+    if release is None:
+        return None
+    released = _parse(release.tag_name)
+    if released is None:
+        logger.warning("The newest release has no version number: %s", release.tag_name)
+        return None
+    current = _parse(settings.app_version)
+    # Code with no version in its history is from before the first release.
+    return release if current is None or released > current else None
+
+
+def _parse(version: str) -> tuple[int, int, int] | None:
+    match = _VERSION.fullmatch(version)
+    return (int(match[1]), int(match[2]), int(match[3])) if match else None
+
+
+def _newest_release() -> GitHubRelease | None:
+    redis = redis_client.get_redis()
+    try:
+        cached = redis.get(_CACHE_KEY)
+        if cached is not None:
+            return GitHubRelease.model_validate_json(cached) if cached else None
+        release = github.get_newest_release()
+        redis.set(
+            _CACHE_KEY,
+            release.model_dump_json() if release else "",
+            ex=CHECK_EVERY if release else CHECK_AGAIN_AFTER,
+        )
+    except RedisError:
+        # Without the cache every page would ask GitHub.
+        logger.warning("Redis is unavailable, so new versions are not checked")
+        return None
+    return release

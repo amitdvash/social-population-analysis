@@ -44,6 +44,7 @@ def test_any_logged_in_user_learns_which_features_are_on_and_why_one_is_not_read
     assert sorted(response.json(), key=lambda feature: feature["key"]) == [
         {"key": "demo", "ready": False, "reason": "Its files are missing."},
         {"key": "topics", "ready": True, "reason": None},
+        {"key": "update_notice", "ready": True, "reason": None},
     ]
 
 
@@ -119,4 +120,4 @@ def test_a_user_who_is_not_an_admin_cannot_see_or_change_features(
 
     assert (listed.status_code, listed.json()["code"]) == (403, "admin_required")
     assert (changed.status_code, changed.json()["code"]) == (403, "admin_required")
-    assert user_client.get("/api/features").json() == []
+    assert "topics" not in [feature["key"] for feature in user_client.get("/api/features").json()]

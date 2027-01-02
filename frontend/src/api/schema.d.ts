@@ -793,6 +793,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/version": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Version */
+    get: operations["get_version_api_admin_version_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Update */
+    get: operations["get_update_api_admin_update_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -1783,6 +1817,20 @@ export interface components {
       | "duplicate_id"
       | "missing_post_id"
       | "missing_author_id";
+    /** ReleaseOut */
+    ReleaseOut: {
+      /** Version */
+      version: string;
+      /** Notes */
+      notes: string;
+      /** Url */
+      url: string;
+      /**
+       * Published At
+       * Format: date-time
+       */
+      published_at: string;
+    };
     /** ResetPasswordIn */
     ResetPasswordIn: {
       /** Temporary Password */
@@ -1934,6 +1982,15 @@ export interface components {
       std: number | null;
     };
     /**
+     * UpdateChannel
+     * @enum {string}
+     */
+    UpdateChannel: "releases" | "main";
+    /** UpdateOut */
+    UpdateOut: {
+      release: components["schemas"]["ReleaseOut"] | null;
+    };
+    /**
      * UpdateUserIn
      * @description Only the fields to change; a missing or null field stays as it is.
      */
@@ -1969,6 +2026,12 @@ export interface components {
       created_at: string;
       /** Last Login At */
       last_login_at: string | null;
+    };
+    /** VersionOut */
+    VersionOut: {
+      /** Version */
+      version: string | null;
+      update_channel: components["schemas"]["UpdateChannel"];
     };
     /**
      * Weighting
@@ -3798,6 +3861,68 @@ export interface operations {
         content: {
           "text/csv": string;
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_version_api_admin_version_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VersionOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_update_api_admin_update_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdateOut"];
         };
       };
       /** @description Error */

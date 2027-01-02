@@ -19,6 +19,7 @@ from src.projects.router import router as projects_router
 from src.questionnaires.router import router as questionnaires_router
 from src.questionnaires.router import runs_router as questionnaire_runs_router
 from src.shared.schemas import ErrorResponse
+from src.updates.router import router as updates_router
 
 configure_logging()
 
@@ -54,6 +55,7 @@ def create_app() -> FastAPI:
     app.include_router(questionnaires_router)
     app.include_router(questionnaire_runs_router)
     app.include_router(emotions_router)
+    app.include_router(updates_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

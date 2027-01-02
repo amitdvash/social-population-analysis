@@ -35,6 +35,11 @@ class Environment(StrEnum):
     PRODUCTION = "production"
 
 
+class UpdateChannel(StrEnum):
+    RELEASES = "releases"
+    MAIN = "main"
+
+
 class LLMModel(BaseModel):
     """A local model researchers may choose for a run."""
 
@@ -67,6 +72,11 @@ class Settings(BaseSettings):
     # docker-compose.prod.yml sets production on every backend service, which overrides
     # .env, so copying .env.example to the server cannot switch the checks below off.
     environment: Environment = Environment.DEVELOPMENT
+
+    # What `git describe` said when the image was built (backend/Dockerfile). Empty in development.
+    app_version: str = ""
+    # What ./setup.sh updates to. New versions are announced only to who updates to them.
+    update_channel: UpdateChannel = UpdateChannel.RELEASES
 
     # HS256 needs at least 32 bytes of key (RFC 7518); a short secret fails at start-up.
     jwt_secret: SecretStr = Field(min_length=32)
@@ -116,6 +126,12 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
+
+    @field_validator("update_channel", mode="before")
+    @classmethod
+    def default_empty_update_channel(cls, value: object) -> object:
+        # ./setup.sh reads an empty line in .env the same way.
+        return value or UpdateChannel.RELEASES
 
     @field_validator("llm_providers", mode="before")
     @classmethod

@@ -416,6 +416,26 @@ CI builds and tests but does not deploy, because GitHub's machines may not be ab
 server. A merged change reaches users only after someone runs `./infra/deploy.sh` on the server;
 the steps are in [`infra/README.md`](../infra/README.md).
 
+### Releasing a version
+
+Labs that installed the system get only released versions. Our own server follows `main`, so a
+change is tried there first. Whoever installs it reads the version's notes in the site, before
+deciding to update.
+
+1. Check that the version is ready: everything on `main` since the last version is deployed on
+   our server, a run of each analysis that changed finished there, and the `install` workflow
+   passed on the commit.
+2. Choose the number, `v<major>.<minor>.<patch>`: patch for fixes only, minor for something new,
+   major when the lab has to do something by hand.
+3. On GitHub: Releases, Draft a new release, a new tag with that number on the tested commit,
+   notes, Publish. Keep "Set as the latest release" on. Publishing is the moment labs get it.
+   To show someone a version before that, use a tag such as `v1.2.0-rc1`, marked as a
+   pre-release; installations ignore it.
+
+Write the notes for a researcher, in plain text, because the site shows them as they are
+written: what is new, what was fixed, and first of all anything to do by hand, such as a new
+`.env` line. Never move or reuse a published tag: an installation that has it would not update.
+
 ## Open questions
 
 - **Questionnaires (Noa):** a score per question or a total, and whether each needs a short
