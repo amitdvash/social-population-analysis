@@ -95,7 +95,8 @@ TurnOnFeatures = Callable[..., None]
 def turn_on_features(db_session: Session) -> TurnOnFeatures:
     """Turn features on, set up, as on an installation that uses them.
 
-    A test database starts like a new installation, with every feature off.
+    A test database starts like a new installation, with every feature off except
+    those that start on (``on_by_default``).
     """
 
     def turn_on(*keys: str) -> None:

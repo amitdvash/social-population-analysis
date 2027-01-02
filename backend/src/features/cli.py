@@ -33,12 +33,14 @@ def list_features() -> int:
 
 
 def describe_features() -> int:
-    """Print each feature as key, name, description and missing settings, tab-separated.
+    """Print each feature that starts off: key, name, description and missing settings.
 
-    For the installer: the missing settings are the .env names the feature cannot work
-    without, so it can skip offering a feature the operator has not configured.
+    Tab-separated, for the installer: the missing settings are the .env names the feature
+    cannot work without, so it can skip offering one the operator has not configured.
     """
     for feature in FEATURES.values():
+        if feature.on_by_default:
+            continue
         missing = ",".join(status.missing_settings(feature))
         print("\t".join([feature.key, feature.name, feature.description, missing]))
     return 0

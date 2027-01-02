@@ -42,6 +42,7 @@ def installation(tmp_path: Path) -> Path:
     shutil.copy(REPO_ROOT / "infra" / "deploy.sh", root / "infra")
     shutil.copy(REPO_ROOT / "infra" / "sizing.sh", root / "infra")
     shutil.copy(REPO_ROOT / "infra" / "gpu-memory.sh", root / "infra")
+    shutil.copy(REPO_ROOT / "infra" / "app-version.sh", root / "infra")
     commands = tmp_path / "bin"
     commands.mkdir()
     for name, script in {

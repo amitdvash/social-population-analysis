@@ -81,7 +81,7 @@ def require_enabled(session: Session, key: str) -> None:
     """
     feature = get_feature(key)
     toggle = FeatureToggleDAO(session).get(key)
-    if toggle is None or not toggle.enabled:
+    if not _is_on(feature, toggle):
         raise FeatureDisabledError(feature.name)
 
 
@@ -157,12 +157,16 @@ def _load_ready_check(path: str) -> Callable[[], str | None]:
     return check
 
 
+def _is_on(feature: Feature, toggle: FeatureToggle | None) -> bool:
+    return feature.on_by_default if toggle is None else toggle.enabled
+
+
 def _is_ready(state: FeatureState) -> bool:
     return state.status is FeatureStatus.READY
 
 
 def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> FeatureState:
-    if toggle is None or not toggle.enabled:
+    if not _is_on(feature, toggle):
         return FeatureState(feature=feature, status=FeatureStatus.OFF)
     missing = missing_settings(feature)
     if missing:
@@ -176,7 +180,7 @@ def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> 
         if reason is not None:
             return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)
     setup = feature.setup
-    if setup is None or toggle.setup_version == setup.version:
+    if setup is None or (toggle is not None and toggle.setup_version == setup.version):
         return FeatureState(feature=feature, status=FeatureStatus.READY)
     job = JobDAO(session).latest_system_job(setup.job_type)
     if is_setup_running(job):

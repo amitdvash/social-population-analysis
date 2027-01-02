@@ -30,6 +30,8 @@ GIB=1073741824
 # owners could only guess (docs/adr/resource-sizing.md).
 DEFAULT_PEOPLE=5
 PEOPLE_CHOICES='5 20 50'
+# What an update installs: the newest version (releases), or everything on the branch (main).
+UPDATE_CHANNELS='releases main'
 # The settings of .env that infra/sizing.sh decides.
 SIZE_SETTINGS='LIGHT_WORKERS HEAVY_WORKERS HEAVY_WORKER_MEM_LIMIT OMP_NUM_THREADS OLLAMA_NUM_THREADS OLLAMA_GPU OLLAMA_NUM_PARALLEL CPU_SET POSTGRES_MAX_CONNECTIONS'
 
@@ -943,6 +945,7 @@ write_env() {
             say "# Written by ./setup.sh on $(date +%Y-%m-%d). Running it again keeps this file."
             say "# .env.example and infra/README.md describe each setting."
             say "SETUP_MODE=$mode"
+            say "UPDATE_CHANNEL=$(update_channel)"
             say "POSTGRES_PORT=$POSTGRES_PORT"
             say "POSTGRES_USER=postgres"
             say "POSTGRES_PASSWORD=$(random_secret 32)"
@@ -1053,11 +1056,13 @@ start_stack() {
     uses_local_llm &&
         say "It also waits for the local model, which downloads (about 5 GB) on the first start."
     if [ "$mode" = server ]; then
-        # The same deploy as our own server, with its checks of .env. pull_latest already
-        # pulled (or the checkout tracks no branch), so deploy.sh must not pull again.
+        # The same deploy as our own server, with its checks of .env. update_code already
+        # chose the code, so deploy.sh must not pull.
         SKIP_GIT_PULL=1 "$REPO_ROOT/infra/deploy.sh" </dev/null
         return 0
     fi
+    APP_VERSION=$("$REPO_ROOT/infra/app-version.sh")
+    export APP_VERSION
     if ! compose up -d --build --wait </dev/null; then
         die "the services did not start (error above). Each service's log says why: docker compose ${LOCAL_FILES[*]} logs --tail=50. If a setting is wrong (LOCAL_PORT for a port that is busy, a worker value), change that line in .env and run ./setup.sh again. Do not delete .env: the database keeps the passwords in it."
     fi
@@ -1065,9 +1070,70 @@ start_stack() {
     docker image prune -f >/dev/null
 }
 
-# Runs `git pull` when this checkout tracks a branch, and restarts with the new setup.sh if
-# that changed anything, so an update always runs the updated script.
-pull_latest() {
+# From .env, or on a first run from the environment (UPDATE_CHANNEL=main ./setup.sh).
+update_channel() {
+    local channel=${UPDATE_CHANNEL:-}
+    [ -f .env ] && channel=$(env_value UPDATE_CHANNEL)
+    printf '%s' "${channel:-releases}"
+}
+
+# Brings the code up to date and, if that changed anything, restarts with the new setup.sh,
+# so an update always runs the updated script.
+update_code() {
+    local channel
+    channel=$(update_channel)
+    case " $UPDATE_CHANNELS " in
+        *" $channel "*) ;;
+        *) die "UPDATE_CHANNEL is \"$channel\". It can be: $UPDATE_CHANNELS." ;;
+    esac
+    if [ "$channel" = releases ]; then
+        move_to_newest_release
+        return 0
+    fi
+    # After a version the checkout is on no branch, and would silently never update.
+    if git rev-parse --git-dir >/dev/null 2>&1 && ! git symbolic-ref --quiet HEAD >/dev/null; then
+        die "UPDATE_CHANNEL is \"main\", but the code here is not on a branch, so it cannot update. Run git checkout main, then start setup.sh again the same way."
+    fi
+    pull_branch
+}
+
+# A version is a tag such as v1.2.0, which publishing a GitHub release creates.
+newest_release() {
+    git tag --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true
+}
+
+move_to_newest_release() {
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        say "This folder is not a git clone with a remote, so the code stays as it is."
+        return 0
+    fi
+    # --force: a tag that was moved would otherwise fail this and every later update.
+    git fetch --quiet --force --tags origin || die "could not get the list of versions (reason above)."
+    local tag
+    tag=$(newest_release)
+    if [ -z "$tag" ]; then
+        say "No version has been released yet, so this uses the newest code."
+        pull_branch
+        return 0
+    fi
+    if [ "$(git rev-parse HEAD)" = "$(git rev-parse "$tag^{commit}")" ]; then
+        say "The code is at the newest version, ${tag#v}."
+        return 0
+    fi
+    # Only forward: the database may already have migrations that the version lacks. A first
+    # run has no database yet.
+    if [ -f .env ] && ! git merge-base --is-ancestor HEAD "$tag"; then
+        say "The code here has changes that the newest version, ${tag#v}, does not have, so it stays"
+        say "as it is. It moves to the first version that has them."
+        return 0
+    fi
+    git -c advice.detachedHead=false checkout --quiet "$tag" ||
+        die "could not move to version ${tag#v} (reason above). Changed files in this folder block updates; undo the changes and run ./setup.sh again."
+    say "The code is now at version ${tag#v}; running its setup.sh."
+    exec bash "$REPO_ROOT/setup.sh"
+}
+
+pull_branch() {
     if ! git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; then
         say "This checkout does not track a remote branch, so the code stays as it is."
         return 0
@@ -1271,7 +1337,7 @@ install() {
 update() {
     say "Updating the existing installation ($mode mode). The settings and secrets in .env stay as they are;"
     say "to change a setting, edit .env and run ./setup.sh again."
-    pull_latest
+    update_code
     check_docker
     has_api_keys_secret || check_openssl
     if [ "$mode" = server ]; then
@@ -1422,6 +1488,12 @@ main() {
         *) die "unknown command \"$1\". Run ./setup.sh to install or update, or ./setup.sh resize." ;;
     esac
     if [ ! -f .env ]; then
+        # Only when there is surely no earlier installation: its database may be newer than the
+        # newest version. Otherwise install stops and says what is missing.
+        local volume
+        if volume=$(previous_database_volume 2>/dev/null) && [ -z "$volume" ] && [ -z "$(ls -A data 2>/dev/null)" ]; then
+            update_code
+        fi
         install
         return 0
     fi
@@ -1432,5 +1504,5 @@ main() {
     esac
 }
 
-# In a function, so bash has read the whole file before `git pull` can replace it.
+# In a function, so bash has read the whole file before an update can replace it.
 main "$@"

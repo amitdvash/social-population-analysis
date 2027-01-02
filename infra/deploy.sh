@@ -69,7 +69,7 @@ if grep -E '^LLM_MODELS=' .env | tail -n 1 | grep -Eq '"provider" *: *"ollama"';
     fi
 fi
 
-# ./setup.sh pulls before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
+# ./setup.sh chooses the code before it runs this (SKIP_GIT_PULL=1). A checkout that tracks no branch
 # (a tag, on purpose) has nothing to pull.
 if [ -n "${SKIP_GIT_PULL:-}" ]; then
     :
@@ -78,6 +78,8 @@ elif git rev-parse --abbrev-ref --symbolic-full-name '@{u}' >/dev/null 2>&1; the
 else
     echo "This checkout tracks no branch, so git pull is skipped and the checked-out code is deployed."
 fi
+APP_VERSION=$(./infra/app-version.sh)
+export APP_VERSION
 # The backend containers run as uid 1000 (backend/Dockerfile) and write to ./data, and the
 # emotions setup job to ./models. Docker creates a missing bind-mount directory as root, so
 # create them first.

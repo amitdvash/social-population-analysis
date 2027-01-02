@@ -97,6 +97,13 @@ services:
 
   api:
     <<: *backend
+    # Only the api's image holds the version, so an update that changes nothing in the
+    # backend does not restart the workers and stop their runs. infra/deploy.sh and setup.sh
+    # set it; empty in development.
+    build:
+      context: ./backend
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     # Only the api service runs migrations, once, before uvicorn starts its workers.
     # Other services built from this image (the workers) must not run them, so two
     # processes never migrate the same database at once. docker-compose.override.yml

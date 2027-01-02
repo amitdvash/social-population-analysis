@@ -88,6 +88,8 @@ cd social-population-analysis
 ./setup.sh
 ```
 
+It first moves the folder to the newest released version, because the code you downloaded may have changes that are not released yet. Git then says that you are on no branch ("detached HEAD"), which is expected.
+
 The script asks for the mode first, then checks the machine (Docker, and on a server the system, `sudo` and the ports), then asks the rest. A server asks for your `sudo` password at that check. Some answers are checked as you give them: the DNS record right after the domain, and your certificate files right after their names. Nothing is changed until all checks pass. Press Enter to accept the default shown in `[brackets]`.
 
 Here are the questions, in the order they come.
@@ -150,6 +152,7 @@ The features are:
 | Questionnaires | A language model reads each author's latest posts and answers a questionnaire about them. Includes a questionnaire library and a short demo questionnaire. | A language model: the local one, or an outside provider you allow (both below). |
 | Topic modeling | Not available yet. Its pages show when it is on, but its analysis code is not in this version. | Leave it off. |
 | Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 14). |
+| New version notice | Tells admins when a new version is out (see [Update](#update)). On from the start, so the script does not offer it. | Internet access to `api.github.com`. Without it there is no notice, and the site works as usual. |
 
 Accounts, projects, datasets and runs are always on.
 
@@ -215,7 +218,9 @@ To change a setting in `.env`, for example to add email later, edit the file and
 
 ## Update
 
-Run the script again from the repository folder:
+When a new version is out, admins see a notice on the site. **Admin > Version** shows the version you run, what is new, and the command that installs it. To check, your server asks GitHub for the newest version when an admin opens the site, at most once a day. It sends nothing about your installation or its data. To stop that, turn off New version notice in Admin > Features. An installation from before the first version has no notice until its next update.
+
+To update, run the script again from the repository folder:
 
 ```bash
 ./setup.sh
@@ -224,14 +229,18 @@ Run the script again from the repository folder:
 On an existing installation it asks nothing. It:
 
 - keeps `.env`, the database, `data/` and `models/`. The one thing it may add to `.env` is a generated secret that a new version needs and an older installation lacks, such as `API_KEYS_SECRET`. It says so, and it never replaces one that is there;
-- runs `git pull` to get the latest code, and starts again with the new `setup.sh` if that changed it;
+- moves the code to the newest version, and starts again with that version's `setup.sh`. Changes that are not in a version yet are not installed. It never goes back to older code: an installation that already has newer changes stays as it is until a version has them;
 - rebuilds and restarts the services (the database is migrated automatically);
 - starts the setup again for a feature that is on and needs it after the update, such as new model files;
 - asks for the first admin only if the first install stopped before creating one;
 - does not change how much of the machine the system uses. If the machine changed since that was decided, it says so and names `./setup.sh resize`;
 - does not change the nightly backup. To turn it on later, follow "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups).
 
-If you changed files in the repository, `git pull` can refuse. Undo your changes or keep them on another branch, and run the script again.
+Before the first version is released, the script installs the newest code.
+
+If you changed files in the repository, the script may stop with `could not move to version`. Undo your changes (`git status` lists them) and run it again.
+
+To get every change as soon as it is merged, before it is in a version, for example on a server where you try changes, run `git checkout main`, set `UPDATE_CHANNEL=main` in `.env` (add the line if it is missing), and run `./setup.sh`. For a new installation, start it with `UPDATE_CHANNEL=main ./setup.sh`. Such an installation is not told about new versions. To go back, set `UPDATE_CHANNEL=releases`.
 
 The mode (local or server) is set by the first run and cannot be changed by running the script again. To use the other mode, make a second installation, below.
 
@@ -326,7 +335,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml stop
 ```
 
 - **Stop:** `docker compose <files> stop`. Your data stays.
-- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code with `git pull` and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
+- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code to the newest version and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
 - **Status:** `docker compose <files> ps`.
 - **Logs:** `docker compose <files> logs -f --tail=100 <service>`. The services are `api`, `worker-light`, `worker-heavy`, `nginx`, `db`, `redis`, with a local model `ollama`, and with Let's Encrypt `certbot`. Leave `<service>` out to see all of them.
 
@@ -376,7 +385,8 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
   ```
 
   HTTPS turns on within a minute of success. Do not keep retrying by hand in quick succession: Let's Encrypt limits failed attempts.
-- **`git pull failed`.** You changed files in the repository. Undo the changes, or keep them on another branch.
+- **`could not move to version`, or `git pull failed`.** You changed files in the repository. Undo the changes, and run the script again.
+- **`could not get the list of versions`.** The machine cannot reach GitHub. To start the system without updating, use `up -d` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)).
 - **With your own certificate, `nginx has not turned on HTTPS: it cannot find or read the certificate files`.** Check `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE` in `.env`, run `./setup.sh` again, and read nginx's log: `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh`.
 - **`.env exists but was not written by ./setup.sh`.** The folder has a `.env` from another setup, without `SETUP_MODE`. If this folder already runs the system with it, keep it, add `SETUP_MODE=local` or `SETUP_MODE=server`, and run again. Do not move it away once the folder has a database: a new `.env` would not match it.
 - **`When everything runs together it needs up to <n> GB of memory, more than the <m> GB here.`** The site works, but an analysis of a large dataset may be stopped for lack of memory. Run large ones one at a time. Or give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit) or use a bigger server, and then run `./setup.sh resize`.

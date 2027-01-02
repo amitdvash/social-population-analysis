@@ -133,6 +133,7 @@ a message naming what is missing). `.env.example` describes each variable.
 | `OLLAMA_GPU` | Optional: `yes` gives the local model the machine's NVIDIA GPUs (`docker-compose.gpu.yml`) |
 | `OLLAMA_NUM_PARALLEL` | Optional, `1` by default: requests the local model answers at the same time, for all runs together |
 | `POSTGRES_MAX_CONNECTIONS` | Optional, `100` by default: connections the database accepts. Each running job holds up to three |
+| `UPDATE_CHANNEL` | Optional, `releases` by default: what `./setup.sh` updates to, or `main` (Installer, below). With `main` the site does not announce new versions |
 | `LLM_MODELS` | The local models researchers can choose, a JSON list on one line in single quotes, such as `'[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (local)"}]'` (Local LLM, below) |
 | `LLM_PROVIDERS` | The outside LLM providers users may send posts to, separated by commas; empty allows none (Outside LLM providers, below) |
 | `LLM_PARALLEL_REQUESTS` | Requests one run may have at an outside provider at the same time, 8 by default (Outside LLM providers, below) |
@@ -162,7 +163,14 @@ updates it later (#198). The guide for whoever installs it is
 Its first run asks the mode, the owner's settings and the first
 admin, checks the machine, writes `.env` with generated passwords and secrets, and starts
 everything; a later run asks nothing, keeps `.env` (adding `API_KEYS_SECRET` when an older
-installation lacks it), runs `git pull` and starts again.
+installation lacks it), moves the code to the newest version and starts again.
+
+A version is a tag such as `v1.2.0`, which publishing a GitHub release creates (`docs/team-guide.md`,
+"Releasing a version"). `UPDATE_CHANNEL` in `.env` chooses what `./setup.sh` updates to:
+`releases`, the default, or `main`, every change on the branch. `deploy.sh` on its own ignores it
+and follows the checkout's branch. A server that is deployed with `deploy.sh` from `main` sets
+`UPDATE_CHANNEL=main` too, so that the site does not tell its admins to run `./setup.sh`.
+
 It refuses a first run in a folder that already has a database volume or files in
 `data/`: a new `.env` would hold new passwords, which that database refuses. The fix is to
 put the old `.env` back.
@@ -449,11 +457,12 @@ When you are done, delete the `keep-` and `before-restore-` dumps and the
 
 ## Features
 
-Questionnaires, emotions, topic modeling and password reset by email are optional features
-(#196). An admin turns each on or off in Admin › Features, and the state is kept in the
+Questionnaires, emotions, topic modeling, password reset by email and the new version notice
+are optional features (#196). An admin turns each on or off in Admin › Features, and the state is kept in the
 database, not in `.env`. A feature that is off is hidden from the site, its endpoints answer 404 and
 its runs cannot start; its data stays, and turning it back on brings everything back.
-Services keep running either way. A new installation starts with every feature off; the
+Services keep running either way. A new installation starts with every feature off except the
+new version notice, which asks GitHub for the newest version at most once an hour; the
 migration that added them kept every feature on for installations that already had users.
 
 The same from the server, for example from an installer:

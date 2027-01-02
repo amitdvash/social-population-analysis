@@ -22,6 +22,10 @@ COPY alembic.ini ./
 COPY alembic/ alembic/
 COPY src/ src/
 
+# Last, because it changes with every version and would rebuild what comes after it.
+ARG APP_VERSION=""
+ENV APP_VERSION=$APP_VERSION
+
 USER app
 
 EXPOSE 8000
