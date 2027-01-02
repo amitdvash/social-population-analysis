@@ -82,7 +82,7 @@ def available_models() -> list[tuple[str, OfferedModel]]:
     """Return the models this installation offers everyone, each with its provider's name.
 
     The local ones come from ``settings.llm_models``, and the outside ones from the providers
-    that ``settings.llm_providers`` allows. The ones each user added are in ``accounts``.
+    that ``settings.llm_providers`` allows. The ones each user turned on are in ``accounts``.
     """
     # A local model has an id of its own: it is usually a compressed version, so its scores
     # are not those of the same model at an outside provider.
@@ -94,6 +94,7 @@ def available_models() -> list[tuple[str, OfferedModel]]:
                 model=item.model,
                 label=item.label,
                 price=ModelPrice.FREE,
+                is_tested=True,
             ),
         )
         for item in settings.llm_models

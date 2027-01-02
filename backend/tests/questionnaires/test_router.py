@@ -185,7 +185,7 @@ def test_the_models_say_whether_posts_are_sent_out(
             "free_requests_per_day": None,
             "free_tokens_per_day": None,
             "sends_posts_out": False,
-            "is_added": False,
+            "is_tested": True,
             "unavailable_code": "not_ready",
             "unavailable_reason": "Still downloading.",
         }
@@ -203,6 +203,18 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     models = client.get("/api/questionnaires/models").json()
 
     assert [(m["provider"], m["model_id"], m["price"], m["unavailable_code"]) for m in models] == [
+        *(
+            ("openrouter", model, "paid", "missing_key")
+            for model in (
+                "gpt-6-luna",
+                "gpt-6.2-sol",
+                "claude-haiku-5.5",
+                "claude-sonnet-5.6",
+                "gemini-3.5-flash-lite",
+                "gemini-4-neon",
+                "deepseek-v4.1-flash-1214",
+            )
+        ),
         ("openrouter", "glm-5.3", "free", "missing_key"),
         ("openrouter", "gpt-oss-120b", "paid", "missing_key"),
         ("openrouter", "gpt-oss-20b", "paid", "missing_key"),
@@ -211,7 +223,7 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     ]
     assert all(model["sends_posts_out"] for model in models)
     assert "Settings > LLM account" in models[0]["unavailable_reason"]
-    free_days = [(m["free_requests_per_day"], m["free_tokens_per_day"]) for m in models]
+    free_days = [(m["free_requests_per_day"], m["free_tokens_per_day"]) for m in models[7:]]
     assert free_days == [(50, None), (None, None), (None, None), (100, 200_000), (100, 200_000)]
 
     monkeypatch.setattr(settings, "llm_providers", ["groq"])
@@ -255,18 +267,6 @@ def test_the_run_limits_are_those_a_run_is_checked_against(
     for posts, status in ((most, 201), (most + 1, 422)):
         body = run_body(dataset, posts_per_author=posts)
         assert client.post(runs_url(project), json=body).status_code == status
-
-
-@pytest.mark.parametrize("providers", [[], ["groq"]])
-def test_models_can_be_added_when_an_outside_provider_is_allowed(
-    client: TestClient, project: Project, monkeypatch: pytest.MonkeyPatch, providers: list[str]
-) -> None:
-    monkeypatch.setattr(settings, "llm_providers", providers)
-    log_in(client, OWNER_EMAIL)
-
-    limits = client.get("/api/questionnaires/run-limits").json()
-
-    assert limits["can_add_models"] is bool(providers)
 
 
 @pytest.mark.parametrize(

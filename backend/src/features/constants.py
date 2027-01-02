@@ -50,6 +50,9 @@ class Feature:
     # for what only the module can check (e.g. that a model service answers). A string, so
     # the registry imports no module and the check runs only when a state is read.
     ready_check: str | None = None
+    # Import path of a function that returns about how many tokens its longest prompt to a language
+    # model takes, so that users can turn on only models with room for it. None: it asks none.
+    longest_prompt: str | None = None
     setup: FeatureSetup | None = None
 
 
@@ -74,6 +77,7 @@ FEATURES: dict[str, Feature] = {
             description="Scores authors on a questionnaire, with a language model.",
             job_types=("questionnaire",),
             ready_check="src.questionnaires.service.unready_reason",
+            longest_prompt="src.questionnaires.service.longest_prompt_tokens",
         ),
         # Its backend module is not on main yet; the entry lets an admin hide its pages.
         Feature(

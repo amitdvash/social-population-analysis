@@ -1,5 +1,5 @@
 import type { FakeRoutes } from "../../api/fakeApi";
-import type { ModelList, QuestionnaireRun, RunChoices } from "./api";
+import type { QuestionnaireRun, RunChoices } from "./api";
 
 export const bigFive: RunChoices["questionnaires"][number] = {
   questionnaire_id: "big_five_demo",
@@ -23,7 +23,7 @@ export const localModel: RunChoices["models"][number] = {
   free_requests_per_day: null,
   free_tokens_per_day: null,
   sends_posts_out: false,
-  is_added: false,
+  is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
 };
@@ -37,7 +37,7 @@ export const groqModel: RunChoices["models"][number] = {
   free_requests_per_day: 100,
   free_tokens_per_day: 200000,
   sends_posts_out: true,
-  is_added: false,
+  is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
 };
@@ -62,17 +62,14 @@ export const lockedModel: RunChoices["models"][number] = {
   unavailable_code: "missing_key",
   unavailable_reason: "This model needs your own OpenRouter API key.",
 };
-export const addedModel: RunChoices["models"][number] = {
-  ...groqModel,
-  provider: "openrouter",
-  provider_label: "OpenRouter",
+export const untestedModel: RunChoices["models"][number] = {
+  ...lockedModel,
   model: "maker/quartz-30b:v1",
   model_id: "openrouter/maker/quartz-30b:v1",
   label: "Maker: Quartz 30B",
-  price: "paid",
-  free_requests_per_day: null,
-  free_tokens_per_day: null,
-  is_added: true,
+  is_tested: false,
+  unavailable_code: null,
+  unavailable_reason: null,
 };
 export const dataset: RunChoices["datasets"][number] = {
   id: 2,
@@ -115,33 +112,6 @@ export const succeeded: QuestionnaireRun = {
   finished_at: "2026-11-29T18:00:00Z",
 };
 
-/** What a provider lists for the dialog, with one model that is on the user's list already. */
-export const modelList: ModelList = {
-  provider: "openrouter",
-  provider_label: "OpenRouter",
-  posts_policy: "OpenRouter stores no posts.",
-  unavailable_code: null,
-  unavailable_reason: null,
-  models: [
-    {
-      model: addedModel.model,
-      label: addedModel.label,
-      price: "paid",
-      input_price: 0.1,
-      output_price: 0.4,
-      context_tokens: 131072,
-    },
-    {
-      model: "maker/opal-8b:free",
-      label: "Maker: Opal 8B (free)",
-      price: "free",
-      input_price: 0,
-      output_price: 0,
-      context_tokens: 65536,
-    },
-  ],
-};
-
 const pageOf = (items: unknown[]) => ({
   status: 200,
   body: { items, total: items.length, page: 1, page_size: 100 },
@@ -153,7 +123,7 @@ export const choicesRoutes: FakeRoutes = {
   "GET /api/questionnaires/models": { status: 200, body: [localModel] },
   "GET /api/questionnaires/run-limits": {
     status: 200,
-    body: { default_posts_per_author: 20, max_posts_per_author: 80, can_add_models: false },
+    body: { default_posts_per_author: 20, max_posts_per_author: 80 },
   },
   "GET /api/projects/1/datasets": pageOf([dataset]),
 };

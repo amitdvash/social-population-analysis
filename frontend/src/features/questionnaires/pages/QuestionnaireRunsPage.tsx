@@ -15,7 +15,6 @@ import { useProjectId } from "../../../shared/useProjectId";
 import {
   listQuestionnaireRuns,
   loadRunChoices,
-  RUN_CHOICES_KEY,
   type QuestionnaireRun,
   type RunChoices,
 } from "../api";
@@ -90,7 +89,7 @@ export function QuestionnaireRunsPage() {
   const runs = useLoad(["questionnaireRuns", projectId], () => listQuestionnaireRuns(projectId), {
     refreshAfter: (loaded) => (loaded.some(isActive) ? REFRESH_MS : false),
   });
-  const choices = useLoad([...RUN_CHOICES_KEY, projectId], () => loadRunChoices(projectId));
+  const choices = useLoad(["questionnaireRunChoices", projectId], () => loadRunChoices(projectId));
 
   return (
     <>

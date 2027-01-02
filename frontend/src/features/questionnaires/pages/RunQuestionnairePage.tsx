@@ -26,15 +26,10 @@ import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { REFRESH_MS } from "../../../shared/runs";
+import { SendPostsDialog } from "../../../shared/SendPostsDialog";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import {
-  loadRunChoices,
-  RUN_CHOICES_KEY,
-  startQuestionnaireRun,
-  type RunChoices,
-  type RunParams,
-} from "../api";
+import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
 import { ModelField } from "../components/ModelField";
 import { estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
@@ -67,6 +62,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const [everyone, setEveryone] = useState(true);
   const [picks, setPicks] = useState<Record<string, GroupPick>>({});
   const [isStarting, setIsStarting] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState("");
   const notReady = useNotReadyReason("questionnaires");
 
@@ -117,6 +113,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     } catch (caught) {
       setError(messageOf(caught, "The run didn't start. Check your connection and try again."));
       setIsStarting(false);
+      setIsConfirming(false);
       return;
     }
     navigate(`/projects/${projectId}/questionnaires`);
@@ -215,7 +212,6 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           models={models}
           model={model}
           onChange={setChosenModel}
-          canAddModels={limits.can_add_models}
           usage={
             estimate && authors !== undefined
               ? {
@@ -237,10 +233,20 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           <Button
             variant="contained"
             disabled={!params || isStarting || notReady !== null}
-            onClick={() => params && void start(params)}
+            onClick={() =>
+              model?.sends_posts_out ? setIsConfirming(true) : params && void start(params)
+            }
           >
             Start run
           </Button>
+          {isConfirming && params && model && (
+            <SendPostsDialog
+              model={model}
+              authors={authors}
+              onConfirm={() => start(params)}
+              onCancel={() => setIsConfirming(false)}
+            />
+          )}
         </Box>
       </Box>
       <Box
@@ -271,7 +277,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
 export function RunQuestionnairePage() {
   const projectId = useProjectId();
   const { load, retry } = useLoad(
-    [...RUN_CHOICES_KEY, projectId],
+    ["questionnaireRunChoices", projectId],
     () => loadRunChoices(projectId),
     {
       refreshAfter: ({ models }) =>

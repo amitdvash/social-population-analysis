@@ -1,4 +1,4 @@
-"""Models that users add to their own lists, from the API to a run (#261)."""
+"""Models that users turn on for themselves, from the API to a run (#261)."""
 
 import json
 from datetime import UTC, datetime
@@ -9,7 +9,12 @@ from sqlalchemy.orm import Session
 
 from src.accounts import service as accounts_service
 from src.accounts.models import User
-from src.clients.llm.exceptions import LLMQuotaUsedUpError, LLMRequestError, LLMUnavailableError
+from src.clients.llm.exceptions import (
+    LLMKeyMissingError,
+    LLMQuotaUsedUpError,
+    LLMRequestError,
+    LLMUnavailableError,
+)
 from src.clients.llm.registry import PROVIDERS
 from src.config import settings
 from src.datasets.models import Dataset
@@ -45,15 +50,14 @@ __all__ = ["worker_sessions"]
 ADDED = "maker/model:v1"
 ON_ADDED = LLMChoice(provider="first", model=ADDED)
 MODELS = "/api/questionnaires/models"
-ADDABLE = "/api/questionnaires/addable-models"
-ADD = "/api/questionnaires/added-models"
+PROVIDER_MODELS = "/api/llm-models"
 MEMBER_EMAIL = "member@lab.example"
 QUOTA_AT = datetime(2027, 1, 1, tzinfo=UTC)
 
 
 @pytest.fixture(autouse=True)
 def first(monkeypatch: pytest.MonkeyPatch, worker_sessions: None) -> FakeProvider:
-    """An allowed provider that recommends one model and lists two more."""
+    """An allowed provider with one model on for everyone and two more in its list."""
     fake = outside_provider("First", "shared")
     list_as(fake, "shared", ADDED, "maker/other")
     monkeypatch.setitem(PROVIDERS, "first", as_class(fake))
@@ -80,18 +84,23 @@ def member(db_session: Session, project: Project) -> User:
 @pytest.fixture
 def run(db_session: Session, access: ProjectAccess, asker: User, dataset: Dataset) -> Job:
     """A queued run of the owner on a model they added."""
-    service.add_model(db_session, asker, "first", ADDED)
+    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
     params = PARAMS.model_copy(update={"dataset_id": dataset.id, **ON_ADDED.model_dump()})
     return service.start_run(db_session, access, params)
 
 
 def add(client: TestClient, model: str = ADDED, provider: str = "first") -> tuple[int, str | None]:
-    response = client.post(ADD, json={"provider": provider, "model": model})
+    response = client.post(PROVIDER_MODELS, json={"provider": provider, "model": model})
     return response.status_code, response.json()["code"] if response.content else None
 
 
-def offered(client: TestClient) -> list[tuple[str, bool]]:
-    return [(item["model"], item["is_added"]) for item in client.get(MODELS).json()]
+def offered(client: TestClient) -> list[str]:
+    return [item["model"] for item in client.get(MODELS).json()]
+
+
+def states(client: TestClient, provider: str = "first") -> list[tuple[str, str | None]]:
+    listed = client.get(f"{PROVIDER_MODELS}/{provider}").json()["models"]
+    return [(item["model"], item["enabled_by"]) for item in listed]
 
 
 def run_url(project: Project, job: Job, page: str) -> str:
@@ -107,7 +116,7 @@ def test_a_user_adds_a_model_runs_it_and_opens_its_results(
     first: FakeProvider,
 ) -> None:
     assert add(client) == (204, None)
-    assert offered(client) == [("shared", False), (ADDED, True)]
+    assert offered(client) == ["shared", ADDED]
 
     body = PARAMS.model_dump() | {"dataset_id": dataset.id} | ON_ADDED.model_dump()
     started = client.post(f"/api/projects/{project.id}/questionnaire-runs", json=body)
@@ -118,8 +127,8 @@ def test_a_user_adds_a_model_runs_it_and_opens_its_results(
     assert {call["model"] for call in first.calls} == {ADDED}
     # The provider then stops offering it, and the user takes it off the list.
     list_as(first, "shared")
-    assert client.delete(ADD, params=ON_ADDED.model_dump()).status_code == 204
-    assert offered(client) == [("shared", False)]
+    assert client.delete(PROVIDER_MODELS, params=ON_ADDED.model_dump()).status_code == 204
+    assert offered(client) == ["shared"]
     summary = client.get(f"/api/projects/{project.id}/questionnaire-runs/{job.id}/summary").json()
     assert summary["params"]["model_label"] == f"Label of {ADDED}"
     assert summary["provenance"]["model_id"] == f"first/{ADDED}"
@@ -135,14 +144,14 @@ def test_one_users_list_does_not_change_anothers(
     log_in(client, MEMBER_EMAIL)
     refused = client.post(f"/api/projects/{project.id}/questionnaire-runs", json=body)
 
-    assert offered(client) == [("shared", False)]
+    assert offered(client) == ["shared"]
     assert (refused.status_code, refused.json()["code"]) == (422, "llm_model_not_allowed")
 
     # The member adds and removes the same model, and the owner keeps it.
     add(client)
-    client.delete(ADD, params=ON_ADDED.model_dump())
+    client.delete(PROVIDER_MODELS, params=ON_ADDED.model_dump())
     log_in(client, OWNER_EMAIL)
-    assert offered(client) == [("shared", False), (ADDED, True)]
+    assert offered(client) == ["shared", ADDED]
 
 
 def test_only_an_allowed_providers_own_model_can_be_added(
@@ -158,13 +167,13 @@ def test_only_an_allowed_providers_own_model_can_be_added(
     assert add(client, provider="ollama") == (404, "unknown_llm_provider")
     assert add(client, provider="missing") == (404, "unknown_llm_provider")
     assert add(client, "x" * 201)[0] == 422
-    assert offered(client) == [("shared", False)]
+    assert offered(client) == ["shared"]
 
 
 def test_adding_needs_a_login(client: TestClient) -> None:
-    assert client.get(ADDABLE).status_code == 401
+    assert client.get(f"{PROVIDER_MODELS}/first").status_code == 401
     assert add(client)[0] == 401
-    assert client.delete(ADD, params=ON_ADDED.model_dump()).status_code == 401
+    assert client.delete(PROVIDER_MODELS, params=ON_ADDED.model_dump()).status_code == 401
 
 
 def test_a_model_too_small_for_the_longest_prompt_is_neither_listed_nor_added(
@@ -172,7 +181,7 @@ def test_a_model_too_small_for_the_longest_prompt_is_neither_listed_nor_added(
 ) -> None:
     list_as(first, ADDED, context_tokens=6_000)
 
-    assert client.get(ADDABLE).json()[0]["models"] == []
+    assert states(client) == [("shared", "installation")]
     assert add(client) == (422, "llm_model_not_offered")
 
 
@@ -180,10 +189,13 @@ def test_adding_again_and_removing_what_is_not_there_change_nothing(
     client: TestClient, asker: User
 ) -> None:
     assert [add(client), add(client)] == [(204, None)] * 2
-    assert client.delete(ADD, params={"provider": "first", "model": "x"}).status_code == 204
-    # A recommended model stays once, and as a recommended one.
+    assert (
+        client.delete(PROVIDER_MODELS, params={"provider": "first", "model": "x"}).status_code
+        == 204
+    )
+    # One that is on for everyone stays once.
     assert add(client, "shared") == (204, None)
-    assert offered(client) == [("shared", False), (ADDED, True)]
+    assert offered(client) == ["shared", ADDED]
 
 
 def test_the_models_of_a_provider_that_is_no_longer_allowed_are_hidden(
@@ -192,39 +204,61 @@ def test_the_models_of_a_provider_that_is_no_longer_allowed_are_hidden(
     add(client)
     monkeypatch.setattr(settings, "llm_providers", [])
 
-    assert client.get(ADDABLE).json() == []
-    assert ADDED not in [model for model, _ in offered(client)]
+    assert client.get(f"{PROVIDER_MODELS}/first").status_code == 404
+    assert ADDED not in offered(client)
 
 
-def test_one_providers_failure_or_missing_key_leaves_the_others_list(
-    client: TestClient, asker: User, monkeypatch: pytest.MonkeyPatch
+def test_a_providers_models_come_in_three_groups_with_its_prices(
+    client: TestClient, asker: User
 ) -> None:
-    def fail(api_key: object) -> None:
-        raise LLMUnavailableError("Down could not be reached.")
+    add(client)
 
-    down, locked = outside_provider("Down", "a"), outside_provider("Locked", "b")
-    monkeypatch.setattr(type(down), "posts_policy", "Down stores nothing.")
-    monkeypatch.setattr(down, "list_models", fail)
-    monkeypatch.setattr(locked, "list_models", PROVIDERS["groq"]().list_models)
-    monkeypatch.setitem(PROVIDERS, "down", as_class(down))
-    monkeypatch.setitem(PROVIDERS, "locked", as_class(locked))
-    monkeypatch.setattr(settings, "llm_providers", ["down", "locked", "first"])
+    body = client.get(f"{PROVIDER_MODELS}/first").json()
 
-    lists = client.get(ADDABLE).json()
-
-    assert [
-        (item["provider_label"], item["unavailable_code"], len(item["models"])) for item in lists
-    ] == [("Down", "not_ready", 0), ("Locked", "missing_key", 0), ("First", None, 3)]
-    assert lists[0]["unavailable_reason"] == "Down could not be reached."
-    assert [item["posts_policy"] for item in lists] == ["Down stores nothing.", None, None]
-    assert lists[2]["models"][1] == {
+    assert states(client) == [("shared", "installation"), (ADDED, "user"), ("maker/other", None)]
+    assert (body["unavailable_code"], body["unavailable_reason"]) == (None, None)
+    assert body["models"][1] == {
         "model": ADDED,
         "label": f"Label of {ADDED}",
         "price": "paid",
+        "is_tested": False,
+        "enabled_by": "user",
         "input_price": 0.1,
         "output_price": 0.4,
         "context_tokens": 100_000,
     }
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (LLMUnavailableError("First could not be reached."), "not_ready"),
+        (LLMKeyMissingError("First"), "missing_key"),
+    ],
+)
+def test_without_the_providers_list_a_user_still_sees_and_turns_off_their_models(
+    client: TestClient,
+    asker: User,
+    first: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    code: str,
+) -> None:
+    def fail(api_key: object) -> None:
+        raise error
+
+    add(client)
+    monkeypatch.setattr(first, "list_models", fail)
+
+    body = client.get(f"{PROVIDER_MODELS}/first").json()
+
+    assert (body["unavailable_code"], body["unavailable_reason"]) == (code, str(error))
+    assert states(client) == [("shared", "installation"), (ADDED, "user")]
+    assert {item["input_price"] for item in body["models"]} == {None}
+    # The run form does not wait for the list.
+    assert offered(client) == ["shared", ADDED]
+    assert client.delete(PROVIDER_MODELS, params=ON_ADDED.model_dump()).status_code == 204
+    assert offered(client) == ["shared"]
 
 
 def test_the_usage_covers_the_models_the_user_added(
@@ -235,7 +269,7 @@ def test_the_usage_covers_the_models_the_user_added(
     monkeypatch.setattr(
         first, "usage", lambda key, models: asked.append(models) or real_usage(key, models)
     )
-    service.add_model(db_session, asker, "first", ADDED)
+    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
 
     usage = accounts_service.get_llm_usage(db_session, asker, "first")
 
@@ -286,7 +320,7 @@ def test_anyone_in_the_project_resumes_a_run_on_a_model_only_its_starter_added(
     assert run.status == JobStatus.SUCCEEDED
     assert first.api_keys[-1] == f"key-of-user-{member.id}-at-first"
     # Resuming it did not put it on their list.
-    assert offered(client) == [("shared", False)]
+    assert offered(client) == ["shared"]
 
 
 def test_a_run_on_a_provider_that_is_no_longer_allowed_cannot_be_resumed(
@@ -376,7 +410,7 @@ def test_a_model_known_at_two_providers_goes_on_at_the_other_one(
     monkeypatch.setattr(type(first), "weights_of", lambda model: model.removesuffix(":free"))
     list_as(first, "shared:free", ADDED)
     for model in ("shared:free", ADDED):
-        service.add_model(db_session, asker, "first", model)
+        accounts_service.add_llm_model(db_session, asker, "first", model)
     params = PARAMS.model_copy(
         update={"dataset_id": dataset.id, "provider": "first", "model": "shared:free"}
     )

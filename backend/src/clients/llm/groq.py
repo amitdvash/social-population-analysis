@@ -46,10 +46,6 @@ class GroqProvider(OpenAICompatibleProvider):
     """Open models on Groq's own hardware, with a free plan (console.groq.com/docs)."""
 
     label = "Groq"
-    posts_policy = (
-        "For Groq models, turn on Zero Data Retention in your Groq account. This platform cannot "
-        "check it."
-    )
     base_url = "https://api.groq.com/openai/v1"
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,
@@ -65,6 +61,7 @@ class GroqProvider(OpenAICompatibleProvider):
             label="GPT-OSS 120B",
             price=ModelPrice.FREE_UP_TO_DAILY_LIMIT,
             free_plan=FREE_PLAN,
+            is_tested=True,
         ),
         OfferedModel(
             model_id="gpt-oss-20b",
@@ -72,6 +69,7 @@ class GroqProvider(OpenAICompatibleProvider):
             label="GPT-OSS 20B",
             price=ModelPrice.FREE_UP_TO_DAILY_LIMIT,
             free_plan=FREE_PLAN,
+            is_tested=True,
         ),
     )
     tokens_per_minute_header = "x-ratelimit-limit-tokens"

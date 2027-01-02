@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from src.accounts import service as accounts_service
 from src.accounts.dependencies import get_current_user
 from src.accounts.models import User
 from src.clients.postgres import get_db
@@ -14,9 +13,7 @@ from src.projects.dependencies import get_project_member
 from src.projects.types import ProjectAccess
 from src.questionnaires import service
 from src.questionnaires.schemas import (
-    AddModelIn,
     AuthorScoresOut,
-    ModelListOut,
     ModelOut,
     QuestionnaireOut,
     QuestionnaireRunParams,
@@ -54,25 +51,9 @@ def list_models(user: CurrentUser, db: DB) -> list[ModelOut]:
     return service.list_models(db, user)
 
 
-@router.get("/addable-models")
-def list_addable_models(user: CurrentUser, db: DB) -> list[ModelListOut]:
-    return [ModelListOut.model_validate(item) for item in service.list_addable_models(db, user)]
-
-
-# The model is in the body or the query, never in the path: its name may have "/" and ":".
-@router.post("/added-models", status_code=status.HTTP_204_NO_CONTENT)
-def add_model(body: AddModelIn, user: CurrentUser, db: DB) -> None:
-    service.add_model(db, user, body.provider, body.model)
-
-
-@router.delete("/added-models", status_code=status.HTTP_204_NO_CONTENT)
-def remove_model(provider: str, model: str, user: CurrentUser, db: DB) -> None:
-    accounts_service.remove_llm_model(db, user, provider, model)
-
-
 @router.get("/run-limits")
 def get_run_limits() -> RunLimitsOut:
-    return RunLimitsOut(can_add_models=service.can_add_models())
+    return RunLimitsOut()
 
 
 @runs_router.post("", status_code=status.HTTP_201_CREATED)

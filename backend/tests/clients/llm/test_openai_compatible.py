@@ -50,7 +50,7 @@ from src.questionnaires.service import list_questionnaires
 from src.questionnaires.types import Post
 from src.shared.pipeline import run_pipeline
 from src.shared.types import Batch, BatchResult
-from tests.clients.llm.helpers import with_endpoints
+from tests.clients.llm.helpers import with_models
 from tests.shared.conftest import InMemoryResultStore
 
 pytestmark = pytest.mark.usefixtures("redis_server")
@@ -118,7 +118,7 @@ def complete(
     provider: Provider, server: Callable[[httpx.Request], httpx.Response], user: str = "the posts"
 ) -> LLMReply:
     model = "openai/gpt-oss-20b"
-    asked = provider(with_endpoints(server))
+    asked = provider(with_models(server))
     return asked.complete(
         model=model,
         system="instructions",
@@ -137,12 +137,7 @@ def complete(
             {
                 "max_tokens": openrouter.MAX_REPLY_TOKENS,
                 "reasoning": {"effort": "low", "exclude": True},
-                "provider": {
-                    "data_collection": "deny",
-                    "zdr": True,
-                    "only": ["good-host", "other-host"],
-                    "require_parameters": True,
-                },
+                "provider": {"require_parameters": True},
                 "plugins": [{"id": "web", "enabled": False}],
             },
         ),
@@ -197,7 +192,7 @@ def test_without_a_key_nothing_is_sent(provider: Provider) -> None:
     server = Server(success())
 
     with pytest.raises(LLMKeyMissingError, match="Settings > LLM account"):
-        provider(with_endpoints(server)).complete(model="m", system="s", user="u", options={})
+        provider(with_models(server)).complete(model="m", system="s", user="u", options={})
 
     assert server.requests == []
 
@@ -285,10 +280,10 @@ def test_a_failure_that_waiting_cannot_fix_is_not_retried(
 
 
 @pytest.mark.parametrize(("status", "error"), [(404, LLMRequestError), (503, LLMUnavailableError)])
-def test_openrouter_says_when_no_company_meets_the_platforms_rules(
+def test_openrouter_says_when_no_company_can_run_the_model(
     status: int, error: type[LLMRequestError]
 ) -> None:
-    with pytest.raises(error, match="must not train on the posts or keep them"):
+    with pytest.raises(error, match="No company that OpenRouter works with can run this model"):
         complete(OpenRouterProvider, Server(failure(status)))
 
 
@@ -556,7 +551,7 @@ def test_a_reply_that_is_not_json_goes_back_as_an_empty_one(answer: httpx.Respon
 
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_an_outside_model_may_answer_differently_the_next_time(provider: Provider) -> None:
-    assert not provider(with_endpoints(Server(success()))).repeats_replies
+    assert not provider(with_models(Server(success()))).repeats_replies
 
 
 def test_the_longest_prompt_and_its_reply_fit_in_groqs_free_minute() -> None:
@@ -573,7 +568,7 @@ def test_the_longest_prompt_and_its_reply_fit_in_groqs_free_minute() -> None:
 
 def test_only_openrouters_free_model_is_held_to_its_requests_a_minute(clock: Clock) -> None:
     server = Server(success())
-    provider = OpenRouterProvider(with_endpoints(server))
+    provider = OpenRouterProvider(with_models(server))
 
     def ask(model: str) -> None:
         for _ in range(21):
@@ -584,7 +579,7 @@ def test_only_openrouters_free_model_is_held_to_its_requests_a_minute(clock: Clo
     ask("z-ai/glm-5.3:free")
     assert clock.sleeps == [WINDOW]
     sent = json.loads(server.requests[-1].content)
-    assert (sent["model"], sent["provider"]["zdr"]) == ("z-ai/glm-5.3:free", True)
+    assert sent["model"] == "z-ai/glm-5.3:free"
 
 
 @pytest.mark.parametrize(
@@ -621,7 +616,7 @@ def test_an_organizations_own_limit_at_openrouter_is_not_a_busy_company() -> Non
 def test_openrouters_daily_free_limit_stops_the_run_and_says_when_it_ends(clock: Clock) -> None:
     resets_at = str(int((NOW + 3 * 3600) * 1000))
     server = Server(failure(429, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": resets_at}))
-    provider = OpenRouterProvider(with_endpoints(server))
+    provider = OpenRouterProvider(with_models(server))
 
     with pytest.raises(LLMQuotaUsedUpError, match="Resume the run after 15 Jan 2027, 11:00 UTC"):
         provider.complete(
@@ -676,7 +671,7 @@ def test_a_run_on_a_free_plan_does_not_stop_on_a_quota_that_is_not_used_up(clock
     long = "x" * 5_000 * BYTES_PER_TOKEN
     server = Server(success(**{"x-ratelimit-limit-tokens": "8000"}))
 
-    store = run_through(GroqProvider(with_endpoints(server)), 8, long)
+    store = run_through(GroqProvider(with_models(server)), 8, long)
 
     assert len(store.saved) == len(server.requests) == 8
     assert clock.sleeps == [pytest.approx(WINDOW)] * 7
@@ -705,7 +700,7 @@ def test_a_run_on_a_paid_plan_rises_to_the_setting_after_its_first_reply(
             replied += 1
         return success(**{"x-ratelimit-limit-tokens": "250000"})
 
-    store = run_through(GroqProvider(with_endpoints(answer)), 7)
+    store = run_through(GroqProvider(with_models(answer)), 7)
 
     assert len(store.saved) == 7
     # The second request came only after the first reply.

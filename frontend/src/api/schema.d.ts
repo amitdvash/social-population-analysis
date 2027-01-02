@@ -227,6 +227,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-models/{provider}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Llm Models */
+    get: operations["list_llm_models_api_llm_models__provider__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/llm-models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Turn On Llm Model */
+    post: operations["turn_on_llm_model_api_llm_models_post"];
+    /** Turn Off Llm Model */
+    delete: operations["turn_off_llm_model_api_llm_models_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/features": {
     parameters: {
       query?: never;
@@ -571,41 +606,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/questionnaires/addable-models": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** List Addable Models */
-    get: operations["list_addable_models_api_questionnaires_addable_models_get"];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/questionnaires/added-models": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Add Model */
-    post: operations["add_model_api_questionnaires_added_models_post"];
-    /** Remove Model */
-    delete: operations["remove_model_api_questionnaires_added_models_delete"];
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   "/api/questionnaires/run-limits": {
     parameters: {
       query?: never;
@@ -872,13 +872,6 @@ export interface components {
       email: string;
       /** @default member */
       role: components["schemas"]["ProjectRole"];
-    };
-    /** AddModelIn */
-    AddModelIn: {
-      /** Provider */
-      provider: string;
-      /** Model */
-      model: string;
     };
     /**
      * AuthOptionsOut
@@ -1359,23 +1352,6 @@ export interface components {
       languages: string[];
     };
     /**
-     * ListedModelOut
-     * @description A model the user may add, as its provider lists it now.
-     */
-    ListedModelOut: {
-      /** Model */
-      model: string;
-      /** Label */
-      label: string;
-      price: components["schemas"]["ModelPrice"];
-      /** Input Price */
-      input_price: number | null;
-      /** Output Price */
-      output_price: number | null;
-      /** Context Tokens */
-      context_tokens: number;
-    };
-    /**
      * LlmKeyOut
      * @description A provider that needs an API key, and the logged-in user's own key for it, masked.
      */
@@ -1387,12 +1363,45 @@ export interface components {
       /** Masked Key */
       masked_key: string | null;
     };
+    /**
+     * LlmModelListOut
+     * @description One provider's models: those the user can choose, then those they may turn on.
+     */
+    LlmModelListOut: {
+      /** Models */
+      models: components["schemas"]["LlmModelOut"][];
+      /** Unavailable Code */
+      unavailable_code: ("missing_key" | "not_ready") | null;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
+    };
     /** LlmModelNameOut */
     LlmModelNameOut: {
       /** Model */
       model: string;
       /** Label */
       label: string;
+    };
+    /**
+     * LlmModelOut
+     * @description A model of an outside provider, and whether the logged-in user can choose it for a run.
+     */
+    LlmModelOut: {
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+      price: components["schemas"]["ModelPrice"];
+      /** Is Tested */
+      is_tested: boolean;
+      /** Enabled By */
+      enabled_by: ("installation" | "user") | null;
+      /** Input Price */
+      input_price: number | null;
+      /** Output Price */
+      output_price: number | null;
+      /** Context Tokens */
+      context_tokens: number | null;
     };
     /**
      * LlmQuotaOut
@@ -1447,24 +1456,6 @@ export interface components {
        */
       added_at: string;
     };
-    /**
-     * ModelListOut
-     * @description One allowed provider's models, or why they could not be listed.
-     */
-    ModelListOut: {
-      /** Provider */
-      provider: string;
-      /** Provider Label */
-      provider_label: string;
-      /** Posts Policy */
-      posts_policy: string | null;
-      /** Models */
-      models: components["schemas"]["ListedModelOut"][];
-      /** Unavailable Code */
-      unavailable_code: ("missing_key" | "not_ready") | null;
-      /** Unavailable Reason */
-      unavailable_reason: string | null;
-    };
     /** ModelOut */
     ModelOut: {
       /** Provider */
@@ -1484,8 +1475,8 @@ export interface components {
       free_tokens_per_day: number | null;
       /** Sends Posts Out */
       sends_posts_out: boolean;
-      /** Is Added */
-      is_added: boolean;
+      /** Is Tested */
+      is_tested: boolean;
       /** Unavailable Code */
       unavailable_code: ("missing_key" | "not_ready") | null;
       /** Unavailable Reason */
@@ -1938,8 +1929,6 @@ export interface components {
        * @default 80
        */
       max_posts_per_author: number;
-      /** Can Add Models */
-      can_add_models: boolean;
     };
     /**
      * RunSummaryOut
@@ -2015,6 +2004,13 @@ export interface components {
       mean: number | null;
       /** Std */
       std: number | null;
+    };
+    /** TurnOnLlmModelIn */
+    TurnOnLlmModelIn: {
+      /** Provider */
+      provider: string;
+      /** Model */
+      model: string;
     };
     /**
      * UpdateUserIn
@@ -2547,6 +2543,104 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["LlmUsageOut"];
         };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_llm_models_api_llm_models__provider__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmModelListOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  turn_on_llm_model_api_llm_models_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TurnOnLlmModelIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  turn_off_llm_model_api_llm_models_delete: {
+    parameters: {
+      query: {
+        provider: string;
+        model: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Error */
       default: {
@@ -3371,102 +3465,6 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ModelOut"][];
         };
-      };
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  list_addable_models_api_questionnaires_addable_models_get: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: {
-        session?: string | null;
-      };
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ModelListOut"][];
-        };
-      };
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  add_model_api_questionnaires_added_models_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: {
-        session?: string | null;
-      };
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["AddModelIn"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
-    };
-  };
-  remove_model_api_questionnaires_added_models_delete: {
-    parameters: {
-      query: {
-        provider: string;
-        model: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: {
-        session?: string | null;
-      };
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
       /** @description Error */
       default: {

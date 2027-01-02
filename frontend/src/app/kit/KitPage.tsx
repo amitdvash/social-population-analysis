@@ -233,24 +233,6 @@ function CheckboxExample() {
   );
 }
 
-function CloseOnlyDialogExample() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button variant="outlined" onClick={() => setOpen(true)}>
-        Open
-      </Button>
-      <FormDialog
-        open={open}
-        title="Add a model"
-        description="Each row acts by itself, so there is nothing to confirm."
-        cancelLabel="Close"
-        onCancel={() => setOpen(false)}
-      />
-    </>
-  );
-}
-
 function DialogExample({ destructive }: { destructive?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
@@ -550,9 +532,6 @@ export function KitPage() {
           </Example>
           <Example name="Type=Destructive">
             <DialogExample destructive />
-          </Example>
-          <Example name="Close only">
-            <CloseOnlyDialogExample />
           </Example>
         </Section>
 

@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from src.accounts import service as accounts_service
 from src.accounts.exceptions import UnreadableLlmKeyError
 from src.accounts.models import User
-from src.accounts.types import LlmModelList
 from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
 from src.clients.llm.registry import (
     available_models,
@@ -21,7 +20,6 @@ from src.clients.llm.registry import (
     provider_label,
 )
 from src.clients.llm.types import BYTES_PER_TOKEN, OfferedModel
-from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import get_dataset
 from src.jobs import runner
@@ -76,17 +74,14 @@ def list_questionnaires() -> list[Questionnaire]:
 def list_models(session: Session, user: User) -> list[ModelOut]:
     """Return the models this user can choose, and whether each is ready for them.
 
-    First the ones the installation offers everyone, then the ones the user added.
+    First the ones the installation offers everyone, then the ones the user turned on.
     """
-    return _describe_for_user(session, user, available_models(), are_added=False) + (
-        _describe_for_user(
-            session, user, accounts_service.list_added_llm_models(session, user), are_added=True
-        )
-    )
+    added = accounts_service.list_added_llm_models(session, user)
+    return _describe_for_user(session, user, available_models() + added)
 
 
 def _describe_for_user(
-    session: Session, user: User, offered: list[tuple[str, OfferedModel]], *, are_added: bool
+    session: Session, user: User, offered: list[tuple[str, OfferedModel]]
 ) -> list[ModelOut]:
     key_problems = {name: _key_problem(session, user, name) for name, _ in offered}
     models = []
@@ -111,7 +106,7 @@ def _describe_for_user(
                 free_requests_per_day=free_plan.requests_per_day if free_plan else None,
                 free_tokens_per_day=free_plan.tokens_per_day if free_plan else None,
                 sends_posts_out=provider.sends_posts_out,
-                is_added=are_added,
+                is_tested=model.is_tested,
                 unavailable_code=code,
                 unavailable_reason=reason,
             )
@@ -119,23 +114,11 @@ def _describe_for_user(
     return models
 
 
-def can_add_models() -> bool:
-    """Return whether the installation allows a provider whose models users may add."""
-    return bool(settings.llm_providers)
+def longest_prompt_tokens() -> int:
+    """Return about how many tokens the longest prompt of any questionnaire takes.
 
-
-def list_addable_models(session: Session, user: User) -> list[LlmModelList]:
-    """Return the models of each allowed provider that can answer a questionnaire."""
-    return accounts_service.list_addable_llm_models(session, user, _longest_prompt_tokens())
-
-
-def add_model(session: Session, user: User, provider: str, model: str) -> None:
-    """Add a model to the user's own list; see ``accounts.service.add_llm_model``."""
-    accounts_service.add_llm_model(session, user, provider, model, _longest_prompt_tokens())
-
-
-def _longest_prompt_tokens() -> int:
-    """Return about how many tokens the longest prompt of any questionnaire takes."""
+    The questionnaires feature names it, as its ``longest_prompt``.
+    """
     longest = max(
         len(build_system_prompt(item).encode()) + len(build_user_prompt([], item).encode())
         for item in list_questionnaires()
@@ -164,7 +147,7 @@ def list_resume_options(
     """Return the models with the run's ``model_id``, as its job type's resume options.
 
     They are the ones this user can choose, and the run's own: whoever resumes it need not have
-    added its model, and whoever added it may have removed it since.
+    turned on its model, and whoever did may have turned it off since.
 
     Args:
         current: What the last attempt asked; None if it recorded nothing and asked what the
@@ -186,7 +169,7 @@ def list_resume_options(
             needs_own_key=get_provider(offered.provider).needs_api_key,
             is_current=(offered.provider, offered.model) == (current.provider, current.model),
         )
-        for offered in offered_models + _describe_for_user(session, user, own, are_added=True)
+        for offered in offered_models + _describe_for_user(session, user, own)
         if offered.model_id == model_id
     ]
 

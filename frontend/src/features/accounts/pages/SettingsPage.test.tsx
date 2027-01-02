@@ -8,6 +8,7 @@ import { aProfile, fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { ToastProvider } from "../../../design-system";
 import { theme } from "../../../design-system/theme";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
+import { aProviderModel, readModels } from "../../../shared/llmModelsTestData";
 import type { LlmUsage } from "../../../shared/llmUsage";
 import type { LlmKey } from "../api";
 import { useSession } from "../session";
@@ -163,13 +164,10 @@ test("saving a key sends it once, shows only its end and empties the field", asy
   const requests = await openLlmAccount([alpha], {
     "PUT /api/llm-keys/alpha": { status: 200, body: { ...alpha, masked_key: "••••3f9a" } },
   });
-  expect(
-    await screen.findByText(
-      /keep prompt logging off there.*turn off every "Safety Retention exception"/,
-    ),
-  ).toBeTruthy();
+  expect(await screen.findByText(/may store them or train on them/)).toBeTruthy();
+  expect(screen.getByText(/require ZDR.*popular models then stop working/)).toBeTruthy();
   expect(screen.getByText(/keep default plugins off, web search above all/)).toBeTruthy();
-  expect(screen.getByText(/turn on Zero Data Retention in its data controls/)).toBeTruthy();
+  expect(screen.getByText(/can turn on Zero Data Retention in its data controls/)).toBeTruthy();
   expect(screen.queryByText("Danger zone")).toBeNull();
 
   await userEvent.type(screen.getByLabelText("API key"), " sk-alpha-3f9a ");
@@ -327,4 +325,129 @@ test("a used-up limit is marked in Settings", async () => {
     await screen.findByText("Nothing is left for Model A, Model B on your Beta account."),
   ).toBeTruthy();
   expect(await valueOf("Model A, Model B")).toContain("0 of 50 requests left today");
+});
+
+const betaModels = readModels(
+  aProviderModel({
+    model: "beta/a",
+    label: "Model A",
+    is_tested: true,
+    enabled_by: "installation",
+  }),
+  aProviderModel({ model: "beta/gone", label: "Model Gone", enabled_by: "user" }),
+  aProviderModel(),
+  aProviderModel({ model: "maker/opal:free", label: "Maker: Opal", price: "free" }),
+);
+// The provider's list no longer has it.
+Object.assign(betaModels.models[1], {
+  input_price: null,
+  output_price: null,
+  context_tokens: null,
+});
+
+const BETA_MODELS = "GET /api/llm-models/beta";
+
+async function modelGroup(title: string) {
+  const group = await screen.findByRole("region", { name: title });
+  return within(group)
+    .queryAllByRole("listitem")
+    .map((row) => row.textContent);
+}
+
+test("a provider's models are in three groups, each with its price and context", async () => {
+  // A list that needs no key shows before one is saved.
+  await openLlmAccount([{ ...beta, masked_key: null }], {
+    [BETA_MODELS]: { status: 200, body: betaModels },
+  });
+
+  expect(await modelGroup("On for everyone")).toEqual([
+    "Model Apaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokens",
+  ]);
+  expect(await modelGroup("Turned on by you")).toEqual([
+    "Model Gone · Not testedpaidThe provider does not offer it now, or not in a form a run can use.Turn off",
+  ]);
+  expect(await modelGroup("More models")).toEqual([
+    "Maker: Quartz 30B · Not testedpaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokensTurn on",
+    "Maker: Opal · Not testedfree · context of 131,072 tokensTurn on",
+  ]);
+});
+
+test("searching finds models by words of their name and price", async () => {
+  await openLlmAccount([beta], { [BETA_MODELS]: { status: 200, body: betaModels } });
+
+  await userEvent.type(await screen.findByLabelText("Search models"), "maker FREE");
+
+  expect(await modelGroup("More models")).toHaveLength(1);
+  expect(screen.getByText("1 model")).toBeTruthy();
+  // The models that are on stay in view.
+  expect(await modelGroup("On for everyone")).toHaveLength(1);
+});
+
+test("a long list shows its start and says how many there are", async () => {
+  const many = Array.from({ length: 137 }, (_, index) =>
+    aProviderModel({ model: `maker/m${index}`, label: `Model ${index}` }),
+  );
+  await openLlmAccount([beta], { [BETA_MODELS]: { status: 200, body: readModels(...many) } });
+
+  expect(await modelGroup("More models")).toHaveLength(10);
+  expect(screen.getByText("Showing 10 of 137 models. Search to find the others.")).toBeTruthy();
+});
+
+test("turning a model on and off moves it between the groups", async () => {
+  const model = aProviderModel();
+  const requests = await openLlmAccount([beta], {
+    [BETA_MODELS]: () => ({ status: 200, body: readModels(model) }),
+    "POST /api/llm-models": () => {
+      model.enabled_by = "user";
+      return { status: 204 };
+    },
+    "DELETE /api/llm-models": () => {
+      model.enabled_by = null;
+      return { status: 204 };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on Maker: Quartz 30B" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Turn off Maker: Quartz 30B" }));
+
+  expect(await screen.findByRole("button", { name: "Turn on Maker: Quartz 30B" })).toBeTruthy();
+  expect(screen.getByText("None yet. Turn one on below.")).toBeTruthy();
+  const post = requests.find(({ method }) => method === "POST");
+  expect(await post?.json()).toEqual({ provider: "beta", model: "maker/quartz-30b:v1" });
+  const remove = requests.find(({ method }) => method === "DELETE");
+  expect(new URL(remove?.url ?? "").searchParams.get("model")).toBe("maker/quartz-30b:v1");
+});
+
+test("a model that could not be turned on says why", async () => {
+  await openLlmAccount([beta], {
+    [BETA_MODELS]: { status: 200, body: readModels(aProviderModel()) },
+    "POST /api/llm-models": {
+      status: 422,
+      body: { code: "llm_model_not_offered", message: "Beta does not offer this model." },
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Turn on Maker: Quartz 30B" }));
+
+  expect(await screen.findByText("Beta does not offer this model.")).toBeTruthy();
+  expect(await modelGroup("Turned on by you")).toEqual([]);
+});
+
+test("a provider whose list can't be read keeps the models that are on, and says why", async () => {
+  await openLlmAccount([beta], {
+    [BETA_MODELS]: {
+      status: 200,
+      body: {
+        models: betaModels.models.slice(0, 2),
+        unavailable_code: "not_ready",
+        unavailable_reason: "Beta could not be reached.",
+      },
+    },
+  });
+
+  expect(await screen.findByText("Beta could not be reached.")).toBeTruthy();
+  expect(await modelGroup("On for everyone")).toHaveLength(1);
+  // Nothing is known of whether it is still offered.
+  expect(await modelGroup("Turned on by you")).toEqual(["Model Gone · Not testedpaidTurn off"]);
+  expect(screen.queryByLabelText("Search models")).toBeNull();
 });

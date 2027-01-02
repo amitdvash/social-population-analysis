@@ -134,7 +134,7 @@ class LlmModelNotOfferedError(AppError):
     def __init__(self, label: str) -> None:
         super().__init__(
             f"{label} does not offer this model in a form the platform can use. "
-            "Choose one from its list."
+            "Choose one from the list in Settings > LLM account."
         )
 
 

@@ -1,6 +1,7 @@
-"""The models of outside providers that a user may add (#261)."""
+"""The models of outside providers that a user may turn on (#261)."""
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -8,6 +9,7 @@ import pytest
 from pydantic import SecretStr
 
 from src.clients.llm import openai_compatible
+from src.clients.llm import openrouter as openrouter_module
 from src.clients.llm.exceptions import (
     LLMKeyMissingError,
     LLMKeyRejectedError,
@@ -17,65 +19,40 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.groq import FREE_PLAN, GroqProvider
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.openai_compatible import MAX_REPLY_TOKENS as GROQ_REPLY_TOKENS
-from src.clients.llm.openrouter import MAX_REPLY_TOKENS, OpenRouterProvider
+from src.clients.llm.openrouter import MAX_REPLY_TOKENS, MODELS_MAX_AGE, OpenRouterProvider
 from src.clients.llm.rate_limit import KeyRateLimiter
 from src.clients.llm.registry import describe_model, model_id_of
 from src.clients.llm.types import ListedModel, ModelPrice, QuotaUnit
 from src.config import settings
-from tests.clients.llm.helpers import ALL_PARAMETERS, endpoint, with_endpoints
+from tests.clients.llm.helpers import ALL_PARAMETERS, listed, with_models
 
 KEY = SecretStr("sk-secret-key-0123456789")
 MODEL = "maker/model"
 
 
-def entry(model: str = MODEL, **changes: Any) -> dict[str, Any]:
-    return {
-        "id": model,
-        "name": "Maker: Model",
-        "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]},
-        **changes,
-    }
+def openrouter(*models: Any) -> OpenRouterProvider:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Nothing else is asked, and not {request.url}")
 
-
-def openrouter(entries: Any, *endpoints: Any) -> OpenRouterProvider:
-    def answer(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v1/models"
-        # It is public, so the user's key has no business there.
-        assert "authorization" not in request.headers
-        return httpx.Response(200, json={"data": entries})
-
-    return OpenRouterProvider(with_endpoints(answer, list(endpoints)))
+    return OpenRouterProvider(with_models(refuse, list(models)))
 
 
 def names(models: list[ListedModel]) -> list[str]:
     return [item.model for item in models]
 
 
-def without(parameter: str) -> list[str]:
-    return [name for name in ALL_PARAMETERS if name != parameter]
+def without(*parameters: str) -> list[str]:
+    return [name for name in ALL_PARAMETERS if name not in parameters]
 
 
-def test_openrouters_model_has_the_price_and_context_of_companies_that_may_get_posts() -> None:
-    provider = openrouter(
-        [entry()],
-        endpoint(MODEL, "cheap", pricing={"prompt": "0.0000001", "completion": "0.0000004"}),
-        endpoint(MODEL, "large", pricing={"prompt": "0.000001"}, context_length=200_000),
-        endpoint(
-            MODEL,
-            "keeps",
-            pricing={"prompt": "0", "completion": "0"},
-            context_length=900_000,
-            safety_retention=True,
-        ),
-    )
-
-    assert provider.list_models(None) == [
+def test_openrouters_model_has_its_listed_price_and_context() -> None:
+    assert openrouter(listed(MODEL)).list_models(None) == [
         ListedModel(
             model=MODEL,
             label="Maker: Model",
             price=ModelPrice.PAID,
-            context_tokens=200_000,
-            max_prompt_tokens=200_000 - MAX_REPLY_TOKENS,
+            context_tokens=131_072,
+            max_prompt_tokens=131_072 - MAX_REPLY_TOKENS,
             input_price=0.1,
             output_price=0.4,
         )
@@ -83,82 +60,63 @@ def test_openrouters_model_has_the_price_and_context_of_companies_that_may_get_p
 
 
 @pytest.mark.parametrize(
-    "changes",
+    "unusable",
     [
-        {"safety_retention": True},
-        {"supported_parameters": without("response_format")},
-        {"supported_parameters": without("max_tokens")},
-        {"supported_parameters": without("temperature")},
-        {"supported_parameters": None},
-        {"max_completion_tokens": MAX_REPLY_TOKENS - 1},
-        {"context_length": None},
-        {"context_length": "large"},
-        # It searches the web by itself.
-        {"supported_parameters": [*ALL_PARAMETERS, "web_search_options"]},
-        {"pricing": {"prompt": "0", "completion": "0", "web_search": "0.005"}},
-        # It has a tool that callers cannot give it.
-        {
-            "supported_parameters": without("tools"),
-            "native_tools": {"openrouter:web_search": {"type": "web_search"}},
-        },
-    ],
-)
-def test_openrouters_model_that_a_run_could_not_use_is_not_listed(changes: dict[str, Any]) -> None:
-    provider = openrouter(
-        [entry(), entry("maker/fine")],
-        endpoint(MODEL, "host", **changes),
-        endpoint("maker/fine", "host"),
-    )
-
-    assert names(provider.list_models(None)) == ["maker/fine"]
-
-
-def test_no_single_company_that_can_do_it_all_is_not_enough() -> None:
-    provider = openrouter(
-        [entry(), entry("maker/fine")],
-        endpoint(MODEL, "a", supported_parameters=without("response_format")),
-        endpoint(MODEL, "b", supported_parameters=without("temperature")),
-        endpoint("maker/fine", "a"),
-    )
-
-    assert names(provider.list_models(None)) == ["maker/fine"]
-
-
-def test_a_model_that_can_be_given_a_search_tool_is_listed_since_no_request_gives_one() -> None:
-    tools = {"openrouter:web_search": {"type": "web_search"}}
-    price = {"prompt": "0", "completion": "0", "web_search": "0.005"}
-    provider = openrouter([entry()], endpoint(MODEL, "a", native_tools=tools, pricing=price))
-
-    assert names(provider.list_models(None)) == [MODEL]
-
-
-@pytest.mark.parametrize(
-    "broken",
-    [
-        entry("maker/grok-multi-agent"),
-        entry("maker/model:online"),
-        entry("maker/deep-research"),
-        entry("maker/code-search"),
-        entry("~maker/latest?x=1"),
-        entry("maker/" + "x" * 200),
-        entry("maker/<script>"),
-        entry("maker/new\nline"),
-        entry(None),
-        entry(architecture={"input_modalities": ["text"], "output_modalities": ["text", "image"]}),
-        entry(architecture={"input_modalities": ["audio"], "output_modalities": ["text"]}),
-        entry(architecture={"input_modalities": 5, "output_modalities": ["text"]}),
-        entry(architecture=None),
+        listed(MODEL, supported_parameters=without("response_format")),
+        listed(MODEL, supported_parameters=without("max_tokens")),
+        listed(MODEL, supported_parameters=None),
+        listed(MODEL, top_provider={"max_completion_tokens": MAX_REPLY_TOKENS - 1}),
+        listed(MODEL, context_length=None),
+        listed(MODEL, context_length="large"),
+        listed(MODEL, pricing=None),
+        # It searches, though callers can give it no tool.
+        listed(
+            MODEL,
+            supported_parameters=without("tools"),
+            pricing={"prompt": "0", "completion": "0", "web_search": "0.005"},
+        ),
+        listed("maker/grok-multi-agent"),
+        listed("maker/model:online"),
+        listed("maker/deep-research"),
+        listed("maker/code-search"),
+        # Another, delayed API.
+        listed("maker/model:batch"),
+        # Not one fixed model.
+        listed("~maker/model-latest"),
+        listed("openrouter/free"),
+        listed("maker/router", pricing={"prompt": "-1", "completion": "-1"}),
+        listed("maker/" + "x" * 200),
+        listed("maker/<script>"),
+        listed("maker/new\nline"),
+        listed(None),  # type: ignore[arg-type]
+        listed(MODEL, architecture={"input_modalities": ["text"], "output_modalities": ["image"]}),
+        listed(
+            MODEL,
+            architecture={"input_modalities": ["text"], "output_modalities": ["text", "image"]},
+        ),
+        listed(MODEL, architecture={"input_modalities": ["audio"], "output_modalities": ["text"]}),
+        listed(MODEL, architecture={"input_modalities": 5, "output_modalities": ["text"]}),
+        listed(MODEL, architecture=None),
         {},
     ],
 )
-def test_an_entry_that_is_unusable_or_malformed_hides_only_itself(broken: dict[str, Any]) -> None:
-    provider = openrouter(
-        [broken, entry("maker/fine")],
-        endpoint(str(broken.get("id")), "host"),
-        endpoint("maker/fine", "host"),
-    )
+def test_an_entry_that_is_unusable_or_malformed_hides_only_itself(
+    unusable: dict[str, Any],
+) -> None:
+    provider = openrouter(unusable, listed("maker/fine"))
 
     assert names(provider.list_models(None)) == ["maker/fine"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"pricing": {"prompt": "0", "completion": "0", "web_search": "0.005"}},
+        {"supported_parameters": [*ALL_PARAMETERS, "web_search_options"]},
+    ],
+)
+def test_a_model_whose_search_a_request_must_turn_on_is_listed(changes: dict[str, Any]) -> None:
+    assert names(openrouter(listed(MODEL, **changes)).list_models(None)) == [MODEL]
 
 
 @pytest.mark.parametrize(
@@ -166,39 +124,77 @@ def test_an_entry_that_is_unusable_or_malformed_hides_only_itself(broken: dict[s
     [("Bad\u202egnp\x00", "Badgnp"), ("x" * 500, "x" * 100), (" ", MODEL), (7, MODEL)],
 )
 def test_a_models_label_is_bounded_and_has_no_invisible_characters(name: Any, label: str) -> None:
-    provider = openrouter([entry(name=name)], endpoint(MODEL, "host"))
-
-    assert provider.list_models(None)[0].label == label
+    assert openrouter(listed(MODEL, name=name)).list_models(None)[0].label == label
 
 
-@pytest.mark.parametrize("entries", [None, [], "models", [1]])
-def test_openrouters_unreadable_models_are_an_error_and_not_an_empty_list(entries: Any) -> None:
+@pytest.mark.parametrize("models", [None, [], "models", [1]])
+def test_openrouters_unreadable_models_are_an_error_and_not_an_empty_list(models: Any) -> None:
+    provider = OpenRouterProvider(with_models(lambda _: httpx.Response(500), models))
+
     with pytest.raises(LLMUnavailableError, match="did not report its models"):
-        openrouter(entries, endpoint(MODEL, "host")).list_models(None)
+        provider.list_models(None)
 
 
 def test_an_answer_without_an_end_is_given_up_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(openai_compatible, "MAX_RESPONSE_BYTES", 100)
 
     with pytest.raises(LLMRequestError):
-        openrouter([entry()], endpoint(MODEL, "host")).list_models(None)
+        openrouter(listed(MODEL)).list_models(None)
 
 
-def test_the_reasoning_option_is_sent_only_to_a_model_that_takes_it() -> None:
+def test_openrouters_models_are_read_once_an_hour_and_an_old_copy_serves_an_outage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 50.0
+    monkeypatch.setattr(openrouter_module.clock, "monotonic", lambda: now)
+    answers = [
+        httpx.Response(200, json={"data": [listed(MODEL)]}),
+        httpx.Response(503),
+        httpx.Response(200, json={"data": [listed("maker/new")]}),
+    ]
+    asked = 0
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        return answers[asked - 1]
+
+    provider = OpenRouterProvider(httpx.MockTransport(answer))
+    seen = []
+    for passed in (0, MODELS_MAX_AGE - 1, 1, 1, MODELS_MAX_AGE):
+        now += passed
+        seen.append((names(provider.list_models(None)), asked))
+
+    assert seen == [([MODEL], 1), ([MODEL], 1), ([MODEL], 2), ([MODEL], 2), (["maker/new"], 3)]
+
+
+def test_a_model_gets_only_the_options_it_takes() -> None:
     provider = openrouter(
-        [],
-        endpoint(MODEL, "reasons"),
-        endpoint(MODEL, "does-not", supported_parameters=without("reasoning")),
-        endpoint("maker/plain", "host", supported_parameters=without("reasoning")),
-        # The company that takes it may keep posts, so it does not count.
-        endpoint("maker/mixed", "host", supported_parameters=without("reasoning")),
-        endpoint("maker/mixed", "keeps", safety_retention=True),
+        listed("maker/all"),
+        listed("maker/no-temperature", supported_parameters=without("temperature")),
+        listed("maker/plain", supported_parameters=without("temperature", "reasoning")),
     )
 
-    assert provider.request_options(MODEL) == provider.options
-    for model in ("maker/plain", "maker/mixed"):
-        options = provider.request_options(model)
-        assert options.keys() == provider.options.keys() - {"reasoning"}
+    sent = {name: provider.request_options(f"maker/{name}") for name in ("all", "no-temperature")}
+
+    assert sent["all"] == provider.options
+    assert provider.options.keys() - sent["no-temperature"].keys() == {"temperature"}
+    assert provider.options.keys() - provider.request_options("maker/plain").keys() == {
+        "temperature",
+        "reasoning",
+    }
+
+
+@pytest.mark.parametrize("reasoning", [{"supported_efforts": ["max", "high"]}, {}, None])
+def test_an_effort_the_model_does_not_take_is_left_to_the_model(reasoning: Any) -> None:
+    options = openrouter(listed(MODEL, reasoning=reasoning)).request_options(MODEL)
+
+    assert options["reasoning"] == {"exclude": True}
+
+
+def test_a_model_openrouter_removed_stops_the_run_with_a_clear_message() -> None:
+    with pytest.raises(LLMRequestError, match="may have stopped offering the model"):
+        openrouter(listed("maker/other")).request_options(MODEL)
 
 
 def groq(answer: httpx.Response) -> GroqProvider:
@@ -226,9 +222,9 @@ def test_groq_lists_its_models_without_what_it_does_not_say() -> None:
         groq_model(None),
     ]
 
-    listed = groq(httpx.Response(200, json={"data": models})).list_models(KEY)
+    models_listed = groq(httpx.Response(200, json={"data": models})).list_models(KEY)
 
-    assert listed == [
+    assert models_listed == [
         ListedModel(
             model="llama-3.3-70b-versatile",
             label="llama-3.3-70b-versatile",
@@ -405,20 +401,48 @@ def test_a_local_provider_has_nothing_to_add() -> None:
     assert OllamaProvider().list_models(None) == []
 
 
-@pytest.mark.usefixtures("redis_server")
-def test_the_whole_request_to_an_added_model_is_what_the_run_stores() -> None:
+def request_sent(
+    provider_options: Callable[[OpenRouterProvider], dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the options a run stored, and the request it sent with them, without its prompt."""
     sent: list[dict[str, Any]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
 
-    plain = endpoint(MODEL, "host", supported_parameters=without("reasoning"))
-    provider = OpenRouterProvider(with_endpoints(answer, [plain]))
-    options = provider.request_options(MODEL)
-
+    plain = listed(MODEL, supported_parameters=without("reasoning", "temperature"))
+    provider = OpenRouterProvider(with_models(answer, [plain]))
+    options = provider_options(provider)
     provider.complete(model=MODEL, system="s", user="u", options=options, api_key=KEY)
+    return options, {key: sent[0][key] for key in sent[0].keys() - {"model", "messages"}}
 
-    # The companies are looked up for every request, so they are not among the options.
-    assert sent[0].pop("provider") == {**options.pop("provider"), "only": ["host"]}
-    assert {key: sent[0][key] for key in sent[0].keys() - {"model", "messages"}} == options
+
+@pytest.mark.usefixtures("redis_server")
+def test_the_whole_request_is_what_the_run_stores_with_web_search_off() -> None:
+    stored, sent = request_sent(lambda provider: provider.request_options(MODEL))
+
+    assert sent == stored
+    assert sent["plugins"] == [{"id": "web", "enabled": False}]
+    assert sent["provider"] == {"require_parameters": True}
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_a_run_from_before_this_rule_keeps_its_companies_and_does_not_search() -> None:
+    # What a run on the main branch stored until #261.
+    old = {
+        "temperature": 0,
+        "max_tokens": MAX_REPLY_TOKENS,
+        "response_format": {"type": "json_object"},
+        "reasoning": {"effort": "low", "exclude": True},
+        "provider": {
+            "data_collection": "deny",
+            "zdr": True,
+            "only": ["deepinfra", "groq"],
+            "require_parameters": True,
+        },
+    }
+
+    _, sent = request_sent(lambda _: old)
+
+    assert sent == old | {"plugins": [{"id": "web", "enabled": False}]}

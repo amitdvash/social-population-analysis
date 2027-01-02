@@ -1,4 +1,6 @@
-from collections.abc import Sequence
+import logging
+import time as clock
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
 from typing import Annotated, Any, ClassVar, override
 
@@ -14,24 +16,27 @@ from pydantic import (
 )
 
 from src.clients.llm.exceptions import LLMRequestError, LLMUnavailableError
-from src.clients.llm.listed import RawList, clean_label, is_model_name
-from src.clients.llm.openai_compatible import LIST_SECONDS, OpenAICompatibleProvider
-from src.clients.llm.openrouter_privacy import (
-    ENDPOINTS_PATH,
-    PLUGINS,
-    RULES,
-    Endpoint,
-    PrivateEndpoints,
+from src.clients.llm.listed import (
+    Lenient,
+    Price,
+    RawList,
+    TokenCount,
+    clean_label,
+    is_model_name,
 )
+from src.clients.llm.openai_compatible import LIST_SECONDS, OpenAICompatibleProvider
 from src.clients.llm.types import (
     FreePlanLimits,
     ListedModel,
+    LLMReply,
     LLMUsage,
     ModelPrice,
     OfferedModel,
     Quota,
     QuotaUnit,
 )
+
+logger = logging.getLogger(__name__)
 
 # Of the reasoning and the reply together. More than Groq gets, whose free plan limits tokens:
 # GLM always reasons, and a reply that is cut off is lost. Not much more, because a reply that
@@ -44,11 +49,59 @@ FREE_PLAN = FreePlanLimits(requests_per_minute=20, requests_per_day=50)
 USAGE_SECONDS = 4
 # The free variant of a model: the same weights, counted by the free models' daily limit.
 FREE_SUFFIX = ":free"
-REASONING = "reasoning"
-# The options every request has, by their names in OpenRouter's lists.
-REQUIRED_PARAMETERS = {"max_tokens", "response_format", "temperature"}
+# The options every request has, by their names in OpenRouter's list.
+REQUIRED_PARAMETERS = {"max_tokens", "response_format"}
+# The ones only some models take; "require_parameters" would leave out every company of another.
+OPTIONAL_PARAMETERS = {"temperature", "reasoning"}
+EFFORT = "low"
+# A post is untrusted text, and results must be comparable, so no request searches the web, also
+# when the user's account turns its plugins on for every request. An account that forbids
+# overriding its plugins still wins, so users are also told to turn it off there
+# (openrouter.ai/docs/guides/features/plugins).
+PLUGINS: list[JsonValue] = [{"id": "web", "enabled": False}]
+# Seconds. Prices and models change slowly, and the run form must not wait for them each time.
+MODELS_MAX_AGE = 3600
 # In the names of models that search or run several agents, which their fields do not always show.
 SELF_ACTING_MARKS = (":online", "-search", "deep-research", "multi-agent")
+# Not one fixed model: OpenRouter's own routers pick one for each request, and a "~" name moves to
+# the maker's newest model. A ":batch" variant answers through another, delayed API.
+ROUTER_PREFIXES = ("openrouter/", "~")
+BATCH_SUFFIX = ":batch"
+
+
+class _Pricing(BaseModel):
+    """In USD for one token."""
+
+    # Negative, and so None, for a router, whose price is that of the model it picks.
+    prompt: Price = None
+    completion: Price = None
+    web_search: Price = None
+
+
+class _Architecture(BaseModel):
+    input_modalities: list[Any] = []
+    output_modalities: list[Any] = []
+
+
+class _TopProvider(BaseModel):
+    max_completion_tokens: TokenCount = None
+
+
+class _Reasoning(BaseModel):
+    supported_efforts: Lenient[list[Any]] = None
+
+
+class _Model(BaseModel):
+    """One model, with what its companies take between them."""
+
+    id: Any = None
+    name: Any = None
+    architecture: Lenient[_Architecture] = None
+    context_length: TokenCount = None
+    supported_parameters: Lenient[frozenset[str]] = None
+    pricing: Lenient[_Pricing] = None
+    top_provider: Lenient[_TopProvider] = None
+    reasoning: Lenient[_Reasoning] = None
 
 
 class _KeyReply(BaseModel):
@@ -75,60 +128,95 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     """Passes each request to a company that runs the model (openrouter.ai/docs)."""
 
     label = "OpenRouter"
-    # What ``PrivateEndpoints`` and ``RULES`` ensure.
-    posts_policy = (
-        "OpenRouter models run only at companies that OpenRouter lists as not storing posts or "
-        "training on them."
-    )
     base_url = "https://openrouter.ai/api/v1"
     options: ClassVar[dict[str, JsonValue]] = {
         "temperature": 0,
         "max_tokens": MAX_REPLY_TOKENS,
         "response_format": {"type": "json_object"},
-        "reasoning": {"effort": "low", "exclude": True},
-        # Without the companies, which are looked up again for every request.
-        "provider": RULES,
+        "reasoning": {"effort": EFFORT, "exclude": True},
+        # Only companies that apply every option, instead of ignoring one.
+        "provider": {"require_parameters": True},
         "plugins": PLUGINS,
     }
     recommended_models = (
-        # On 28/12/2026 the only free text model in openrouter.ai/api/v1/endpoints/zdr that
-        # takes every option above. Its one company may leave that list at any time, and runs
-        # then stop with no_host_message.
+        OfferedModel(
+            model_id="gpt-6-luna",
+            model="openai/gpt-6-luna",
+            label="GPT-6 Luna",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="gpt-6.2-sol",
+            model="openai/gpt-6.2-sol",
+            label="GPT-6.2 Sol",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="claude-haiku-5.5",
+            model="anthropic/claude-haiku-5.5",
+            label="Claude Haiku 5.5",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="claude-sonnet-5.6",
+            model="anthropic/claude-sonnet-5.6",
+            label="Claude Sonnet 5.6",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="gemini-3.5-flash-lite",
+            model="google/gemini-3.5-flash-lite",
+            label="Gemini 3.5 Flash Lite",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="gemini-4-neon",
+            model="google/gemini-4-neon",
+            label="Gemini 4 Neon",
+            price=ModelPrice.PAID,
+        ),
+        OfferedModel(
+            model_id="deepseek-v4.1-flash-1214",
+            model="deepseek/deepseek-v4.1-flash-1214",
+            label="DeepSeek V4.1 Flash 1214",
+            price=ModelPrice.PAID,
+        ),
         OfferedModel(
             model_id="glm-5.3",
             model="z-ai/glm-5.3:free",
             label="GLM 5.3",
             price=ModelPrice.FREE,
             free_plan=FREE_PLAN,
+            is_tested=True,
         ),
         OfferedModel(
             model_id="gpt-oss-120b",
             model="openai/gpt-oss-120b",
             label="GPT-OSS 120B",
             price=ModelPrice.PAID,
+            is_tested=True,
         ),
         OfferedModel(
             model_id="gpt-oss-20b",
             model="openai/gpt-oss-20b",
             label="GPT-OSS 20B",
             price=ModelPrice.PAID,
+            is_tested=True,
         ),
     )
     # openrouter.ai/docs/api_reference/errors-and-debugging, "Retry-After header".
     account_limit_header = "x-ratelimit-reset"
     no_host_message = (
-        "No company that OpenRouter works with can run this model now under the platform's rules: "
-        "it must not train on the posts or keep them, and must support the run's settings. "
-        "OpenRouter may also have stopped offering the model. "
-        "Check the privacy settings of your OpenRouter account, try again later, or start a "
-        "run with another model."
+        "No company that OpenRouter works with can run this model now with the run's settings. "
+        "OpenRouter may have stopped offering the model, or the privacy settings of your "
+        "OpenRouter account may leave out every company that runs it. Check them, try again "
+        "later, or start a run with another model."
     )
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         super().__init__(transport)
-        self._private_endpoints = PrivateEndpoints(
-            lambda: self._get(ENDPOINTS_PATH, None, LIST_SECONDS, "who may get posts")
-        )
+        self._models: dict[str, _Model] = {}
+        self._models_read_at = 0.0
 
     @override
     @classmethod
@@ -148,7 +236,83 @@ class OpenRouterProvider(OpenAICompatibleProvider):
 
     @override
     def list_models(self, api_key: SecretStr | None) -> list[ListedModel]:
-        """See ``LLMProvider.list_models``. Both lists are public, so no key is sent."""
+        """See ``LLMProvider.list_models``. The list is public, so no key is sent."""
+        return [
+            ListedModel(
+                model=model,
+                label=clean_label(item.name, model),
+                price=self.price_of(model),
+                context_tokens=item.context_length,
+                max_prompt_tokens=item.context_length - MAX_REPLY_TOKENS,
+                input_price=_per_million(item.pricing.prompt),
+                output_price=_per_million(item.pricing.completion),
+            )
+            for model, item in self._usable_models().items()
+            if item.context_length
+            and item.pricing
+            and item.pricing.prompt is not None
+            and item.pricing.completion is not None
+        ]
+
+    @override
+    def request_options(self, model: str) -> dict[str, JsonValue]:
+        """See ``LLMProvider.request_options``. Leaves out what the model does not take."""
+        item = self._usable_models().get(model)
+        if item is None:
+            raise LLMRequestError(self.no_host_message)
+        refused = OPTIONAL_PARAMETERS - (item.supported_parameters or frozenset())
+        options = {name: value for name, value in self.options.items() if name not in refused}
+        efforts = item.reasoning.supported_efforts if item.reasoning else None
+        if "reasoning" in options and EFFORT not in (efforts or ()):
+            # The model's own default effort.
+            options["reasoning"] = {"exclude": True}
+        return options
+
+    @override
+    def complete(
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
+    ) -> LLMReply:
+        """See ``LLMProvider.complete``.
+
+        The options of a run from before ``PLUGINS`` was among them do not turn the search off.
+        """
+        return super().complete(
+            model=model,
+            system=system,
+            user=user,
+            options={**options, "plugins": PLUGINS},
+            api_key=api_key,
+        )
+
+    def _usable_models(self) -> dict[str, _Model]:
+        """Return the models a run could use, by name, as read up to ``MODELS_MAX_AGE`` ago.
+
+        An older copy serves while OpenRouter does not answer: it decides only what users see and
+        which options a model takes.
+
+        Raises:
+            LLMRequestError: the list was never read, and cannot be read now.
+        """
+        if self._models and clock.monotonic() - self._models_read_at < MODELS_MAX_AGE:
+            return self._models
+        try:
+            models = self._read_models()
+        except LLMRequestError as error:
+            if not self._models:
+                raise
+            logger.warning("An old copy of OpenRouter's models is used: %s", error.message)
+        else:
+            self._models = models
+        self._models_read_at = clock.monotonic()
+        return self._models
+
+    def _read_models(self) -> dict[str, _Model]:
         content = self._get("/models", None, LIST_SECONDS, "its models")
         try:
             entries = RawList.model_validate_json(content).data
@@ -157,39 +321,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             entries = []
         if not entries:
             raise LLMUnavailableError(f"{self.label} did not report its models.")
-        endpoints = self._private_endpoints.by_model()
-        listed = []
-        for entry in entries:
-            model = entry.get("id")
-            if not is_model_name(model) or not _is_text_only(entry.get("architecture")):
-                continue
-            item = _describe(model, entry.get("name"), endpoints.get(model, []))
-            if item is not None:
-                listed.append(item)
-        return listed
-
-    @override
-    def request_options(self, model: str) -> dict[str, JsonValue]:
-        """See ``LLMProvider.request_options``.
-
-        "require_parameters" leaves out every company that does not take an option, so a model that
-        does not reason must not get the option for it.
-        """
-        usable = _usable(self._private_endpoints.of(model))
-        if not usable:
-            raise LLMRequestError(self.no_host_message)
-        return {
-            name: value
-            for name, value in self.options.items()
-            if name != REASONING or _can_reason(usable)
-        }
-
-    @override
-    def _routing(self, model: str) -> dict[str, JsonValue]:
-        routing = self._private_endpoints.routing(model)
-        if not routing:
-            raise LLMRequestError(self.no_host_message)
-        return routing
+        models = map(_Model.model_validate, entries)
+        return {item.id: item for item in models if is_model_name(item.id) and _is_usable(item)}
 
     @override
     def usage(self, api_key: SecretStr, models: Sequence[str]) -> LLMUsage:
@@ -240,85 +373,35 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         )
 
 
-def _is_text_only(architecture: Any) -> bool:
-    if not isinstance(architecture, dict):
-        return False
-    inputs = architecture.get("input_modalities")
+def _is_usable(item: _Model) -> bool:
+    """Whether a run can ask the model: text only, JSON replies, and one fixed model."""
+    kinds = item.architecture or _Architecture()
+    replies = item.top_provider or _TopProvider()
     return (
-        isinstance(inputs, list)
-        and "text" in inputs
-        and architecture.get("output_modalities") == ["text"]
+        "text" in kinds.input_modalities
+        and kinds.output_modalities == ["text"]
+        and (item.supported_parameters or frozenset()) >= REQUIRED_PARAMETERS
+        and (replies.max_completion_tokens or MAX_REPLY_TOKENS) >= MAX_REPLY_TOKENS
+        and not item.id.startswith(ROUTER_PREFIXES)
+        and not item.id.endswith(BATCH_SUFFIX)
+        and not _acts_by_itself(item)
     )
 
 
-def _acts_by_itself(model: str, endpoints: list[Endpoint]) -> bool:
-    """Whether the model uses tools or searches the web without being given a tool.
+def _acts_by_itself(item: _Model) -> bool:
+    """Whether the model searches the web or runs agents without being given a tool.
 
-    No field says it, so this takes any sign of it. A model that only accepts tools is fine, since
-    requests give none.
+    No field says it, so this takes the signs of it. A model that only accepts tools, or a search
+    that the request must turn on, is fine, since requests give neither.
     """
-    return any(mark in model for mark in SELF_ACTING_MARKS) or any(
-        # Settings of a built-in search.
-        "web_search_options" in (item.supported_parameters or ())
-        # A tool of the company's own on a model that callers cannot give tools.
-        or (item.native_tools and "tools" not in (item.supported_parameters or ()))
-        # A price for searches, with no tool that a caller would turn on for them.
-        or (item.pricing and item.pricing.web_search and not item.native_tools)
-        for item in endpoints
-    )
-
-
-def _usable(endpoints: list[Endpoint]) -> list[Endpoint]:
-    """Return the offers a request can go to: one that takes its options and gives a whole reply.
-
-    When some of them take the reasoning option, only those: it is then sent.
-    """
-    usable = [
-        item
-        for item in endpoints
-        if (item.supported_parameters or frozenset()) >= REQUIRED_PARAMETERS
-        and (item.max_completion_tokens or MAX_REPLY_TOKENS) >= MAX_REPLY_TOKENS
-    ]
-    return [item for item in usable if REASONING in (item.supported_parameters or ())] or usable
-
-
-def _can_reason(usable: list[Endpoint]) -> bool:
-    return all(REASONING in (item.supported_parameters or ()) for item in usable)
-
-
-def _describe(model: str, name: Any, endpoints: list[Endpoint]) -> ListedModel | None:
-    """Return the model as a user may add it, or None if no request on it could run."""
-    if _acts_by_itself(model, endpoints):
-        return None
-    usable = [item for item in _usable(endpoints) if item.context_length]
-    if not usable:
-        return None
-    # The two prices of one company, not the lowest of each.
-    prices = [
-        (_per_million(item.pricing.prompt), _per_million(item.pricing.completion))
-        for item in usable
-        if item.pricing and item.pricing.prompt is not None and item.pricing.completion is not None
-    ]
-    input_price, output_price = min(prices, key=sum, default=(None, None))
-    return ListedModel(
-        model=model,
-        label=clean_label(name, model),
-        price=OpenRouterProvider.price_of(model),
-        context_tokens=max(item.context_length or 0 for item in usable),
-        max_prompt_tokens=max(_prompt_room(item) for item in usable),
-        input_price=input_price,
-        output_price=output_price,
-    )
+    searches = bool(item.pricing and item.pricing.web_search)
+    takes_tools = "tools" in (item.supported_parameters or ())
+    return any(mark in item.id for mark in SELF_ACTING_MARKS) or (searches and not takes_tools)
 
 
 def _per_million(price: float) -> float:
     # Rounded, or 0.0000001 would become 0.09999999999999999.
     return round(price * 1_000_000, 6)
-
-
-def _prompt_room(endpoint: Endpoint) -> int:
-    room = (endpoint.context_length or 0) - MAX_REPLY_TOKENS
-    return min(room, endpoint.max_prompt_tokens or room)
 
 
 def _parse[T: BaseModel](model: type[T], value: Any) -> T | None:

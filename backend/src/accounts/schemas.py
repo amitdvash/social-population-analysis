@@ -1,17 +1,19 @@
 from collections.abc import Callable
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 
 from src.accounts.constants import (
     EMAIL_MAX_LENGTH,
+    LLM_PROVIDER_MAX_LENGTH,
     PASSWORD_MAX_LENGTH,
     RESET_TOKEN_MAX_LENGTH,
     Role,
 )
 from src.accounts.service import validate_full_name, validate_new_email, validate_password_format
-from src.clients.llm.types import QuotaUnit
+from src.clients.llm.listed import MODEL_NAME_MAX_LENGTH
+from src.clients.llm.types import ModelPrice, QuotaUnit
 from src.exceptions import AppError
 
 
@@ -158,3 +160,39 @@ class LlmUsageOut(BaseModel):
     quotas: list[LlmQuotaOut]
     # Null when it is not known.
     is_paid: bool | None
+
+
+class LlmModelOut(BaseModel):
+    """A model of an outside provider, and whether the logged-in user can choose it for a run."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    model: str
+    label: str
+    price: ModelPrice
+    # False when we never ran a questionnaire on it: it may not return the format a run needs, and
+    # the quality of its scores is unknown.
+    is_tested: bool
+    # "installation" is on for everyone. Null: the user may turn it on.
+    enabled_by: Literal["installation", "user"] | None
+    # In USD for a million tokens. Null when the provider does not say, like the context.
+    input_price: float | None
+    output_price: float | None
+    context_tokens: int | None
+
+
+class LlmModelListOut(BaseModel):
+    """One provider's models: those the user can choose, then those they may turn on."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    models: list[LlmModelOut]
+    # Why the provider's list could not be read, so only the first group is here: "missing_key" is
+    # the user's to fix, and "not_ready" may pass by itself.
+    unavailable_code: Literal["missing_key", "not_ready"] | None
+    unavailable_reason: str | None
+
+
+class TurnOnLlmModelIn(BaseModel):
+    provider: str = Field(max_length=LLM_PROVIDER_MAX_LENGTH)
+    model: str = Field(max_length=MODEL_NAME_MAX_LENGTH)

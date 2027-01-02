@@ -27,13 +27,10 @@ class LLMProvider(ABC):
     needs_api_key: ClassVar[bool]
     # Whether posts leave the server, which researchers are told before a run starts.
     sends_posts_out: ClassVar[bool]
-    # What users are told, where they add models, about who may store the posts or train on them.
-    # An outside provider has to say it.
-    posts_policy: ClassVar[str | None] = None
     # What a request sends besides the prompt, unless ``request_options`` says otherwise.
     options: ClassVar[dict[str, JsonValue]]
-    # Offered wherever the provider is allowed. A local provider has none: its models are the
-    # ones the installation downloads, in settings.llm_models.
+    # On for every user wherever the provider is allowed. A local provider has none: its models are
+    # the ones the installation downloads, in settings.llm_models.
     recommended_models: ClassVar[tuple[OfferedModel, ...]] = ()
 
     @property
@@ -59,12 +56,11 @@ class LLMProvider(ABC):
         return model
 
     def list_models(self, api_key: SecretStr | None) -> list[ListedModel]:
-        """Return the models a user may add: every one in the provider's current list that can run.
+        """Return every model in the provider's current list that a run could use.
 
-        That means text in and out, JSON replies, and no tools or search of its own, as
-        far as the provider tells. A page waits
-        for the answer. A local provider offers only what the installation set, and keeps this
-        default.
+        That means text in and out, JSON replies, and no tools or search of its own, as far as the
+        provider tells. A page waits for the answer. A local provider offers only what the
+        installation set, and keeps this default.
 
         Raises:
             LLMKeyMissingError, LLMKeyRejectedError: the list needs a key, and there is none, or

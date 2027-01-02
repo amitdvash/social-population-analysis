@@ -2,8 +2,6 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from src.accounts.constants import LLM_PROVIDER_MAX_LENGTH
-from src.clients.llm.listed import MODEL_NAME_MAX_LENGTH
 from src.clients.llm.types import ModelPrice
 from src.shared.analysis import AnalysisParams
 
@@ -35,8 +33,6 @@ class RunLimitsOut(BaseModel):
 
     default_posts_per_author: int = DEFAULT_POSTS_PER_AUTHOR
     max_posts_per_author: int = MAX_POSTS_PER_AUTHOR
-    # Whether some outside provider is allowed, so users can add its models.
-    can_add_models: bool
 
 
 class QuestionnaireItemOut(BaseModel):
@@ -74,47 +70,12 @@ class ModelOut(BaseModel):
     free_tokens_per_day: int | None
     # The run form warns about this before the run starts.
     sends_posts_out: bool
-    # Whether the user added it. It is not recommended, so nobody tested it here: it may not return
-    # the format a run needs, and the quality of its scores is unknown.
-    is_added: bool
+    # As in ``OfferedModel``.
+    is_tested: bool
     # Why the user cannot run the model now: "missing_key" is theirs to fix in Settings, and
     # "not_ready" may pass by itself. None when it is ready, like the reason in words.
     unavailable_code: Literal["missing_key", "not_ready"] | None
     unavailable_reason: str | None
-
-
-class ListedModelOut(BaseModel):
-    """A model the user may add, as its provider lists it now."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    model: str
-    label: str
-    price: ModelPrice
-    # In USD for a million tokens, from the company that asks least; None when not reported.
-    input_price: float | None
-    output_price: float | None
-    context_tokens: int
-
-
-class ModelListOut(BaseModel):
-    """One allowed provider's models, or why they could not be listed."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    provider: str
-    provider_label: str
-    # Who may store the posts or train on them, in words for users.
-    posts_policy: str | None
-    models: list[ListedModelOut]
-    # As in ModelOut.
-    unavailable_code: Literal["missing_key", "not_ready"] | None
-    unavailable_reason: str | None
-
-
-class AddModelIn(BaseModel):
-    provider: str = Field(max_length=LLM_PROVIDER_MAX_LENGTH)
-    model: str = Field(max_length=MODEL_NAME_MAX_LENGTH)
 
 
 # "scored" means at least one item has an answer, and "insufficient_evidence" that the LLM

@@ -172,8 +172,6 @@ class OpenAICompatibleProvider(LLMProvider):
             if time.monotonic() - started + wait > MAX_WAIT:
                 raise LLMQuotaUsedUpError(self.label, _time_after(wait))
             time.sleep(wait)
-            # Before every request, retries too: the answer may have changed during the wait.
-            body |= self._routing(model)
             time_left = started + MAX_CALL_SECONDS - time.monotonic()
             answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
             is_paid = self._is_paid_plan(free_plan, answer.headers)
@@ -251,14 +249,6 @@ class OpenAICompatibleProvider(LLMProvider):
         if not self.reports_daily_requests:
             return LLMUsage()
         return read_reply_usage(self.label, api_key, models)
-
-    def _routing(self, model: str) -> dict[str, JsonValue]:
-        """Return what a request must say to keep the posts private; it replaces any option.
-
-        Raises:
-            LLMRequestError: nobody may get them now, so nothing is sent.
-        """
-        return {}
 
     def _is_host_busy(self, answer: _Answer) -> bool:
         return (
@@ -408,8 +398,8 @@ class OpenAICompatibleProvider(LLMProvider):
         # 498 is Groq's "no capacity now".
         if status >= 500 or status in (httpx.codes.REQUEST_TIMEOUT, 498):
             return LLMUnavailableError(f"{self.label} is not available now. Resume the run later.")
-        is_recommended = any(item.model == model for item in self.recommended_models)
-        if status in _UNSUPPORTED_REQUEST and not is_recommended:
+        is_tested = any(item.model == model and item.is_tested for item in self.recommended_models)
+        if status in _UNSUPPORTED_REQUEST and not is_tested:
             return LLMRequestError(
                 f"{self.label} did not accept the request for this model, so the model probably "
                 "cannot chat or return JSON, which a run needs. Start a run with another model."

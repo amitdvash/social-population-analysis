@@ -1,12 +1,10 @@
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
+import MuiLink from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
-import { useState } from "react";
+import { Link } from "react-router";
 
 import { Callout, SelectField } from "../../../design-system";
-import { tokens } from "../../../design-system/theme";
 import { formatCount, formatMoment } from "../../../shared/format";
-import { PRICES, withAvailability } from "../../../shared/llmModels";
+import { NOT_TESTED_RISK, PRICES, withAvailability } from "../../../shared/llmModels";
 import {
   describeLeftShort,
   describeQuota,
@@ -18,9 +16,8 @@ import {
   type LlmUsageLoad,
 } from "../../../shared/llmUsage";
 import { MissingKeysCallout } from "../../../shared/MissingKeysCallout";
+import { PaidPrice } from "../../../shared/PaidPrice";
 import type { RunChoices } from "../api";
-import { NOT_TESTED_RISK } from "../runModel";
-import { AddModelDialog } from "./AddModelDialog";
 
 type Model = RunChoices["models"][number];
 
@@ -46,7 +43,7 @@ function describeModel(model: Model, usage: LlmUsage | undefined): string {
   const name = model.sends_posts_out
     ? `${model.label} · ${model.provider_label} · ${describePrice(model, usage)}`
     : model.label;
-  return withAvailability(model.is_added ? `${name} · not tested` : name, model);
+  return withAvailability(name, model);
 }
 
 /** What is left on the account for the chosen model, or that it is not known. */
@@ -113,13 +110,10 @@ function LimitWarning({ model, usage, run, alternatives }: LimitWarningProps) {
   );
 }
 
-/** What the model costs, by what the provider reports or else by what its documentation says. */
+/** What a model that may be free costs, by what the provider reports or else by what its documentation says. */
 function describeCost(model: Model, usage: LlmUsage | undefined): string {
   const { provider_label: provider, free_requests_per_day, free_tokens_per_day } = model;
   const isKnown = quotaOf(usage, model.model) !== undefined;
-  if (model.price === "paid") {
-    return `This model is paid: ${provider} charges your own account there.`;
-  }
   if (model.price === "free") {
     if (isKnown || free_requests_per_day === null) {
       return "This model is free, and a run makes one request per author.";
@@ -155,11 +149,11 @@ function OutsideModelNotes({ load, ...props }: LimitWarningProps & { load: LlmUs
       <Callout tone="warning">
         Author posts will be sent to an outside service, {model.provider_label}, for this run.
       </Callout>
-      {model.is_added && (
+      {!model.is_tested && (
         <Callout tone="warning">This model is not tested: {NOT_TESTED_RISK}</Callout>
       )}
       <Callout>
-        {describeCost(model, usage)}
+        {model.price === "paid" ? <PaidPrice model={model} /> : describeCost(model, usage)}
         <AmountLeft model={model} load={load} />
       </Callout>
       <LimitWarning {...props} />
@@ -176,13 +170,10 @@ type ModelFieldProps = {
   onChange: (model: Model | undefined) => void;
   /** Undefined until the form says what to score. */
   usage: RunUsage | undefined;
-  /** Whether the user can add models of an outside provider. */
-  canAddModels: boolean;
 };
 
 /** The run form's choice of LLM, with what the chosen one costs and where posts go. */
-export function ModelField({ models, model, onChange, usage, canAddModels }: ModelFieldProps) {
-  const [isAdding, setIsAdding] = useState(false);
+export function ModelField({ models, model, onChange, usage }: ModelFieldProps) {
   const loads = useLlmUsage(
     models
       .filter((item) => item.sends_posts_out && item.unavailable_code !== "missing_key")
@@ -196,42 +187,29 @@ export function ModelField({ models, model, onChange, usage, canAddModels }: Mod
   const describe = (item: Model) => describeModel(item, usageOf(item));
   return (
     <>
-      <Box
-        sx={{
-          display: "flex",
-          flexDirection: { xs: "column", sm: "row" },
-          alignItems: { xs: "stretch", sm: "flex-start" },
-          gap: tokens.space.sm,
-        }}
-      >
-        <SelectField
-          label="LLM"
-          helperText={
-            model && !model.sends_posts_out
-              ? "Runs on our own server and is slow: it can take minutes per author."
-              : undefined
-          }
-          value={model ? modelKey(model) : ""}
-          placeholder={models.length > 0 ? "Choose a model" : "No model is set up"}
-          onChange={(key) => onChange(models.find((item) => modelKey(item) === key))}
-          options={models.map((item) => ({
-            value: modelKey(item),
-            label: describe(item),
-            disabled: item.unavailable_code !== null,
-          }))}
-        />
-        {canAddModels && (
-          <Button
-            variant="outlined"
-            // Beside the field and not its label, which is this high.
-            sx={{ flexShrink: 0, mt: { sm: tokens.space.lg } }}
-            onClick={() => setIsAdding(true)}
-          >
-            Add a model
-          </Button>
-        )}
-      </Box>
-      {isAdding && <AddModelDialog models={models} onClose={() => setIsAdding(false)} />}
+      <SelectField
+        label="LLM"
+        helperText={
+          model && !model.sends_posts_out
+            ? "Runs on our own server and is slow: it can take minutes per author."
+            : undefined
+        }
+        value={model ? modelKey(model) : ""}
+        placeholder={models.length > 0 ? "Choose a model" : "No model is set up"}
+        onChange={(key) => onChange(models.find((item) => modelKey(item) === key))}
+        options={models.map((item) => ({
+          value: modelKey(item),
+          label: describe(item),
+          disabled: item.unavailable_code !== null,
+        }))}
+      />
+      {models.some((item) => item.sends_posts_out) && (
+        <Typography variant="small">
+          <MuiLink component={Link} to="/settings?tab=llm-account">
+            Turn on more models in Settings
+          </MuiLink>
+        </Typography>
+      )}
       {model?.unavailable_code === "not_ready" && (
         <Callout tone="warning">
           {model.unavailable_reason} This page checks again every few seconds.

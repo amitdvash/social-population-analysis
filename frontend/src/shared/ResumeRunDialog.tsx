@@ -4,6 +4,7 @@ import { Callout, FormDialog, SelectField } from "../design-system";
 import { PRICES, withAvailability } from "./llmModels";
 import { MissingKeysCallout } from "./MissingKeysCallout";
 import { runTitle, type ResumeChoice, type ResumeOption, type Run } from "./runs";
+import { SendPostsNotice } from "./SendPostsNotice";
 
 type ResumeRunDialogProps = {
   run: Run;
@@ -23,20 +24,13 @@ function describeOption(option: ResumeOption): string {
   return withAvailability(name, option);
 }
 
-/** What changes for the user and the posts once the run goes on with this provider. */
-function describeConsequences({ provider_label, needs_own_key, sends_posts_out }: ResumeOption) {
-  return [
-    ...(needs_own_key ? [`From here the run uses your own ${provider_label} account.`] : []),
-    ...(sends_posts_out
-      ? [`Author posts will be sent to an outside service, ${provider_label}.`]
-      : []),
-  ].join(" ");
-}
+/** The authors the run has not finished, or undefined when it did not count them yet. */
+const authorsLeft = ({ progress: { done, total } }: Run) =>
+  total === null ? undefined : Math.max(total - done, 0);
 
-/** Asks which provider a run goes on with, and says whose account it then uses. */
+/** Asks which provider a run goes on with, and says whose account it uses and who gets the posts. */
 export function ResumeRunDialog({ run, options, onConfirm, onClose }: ResumeRunDialogProps) {
   const [chosen, setChosen] = useState(options.find((option) => option.is_current));
-  const consequences = chosen ? describeConsequences(chosen) : "";
   return (
     <FormDialog
       open
@@ -69,8 +63,11 @@ export function ResumeRunDialog({ run, options, onConfirm, onClose }: ResumeRunD
           </Callout>
         ))}
       <MissingKeysCallout models={options} />
-      {chosen?.unavailable_code === null && consequences && (
-        <Callout tone="warning">{consequences}</Callout>
+      {chosen?.unavailable_code === null && chosen.needs_own_key && (
+        <Callout>From here the run uses your own {chosen.provider_label} account.</Callout>
+      )}
+      {chosen?.unavailable_code === null && chosen.sends_posts_out && (
+        <SendPostsNotice model={chosen} authors={authorsLeft(run)} />
       )}
     </FormDialog>
   );

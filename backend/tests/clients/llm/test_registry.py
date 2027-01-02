@@ -1,6 +1,6 @@
 import pytest
 
-from src.clients.llm.registry import PROVIDERS, available_models
+from src.clients.llm.registry import available_models
 from src.config import LLMModel, settings
 from src.main import create_app
 
@@ -39,13 +39,6 @@ def test_an_outside_provider_is_not_allowed_through_the_list_of_local_models(
         create_app()
 
 
-def test_every_outside_provider_says_who_may_store_the_posts() -> None:
-    outside = [provider for provider in PROVIDERS.values() if provider.sends_posts_out]
-
-    assert outside
-    assert all(provider.posts_policy for provider in outside)
-
-
 def test_the_same_model_has_one_id_at_every_provider(monkeypatch: pytest.MonkeyPatch) -> None:
     local = LLMModel(provider="ollama", model="gpt-oss:20b", label="Local")
     monkeypatch.setattr(settings, "llm_models", [local])
@@ -57,7 +50,25 @@ def test_the_same_model_has_one_id_at_every_provider(monkeypatch: pytest.MonkeyP
         ("ollama", "ollama/gpt-oss:20b"),
         ("groq", "gpt-oss-120b"),
         ("groq", "gpt-oss-20b"),
+        ("openrouter", "gpt-6-luna"),
+        ("openrouter", "gpt-6.2-sol"),
+        ("openrouter", "claude-haiku-5.5"),
+        ("openrouter", "claude-sonnet-5.6"),
+        ("openrouter", "gemini-3.5-flash-lite"),
+        ("openrouter", "gemini-4-neon"),
+        ("openrouter", "deepseek-v4.1-flash-1214"),
         ("openrouter", "glm-5.3"),
         ("openrouter", "gpt-oss-120b"),
         ("openrouter", "gpt-oss-20b"),
     ]
+
+
+def test_only_the_models_we_ran_a_questionnaire_on_count_as_tested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "llm_models", [])
+    monkeypatch.setattr(settings, "llm_providers", ["groq", "openrouter"])
+
+    tested = {model.model_id for _, model in available_models() if model.is_tested}
+
+    assert tested == {"glm-5.3", "gpt-oss-120b", "gpt-oss-20b"}

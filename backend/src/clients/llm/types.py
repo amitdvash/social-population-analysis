@@ -39,7 +39,7 @@ class FreePlanLimits:
 
 @dataclass(frozen=True)
 class OfferedModel:
-    """A model users can choose: a recommended one, a local one, or one a user added."""
+    """A model users can choose: one on for everyone, a local one, or one a user turned on."""
 
     # Names the weights: the same at every provider that serves this model, so runs on it can
     # be compared.
@@ -50,11 +50,14 @@ class OfferedModel:
     price: ModelPrice
     # None when it is not free, or its use is not limited.
     free_plan: FreePlanLimits | None = None
+    # Whether we ran a questionnaire on it, or the installation chose it. Of another one it is not
+    # known whether it returns the format a run needs, or how good its scores are.
+    is_tested: bool = False
 
 
 @dataclass(frozen=True)
 class ListedModel:
-    """A model in a provider's current list that a run could use, so a user may add it."""
+    """A model in a provider's current list that a run could use, so a user may turn it on."""
 
     # The provider's own name for it.
     model: str
@@ -63,7 +66,7 @@ class ListedModel:
     context_tokens: int
     # What the longest prompt may take of the context, with room left for the reply.
     max_prompt_tokens: int
-    # In USD for a million tokens, at the company that asks least; None when not reported.
+    # In USD for a million tokens, as the provider lists them; None when it does not.
     input_price: float | None = None
     output_price: float | None = None
 
