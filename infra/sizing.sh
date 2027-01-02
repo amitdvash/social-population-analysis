@@ -40,9 +40,9 @@ GPU_RESERVE_GIB=1
 # The memory limit of the local model holds the weights and the context of one request. Each
 # further one adds a context: 1 GiB for the 7 GiB of llama3.1:8b, and more for a larger model.
 MODEL_GIB_PER_CONTEXT_GIB=7
-# With too many at once, each reply gets so slow that it reaches the timeout in
-# backend/src/clients/llm/ollama.py. A starting value, not measured yet (#283).
-MAX_GPU_REQUESTS=16
+# More than this made an RTX 3090 no faster, and each reply twice as slow (the ADR has the
+# measurements). Not per person, because one run alone uses all of them.
+MAX_GPU_REQUESTS=8
 # Postgres connections: the pools of the two API processes, and for each job its own, its
 # heartbeat's and one that reads the user's API key. 100 is the default of Postgres.
 BASE_CONNECTIONS=40
@@ -113,7 +113,7 @@ if [ "$local_model_gib" -gt 0 ] && [ "$usable_gpu_gib" -ge "$local_model_gib" ];
     share_gpu_gib=$(min "$share_gpu_gib" "$usable_gpu_gib")
     context_gib=$(((local_model_gib + MODEL_GIB_PER_CONTEXT_GIB - 1) / MODEL_GIB_PER_CONTEXT_GIB))
     parallel=$((1 + (share_gpu_gib - local_model_gib) / context_gib))
-    parallel=$(max 1 "$(min "$parallel" "$(min "$people" "$MAX_GPU_REQUESTS")")")
+    parallel=$(max 1 "$(min "$parallel" "$MAX_GPU_REQUESTS")")
     # Several may not fit in the GPU together, so the app sends one request at a time
     # (_requests_at_once in backend/src/clients/llm/ollama.py).
     [ "$local_models" -le 1 ] || parallel=1
