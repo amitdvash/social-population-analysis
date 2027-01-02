@@ -22,4 +22,6 @@ Closes #
 ## Setup impact
 <!-- "none", or which of setup.sh, .env.example, docs/deployment.md and the install CI job were updated. -->
 
+## Before the merge
+- [ ] Belongs here: another lab or an outside contributor would use it ("What belongs in the repository", `AGENTS.md`)
 - [ ] Public: the diff, this text, commits and screenshots follow "Public repository" (`AGENTS.md`)

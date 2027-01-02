@@ -1,8 +1,8 @@
 # Project rules for AI coding tools
 
-Population-analysis platform for a BGU research lab: researchers upload social-media
-datasets (mainly X/Twitter: authors + posts) and run LLM questionnaires, emotion
-analysis and topic modeling on them.
+Population-analysis platform for research labs, first built for one at BGU: researchers
+upload social-media datasets (mainly X/Twitter: authors + posts) and run LLM
+questionnaires, emotion analysis and topic modeling on them.
 
 Monorepo: `backend/` (FastAPI, Python 3.12, uv) and `frontend/` (React + TypeScript,
 Vite, MUI).
@@ -26,6 +26,23 @@ Docker and server changes). Read the one for the side you are changing before wr
 - Scores are research estimates of traits in text, never a diagnosis. UI text and
   docs must say so.
 
+## What belongs in the repository
+The repository is meant to be a generic open-source product for any lab. Before
+planning, opening an issue or writing anything, ask: **would another lab that installs the
+system, or a contributor from outside our team, use this?**
+- **Yes:** it goes in. That includes tests, CI, contributor docs, rules for AI tools, and a
+  feature our client asked for, when it is built for any lab.
+- **Only in a generic form:** build that form. What differs between installations is a setting,
+  never our value in the code. "Run as a Slurm job" goes in; our cluster's partition does not.
+- **No,** it serves only our team, server, university or one person's tools: do not build it
+  here. Tell the user why and where it fits: the server's `.env`, a private repository or the
+  person's own setup. Example: a workflow that updates our own project board.
+- **Not sure:** ask the user before starting.
+
+This applies to anything new, also when it is added to an existing file. Keeping what is already
+here up to date, such as the roadmap, is fine. Do not remove existing files because of this rule
+unless the user asks.
+
 ## Public repository
 Everything in the repo, issues, PRs, comments, commits and screenshots is public. Never put in:
 - **Real posts, usernames, author ids:** they stay on the server. Name the run or dataset id,
@@ -44,15 +61,16 @@ If something slipped in, tell the team at once, and rotate a leaked secret first
 editing does not erase history.
 
 ## Before writing code
-1. Search for existing code that already does this: `backend/src/shared/`,
+1. Check that it belongs here: "What belongs in the repository" above.
+2. Search for existing code that already does this: `backend/src/shared/`,
    `backend/src/clients/`, `frontend/src/design-system/components/`,
    `frontend/src/shared/`, and the other feature modules.
-2. If it exists in `shared/`, `clients/` or `design-system/components/`, reuse it.
-3. If it exists in another feature module, do not copy it. Tell the user and propose
+3. If it exists in `shared/`, `clients/` or `design-system/components/`, reuse it.
+4. If it exists in another feature module, do not copy it. Tell the user and propose
    moving it to `shared/` instead.
-4. If the request is ambiguous, or conflicts with these rules or with
+5. If the request is ambiguous, or conflicts with these rules or with
    `docs/team-guide.md`, ask before writing.
-5. When work follows a decision that differs from `docs/team-guide.md`, update the
+6. When work follows a decision that differs from `docs/team-guide.md`, update the
    guide in the same PR, or tell the user which section is out of date.
 
 ## 4CAT as a reference
