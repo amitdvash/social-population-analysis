@@ -269,7 +269,7 @@ const newVersion: FakeRoutes = {
   },
   "GET /api/admin/version": {
     status: 200,
-    body: { version: "1.2.0", update_channel: "releases" },
+    body: { version: "1.2.0", later_changes: 0, commit: null, update_channel: "releases" },
   },
   "GET /api/admin/update": {
     status: 200,

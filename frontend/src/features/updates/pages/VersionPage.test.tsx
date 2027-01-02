@@ -20,7 +20,7 @@ function renderPage(routes: FakeRoutes = {}) {
     "GET /api/features": { status: 200, body: [{ key: "update_notice", ready: true }] },
     "GET /api/admin/version": {
       status: 200,
-      body: { version: "1.2.0", update_channel: "releases" },
+      body: { version: "1.2.0", later_changes: 0, commit: null, update_channel: "releases" },
     },
     "GET /api/admin/update": { status: 200, body: { release, check_failed: false } },
     ...routes,
@@ -86,15 +86,28 @@ test("when the features don't load it says so and can try again", async () => {
   expect(await screen.findByText("./setup.sh")).toBeTruthy();
 });
 
-test("an installation that follows main says that versions are not announced", async () => {
+test("an installation that follows main shows the last version and the changes after it", async () => {
   renderPage({
     "GET /api/admin/version": {
       status: 200,
-      body: { version: "1.2.0-5-gabc1234", update_channel: "main" },
+      body: { version: "1.2.0", later_changes: 5, commit: "abc1234", update_channel: "main" },
     },
     "GET /api/admin/update": { status: 200, body: { release: null, check_failed: false } },
   });
 
-  expect(await screen.findByText(/updates to every change/)).toBeTruthy();
-  expect(screen.getByText("1.2.0-5-gabc1234")).toBeTruthy();
+  expect(await screen.findByText(/before they come out in a version/)).toBeTruthy();
+  expect(screen.getByText("1.2.0 + 5 newer changes")).toBeTruthy();
+  expect(screen.getByText("abc1234")).toBeTruthy();
+});
+
+test("before the first version it says so, and shows which code runs", async () => {
+  renderPage({
+    "GET /api/admin/version": {
+      status: 200,
+      body: { version: null, later_changes: 0, commit: "abc1234", update_channel: "main" },
+    },
+  });
+
+  expect(await screen.findByText("From before the first version")).toBeTruthy();
+  expect(screen.getByText("abc1234")).toBeTruthy();
 });

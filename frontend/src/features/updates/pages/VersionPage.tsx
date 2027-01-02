@@ -7,9 +7,21 @@ import { tokens } from "../../../design-system/theme";
 import { formatDate } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { useLoad } from "../../../shared/useLoad";
-import { getVersion, useUpdate, type Release } from "../api";
+import { getVersion, useUpdate, type Release, type Version } from "../api";
 
 const UPDATE_COMMAND = "./setup.sh";
+
+function versionItems({ version, later_changes, commit }: Version) {
+  const items = [{ label: "Version", value: versionText(version, later_changes, commit) }];
+  // For whoever deploys: which code runs, when the version alone doesn't say it.
+  return commit ? [...items, { label: "Code", value: commit }] : items;
+}
+
+function versionText(version: string | null, laterChanges: number, commit: string | null) {
+  if (version === null) return commit ? "From before the first version" : "Development";
+  if (laterChanges === 0) return version;
+  return `${version} + ${laterChanges} newer ${laterChanges === 1 ? "change" : "changes"}`;
+}
 
 function NewRelease({ release }: { release: Release }) {
   return (
@@ -51,8 +63,8 @@ function Updates({ followsReleases }: { followsReleases: boolean }) {
   if (!followsReleases) {
     return (
       <Callout>
-        This installation updates to every change, not to released versions, so new versions are not
-        announced here.
+        This site gets new changes before they come out in a version, so it doesn&apos;t announce
+        new versions.
       </Callout>
     );
   }
@@ -100,12 +112,12 @@ export function VersionPage() {
         errorMessage="The version didn't load."
         loadingVariant="spinner"
       >
-        {({ version, update_channel }) => (
+        {(version) => (
           <Box sx={{ display: "flex", flexDirection: "column", gap: tokens.space.lg }}>
             <SectionCard title="This installation">
-              <KeyValueList items={[{ label: "Version", value: version ?? "Development" }]} />
+              <KeyValueList items={versionItems(version)} />
             </SectionCard>
-            <Updates followsReleases={update_channel === "releases"} />
+            <Updates followsReleases={version.update_channel === "releases"} />
           </Box>
         )}
       </Loaded>

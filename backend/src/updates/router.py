@@ -13,7 +13,13 @@ router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(re
 
 @router.get("/version")
 def get_version() -> VersionOut:
-    return VersionOut(version=service.get_version(), update_channel=settings.update_channel)
+    installed = service.get_version()
+    return VersionOut(
+        version=installed.version,
+        later_changes=installed.later_changes,
+        commit=installed.commit,
+        update_channel=settings.update_channel,
+    )
 
 
 @router.get("/update", dependencies=[Depends(require_feature(FEATURE_KEY))])

@@ -2139,6 +2139,10 @@ export interface components {
     VersionOut: {
       /** Version */
       version: string | null;
+      /** Later Changes */
+      later_changes: number;
+      /** Commit */
+      commit: string | null;
       update_channel: components["schemas"]["UpdateChannel"];
     };
     /**

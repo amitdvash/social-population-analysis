@@ -2,6 +2,7 @@
 
 import logging
 import re
+from dataclasses import dataclass
 
 from redis.exceptions import RedisError
 
@@ -15,16 +16,32 @@ from src.updates.exceptions import UpdateCheckError
 logger = logging.getLogger(__name__)
 
 # v1.2.0, or what `git describe` adds after it for later commits.
-_VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(-\d+-g[0-9a-f]+)?")
+_VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-(\d+)-g([0-9a-f]+))?")
 _CACHE_KEY = "updates:newest_release"
 # Cached in place of a release.
 _NO_RELEASE = b"none"
 _CHECK_FAILED = b"failed"
 
 
-def get_version() -> str | None:
-    """Return the version this installation runs, or None in development."""
-    return settings.app_version.removeprefix("v") or None
+@dataclass(frozen=True)
+class InstalledVersion:
+    # None for code from before the first version, and in development.
+    version: str | None
+    later_changes: int
+    # None exactly at a version, and in development.
+    commit: str | None
+
+
+def get_version() -> InstalledVersion:
+    """Return the version this installation runs."""
+    match = _VERSION.fullmatch(settings.app_version)
+    if match is None:
+        # A bare commit, or empty in development.
+        return InstalledVersion(version=None, later_changes=0, commit=settings.app_version or None)
+    major, minor, patch, later_changes, commit = match.groups()
+    return InstalledVersion(
+        version=f"{major}.{minor}.{patch}", later_changes=int(later_changes or 0), commit=commit
+    )
 
 
 def find_newer_release() -> GitHubRelease | None:
