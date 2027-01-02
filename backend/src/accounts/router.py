@@ -23,6 +23,7 @@ from src.accounts.schemas import (
     ForgotPasswordIn,
     LlmKeyOut,
     LlmModelListOut,
+    LlmProviderOut,
     LlmUsageOut,
     LoginIn,
     ProfileOut,
@@ -211,6 +212,13 @@ def get_llm_usage(provider: str, user: ReadyUser, db: DB) -> LlmUsageOut:
     return LlmUsageOut.model_validate(service.get_llm_usage(db, user, provider))
 
 
+@llm_models_router.get("")
+def list_llm_model_providers(user: ReadyUser) -> list[LlmProviderOut]:
+    return [
+        LlmProviderOut.model_validate(provider) for provider in service.list_llm_model_providers()
+    ]
+
+
 @llm_models_router.get("/{provider}")
 def list_llm_models(provider: str, user: ReadyUser, db: DB) -> LlmModelListOut:
     return LlmModelListOut.model_validate(service.list_llm_models(db, user, provider))
@@ -219,9 +227,9 @@ def list_llm_models(provider: str, user: ReadyUser, db: DB) -> LlmModelListOut:
 # The model is in the body or the query, never in the path: its name may have "/" and ":".
 @llm_models_router.post("", status_code=status.HTTP_204_NO_CONTENT)
 def turn_on_llm_model(body: TurnOnLlmModelIn, user: ReadyUser, db: DB) -> None:
-    service.add_llm_model(db, user, body.provider, body.model)
+    service.turn_on_llm_model(db, user, body.provider, body.model)
 
 
 @llm_models_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
 def turn_off_llm_model(provider: str, model: str, user: ReadyUser, db: DB) -> None:
-    service.remove_llm_model(db, user, provider, model)
+    service.turn_off_llm_model(db, user, provider, model)

@@ -227,6 +227,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Llm Model Providers */
+    get: operations["list_llm_model_providers_api_llm_models_get"];
+    put?: never;
+    /** Turn On Llm Model */
+    post: operations["turn_on_llm_model_api_llm_models_post"];
+    /** Turn Off Llm Model */
+    delete: operations["turn_off_llm_model_api_llm_models_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/llm-models/{provider}": {
     parameters: {
       query?: never;
@@ -239,24 +258,6 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/llm-models": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /** Turn On Llm Model */
-    post: operations["turn_on_llm_model_api_llm_models_post"];
-    /** Turn Off Llm Model */
-    delete: operations["turn_off_llm_model_api_llm_models_delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -1399,7 +1400,7 @@ export interface components {
     };
     /**
      * LlmModelListOut
-     * @description One provider's models: those the user can choose, then those they may turn on.
+     * @description One provider's models: those on for everyone, the user's own, then the rest of its list.
      */
     LlmModelListOut: {
       /** Models */
@@ -1418,7 +1419,7 @@ export interface components {
     };
     /**
      * LlmModelOut
-     * @description A model of an outside provider, and whether the logged-in user can choose it for a run.
+     * @description A provider's model, and whether the logged-in user can choose it for a run.
      */
     LlmModelOut: {
       /** Model */
@@ -1428,14 +1429,26 @@ export interface components {
       price: components["schemas"]["ModelPrice"];
       /** Is Tested */
       is_tested: boolean;
-      /** Enabled By */
-      enabled_by: ("installation" | "user") | null;
+      /** Is Default */
+      is_default: boolean;
+      /** Is On */
+      is_on: boolean;
       /** Input Price */
       input_price: number | null;
       /** Output Price */
       output_price: number | null;
       /** Context Tokens */
       context_tokens: number | null;
+    };
+    /**
+     * LlmProviderOut
+     * @description A provider whose models the user can turn on and off, which may be a local one.
+     */
+    LlmProviderOut: {
+      /** Provider */
+      provider: string;
+      /** Label */
+      label: string;
     };
     /**
      * LlmQuotaOut
@@ -2620,13 +2633,11 @@ export interface operations {
       };
     };
   };
-  list_llm_models_api_llm_models__provider__get: {
+  list_llm_model_providers_api_llm_models_get: {
     parameters: {
       query?: never;
       header?: never;
-      path: {
-        provider: string;
-      };
+      path?: never;
       cookie?: {
         session?: string | null;
       };
@@ -2639,7 +2650,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["LlmModelListOut"];
+          "application/json": components["schemas"]["LlmProviderOut"][];
         };
       };
       /** @description Error */
@@ -2706,6 +2717,39 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_llm_models_api_llm_models__provider__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmModelListOut"];
+        };
       };
       /** @description Error */
       default: {

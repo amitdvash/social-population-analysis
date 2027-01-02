@@ -162,8 +162,17 @@ class LlmUsageOut(BaseModel):
     is_paid: bool | None
 
 
+class LlmProviderOut(BaseModel):
+    """A provider whose models the user can turn on and off, which may be a local one."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str
+    label: str
+
+
 class LlmModelOut(BaseModel):
-    """A model of an outside provider, and whether the logged-in user can choose it for a run."""
+    """A provider's model, and whether the logged-in user can choose it for a run."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -173,8 +182,9 @@ class LlmModelOut(BaseModel):
     # False when we never ran a questionnaire on it: it may not return the format a run needs, and
     # the quality of its scores is unknown.
     is_tested: bool
-    # "installation" is on for everyone. Null: the user may turn it on.
-    enabled_by: Literal["installation", "user"] | None
+    # On for everyone who did not turn it off.
+    is_default: bool
+    is_on: bool
     # In USD for a million tokens. Null when the provider does not say, like the context.
     input_price: float | None
     output_price: float | None
@@ -182,12 +192,12 @@ class LlmModelOut(BaseModel):
 
 
 class LlmModelListOut(BaseModel):
-    """One provider's models: those the user can choose, then those they may turn on."""
+    """One provider's models: those on for everyone, the user's own, then the rest of its list."""
 
     model_config = ConfigDict(from_attributes=True)
 
     models: list[LlmModelOut]
-    # Why the provider's list could not be read, so only the first group is here: "missing_key" is
+    # Why the provider's list could not be read, so the rest of it is missing: "missing_key" is
     # the user's to fix, and "not_ready" may pass by itself.
     unavailable_code: Literal["missing_key", "not_ready"] | None
     unavailable_reason: str | None

@@ -7,6 +7,9 @@ import {
 } from "../../../shared/llmUsage";
 import type { LlmKey } from "../api";
 
+// One limit may cover every paid model of the provider.
+const MAX_NAMES = 3;
+
 /** What is left on the user's account at a provider they saved a key for. */
 export function LlmUsageCard({ llmKey: { provider, label } }: { llmKey: LlmKey }) {
   const load = useLlmUsage([provider]).get(provider) ?? { state: "loading" as const };
@@ -27,11 +30,12 @@ export function LlmUsageCard({ llmKey: { provider, label } }: { llmKey: LlmKey }
   }
   const { models, quotas, is_paid } = load.usage;
   const covered = new Set(quotas.flatMap((quota) => quota.models));
-  const namesOf = (names: string[]) =>
-    models
-      .filter(({ model }) => names.includes(model))
-      .map((item) => item.label)
-      .join(", ");
+  const namesOf = (names: string[]) => {
+    const labels = models.filter(({ model }) => names.includes(model)).map((item) => item.label);
+    return labels.length > MAX_NAMES
+      ? `${labels[0]} and ${labels.length - 1} more`
+      : labels.join(", ");
+  };
   const unknown = models.map(({ model }) => model).filter((model) => !covered.has(model));
   return (
     <SectionCard title={`Left on your ${label} account`}>

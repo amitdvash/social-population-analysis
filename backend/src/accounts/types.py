@@ -49,8 +49,17 @@ class LlmUsageStatus(BaseModel):
     is_paid: bool | None
 
 
+class LlmProviderName(BaseModel):
+    """A provider whose models users can turn on and off."""
+
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    label: str
+
+
 class LlmModelStatus(BaseModel):
-    """A model of an outside provider, and whether this user can choose it for a run."""
+    """A provider's model, and whether this user can choose it for a run."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -59,8 +68,9 @@ class LlmModelStatus(BaseModel):
     label: str
     price: ModelPrice
     is_tested: bool
-    # None: nobody turned it on for this user.
-    enabled_by: Literal["installation", "user"] | None
+    # On for everyone who did not turn it off.
+    is_default: bool
+    is_on: bool
     # As in ``ListedModel``; None when the provider does not list the model now, or its list could
     # not be read.
     input_price: float | None = None
@@ -69,7 +79,7 @@ class LlmModelStatus(BaseModel):
 
 
 class LlmModelList(BaseModel):
-    """One allowed provider's models: those this user can choose, then those they may turn on."""
+    """One provider's models: those on for everyone, the user's own, then the rest of its list."""
 
     model_config = ConfigDict(frozen=True)
 

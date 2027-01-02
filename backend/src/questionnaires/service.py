@@ -74,10 +74,9 @@ def list_questionnaires() -> list[Questionnaire]:
 def list_models(session: Session, user: User) -> list[ModelOut]:
     """Return the models this user can choose, and whether each is ready for them.
 
-    First the ones the installation offers everyone, then the ones the user turned on.
+    First the ones that are on for everyone, then the ones the user turned on.
     """
-    added = accounts_service.list_added_llm_models(session, user)
-    return _describe_for_user(session, user, available_models() + added)
+    return _describe_for_user(session, user, accounts_service.list_chosen_llm_models(session, user))
 
 
 def _describe_for_user(
@@ -159,9 +158,10 @@ def list_resume_options(
     offered_models = list_models(session, user)
     listed = {(item.provider, item.model) for item in offered_models}
     own = [
-        (llm.provider, describe_model(llm.provider, llm.model, job.params.get("model_label")))
+        (llm.provider, model)
         for llm in dict.fromkeys((started, current))
-        if (llm.provider, llm.model) not in listed and is_allowed_outside(llm.provider)
+        if (llm.provider, llm.model) not in listed
+        and (model := _find_allowed_model(llm, job.params.get("model_label"))) is not None
     ]
     return [
         ResumeOption(
@@ -240,12 +240,20 @@ def find_run_model(llm: LLMChoice) -> OfferedModel:
     A provider that is still allowed is enough: the model was on its user's list when they chose
     it, and removing it from there does not stop their runs.
     """
+    model = _find_allowed_model(llm)
+    if model is None:
+        raise LLMModelNotAllowedError()
+    return model
+
+
+def _find_allowed_model(llm: LLMChoice, label: str | None = None) -> OfferedModel | None:
+    """Return the model if the installation still allows it, whatever users turned on or off."""
     for name, offered in available_models():
         if (name, offered.model) == (llm.provider, llm.model):
             return offered
-    if not is_allowed_outside(llm.provider):
-        raise LLMModelNotAllowedError()
-    return describe_model(llm.provider, llm.model)
+    return (
+        describe_model(llm.provider, llm.model, label) if is_allowed_outside(llm.provider) else None
+    )
 
 
 def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunParams) -> Job:
@@ -261,7 +269,7 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
-    choices = available_models() + accounts_service.list_added_llm_models(session, access.user)
+    choices = accounts_service.list_chosen_llm_models(session, access.user)
     model = next(
         (item for name, item in choices if (name, item.model) == (params.provider, params.model)),
         None,

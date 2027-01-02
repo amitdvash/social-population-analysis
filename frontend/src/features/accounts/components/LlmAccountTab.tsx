@@ -21,6 +21,7 @@ import { useLoad } from "../../../shared/useLoad";
 import {
   CONNECTION_FAILURE_MESSAGE,
   listLlmKeys,
+  listModelProviders,
   removeLlmKey,
   saveLlmKey,
   type LlmKey,
@@ -191,7 +192,11 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
         {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
         <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
       </SectionCard>
-      <LlmModelsCard key={llmKey.provider} llmKey={llmKey} />
+      <LlmModelsCard
+        key={llmKey.provider}
+        provider={llmKey.provider}
+        title={`${llmKey.label} models`}
+      />
       {llmKey.masked_key && <LlmUsageCard llmKey={llmKey} />}
       {llmKey.masked_key && (
         <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
@@ -200,7 +205,19 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
   );
 }
 
-/** Settings › LLM account: the user's own API key for each provider that needs one. */
+/** The models that run on the installation's own server, if it has any. */
+function LocalModels({ llmKeys }: { llmKeys: LlmKey[] }) {
+  const { load } = useLoad(["llmModelProviders"], listModelProviders);
+  if (load.state !== "done") return null;
+  const needKey = new Set(llmKeys.map(({ provider }) => provider));
+  return load.data
+    .filter(({ provider }) => !needKey.has(provider))
+    .map(({ provider }) => (
+      <LlmModelsCard key={provider} provider={provider} title="Models on our own server" isLocal />
+    ));
+}
+
+/** Settings › LLM account: the user's API keys, and the models they can choose for a run. */
 export function LlmAccountTab() {
   const { load, retry } = useLoad(LLM_KEYS, listLlmKeys);
   const queryClient = useQueryClient();
@@ -224,7 +241,12 @@ export function LlmAccountTab() {
       errorMessage="Your API keys didn't load."
       loadingVariant="spinner"
     >
-      {(llmKeys) => <LlmKeys llmKeys={llmKeys} onChange={update} />}
+      {(llmKeys) => (
+        <>
+          <LlmKeys llmKeys={llmKeys} onChange={update} />
+          <LocalModels llmKeys={llmKeys} />
+        </>
+      )}
     </Loaded>
   );
 }
