@@ -135,8 +135,8 @@ export function RunQuestionnaireDialog({
   const matching = chosenScope && count?.load.state === "done" ? count.load.data : undefined;
   const authors = matching && countAuthorsToScore(matching, populations);
   const estimate =
-    questionnaire && matching && postsAreValid && authors !== undefined
-      ? estimateRun(questionnaire, posts, authors, matching.posts)
+    questionnaire && matching && postsAreValid
+      ? estimateRun(questionnaire, posts, matching, populations)
       : undefined;
   const summary = [
     {

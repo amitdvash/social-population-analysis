@@ -27,6 +27,9 @@ const DETAIL_LINE_HEIGHT = 16;
 // As wide as the results page's filters.
 const SEARCH_WIDTH = 320;
 const SCOPE_LINES = 2;
+// The most that still needs no scrolling at 1280 px beside Stop and Cancel, also in a browser
+// whose page scrollbar takes width. Squeezed more, the names are a few letters each.
+const NAME_MIN_WIDTH = 112;
 
 const NAME_SEPARATOR = " · ";
 
@@ -145,9 +148,10 @@ export function AnalysisRunsTable<Row extends ListedRun>({
         : `/projects/${projectId}/runs/${run.id}`,
     );
 
-  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 668 px and
-  // the actions 50 to 224 px, so the name and scope get 248 px with no button, 193 px with
-  // Resume, 151 px with Stop and Cancel and 74 px on a run queued for over an hour.
+  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 686 px and
+  // the actions 50 to 224 px, so the name and scope get 228 px with no button, 173 px with
+  // Resume and 131 px with Stop and Cancel. On a run queued for over an hour, with all three,
+  // the name keeps NAME_MIN_WIDTH and the table scrolls sideways.
   const columns: GridColDef<Row>[] = [
     {
       field: "id",
@@ -159,6 +163,7 @@ export function AnalysisRunsTable<Row extends ListedRun>({
       field: "name",
       headerName: nameHeader,
       flex: 1,
+      minWidth: NAME_MIN_WIDTH,
       valueGetter: (_value, row) => fullNameOf(row),
       renderCell: ({ row }) => (
         <NameAndScopeCell name={nameOf(row)} detail={detailOf?.(row)} scope={scopeOf(row)} />
@@ -178,8 +183,8 @@ export function AnalysisRunsTable<Row extends ListedRun>({
     {
       field: "posts",
       headerName: "Posts",
-      // Room for a count in the millions.
-      width: 96,
+      // Fits "≤ 1,600,000".
+      width: 110,
       // Recorded when a run starts; blank before, and for runs from before runs recorded it.
       valueGetter: (_value, row) => {
         if (!row.selection) return null;
@@ -219,8 +224,8 @@ export function AnalysisRunsTable<Row extends ListedRun>({
     {
       field: "started_at",
       headerName: "Started",
-      // Fits "Today 09:34".
-      width: 112,
+      // Fits a date with its year, "29 Nov 2026".
+      width: 116,
       valueFormatter: (value: Row["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {
