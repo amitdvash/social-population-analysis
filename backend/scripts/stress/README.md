@@ -33,7 +33,7 @@ sbatch --cpus-per-task=4 --mem=16G --time=1:00:00 prepare.sh <work dir>
 | `smoke-gpu` | The same, with the GPU | 1 GPU, 6 cores, 24 GB | 10 minutes |
 | `emotions` | One run on 7, 16, 32 and 64 threads, with 1, 2 and 4 batches at once | 64 cores, 48 GB | 2 to 3 hours |
 | `llm-cpu` | The local model on the CPU, with 1, 2 and 4 requests at once | the same | 1 to 2 hours |
-| `gpu` | Emotions on the GPU in groups of 8, 64 and 256 posts; the local model with 1, 4, 8 and 16 requests at once | 1 GPU with 24 GB, 6 cores, 48 GB | 1 to 2 hours |
+| `gpu` | Emotions on the GPU in groups of 8, 64 and 256 posts, with and without TF32; the local model with 1, 4, 8 and 16 requests at once | 1 GPU with 24 GB, 6 cores, 48 GB | 1 to 2 hours |
 
 By hand: `./run.sh <plan> <work dir>`. As a Slurm job, with the partition and account options of
 your cluster added:
@@ -70,5 +70,6 @@ the median of the repeats.
 
 - `cores_used` far below the threads means that more threads no longer help.
 - `max_score_difference` compares the GPU's scores with the CPU's. The limit is 1e-4
-  (`docs/adr/emotions-module.md`, decision 8).
+  (`docs/adr/emotions-module.md`, decision 8). `tf32=off` makes the GPU calculate in full 32-bit
+  precision, which onnxruntime does not do by default on cards that have TF32.
 - `invalid`, `timed_out` and `failed` count authors. `authors_per_minute` leaves out the last two.

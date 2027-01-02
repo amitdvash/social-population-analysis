@@ -57,6 +57,14 @@ def gpu_plan(cores: int) -> list[Measurement]:
         ),
         *(
             Measurement(
+                "emotions",
+                LARGE,
+                {"device": "gpu", "threads": cores, "micro-batch": size, "tf32": "off"},
+            )
+            for size in (8, 64, 256)
+        ),
+        *(
+            Measurement(
                 "llm", LARGE, {"device": "gpu", "threads": cores, "parallel": n, "authors": 32}
             )
             for n in (1, 4, 8, 16)
@@ -89,6 +97,12 @@ def smoke_gpu_plan(cores: int) -> list[Measurement]:
         Measurement("emotions", SMOKE, {"threads": cores}, repeats=1),
         Measurement(
             "emotions", SMOKE, {"device": "gpu", "threads": cores, "micro-batch": 64}, repeats=1
+        ),
+        Measurement(
+            "emotions",
+            SMOKE,
+            {"device": "gpu", "threads": cores, "micro-batch": 64, "tf32": "off"},
+            repeats=1,
         ),
         Measurement(
             "llm",
