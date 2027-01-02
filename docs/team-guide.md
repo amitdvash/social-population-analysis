@@ -424,9 +424,13 @@ GitHub is read by strangers too, and stays in the history after it is edited. Th
 involves real people's posts, a real server and people who did not ask to appear online. What
 never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
 
+It is also a generic product, so new work goes in only if another lab or a contributor would use
+it. Check this before the work starts, by "What belongs in the repository" in the same file.
+
 | Where | What it holds |
 | --- | --- |
 | This repository | Code, instructions any installation needs, made-up examples |
+| A private repository, or a person's own setup | Tools that serve only our team or one person, such as automation of our own project board |
 | The installation's server | Uploaded data, results, and in `.env` its secrets and settings |
 | A private message to the maintainers | Security problems that are still open |
 
