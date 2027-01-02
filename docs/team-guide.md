@@ -379,14 +379,17 @@ Details: [`frontend-design-system.md`](requirements/frontend-design-system.md).
 
 ## GitHub
 
-Every change enters `main` through a pull request that was approved and passed CI.
+Every change enters `main` through a pull request that was reviewed and passed CI.
 
 - **Every task is an issue** from the template, with a description and acceptance criteria. The
   board's columns: Backlog, Ready, In Progress, In Review, Done.
 - **Labels** by module and by type. **Size:** S up to a day, M up to three days; split anything
   larger.
 - **Ready** means it has acceptance criteria, an API contract and a mockup.
-- **One approval,** within 48 hours. The branch is deleted after the merge.
+- **Review:** a large pull request gets a review on GitHub, by a person or a review agent, and
+  every comment is answered before the merge. A small one is checked with `/code-review` before
+  it is opened. No formal approval on GitHub is needed. The exact rule is under "Workflow" in
+  [`AGENTS.md`](../AGENTS.md). The branch is deleted after the merge.
 - **AI tools are welcome,** but whoever submits code must understand it.
 - **An ADR** for every significant decision: context, decision, rejected alternatives, and when
   to look at it again.
