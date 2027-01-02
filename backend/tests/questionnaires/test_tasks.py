@@ -23,7 +23,7 @@ from src.jobs.tasks import load_handler, run_job
 from src.jobs.types import JobContext
 from src.projects.types import ProjectAccess
 from src.questionnaires import processor, tasks
-from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PROMPT_VERSION
+from src.questionnaires.constants import MAX_POSTS_BYTES, MODULE, PROMPT_VERSION
 from src.questionnaires.exceptions import LLMModelNotAllowedError
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
@@ -107,13 +107,31 @@ def test_a_run_records_what_its_answers_depend_on(
     assert provenance == {
         "prompt_version": PROMPT_VERSION,
         "questionnaire_version": 2,
-        "min_words": MIN_WORDS,
+        "min_words": 1,
         "max_posts_bytes": MAX_POSTS_BYTES,
         "llm": {"provider": "fake", "model": "test-model"},
         "llm_options": {"temperature": 0},
         "model_id": "fake/test-model",
         "model_revision": "sha-1",
     }
+
+
+def test_a_run_from_before_the_minimum_was_a_choice_resumes_with_the_100_words_it_required(
+    context: JobContext, provider: FakeProvider
+) -> None:
+    params = {key: value for key, value in context.params.items() if key != "min_words"}
+    old = context.model_copy(update={"params": params})
+    tasks.run(old)
+    metadata = (old.run_dir / "metadata.json").read_text()
+    config = json.loads(metadata)["config"]
+    assert config["params"] == params
+    assert config["provenance"]["min_words"] == 100
+    next(old.run_dir.glob("part-*.parquet")).unlink()
+
+    tasks.run(old)
+
+    assert (old.run_dir / "metadata.json").read_text() == metadata
+    assert provider.calls == []
 
 
 def test_a_resume_after_an_outage_sends_only_the_authors_without_results(
@@ -239,7 +257,6 @@ def test_a_questionnaire_runs_from_end_to_end_through_an_outside_provider(
     monkeypatch.setattr(settings, "llm_providers", [name])
     # The threads that read the key share the test's one database connection with the run.
     monkeypatch.setattr(settings, "llm_parallel_requests", 1)
-    monkeypatch.setattr(processor, "MIN_WORDS", 1)
     monkeypatch.setattr(jobs_tasks, "SessionLocal", tasks.SessionLocal)
     key = "sk-the-users-own-key-0123456789"
     save_llm_key(db_session, access.user, name, SecretStr(key), None)

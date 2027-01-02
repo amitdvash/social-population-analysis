@@ -9,7 +9,7 @@ from src.clients.llm.registry import get_provider
 from src.clients.postgres import SessionLocal
 from src.datasets.service import resolve_dataset
 from src.jobs.types import JobContext, LLMChoice
-from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PROMPT_VERSION
+from src.questionnaires.constants import MAX_POSTS_BYTES, MODULE, PROMPT_VERSION
 from src.questionnaires.processor import build_processor, read_prompt
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import (
@@ -71,7 +71,8 @@ def run(context: JobContext) -> None:
         options = provider.request_options(llm.model)
     assert isinstance(options, dict)
     provenance = (
-        _provenance(questionnaire, run_model_id(started_with, started)) | provider_provenance
+        _provenance(questionnaire, run_model_id(started_with, started), params.required_words)
+        | provider_provenance
     )
     run_analysis(
         MODULE,
@@ -104,7 +105,9 @@ def _read_api_key(user_id: int, provider_name: str) -> SecretStr | None:
     return api_key
 
 
-def _provenance(questionnaire: Questionnaire, model_id: str) -> dict[str, JsonValue]:
+def _provenance(
+    questionnaire: Questionnaire, model_id: str, min_words: int
+) -> dict[str, JsonValue]:
     """Everything besides the params and the provider that affects the answers."""
     prompt = read_prompt("system").template + read_prompt("user").template
     return {
@@ -115,7 +118,7 @@ def _provenance(questionnaire: Questionnaire, model_id: str) -> dict[str, JsonVa
         "questionnaire": questionnaire.model_dump(mode="json"),
         # Catches an edit made without a new version.
         "prompt_sha256": sha256(prompt.encode()).hexdigest(),
-        "min_words": MIN_WORDS,
+        "min_words": min_words,
         "max_posts_bytes": MAX_POSTS_BYTES,
         # The same for one model at every provider, unlike the provider's name for it.
         "model_id": model_id,

@@ -8,6 +8,12 @@ from src.shared.analysis import AnalysisParams
 DEFAULT_POSTS_PER_AUTHOR = 20
 # About as many tweets as fit in MAX_POSTS_BYTES; more would be dropped without notice.
 MAX_POSTS_PER_AUTHOR = 80
+# Leaves out only authors with very little text; the user can change it for each run.
+DEFAULT_MIN_WORDS = 30
+# About as many Hebrew words as fit in MAX_POSTS_BYTES; more would leave everyone out.
+MAX_MIN_WORDS = 1000
+# What every run required before the user could choose.
+MIN_WORDS_BEFORE_CHOICE = 100
 
 
 class QuestionnaireRunParams(AnalysisParams):
@@ -16,6 +22,7 @@ class QuestionnaireRunParams(AnalysisParams):
     omitted_when_unset: ClassVar[tuple[str, ...]] = (
         *AnalysisParams.omitted_when_unset,
         "model_label",
+        "min_words",
     )
 
     # Names a definition file, so the pattern also keeps the path inside its folder.
@@ -26,6 +33,13 @@ class QuestionnaireRunParams(AnalysisParams):
     # run keeps it when the model leaves every list.
     model_label: str | None = None
     posts_per_author: int = Field(default=DEFAULT_POSTS_PER_AUTHOR, ge=1, le=MAX_POSTS_PER_AUTHOR)
+    # An author is not sent to the LLM when the posts it would get have fewer words together. Set
+    # when the run is queued, so None, left out of the params, marks a run from before the choice.
+    min_words: int | None = Field(default=None, ge=1, le=MAX_MIN_WORDS)
+
+    @property
+    def required_words(self) -> int:
+        return MIN_WORDS_BEFORE_CHOICE if self.min_words is None else self.min_words
 
 
 class RunLimitsOut(BaseModel):
@@ -33,6 +47,8 @@ class RunLimitsOut(BaseModel):
 
     default_posts_per_author: int = DEFAULT_POSTS_PER_AUTHOR
     max_posts_per_author: int = MAX_POSTS_PER_AUTHOR
+    default_min_words: int = DEFAULT_MIN_WORDS
+    max_min_words: int = MAX_MIN_WORDS
 
 
 class QuestionnaireItemOut(BaseModel):

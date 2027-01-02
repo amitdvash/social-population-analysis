@@ -264,8 +264,14 @@ def test_the_run_limits_are_those_a_run_is_checked_against(
 
     most = limits["max_posts_per_author"]
     assert limits["default_posts_per_author"] == 20
-    for posts, status in ((most, 201), (most + 1, 422)):
-        body = run_body(dataset, posts_per_author=posts)
+    assert limits["default_min_words"] == 30
+    words = limits["max_min_words"]
+    for changes, status in (
+        ({"posts_per_author": most, "min_words": words}, 201),
+        ({"posts_per_author": most + 1}, 422),
+        ({"min_words": words + 1}, 422),
+    ):
+        body = run_body(dataset, **changes)
         assert client.post(runs_url(project), json=body).status_code == status
 
 
@@ -292,6 +298,19 @@ def test_a_member_starts_a_run(
     assert job["title"] == "Big Five – Development Demo · Pilot tweets"
     [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
     assert queued.args == (job["id"], 1)
+
+
+@pytest.mark.usefixtures("redis_server")
+def test_a_run_that_names_no_minimum_of_words_requires_the_default(
+    client: TestClient, project: Project, dataset: Dataset
+) -> None:
+    log_in(client, OWNER_EMAIL)
+    body = run_body(dataset)
+    del body["min_words"]
+
+    response = client.post(runs_url(project), json=body)
+
+    assert response.json()["params"]["min_words"] == 30
 
 
 @pytest.mark.usefixtures("redis_server")
@@ -325,6 +344,7 @@ def test_a_run_starts_with_the_longest_title_a_definition_and_a_dataset_allow(
         ({"questionnaire_id": "missing"}, 404, "questionnaire_not_found"),
         ({"dataset_id": 999_999}, 404, "dataset_not_found"),
         ({"posts_per_author": 0}, 422, "validation_error"),
+        ({"min_words": 0}, 422, "validation_error"),
         ({"unknown": 1}, 422, "validation_error"),
     ],
 )

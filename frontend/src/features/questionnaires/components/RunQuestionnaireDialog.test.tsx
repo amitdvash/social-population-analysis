@@ -111,6 +111,7 @@ test("Start run sends the chosen settings and opens the new run", async () => {
       provider: "ollama",
       model: "llama3.1:8b",
       posts_per_author: 20,
+      min_words: 30,
     },
   ]);
 });
@@ -234,24 +235,27 @@ test("a dataset uploaded while the form is open doesn't change the chosen one", 
   expect(await startedRuns(requests)).toMatchObject([{ dataset_id: dataset.id }]);
 });
 
-test("a run that can't start says why and stays on the form", async () => {
-  await openDialog({
-    [START]: {
-      status: 409,
-      body: { code: "active_job_limit_reached", message: "You already have 2 active runs." },
-    },
-  });
-  await fillForm();
+test.each(["Posts per author", "Minimum words per author"])(
+  "a run that can't start says why, until %s changes",
+  async (field) => {
+    await openDialog({
+      [START]: {
+        status: 409,
+        body: { code: "active_job_limit_reached", message: "You already have 2 active runs." },
+      },
+    });
+    await fillForm();
 
-  await userEvent.click(startButton());
+    await userEvent.click(startButton());
 
-  expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
-  expect(startButton().disabled).toBe(false);
+    expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
+    expect(startButton().disabled).toBe(false);
 
-  // The refusal was of the choice as it was.
-  await userEvent.type(screen.getByLabelText("Posts per author"), "{Backspace}");
-  expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
-});
+    // The refusal was of the choice as it was.
+    await userEvent.type(screen.getByLabelText(field), "{Backspace}");
+    expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
+  },
+);
 
 const withModels = (...models: unknown[]): FakeRoutes => ({
   "GET /api/questionnaires/models": { status: 200, body: models },
@@ -465,6 +469,7 @@ test("what the user confirmed is what is sent, also when the model list reloads"
     provider: "groq",
     model: "openai/gpt-oss-120b",
     posts_per_author: 20,
+    min_words: 30,
   });
 });
 
@@ -570,6 +575,22 @@ test("a model that is not ready can't be chosen, and the first ready one is", as
 
   const option = screen.getByRole("option", { name: "Llama 3.1 8B (local) · not ready" });
   expect(option.getAttribute("aria-disabled")).toBe("true");
+});
+
+test("a run can require more words per author, up to the API's limit", async () => {
+  const requests = await openDialog({ [START]: { status: 201, body: succeeded } });
+  await fillForm();
+  const words = screen.getByLabelText("Minimum words per author");
+
+  await userEvent.clear(words);
+  await userEvent.type(words, "1001");
+  expect(screen.getByText("Enter a whole number from 1 to 1,000.")).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
+
+  await userEvent.clear(words);
+  await userEvent.type(words, "100");
+  await userEvent.click(startButton());
+  expect(await startedRuns(requests)).toMatchObject([{ min_words: 100 }]);
 });
 
 test("posts per author must be a whole number up to the API's limit", async () => {

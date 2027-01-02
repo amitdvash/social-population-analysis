@@ -142,7 +142,12 @@ export const choicesRoutes: FakeRoutes = {
   "GET /api/questionnaires/models": { status: 200, body: [localModel] },
   "GET /api/questionnaires/run-limits": {
     status: 200,
-    body: { default_posts_per_author: 20, max_posts_per_author: 80 },
+    body: {
+      default_posts_per_author: 20,
+      max_posts_per_author: 80,
+      default_min_words: 30,
+      max_min_words: 1000,
+    },
   },
   "GET /api/projects/1/datasets": pageOf([dataset]),
   "GET /api/projects/1/datasets/2/post-scope": { status: 200, body: postScope },
