@@ -1,5 +1,5 @@
 name: Task
-description: A unit of work with a description and acceptance criteria. Issues are public, see AGENTS.md.
+description: A unit of work with a description and acceptance criteria. Check first that it belongs in the repository. Issues are public. See AGENTS.md for both.
 body:
   - type: textarea
     id: description

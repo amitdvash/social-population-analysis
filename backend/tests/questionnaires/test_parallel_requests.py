@@ -1,7 +1,7 @@
 """Questionnaire runs that send several requests at once (#238), with a fake provider."""
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -9,7 +9,7 @@ from typing import Any, override
 
 import pyarrow.parquet as pq
 import pytest
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -50,7 +50,13 @@ class ParallelProvider(FakeProvider):
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         call = {"user": user}
         with self._lock:

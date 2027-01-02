@@ -81,7 +81,7 @@ def require_enabled(session: Session, key: str) -> None:
     """
     feature = get_feature(key)
     toggle = FeatureToggleDAO(session).get(key)
-    if toggle is None or not toggle.enabled:
+    if not _is_on(feature, toggle):
         raise FeatureDisabledError(feature.name)
 
 
@@ -140,9 +140,25 @@ def is_setup_running(job: Job | None) -> bool:
     return job.status == JobStatus.RUNNING
 
 
+def longest_prompt_tokens() -> int:
+    """Return about how many tokens the longest prompt of any feature takes, on or off."""
+    return max(
+        (
+            load_function(feature.longest_prompt)()
+            for feature in FEATURES.values()
+            if feature.longest_prompt is not None
+        ),
+        default=0,
+    )
+
+
 def _load_ready_check(path: str) -> Callable[[], str | None]:
     check: Callable[[], str | None] = load_function(path)
     return check
+
+
+def _is_on(feature: Feature, toggle: FeatureToggle | None) -> bool:
+    return feature.on_by_default if toggle is None else toggle.enabled
 
 
 def _is_ready(state: FeatureState) -> bool:
@@ -150,7 +166,7 @@ def _is_ready(state: FeatureState) -> bool:
 
 
 def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> FeatureState:
-    if toggle is None or not toggle.enabled:
+    if not _is_on(feature, toggle):
         return FeatureState(feature=feature, status=FeatureStatus.OFF)
     missing = missing_settings(feature)
     if missing:
@@ -164,7 +180,7 @@ def _state(session: Session, feature: Feature, toggle: FeatureToggle | None) -> 
         if reason is not None:
             return FeatureState(feature=feature, status=FeatureStatus.NEEDS_SETUP, reason=reason)
     setup = feature.setup
-    if setup is None or toggle.setup_version == setup.version:
+    if setup is None or (toggle is not None and toggle.setup_version == setup.version):
         return FeatureState(feature=feature, status=FeatureStatus.READY)
     job = JobDAO(session).latest_system_job(setup.job_type)
     if is_setup_running(job):

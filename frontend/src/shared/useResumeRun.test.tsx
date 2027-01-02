@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import { fakeApi } from "../api/fakeApi";
 import { theme } from "../design-system/theme";
 import { TestQueryProvider } from "../test/TestQueryProvider";
+import { aProviderModel, readModels } from "./llmModelsTestData";
 import { aResumeOption } from "./resumeTestData";
 import type { ResumeOption, Run } from "./runs";
 import { useResumeRun } from "./useResumeRun";
@@ -63,6 +64,10 @@ function ResumeButton() {
 async function clickResume(options: ResumeOption[], refusal?: string) {
   const requests = fakeApi({
     "GET /api/projects/1/jobs/7/resume-options": { status: 200, body: options },
+    "GET /api/llm-models/openrouter": {
+      status: 200,
+      body: readModels(aProviderModel({ model: openRouter.model })),
+    },
     "POST /api/projects/1/jobs/7/resume": refusal
       ? { status: 409, body: { code: "active_job_limit_reached", message: refusal } }
       : { status: 200, body: { ...run, status: "queued" } },
@@ -102,7 +107,11 @@ test("the dialog starts at the current provider and says whose account the run u
   expect(within(dialog).getByText(/continues with the same model, GPT-OSS 20B/)).toBeTruthy();
   expect(within(dialog).getByRole("combobox").textContent).toMatch(/^Groq/);
   expect(within(dialog).getByText(/uses your own Groq account/)).toBeTruthy();
-  expect(within(dialog).getByText(/sent to an outside service, Groq/)).toBeTruthy();
+  expect(
+    within(dialog).getByText(
+      /^Posts of the authors that are not finished yet will be sent to Groq, a third party/,
+    ),
+  ).toBeTruthy();
   await userEvent.click(confirmButton());
 
   await waitFor(() => expect(posts()).toHaveLength(1));
@@ -127,6 +136,15 @@ test("without a key for the current provider, it links to Settings and offers th
   await userEvent.click(screen.getByRole("option", { name: "OpenRouter · paid" }));
 
   expect(confirmButton().disabled).toBe(false);
+});
+
+test("a paid provider shows its price in the same dialog", async () => {
+  await clickResume([{ ...openRouter, is_current: true }]);
+
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(/OpenRouter charges your own account.*\$2\.00 in and \$10/),
+  ).toBeTruthy();
 });
 
 test("a model that is not ready says why", async () => {

@@ -1,8 +1,10 @@
+import MuiLink from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
+import { Link } from "react-router";
 
 import { Callout, SelectField } from "../../../design-system";
 import { formatCount, formatMoment } from "../../../shared/format";
-import { PRICES, withAvailability } from "../../../shared/llmModels";
+import { NOT_TESTED_RISK, PRICES, withAvailability } from "../../../shared/llmModels";
 import {
   describeLeftShort,
   describeQuota,
@@ -14,6 +16,7 @@ import {
   type LlmUsageLoad,
 } from "../../../shared/llmUsage";
 import { MissingKeysCallout } from "../../../shared/MissingKeysCallout";
+import { PaidPrice } from "../../../shared/PaidPrice";
 import type { RunChoices } from "../api";
 
 type Model = RunChoices["models"][number];
@@ -107,13 +110,10 @@ function LimitWarning({ model, usage, run, alternatives }: LimitWarningProps) {
   );
 }
 
-/** What the model costs, by what the provider reports or else by what its documentation says. */
+/** What a model that may be free costs, by what the provider reports or else by what its documentation says. */
 function describeCost(model: Model, usage: LlmUsage | undefined): string {
   const { provider_label: provider, free_requests_per_day, free_tokens_per_day } = model;
   const isKnown = quotaOf(usage, model.model) !== undefined;
-  if (model.price === "paid") {
-    return `This model is paid: ${provider} charges your own account there.`;
-  }
   if (model.price === "free") {
     if (isKnown || free_requests_per_day === null) {
       return "This model is free, and a run makes one request per author.";
@@ -149,8 +149,11 @@ function OutsideModelNotes({ load, ...props }: LimitWarningProps & { load: LlmUs
       <Callout tone="warning">
         Author posts will be sent to an outside service, {model.provider_label}, for this run.
       </Callout>
+      {!model.is_tested && (
+        <Callout tone="warning">This model is not tested: {NOT_TESTED_RISK}</Callout>
+      )}
       <Callout>
-        {describeCost(model, usage)}
+        {model.price === "paid" ? <PaidPrice model={model} /> : describeCost(model, usage)}
         <AmountLeft model={model} load={load} />
       </Callout>
       <LimitWarning {...props} />
@@ -200,6 +203,13 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
           disabled: item.unavailable_code !== null,
         }))}
       />
+      {models.some((item) => item.sends_posts_out) && (
+        <Typography variant="small">
+          <MuiLink component={Link} to="/settings?tab=llm-account">
+            Turn on more models in Settings
+          </MuiLink>
+        </Typography>
+      )}
       {model?.unavailable_code === "not_ready" && (
         <Callout tone="warning">
           {model.unavailable_reason} This page checks again every few seconds.

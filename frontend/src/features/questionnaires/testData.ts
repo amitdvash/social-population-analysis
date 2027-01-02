@@ -24,6 +24,7 @@ export const localModel: RunChoices["models"][number] = {
   free_requests_per_day: null,
   free_tokens_per_day: null,
   sends_posts_out: false,
+  is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
 };
@@ -37,6 +38,7 @@ export const groqModel: RunChoices["models"][number] = {
   free_requests_per_day: 100,
   free_tokens_per_day: 200000,
   sends_posts_out: true,
+  is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
 };
@@ -60,6 +62,15 @@ export const lockedModel: RunChoices["models"][number] = {
   free_tokens_per_day: null,
   unavailable_code: "missing_key",
   unavailable_reason: "This model needs your own OpenRouter API key.",
+};
+export const untestedModel: RunChoices["models"][number] = {
+  ...lockedModel,
+  model: "maker/quartz-30b:v1",
+  model_id: "openrouter/maker/quartz-30b:v1",
+  label: "Maker: Quartz 30B",
+  is_tested: false,
+  unavailable_code: null,
+  unavailable_reason: null,
 };
 export const dataset: RunChoices["datasets"][number] = {
   id: 2,

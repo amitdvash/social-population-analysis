@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import override
 
@@ -14,7 +15,7 @@ from src.accounts.models import User
 from src.clients.llm.exceptions import LLMKeyRejectedError, LLMUnavailableError
 from src.clients.llm.openai_compatible import OpenAICompatibleProvider
 from src.clients.llm.registry import PROVIDERS
-from src.clients.llm.types import LLMUsage, ModelPrice, Quota, QuotaUnit, RecommendedModel
+from src.clients.llm.types import LLMUsage, ModelPrice, OfferedModel, Quota, QuotaUnit
 from src.config import settings
 from tests.auth_helpers import log_in, make_user
 
@@ -32,12 +33,12 @@ class AlphaProvider(OpenAICompatibleProvider):
     label = "Alpha"
     base_url = "https://alpha.example"
     recommended_models = (
-        RecommendedModel(model_id="a", model="alpha/a", label="A", price=ModelPrice.FREE),
-        RecommendedModel(model_id="b", model="alpha/b", label="B", price=ModelPrice.PAID),
+        OfferedModel(model_id="a", model="alpha/a", label="A", price=ModelPrice.FREE),
+        OfferedModel(model_id="b", model="alpha/b", label="B", price=ModelPrice.PAID),
     )
 
     @override
-    def usage(self, api_key: SecretStr) -> LLMUsage:
+    def usage(self, api_key: SecretStr, models: Sequence[str]) -> LLMUsage:
         remaining = REMAINING.get(api_key.get_secret_value())
         if remaining is None:
             raise LLMKeyRejectedError(self.label)
@@ -57,7 +58,7 @@ class DownProvider(OpenAICompatibleProvider):
     base_url = "https://down.example"
 
     @override
-    def usage(self, api_key: SecretStr) -> LLMUsage:
+    def usage(self, api_key: SecretStr, models: Sequence[str]) -> LLMUsage:
         raise LLMUnavailableError("Down could not be reached.")
 
 
@@ -176,7 +177,7 @@ def test_the_database_connection_is_free_while_the_provider_is_asked(
     save(client)
     in_transaction = []
 
-    def usage(self: AlphaProvider, api_key: SecretStr) -> LLMUsage:
+    def usage(self: AlphaProvider, api_key: SecretStr, models: Sequence[str]) -> LLMUsage:
         in_transaction.append(db_session.in_transaction())
         return LLMUsage()
 

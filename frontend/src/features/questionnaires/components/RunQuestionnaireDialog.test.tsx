@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { aProviderModel, readModels } from "../../../shared/llmModelsTestData";
 import type { LlmUsage } from "../../../shared/llmUsage";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import {
@@ -19,6 +20,7 @@ import {
   postScope,
   runsRoute,
   succeeded,
+  untestedModel,
 } from "../testData";
 import { QuestionnaireRunsPage } from "../pages/QuestionnaireRunsPage";
 
@@ -246,6 +248,10 @@ test("a run that can't start says why and stays on the form", async () => {
 
   expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
   expect(startButton().disabled).toBe(false);
+
+  // The refusal was of the choice as it was.
+  await userEvent.type(screen.getByLabelText("Posts per author"), "{Backspace}");
+  expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
 });
 
 const withModels = (...models: unknown[]): FakeRoutes => ({
@@ -314,17 +320,154 @@ test("a free outside model says how many requests a day it allows", async () => 
   expect(screen.queryByText(/will not finish in one day/)).toBeNull();
 });
 
-test("a paid model says who pays, and has no daily limit", async () => {
-  await openDialog(
-    withModels({ ...lockedModel, unavailable_code: null, unavailable_reason: null }),
-  );
+const PAID_MODEL = "Maker: Quartz 30B · OpenRouter · paid";
+const openRouterModels: FakeRoutes = {
+  "GET /api/llm-models/openrouter": { status: 200, body: readModels(aProviderModel()) },
+};
+
+test("a paid model shows who pays and its price, and has no daily limit", async () => {
+  await openDialog({ ...withModels(untestedModel), ...openRouterModels });
   await fillForm();
-  await choose("LLM", "GPT-OSS 120B · OpenRouter · paid");
+  await choose("LLM", PAID_MODEL);
 
   expect(
-    screen.getByText("This model is paid: OpenRouter charges your own account there."),
+    await screen.findByText(
+      "This model is paid: OpenRouter charges your own account there. Its listed price is $2.00 in and $10.00 out per million tokens.",
+    ),
   ).toBeTruthy();
   expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+});
+
+test("a model we never tried says so only once it is chosen", async () => {
+  await openDialog({ ...withModels(groqModel, untestedModel), ...openRouterModels });
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+  expect(screen.queryByText(/not tested/)).toBeNull();
+
+  await choose("LLM", PAID_MODEL);
+
+  expect(screen.getByText(/This model is not tested: it may not return the format/)).toBeTruthy();
+});
+
+test("an installation with outside models links to where to turn on more of them", async () => {
+  await openDialog(withModels(localModel, groqModel));
+
+  const link = await screen.findByRole("link", { name: "Turn on more models in Settings" });
+  expect(link.getAttribute("href")).toBe("/settings?tab=llm-account");
+});
+
+test("without an outside model there is no link to turn on more", async () => {
+  await openDialog();
+
+  await screen.findByRole("combobox", { name: "LLM" });
+  expect(screen.queryByRole("link", { name: "Turn on more models in Settings" })).toBeNull();
+});
+
+const posted = (requests: Request[]) =>
+  requests.filter(({ method, url }) => method === "POST" && url.endsWith("/questionnaire-runs"));
+
+const confirmation = (provider: string) =>
+  screen.findByRole("dialog", { name: `Send posts to ${provider}?` });
+
+const confirmationClosed = () =>
+  waitFor(() => expect(screen.queryByRole("dialog", { name: /^Send posts/ })).toBeNull());
+
+test("an outside model sends nothing until the user agrees to where the posts go", async () => {
+  const requests = await openDialog({
+    ...withModels(untestedModel),
+    ...openRouterModels,
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", PAID_MODEL);
+
+  await userEvent.click(startButton());
+  const dialog = within(await confirmation("OpenRouter"));
+  expect(
+    dialog.getByText(
+      "Posts of up to 4,120 authors will be sent to OpenRouter, a third party. OpenRouter and the company that runs the model may store them or use them for training.",
+    ),
+  ).toBeTruthy();
+  expect(
+    await dialog.findByText(/charges your own account there.*\$2\.00 in and \$10\.00 out/),
+  ).toBeTruthy();
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await confirmationClosed();
+  expect(posted(requests)).toHaveLength(0);
+  expect(screen.getByRole("combobox", { name: "LLM" }).textContent).toBe(PAID_MODEL);
+
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+
+  await waitFor(() => expect(posted(requests)).toHaveLength(1));
+  expect(await posted(requests)[0].json()).toMatchObject({
+    provider: "openrouter",
+    model: "maker/quartz-30b:v1",
+  });
+});
+
+test("a provider that is down hides only the price, and the run can start", async () => {
+  const requests = await openDialog({
+    ...withModels(untestedModel),
+    "GET /api/llm-models/openrouter": { status: 500, body: { code: "x", message: "x" } },
+    [START]: { status: 409, body: { code: "active_job_limit_reached", message: "Too many runs." } },
+  });
+  await fillForm();
+  await choose("LLM", PAID_MODEL);
+  expect(await screen.findByText(/Its price could not be read now/)).toBeTruthy();
+
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+
+  // A refusal goes back to the form, which says why.
+  await confirmationClosed();
+  expect(screen.getByText("Too many runs.")).toBeTruthy();
+  expect(posted(requests)).toHaveLength(1);
+});
+
+test("a local model starts at once, with nothing to confirm", async () => {
+  const requests = await openDialog({ [START]: { status: 201, body: succeeded } });
+  await fillForm();
+
+  await userEvent.click(startButton());
+
+  expect(await screen.findByRole("heading", { name: "Run progress" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: /^Send posts/ })).toBeNull();
+  expect(posted(requests)).toHaveLength(1);
+});
+
+test("what the user confirmed is what is sent, also when the model list reloads", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let isListed = true;
+  const requests = await openDialog({
+    // The local model is not ready, so the list refreshes by itself.
+    "GET /api/questionnaires/models": () => ({
+      status: 200,
+      body: [
+        { ...localModel, unavailable_code: "not_ready", unavailable_reason: "Missing." },
+        ...(isListed ? [groqModel] : []),
+      ],
+    }),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+  await userEvent.click(startButton());
+  const dialog = within(await confirmation("Groq"));
+
+  isListed = false;
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+  expect(dialog.getByText(/^Posts of up to 4,120 authors/)).toBeTruthy();
+  await userEvent.click(dialog.getByRole("button", { name: "Send and start run" }));
+  await waitFor(() => expect(posted(requests)).toHaveLength(1));
+  expect(await posted(requests)[0].clone().json()).toEqual({
+    questionnaire_id: "big_five_demo",
+    dataset_id: 2,
+    provider: "groq",
+    model: "openai/gpt-oss-120b",
+    posts_per_author: 20,
+    min_words: 1,
+  });
 });
 
 test("a model without the user's key can't be chosen, and links to where to add it", async () => {

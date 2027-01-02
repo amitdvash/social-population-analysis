@@ -11,8 +11,15 @@ from src.accounts import service as accounts_service
 from src.accounts.exceptions import UnreadableLlmKeyError
 from src.accounts.models import User
 from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
-from src.clients.llm.registry import available_models, get_provider, provider_label
-from src.clients.llm.types import RecommendedModel
+from src.clients.llm.registry import (
+    available_models,
+    describe_model,
+    get_provider,
+    is_allowed_outside,
+    model_id_of,
+    provider_label,
+)
+from src.clients.llm.types import BYTES_PER_TOKEN, OfferedModel
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import get_dataset
 from src.jobs import runner
@@ -21,12 +28,13 @@ from src.jobs.constants import JOB_TITLE_SEPARATOR
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun, LLMChoice, ResumeOption
 from src.projects.types import ProjectAccess
-from src.questionnaires.constants import MODULE, AnswerStatus
+from src.questionnaires.constants import MAX_POSTS_BYTES, MODULE, AnswerStatus
 from src.questionnaires.dao import TraitStatistics, open_results
 from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
     QuestionnaireNotFoundError,
 )
+from src.questionnaires.processor import build_system_prompt, build_user_prompt
 from src.questionnaires.schemas import (
     DEFAULT_MIN_WORDS,
     AuthorScoresOut,
@@ -65,8 +73,17 @@ def list_questionnaires() -> list[Questionnaire]:
 
 
 def list_models(session: Session, user: User) -> list[ModelOut]:
-    """Return the models the installation offers, and whether each is ready for this user."""
-    offered = available_models()
+    """Return the models this user can choose, and whether each is ready for them.
+
+    First the ones the installation offers everyone, then the ones the user turned on.
+    """
+    added = accounts_service.list_added_llm_models(session, user)
+    return _describe_for_user(session, user, available_models() + added)
+
+
+def _describe_for_user(
+    session: Session, user: User, offered: list[tuple[str, OfferedModel]]
+) -> list[ModelOut]:
     key_problems = {name: _key_problem(session, user, name) for name, _ in offered}
     models = []
     for name, model in offered:
@@ -90,11 +107,24 @@ def list_models(session: Session, user: User) -> list[ModelOut]:
                 free_requests_per_day=free_plan.requests_per_day if free_plan else None,
                 free_tokens_per_day=free_plan.tokens_per_day if free_plan else None,
                 sends_posts_out=provider.sends_posts_out,
+                is_tested=model.is_tested,
                 unavailable_code=code,
                 unavailable_reason=reason,
             )
         )
     return models
+
+
+def longest_prompt_tokens() -> int:
+    """Return about how many tokens the longest prompt of any questionnaire takes.
+
+    The questionnaires feature names it, as its ``longest_prompt``.
+    """
+    longest = max(
+        len(build_system_prompt(item).encode()) + len(build_user_prompt([], item).encode())
+        for item in list_questionnaires()
+    )
+    return (longest + MAX_POSTS_BYTES) // BYTES_PER_TOKEN
 
 
 def _key_problem(session: Session, user: User, provider_name: str) -> str | None:
@@ -115,7 +145,10 @@ def _key_problem(session: Session, user: User, provider_name: str) -> str | None
 def list_resume_options(
     session: Session, user: User, job: Job, current: LLMChoice | None
 ) -> list[ResumeOption]:
-    """Return the offered models with the run's ``model_id``, as its job type's resume options.
+    """Return the models that ask what the run asked, as its job type's resume options.
+
+    They are the ones this user can choose, and the run's own: whoever resumes it need not have
+    turned on its model, and whoever did may have turned it off since.
 
     Args:
         current: What the last attempt asked; None if it recorded nothing and asked what the
@@ -123,32 +156,64 @@ def list_resume_options(
     """
     started = LLMChoice(provider=job.params["provider"], model=job.params["model"])
     current = current or started
-    model_id = run_model_id(started, read_run_metadata(jobs_service.run_directory(job.id)))
+    metadata = read_run_metadata(jobs_service.run_directory(job.id))
+    offered_models = list_models(session, user)
+    listed = {(item.provider, item.model) for item in offered_models}
+    own = [
+        (llm.provider, describe_model(llm.provider, llm.model, job.params.get("model_label")))
+        for llm in dict.fromkeys((started, current))
+        if (llm.provider, llm.model) not in listed and is_allowed_outside(llm.provider)
+    ]
     return [
         ResumeOption(
             **offered.model_dump(include=set(ResumeOption.model_fields)),
             needs_own_key=get_provider(offered.provider).needs_api_key,
             is_current=(offered.provider, offered.model) == (current.provider, current.model),
         )
-        for offered in list_models(session, user)
-        if offered.model_id == model_id
+        for offered in offered_models + _describe_for_user(session, user, own)
+        if is_run_model(
+            LLMChoice(provider=offered.provider, model=offered.model),
+            offered.model_id,
+            started,
+            metadata,
+        )
     ]
 
 
-def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str | None:
-    """Return the ``model_id`` a run keeps on every attempt; None if it is not known any more.
+def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str:
+    """Return the ``model_id`` a run keeps on every attempt.
 
     Args:
         started: What the run's params chose, whose id counts until the run has metadata.
-        metadata: What the run saved when it started, so its model may have left the list since.
+        metadata: What the run saved when it started, so the id stays if the code changes.
     """
     saved = None if metadata is None else saved_provenance(metadata).get("model_id")
     if isinstance(saved, str):
         return saved
-    for name, offered in available_models():
-        if (name, offered.model) == (started.provider, started.model):
-            return offered.model_id
-    return None
+    return model_id_of(started.provider, started.model)
+
+
+def is_run_model(
+    llm: LLMChoice, model_id: str, started: LLMChoice, metadata: RunMetadata | None
+) -> bool:
+    """Return whether an attempt that asks ``llm`` asks the same model as the run's others.
+
+    The run's own provider and model always do: the ``model_id`` we give them changes when they
+    join or leave the models that are on for everyone.
+
+    Args:
+        model_id: The one ``llm`` has now.
+        started: What the run's params chose.
+        metadata: What the run saved when it started, if it did.
+    """
+    own = (started,) if metadata is None else (started, saved_llm(metadata, started))
+    return llm in own or model_id == run_model_id(started, metadata)
+
+
+def saved_llm(metadata: RunMetadata, started: LLMChoice) -> LLMChoice:
+    """Return whose options the run saved; runs from before this was saved chose it in params."""
+    saved = saved_provenance(metadata).get("llm")
+    return started if saved is None else LLMChoice.model_validate(saved)
 
 
 def unready_reason() -> str | None:
@@ -170,19 +235,25 @@ def unready_reason() -> str | None:
     return "No language model can answer yet. " + " ".join(reasons)
 
 
-def find_model(provider: str, model: str) -> RecommendedModel:
-    """Return the offered model, or raise LLMModelNotAllowedError if it is not offered."""
+def find_run_model(llm: LLMChoice) -> OfferedModel:
+    """Return the model a queued run asks, or raise LLMModelNotAllowedError if it no longer may.
+
+    A provider that is still allowed is enough: the model was on its user's list when they chose
+    it, and removing it from there does not stop their runs.
+    """
     for name, offered in available_models():
-        if (name, offered.model) == (provider, model):
+        if (name, offered.model) == (llm.provider, llm.model):
             return offered
-    raise LLMModelNotAllowedError()
+    if not is_allowed_outside(llm.provider):
+        raise LLMModelNotAllowedError()
+    return describe_model(llm.provider, llm.model)
 
 
 def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunParams) -> Job:
     """Queue a questionnaire run over a dataset of the project.
 
     Raises:
-        LLMModelNotAllowedError: the model is not on the list.
+        LLMModelNotAllowedError: the model is not on this user's list.
         QuestionnaireNotFoundError: no such questionnaire.
         DatasetNotFoundError: no such dataset in this project.
         LLMKeyMissingError: the model needs the user's own API key, and they saved none.
@@ -193,7 +264,14 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
     """
     if params.min_words is None:
         params = params.model_copy(update={"min_words": DEFAULT_MIN_WORDS})
-    find_model(params.provider, params.model)
+    choices = available_models() + accounts_service.list_added_llm_models(session, access.user)
+    model = next(
+        (item for name, item in choices if (name, item.model) == (params.provider, params.model)),
+        None,
+    )
+    if model is None:
+        raise LLMModelNotAllowedError()
+    params = params.model_copy(update={"model_label": model.label})
     provider = get_provider(params.provider)
     questionnaire = load_questionnaire(params.questionnaire_id)
     dataset = get_dataset(session, access.project_id, params.dataset_id)

@@ -227,6 +227,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/llm-models/{provider}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Llm Models */
+    get: operations["list_llm_models_api_llm_models__provider__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/llm-models": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Turn On Llm Model */
+    post: operations["turn_on_llm_model_api_llm_models_post"];
+    /** Turn Off Llm Model */
+    delete: operations["turn_off_llm_model_api_llm_models_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/features": {
     parameters: {
       query?: never;
@@ -793,6 +828,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/admin/version": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Version */
+    get: operations["get_version_api_admin_version_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/admin/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Update */
+    get: operations["get_update_api_admin_update_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/health": {
     parameters: {
       query?: never;
@@ -1328,12 +1397,45 @@ export interface components {
       /** Masked Key */
       masked_key: string | null;
     };
+    /**
+     * LlmModelListOut
+     * @description One provider's models: those the user can choose, then those they may turn on.
+     */
+    LlmModelListOut: {
+      /** Models */
+      models: components["schemas"]["LlmModelOut"][];
+      /** Unavailable Code */
+      unavailable_code: ("missing_key" | "not_ready") | null;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
+    };
     /** LlmModelNameOut */
     LlmModelNameOut: {
       /** Model */
       model: string;
       /** Label */
       label: string;
+    };
+    /**
+     * LlmModelOut
+     * @description A model of an outside provider, and whether the logged-in user can choose it for a run.
+     */
+    LlmModelOut: {
+      /** Model */
+      model: string;
+      /** Label */
+      label: string;
+      price: components["schemas"]["ModelPrice"];
+      /** Is Tested */
+      is_tested: boolean;
+      /** Enabled By */
+      enabled_by: ("installation" | "user") | null;
+      /** Input Price */
+      input_price: number | null;
+      /** Output Price */
+      output_price: number | null;
+      /** Context Tokens */
+      context_tokens: number | null;
     };
     /**
      * LlmQuotaOut
@@ -1407,6 +1509,8 @@ export interface components {
       free_tokens_per_day: number | null;
       /** Sends Posts Out */
       sends_posts_out: boolean;
+      /** Is Tested */
+      is_tested: boolean;
       /** Unavailable Code */
       unavailable_code: ("missing_key" | "not_ready") | null;
       /** Unavailable Reason */
@@ -1759,6 +1863,8 @@ export interface components {
       provider: string;
       /** Model */
       model: string;
+      /** Model Label */
+      model_label?: string | null;
       /**
        * Posts Per Author
        * @default 20
@@ -1785,6 +1891,20 @@ export interface components {
       | "duplicate_id"
       | "missing_post_id"
       | "missing_author_id";
+    /** ReleaseOut */
+    ReleaseOut: {
+      /** Version */
+      version: string;
+      /** Notes */
+      notes: string;
+      /** Url */
+      url: string;
+      /**
+       * Published At
+       * Format: date-time
+       */
+      published_at: string;
+    };
     /** ResetPasswordIn */
     ResetPasswordIn: {
       /** Temporary Password */
@@ -1945,6 +2065,24 @@ export interface components {
       /** Std */
       std: number | null;
     };
+    /** TurnOnLlmModelIn */
+    TurnOnLlmModelIn: {
+      /** Provider */
+      provider: string;
+      /** Model */
+      model: string;
+    };
+    /**
+     * UpdateChannel
+     * @enum {string}
+     */
+    UpdateChannel: "releases" | "main";
+    /** UpdateOut */
+    UpdateOut: {
+      release: components["schemas"]["ReleaseOut"] | null;
+      /** Check Failed */
+      check_failed: boolean;
+    };
     /**
      * UpdateUserIn
      * @description Only the fields to change; a missing or null field stays as it is.
@@ -1981,6 +2119,12 @@ export interface components {
       created_at: string;
       /** Last Login At */
       last_login_at: string | null;
+    };
+    /** VersionOut */
+    VersionOut: {
+      /** Version */
+      version: string | null;
+      update_channel: components["schemas"]["UpdateChannel"];
     };
     /**
      * Weighting
@@ -2476,6 +2620,104 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["LlmUsageOut"];
         };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  list_llm_models_api_llm_models__provider__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        provider: string;
+      };
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LlmModelListOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  turn_on_llm_model_api_llm_models_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TurnOnLlmModelIn"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  turn_off_llm_model_api_llm_models_delete: {
+    parameters: {
+      query: {
+        provider: string;
+        model: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Error */
       default: {
@@ -3810,6 +4052,68 @@ export interface operations {
         content: {
           "text/csv": string;
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_version_api_admin_version_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VersionOut"];
+        };
+      };
+      /** @description Error */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  get_update_api_admin_update_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: {
+        session?: string | null;
+      };
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UpdateOut"];
         };
       };
       /** @description Error */

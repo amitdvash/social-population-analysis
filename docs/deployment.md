@@ -49,7 +49,7 @@ Nothing is installed on your computer outside Docker, except the folders `data/`
 
 These are your part. The script checks them at the start and stops with a message if one is missing, but it cannot create them for you.
 
-- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: 18 GiB of memory or more with a local language model, or 11 GiB without one. With less, the script says that an analysis of a large dataset may be stopped. More cores and memory let more analyses run at the same time, and the script fits the system to the machine. For example, 16 cores and 32 GiB with the local model run up to 10 questionnaires and 2 emotion analyses at once. A GPU is not used yet. Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
+- **A server running Ubuntu LTS**, with a user that has `sudo`. The script refuses any other system. Recommended size: 18 GiB of memory or more with a local language model, or 11 GiB without one. With less, the script says that an analysis of a large dataset may be stopped. More cores and memory let more analyses run at the same time, and the script fits the system to the machine. For example, 16 cores and 32 GiB with the local model run up to 10 questionnaires and 2 emotion analyses at once. An NVIDIA GPU with 8 GB or more makes the local model much faster, and is optional: see [A GPU for the local model](#a-gpu-for-the-local-model). Add disk for the emotion models (about 2.5 GB), the language model (about 5 GB, plus a 3.5 GB Docker image) and datasets: the two CSV files of one upload can be up to 10 GB together, and the platform also needs room to convert them and keeps the converted copy.
 - **Docker Engine with Compose 2.24 or later** installed. The script does not install it, because installing software with `sudo` on your server is your decision. Follow the official guide: [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Then let your user run Docker without `sudo` ([post-install steps](https://docs.docker.com/engine/install/linux-postinstall/)), and log out and in again.
 - **Git** and **openssl** (`sudo apt install git openssl`), and **cron** (`sudo apt install cron`, present on most servers) if you want the nightly backup.
 - **A domain name** with a DNS record (A, or AAAA for IPv6) that points to the server's public address. For example `analysis.example.org`. The script looks the name up and stops if it does not resolve or points somewhere else.
@@ -88,6 +88,8 @@ cd social-population-analysis
 ./setup.sh
 ```
 
+It first moves the folder to the newest released version, because the code you downloaded may have changes that are not released yet. Git then says that you are on no branch ("detached HEAD"), which is expected.
+
 The script asks for the mode first, then checks the machine (Docker, and on a server the system, `sudo` and the ports), then asks the rest. A server asks for your `sudo` password at that check. Some answers are checked as you give them: the DNS record right after the domain, and your certificate files right after their names. Nothing is changed until all checks pass. Press Enter to accept the default shown in `[brackets]`.
 
 Here are the questions, in the order they come.
@@ -105,7 +107,7 @@ Here are the questions, in the order they come.
 | 9 | `Certificate file with its full chain, inside that directory` `[fullchain.pem]` | server, `own` | The file name. The script checks that it is a PEM file, matches the key, is for your domain and has not expired. |
 | 10 | `Private key file, inside that directory` `[privkey.pem]` | server, `own` | The file name. |
 | 11 | `Run a local language model? (y/n)` | both | Questionnaires need a language model. `y` runs one on this machine with Ollama, so posts never leave it. `n` leaves questionnaires with the outside providers of the next question, if you allow any. The script says what it recommends and why, and Enter takes that: yes when the machine has 18 GiB of memory or more. See [The local language model](#the-local-language-model). |
-| 12 | `Outside providers to allow, separated by spaces (Enter for none)` | both | Questionnaires can also run on models of OpenRouter or Groq, each user with their own API key there. **Posts then leave your machine:** a run on such a model sends the authors' posts to that provider. Press Enter to allow none, or type `openrouter`, `groq` or both. See [Outside language models](#outside-language-models). |
+| 12 | `Outside providers to allow, separated by spaces (Enter for none)` | both | Questionnaires can also run on models of OpenRouter or Groq, each user with their own API key there. **Posts then leave your machine:** a run on such a model sends the authors' posts to that provider, which may store them or train on them. Press Enter to allow none, or type `openrouter`, `groq` or both. See [Outside language models](#outside-language-models). |
 | 13 | `How much of this computer may the system use?` | both | Choose from up to three options: most of it, about half, or as little as possible. Each says when it fits, how many analyses it can run at the same time, and the most it can use. Enter takes the recommended one. A summary follows, and Enter accepts it, `b` goes back, and `p` lets more analyses run at once, for a larger group. An option that your machine cannot hold is not shown, and with only one left you see just the summary. You can change it later: [Changing how much the system uses](#changing-how-much-the-system-uses). |
 | 14 | `Set up email now? (y/n)` `[n]` | both | Email is only for the "Forgot password" link. Without it an admin resets passwords on the Admin page. Answer `n` to skip. On `y` it asks for the SMTP server, port (`587` for STARTTLS or `465` for TLS), user name and password (not shown). For Gmail, use an app password. Details are in [`infra/README.md`](../infra/README.md#password-reset-email-gmail). The SMTP server is a name such as `smtp.gmail.com`. A user name or password with the character `'` is refused, and the script asks again. |
 | 15 | `Turn on the nightly backup? (y/n)` `[y]` | server | Dumps the database every night at 03:00. See [Backups](#backups). |
@@ -150,6 +152,7 @@ The features are:
 | Questionnaires | A language model reads each author's latest posts and answers a questionnaire about them. Includes a questionnaire library and a short demo questionnaire. | A language model: the local one, or an outside provider you allow (both below). |
 | Topic modeling | Not available yet. Its pages show when it is on, but its analysis code is not in this version. | Leave it off. |
 | Password reset by email | Users who forgot their password get a reset link. | The SMTP settings in `.env` (question 14). |
+| New version notice | Tells admins when a new version is out (see [Update](#update)). On from the start, so the script does not offer it. | Internet access to `api.github.com`. Without it there is no notice, and the site works as usual. |
 
 Accounts, projects, datasets and runs are always on.
 
@@ -162,7 +165,7 @@ While a feature is on but not ready (Setting up or Needs setup), past results st
 
 ### The local language model
 
-Questionnaires need a language model: a local one, described here, or an [outside one](#outside-language-models). The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory and answers one request at a time, so it is slow: it can take minutes per author. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
+Questionnaires need a language model: a local one, described here, or an [outside one](#outside-language-models). The one the platform runs is `llama3.1:8b`, through [Ollama](https://ollama.com), on your own machine, so posts never leave it. It takes about 7 GiB of memory. On the processor it answers for one author at a time, so it is slow: it can take minutes per author. On a GPU it is much faster and can answer for several at once. Llama 3.1 is under Meta's [Llama 3.1 Community License](https://www.llama.com/llama3_1/license/), which includes an acceptable use policy. It is not an open-source license. The platform does not ship the model: your installation downloads it, and by running it you accept that license.
 
 The model downloads when the services first start, about 5 GB. A failed download is retried. Until the model is ready, Admin > Features shows Questionnaires as Needs setup, with the reason, and no new questionnaire run can start.
 
@@ -174,11 +177,21 @@ LLM_MODELS='[{"provider":"ollama","model":"llama3.1:8b","label":"Llama 3.1 8B (l
 
 and run `./setup.sh` again. To remove it, set `LLM_MODELS='[]'` and run the script again. Questionnaires then have only the outside models you allow, if any. The `ollama` container that was already running is not stopped by that, so stop it yourself: `docker compose <files> --profile ollama stop ollama` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)). Then run `./setup.sh resize`, because the model changes how much memory is left for the rest. See "Local LLM" in [`infra/README.md`](../infra/README.md#local-llm-ollama).
 
+### A GPU for the local model
+
+The script looks for an NVIDIA GPU by itself. It uses one with 8 GB of free memory or more, and shows how much of that memory the model may take before you accept. Without such a GPU the model runs on the processor. The emotion analysis does not use a GPU yet.
+
+Docker needs two things to use the GPU: the NVIDIA driver, and on Linux the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). The script does not install them. If the computer has a GPU that Docker cannot use, it says so with Docker's reason and continues on the processor. After you fix it, or add a GPU later, run `./setup.sh resize`.
+
+To keep the GPU for other programs, set `OLLAMA_GPU=no` and `OLLAMA_NUM_PARALLEL=1` in `.env` and run `./setup.sh`. An update keeps that. If another program often needs the GPU's memory, do that too: when the model does not fit, part of it runs on the processor and it becomes slow. The next `./setup.sh resize` chooses the GPU again.
+
+A model may answer slightly differently on a GPU than on the processor. To compare runs with each other, make them all on the same one.
+
 ### Outside language models
 
 Users can also run questionnaires on models of [OpenRouter](https://openrouter.ai) and [Groq](https://groq.com). These are faster than a local model and need no memory on your machine, so they also suit a machine that cannot run one.
 
-**The posts leave your machine.** A run on such a model sends its authors' posts and the questionnaire to that provider. Allow a provider only if your data policy and ethics approval permit it. The run form says so before every such run, and a local model is always the one chosen at first.
+**The posts leave your machine.** A run on such a model sends its authors' posts and the questionnaire to that provider, a third party. The provider, or the company that runs the model for it, may store the posts or use them to train models. Allow a provider only if your data policy and ethics approval permit it. The site says so before every such run starts or resumes, and a local model is always the one chosen at first.
 
 No provider is allowed until you turn it on. An installation from before this setting also has none. To change it, edit this line in `.env` (add it if it is missing) and run `./setup.sh` again:
 
@@ -190,12 +203,14 @@ Use one name, or both with a comma. An empty value allows none. A wrong name sto
 
 Each user adds their own API key in Settings > LLM account, and pays the provider. Whoever resumes a run uses their own key from there on.
 
-| Provider | Models | Cost | To set in your account there |
-| --- | --- | --- | --- |
-| OpenRouter | GLM 5.3; GPT-OSS 120B and 20B | GLM 5.3 is free up to a daily limit. The others are paid, from the credit in the user's account | Keep prompt logging off. In the [privacy settings](https://openrouter.ai/settings/privacy), require ZDR for "All models" and turn off every switch under "Safety Retention exceptions". The platform always asks for companies that do not train on the posts or routinely store them, from a fixed list without the "Safety Retention" companies, which may keep posts and replies to prevent abuse. This setting also excludes a listed company that becomes one later. OpenRouter itself screens every request for child sexual abuse material, and may keep what it flags. |
-| Groq | GPT-OSS 120B and 20B | The account decides: a free plan with a daily limit, or paid | Turn on Zero Data Retention in the data controls. |
+Some models are on for everyone. In the same place each user can turn on more models of an allowed provider, for themselves only. This needs no change in `.env` and no admin approval. Most of these models, and the newest ones that are on for everyone, are marked "Not tested": one may not return the format a run needs, and the quality of its scores is unknown.
 
-On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of these models. OpenRouter allowed 50 requests a day to its free models, or 1,000 for an account that has bought at least $10 of credit in all. A questionnaire takes one request per author. The run form and Settings > LLM account show how much is left when the provider reports it; for Groq this is what its last reply said, so it is unknown until the first run. When the limit is used up, the run stops with a message that says when to try again, and keeps the authors it finished. A project member can then resume it, with the same provider or with another allowed one that offers the same model.
+| Provider | On for everyone | Cost | To consider in your account there |
+| --- | --- | --- | --- |
+| OpenRouter | GPT-6 Luna, GPT-6.2 Sol, Claude Haiku 5.5, Claude Sonnet 5.6, Gemini 3.5 Flash Lite, Gemini 4 Neon, DeepSeek V4.1 Flash; GLM 5.3; GPT-OSS 120B and 20B | GLM 5.3 is free up to a daily limit. The others are paid, from the credit in the user's account, and the site shows each price | Keep prompt logging off. The [privacy settings](https://openrouter.ai/settings/privacy) can limit which companies get the posts, for example by requiring ZDR (zero data retention). Most popular models then stop working, so this is each user's choice. Keep default plugins off in the [plugin settings](https://openrouter.ai/settings/plugins), web search above all: a plugin can send words of the posts to another service. The platform turns web search off in every request, but "Prevent overrides" there wins over it. OpenRouter itself screens every request for child sexual abuse material, and may keep what it flags. |
+| Groq | GPT-OSS 120B and 20B | The account decides: a free plan with a daily limit, or paid | The data controls have a Zero Data Retention setting. |
+
+On 28/12/2026 Groq's free plan allowed about 100 requests and 200,000 tokens a day for each of the two models in the table. OpenRouter allowed 50 requests a day to its free models, or 1,000 for an account that has bought at least $10 of credit in all. A questionnaire takes one request per author. The run form and Settings > LLM account show how much is left when the provider reports it; for Groq this is what its last reply said, so it is unknown until the first run. When the limit is used up, the run stops with a message that says when to try again, and keeps the authors it finished. A project member can then resume it, with the same provider or with another allowed one that offers the same model.
 
 A run on a paid account sends up to 8 requests at the same time, so it ends sooner. To change that number, add `LLM_PARALLEL_REQUESTS` to `.env` with a number of at least 1, and run `./setup.sh` again. A run on a free plan always sends one at a time, because a free plan allows only a few requests a minute. On Groq every run starts that way, and speeds up once the first reply shows that the account pays.
 
@@ -203,7 +218,9 @@ To change a setting in `.env`, for example to add email later, edit the file and
 
 ## Update
 
-Run the script again from the repository folder:
+When a new version is out, admins see a notice on the site. **Admin > Version** shows the version you run, what is new, and the command that installs it. To check, your server asks GitHub for the newest version when an admin opens the site, at most once a day. It sends nothing about your installation or its data. To stop that, turn off New version notice in Admin > Features. An installation from before the first version has no notice until its next update.
+
+To update, run the script again from the repository folder:
 
 ```bash
 ./setup.sh
@@ -212,14 +229,18 @@ Run the script again from the repository folder:
 On an existing installation it asks nothing. It:
 
 - keeps `.env`, the database, `data/` and `models/`. The one thing it may add to `.env` is a generated secret that a new version needs and an older installation lacks, such as `API_KEYS_SECRET`. It says so, and it never replaces one that is there;
-- runs `git pull` to get the latest code, and starts again with the new `setup.sh` if that changed it;
+- moves the code to the newest version, and starts again with that version's `setup.sh`. Changes that are not in a version yet are not installed. It never goes back to older code: an installation that already has newer changes stays as it is until a version has them;
 - rebuilds and restarts the services (the database is migrated automatically);
 - starts the setup again for a feature that is on and needs it after the update, such as new model files;
 - asks for the first admin only if the first install stopped before creating one;
 - does not change how much of the machine the system uses. If the machine changed since that was decided, it says so and names `./setup.sh resize`;
 - does not change the nightly backup. To turn it on later, follow "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups).
 
-If you changed files in the repository, `git pull` can refuse. Undo your changes or keep them on another branch, and run the script again.
+Before the first version is released, the script installs the newest code.
+
+If you changed files in the repository, the script may stop with `could not move to version`. Undo your changes (`git status` lists them) and run it again.
+
+To get every change as soon as it is merged, before it is in a version, for example on a server where you try changes, run `git checkout main`, set `UPDATE_CHANNEL=main` in `.env` (add the line if it is missing), and run `./setup.sh`. For a new installation, start it with `UPDATE_CHANNEL=main ./setup.sh`. Such an installation is not told about new versions. To go back, set `UPDATE_CHANNEL=releases`.
 
 The mode (local or server) is set by the first run and cannot be changed by running the script again. To use the other mode, make a second installation, below.
 
@@ -229,7 +250,7 @@ Never delete or move away the `.env` of an installation that holds data. The dat
 
 ### Changing how much the system uses
 
-Run this when the machine got more memory or cores, when more people use the site, or when the system should take less:
+Run this when the machine got more memory, cores or a GPU, when more people use the site, or when the system should take less:
 
 ```bash
 ./setup.sh resize
@@ -305,7 +326,7 @@ The commands need the compose files of your mode. Run them in the repository fol
 | Server, Let's Encrypt | `-f docker-compose.yml -f docker-compose.prod.yml --profile letsencrypt` |
 | Server, own certificate | `-f docker-compose.yml -f docker-compose.prod.yml` |
 
-With a local language model, add `--profile ollama` as well. Without it, `stop` leaves the model running. A local installation prints its exact `stop` and `up -d` commands at the end of the script.
+With a local language model, add `--profile ollama` as well, and `-f docker-compose.gpu.yml` when `.env` has `OLLAMA_GPU=yes`. Without it, `stop` leaves the model running. A local installation prints its exact `stop` and `up -d` commands at the end of the script.
 
 For example, to stop a local installation:
 
@@ -314,7 +335,7 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml stop
 ```
 
 - **Stop:** `docker compose <files> stop`. Your data stays.
-- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code with `git pull` and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
+- **Start again, without updating:** `docker compose <files> up -d`. Running `./setup.sh` also starts everything, but it first updates the code to the newest version and rebuilds, so use it only when you want an update. Both a server and a local installation start by themselves when Docker starts, for example after a reboot, unless you stopped them with `stop`: then they stay stopped until you run `up -d`. On Ubuntu, Docker starts at boot by default.
 - **Status:** `docker compose <files> ps`.
 - **Logs:** `docker compose <files> logs -f --tail=100 <service>`. The services are `api`, `worker-light`, `worker-heavy`, `nginx`, `db`, `redis`, with a local model `ollama`, and with Let's Encrypt `certbot`. Leave `<service>` out to see all of them.
 
@@ -346,6 +367,7 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
 ### While installing
 
 - **The services did not start.** In local mode the script prints `Stopped: the services did not start`, with the command that shows each service's log. On a server, `infra/deploy.sh` prints `The deploy failed: see the error above` and the command that shows the logs of the API, the workers and Ollama. The usual reasons are a build that ran out of disk or memory, or a port taken after the check. Fix the cause, then run `./setup.sh` again. Because `.env` now exists, the script updates the installation instead of asking again. If a setting is wrong (a busy site port, for example), correct that line in `.env`. Do not delete `.env`: the database keeps the passwords in it.
+- **`the local model is set to use the GPU, and Docker cannot use one here now`.** The GPU, its driver or the NVIDIA Container Toolkit no longer works, for example after a driver update. Fix it (often a restart of the server), or run `./setup.sh resize` to move the model to the processor.
 - **The language model did not download in time.** The deploy fails if the download does not finish within about 30 minutes, or fails 10 times. The `ollama` container keeps trying. Watch `docker compose <files> --profile ollama logs -f ollama`, and once it says `downloaded`, run `./setup.sh` again. The machine needs to reach `registry.ollama.ai`.
 - **`the folder's path contains a ' character, which the crontab line cannot hold`.** The backup is not scheduled. Add the line by hand, as "Install, once" under Backups in [`infra/README.md`](../infra/README.md#backups) describes, or install in a folder without `'` in its path.
 - **`the first dump failed` while turning on the backup.** The crontab line is added anyway. Run `./infra/backup-db.sh` to see the reason. Your user must be able to run Docker without `sudo`.
@@ -363,7 +385,8 @@ If a check fails, the script prints `Nothing was changed. Fix the following, the
   ```
 
   HTTPS turns on within a minute of success. Do not keep retrying by hand in quick succession: Let's Encrypt limits failed attempts.
-- **`git pull failed`.** You changed files in the repository. Undo the changes, or keep them on another branch.
+- **`could not move to version`, or `git pull failed`.** You changed files in the repository. Undo the changes, and run the script again.
+- **`could not get the list of versions`.** The machine cannot reach GitHub. To start the system without updating, use `up -d` (see [Stop, start and look at the logs](#stop-start-and-look-at-the-logs)).
 - **With your own certificate, `nginx has not turned on HTTPS: it cannot find or read the certificate files`.** Check `TLS_CERT_DIR`, `TLS_CERT_FILE` and `TLS_KEY_FILE` in `.env`, run `./setup.sh` again, and read nginx's log: `docker compose -f docker-compose.yml -f docker-compose.prod.yml logs nginx | grep tls.sh`.
 - **`.env exists but was not written by ./setup.sh`.** The folder has a `.env` from another setup, without `SETUP_MODE`. If this folder already runs the system with it, keep it, add `SETUP_MODE=local` or `SETUP_MODE=server`, and run again. Do not move it away once the folder has a database: a new `.env` would not match it.
 - **`When everything runs together it needs up to <n> GB of memory, more than the <m> GB here.`** The site works, but an analysis of a large dataset may be stopped for lack of memory. Run large ones one at a time. Or give Docker more memory (Docker Desktop: Settings > Resources, on Windows the WSL 2 limit) or use a bigger server, and then run `./setup.sh resize`.

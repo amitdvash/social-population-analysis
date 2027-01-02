@@ -13,6 +13,7 @@ from src.config import (
     REPO_ROOT,
     Environment,
     Settings,
+    UpdateChannel,
 )
 
 
@@ -255,3 +256,15 @@ def test_production_compose_environment_passes_the_production_checks(
     assert settings.session_cookie_secure
     assert settings.public_base_url == "https://analysis.example.org"
     assert [model.model for model in settings.llm_models] == ["qwen3:4b"]
+
+
+@pytest.mark.parametrize("value", ["", "releases"])
+def test_an_empty_update_channel_is_releases(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    settings = load_settings(monkeypatch, UPDATE_CHANNEL=value)
+
+    assert settings.update_channel is UpdateChannel.RELEASES
+
+
+def test_an_unknown_update_channel_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="update_channel"):
+        load_settings(monkeypatch, UPDATE_CHANNEL="nightly")

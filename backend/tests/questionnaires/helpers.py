@@ -1,13 +1,13 @@
 """Questionnaire test helpers; the fixtures live in ``conftest.py``."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import override
 
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.types import LLMReply, ModelPrice, RecommendedModel
+from src.clients.llm.types import ListedModel, LLMReply, ModelPrice, OfferedModel
 from src.jobs.types import LLMChoice
 from src.questionnaires.schemas import QuestionnaireRunParams
 
@@ -63,12 +63,20 @@ class FakeProvider(LLMProvider):
         self.calls: list[dict[str, str]] = []
         # Apart from the calls, which tests compare whole.
         self.api_keys: list[str | None] = []
+        self.options_sent: list[dict[str, JsonValue]] = []
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         self.api_keys.append(api_key.get_secret_value() if api_key else None)
+        self.options_sent.append(dict(options))
         self.calls.append({"model": model, "system": system, "user": user})
         return LLMReply(self.respond(), self.model_reported)
 
@@ -89,13 +97,30 @@ def outside_provider(label: str, model: str, model_id: str = "shared-model") -> 
         sends_posts_out = True
         options = {"temperature": 0, "only_for": label}
         recommended_models = (
-            RecommendedModel(model_id=model_id, model=model, label="Shared", price=ModelPrice.PAID),
+            OfferedModel(model_id=model_id, model=model, label="Shared", price=ModelPrice.PAID),
         )
 
     Outside.label = label
     provider = Outside()
     provider.revision = None
     return provider
+
+
+def list_as(provider: FakeProvider, *models: str, context_tokens: int = 100_000) -> None:
+    """Make these models the provider's current list."""
+    listed = [
+        ListedModel(
+            model=model,
+            label=f"Label of {model}",
+            price=ModelPrice.PAID,
+            context_tokens=context_tokens,
+            max_prompt_tokens=context_tokens - 2_000,
+            input_price=0.1,
+            output_price=0.4,
+        )
+        for model in models
+    ]
+    provider.list_models = lambda api_key: listed  # type: ignore[method-assign]
 
 
 def as_class(provider: FakeProvider) -> type[LLMProvider]:

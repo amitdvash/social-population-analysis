@@ -1,8 +1,8 @@
 """Answers a questionnaire for synthetic authors on an Ollama of its own, and prints the speed.
 
 It uses the application's prompts, post selection, Ollama client and reply check. The client
-holds one lock for the whole installation, so that Ollama gets one request at a time (#283);
-here the lock and the pause after it are off, to see what several at once would give.
+limits the requests of the whole installation (OLLAMA_NUM_PARALLEL), through Redis; here that and
+the pause after a request are off, to measure any number at once without Redis.
 """
 
 import argparse
@@ -103,7 +103,7 @@ def main() -> None:
     if len(measured) < args.authors:
         raise SystemExit(f"the dataset has only {len(prompts)} authors")
 
-    ollama.get_lock = lambda *_: contextlib.nullcontext()
+    ollama.take_slot = lambda *_: contextlib.nullcontext()
     ollama.PAUSE_FOR_OTHER_RUNS = 0
 
     class Provider(ollama.OllamaProvider):
@@ -113,7 +113,9 @@ def main() -> None:
     def ask(user: str) -> tuple[str, float]:
         started = time.perf_counter()
         try:
-            reply = provider.complete(model=args.model, system=system, user=user)
+            reply = provider.complete(
+                model=args.model, system=system, user=user, options=provider.options
+            )
             processor.parse_reply(reply, "author", questionnaire, [], "ollama")
             outcome = "valid"
         except InvalidResponseError:

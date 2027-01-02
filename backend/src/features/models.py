@@ -8,7 +8,7 @@ from src.features.constants import FEATURE_KEY_MAX_LENGTH
 
 
 class FeatureToggle(Base):
-    """Whether an admin turned a registered feature on; a feature with no row is off."""
+    """Whether an admin turned a registered feature on; one with no row has its default."""
 
     __tablename__ = "features"
     __mapper_args__ = {"eager_defaults": True}

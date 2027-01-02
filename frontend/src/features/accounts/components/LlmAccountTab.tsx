@@ -15,6 +15,7 @@ import {
 import { tokens } from "../../../design-system/theme";
 import { messageOf } from "../../../shared/apiErrors";
 import { Loaded } from "../../../shared/Loaded";
+import { providerModelsKey } from "../../../shared/llmModels";
 import { llmUsageKey } from "../../../shared/llmUsage";
 import { useLoad } from "../../../shared/useLoad";
 import {
@@ -24,6 +25,7 @@ import {
   saveLlmKey,
   type LlmKey,
 } from "../api";
+import { LlmModelsCard } from "./LlmModelsCard";
 import { LlmUsageCard } from "./LlmUsageCard";
 
 const LLM_KEYS = ["llmKeys"];
@@ -35,12 +37,20 @@ function KeyAdvice() {
       Before you save a key, check your account at the provider:
       <Box component="ul" sx={{ m: 0, pl: tokens.space.lg }}>
         <li>
-          If you use OpenRouter, keep prompt logging off there, and in its privacy settings require
-          ZDR for &quot;All models&quot; and turn off every &quot;Safety Retention exception&quot;.
-          Otherwise a company that changes its policy may keep the posts to prevent abuse.
+          The platform does not choose who gets the posts: a provider, or the company that runs the
+          model for it, may store them or train on them. Your settings there can limit that.
         </li>
-        <li>If you use Groq, turn on Zero Data Retention in its data controls.</li>
-        <li>Prefer services with zero data retention, which don&apos;t keep the posts.</li>
+        <li>
+          On OpenRouter, keep prompt logging off. Its privacy settings can also require ZDR (zero
+          data retention), which leaves out companies that OpenRouter lists as keeping posts. Most
+          popular models then stop working here, so it is your choice.
+        </li>
+        <li>
+          In OpenRouter&apos;s plugin settings, keep default plugins off, web search above all: a
+          plugin can send words of the posts to another service. The platform turns web search off
+          in every request, but &quot;Prevent overrides&quot; there wins over it.
+        </li>
+        <li>On Groq, you can turn on Zero Data Retention in its data controls.</li>
         <li>Set a credit limit on a paid key.</li>
       </Box>
     </Callout>
@@ -181,6 +191,7 @@ function LlmKeys({ llmKeys, onChange }: { llmKeys: LlmKey[]; onChange: KeyCardPr
         {/* Mounted again for another provider, so a key typed for one is never saved for the other. */}
         <KeyForm key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
       </SectionCard>
+      <LlmModelsCard key={llmKey.provider} llmKey={llmKey} />
       {llmKey.masked_key && <LlmUsageCard llmKey={llmKey} />}
       {llmKey.masked_key && (
         <RemoveKeyCard key={llmKey.provider} llmKey={llmKey} onChange={onChange} />
@@ -202,6 +213,8 @@ export function LlmAccountTab() {
     if (changed.masked_key)
       void queryClient.resetQueries({ queryKey: llmUsageKey(changed.provider) });
     else queryClient.removeQueries({ queryKey: llmUsageKey(changed.provider) });
+    // A provider may list its models only to a key.
+    void queryClient.invalidateQueries({ queryKey: providerModelsKey(changed.provider) });
   }
 
   return (

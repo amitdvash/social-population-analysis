@@ -8,6 +8,7 @@ import {
   formatPeriodShort,
   formatSince,
   formatStarted,
+  formatUnitPrice,
 } from "./format";
 
 // The tests run in America/New_York (vite.config.ts).
@@ -15,6 +16,10 @@ const now = new Date("2026-12-05T15:00:00-05:00");
 
 test("formatCount groups thousands", () => {
   expect(formatCount(3104552)).toBe("3,104,552");
+});
+
+test("formatUnitPrice keeps a price under a cent", () => {
+  expect([0.1, 0.056, 15].map(formatUnitPrice)).toEqual(["$0.10", "$0.056", "$15.00"]);
 });
 
 test("formatDate shows the day in the user's timezone", () => {

@@ -34,7 +34,8 @@ for a feature that is off are in [ADR 0005](adr/analysis-module-contract.md), de
   share one machine. A full installation has to work on about 8 cores, 16 GB of memory and no GPU:
   it runs one heavy worker, limited to 6 GB. On a larger machine the system should use more, as far
   as the owner agrees and the work needs it. `./setup.sh` sizes every part, and `./setup.sh resize`
-  does it again: [ADR 0007](adr/resource-sizing.md). A GPU is not used yet (#283, #284).
+  does it again: [ADR 0007](adr/resource-sizing.md). The local model uses an NVIDIA GPU when
+  there is one; the emotion models do not yet (#284).
 - **Modularity:** a model or a provider is easy to replace.
 - **A full visual interface, in English.**
 - Statistical tests were removed from the requirements at Noa's request.
@@ -190,13 +191,14 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
 - **Who sees author-level results:** project members, and the admin.
 - **Sending to an outside provider:** no text leaves the server unless the installation allows
   a provider in `LLM_PROVIDERS`, which is empty by default. Then a run on an outside model sends
-  the posts and the questionnaire items to it, through the user's own key. Noa approved this.
-  Guideline for every account: no prompt logging, and zero data retention where the provider
-  offers it. OpenRouter requests always go only to companies that do not train on the posts or
-  routinely store them, from a fixed list in `clients/llm/openrouter.py`. The list leaves out
-  companies that may keep posts to prevent abuse ("Safety Retention"), and a new model needs its
-  companies added there. If a listed company starts doing that, only the user's account there
-  excludes it, by requiring ZDR for all models without "Safety Retention exceptions".
+  the posts and the questionnaire items to it, through the user's own key. The client approved
+  sending posts to outside providers, including ones that may store them or train on them (#261).
+  So the platform does not choose who gets them: OpenRouter may pass a request to any company that
+  runs the model. The user is told before each start and resume that the posts go to a third
+  party that may store them or train on them. They can limit it in their own account there, for
+  example by requiring zero data retention (ZDR) on OpenRouter, which leaves out most popular
+  models. Every OpenRouter request turns off web search, which an account can have on by default,
+  because a post is untrusted text and results must be comparable.
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
   with its results, by a project owner, an admin or the member who started it (#208).
@@ -226,7 +228,8 @@ server puts a job on a Redis queue and a separate worker, built from the same im
   one queue everyone would wait behind a run of several days. The number of workers comes from
   `LIGHT_WORKERS` and `HEAVY_WORKERS`.
 - **With a local model** a questionnaire job only waits for Ollama, which shares the cores with
-  `worker-heavy`. Several such runs wait for each other (#195).
+  `worker-heavy` unless it runs on a GPU. It answers `OLLAMA_NUM_PARALLEL` requests at a time, which
+  all the runs share, so several such runs wait for each other (#195).
 - **A limit per user:** `MAX_ACTIVE_JOBS_PER_USER`, 2 by default.
 - **A job never resumes by itself.** A running job with no heartbeat for 15 minutes becomes
   "interrupted", and a project member clicks Resume.
@@ -267,12 +270,15 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   `PROVIDERS` (`clients/llm/registry.py`). It declares `needs_api_key`, and when that is true
   `complete` receives the user's key with each request and Settings offers a field for it.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
-  `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
-  and its free limits. `parallel_requests` says how many requests a run may send at once; it is 1
-  unless the provider says otherwise. A provider that can tell how much of an account's quota is left also
-  implements `usage`, and the run form and Settings then show it. An outside provider is also
-  added to `OUTSIDE_LLM_PROVIDERS` in
-  `setup.sh`.
+  `OpenAICompatibleProvider` instead, and needs only an address, a label, the models that are on
+  for everyone (`recommended_models`) and its free limits. To let users turn on its other models
+  it implements `list_models`, which returns only models that can answer in JSON, as far as the
+  provider tells (Groq does not), and that do not search the web or act by themselves;
+  `price_of`, `free_plan_of`, `weights_of` and `request_options` answer for any of them.
+  `parallel_requests` says how many requests a run may send at once; it is 1 unless the provider
+  says otherwise. A provider that can tell how much of an account's quota is left also implements
+  `usage`, and the run form and Settings then show it. An outside provider is also added to
+  `OUTSIDE_LLM_PROVIDERS` in `setup.sh`.
 
 ### Reproducibility
 
@@ -288,16 +294,28 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
 - **Free:** the local model. Without a GPU, a model of about 8B takes an estimated 30 to 60
   seconds per author. That suits a sample of tens of authors; thousands would take days.
-- **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
-  GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
-  On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
-  it, so it may disappear. Groq is free up to a daily limit, or paid, depending on the account;
-  the free plan was about 100 requests and 200,000 tokens a day on 28/12/2026. Whoever starts a
-  run uses their account for it, and whoever resumes it uses theirs from there.
-- **The user picks a model for each run,** from the local ones in `LLM_MODELS` and the ones each
-  allowed provider recommends in code. An outside model is never chosen for them.
+- **Outside,** on the user's own account. On OpenRouter ten models are on for everyone: seven
+  popular paid ones of OpenAI, Anthropic, Google and DeepSeek, GPT-OSS 120B and 20B (paid), and
+  GLM 5.3, which is free: about 50 requests a day, or 1,000 once the account has bought $10 of
+  credit. One company runs it, so it may disappear. Groq has GPT-OSS 120B and 20B, free up to a
+  daily limit, or paid, depending on the account; the free plan was about 100 requests and 200,000
+  tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and whoever resumes
+  it uses theirs from there.
+- **The user picks a model for each run,** from the local ones in `LLM_MODELS`, the ones that are
+  on for everyone, and the ones they turned on. An outside model is never chosen for them.
+- **Each user turns on more models** in Settings › LLM account (#261), from what an allowed
+  provider offers now, with no admin approval. A run keeps its model when its owner turns it off,
+  and whoever resumes the run does not need to turn it on.
+- **On for everyone does not mean tested.** `is_tested` is true only for a model we ran a
+  questionnaire on, at any provider: GLM 5.3 and the two GPT-OSS ones. Any other outside model is marked "Not
+  tested": it may not return the needed format, and the quality of its scores is unknown.
+- **Prices** are never in our code. They come from the provider's list, in a request of their own,
+  so a provider that is down hides the price and nothing else. A price that changes by the hour
+  is shown at its highest.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local
-  model has its own, because it is usually a compressed version.
+  model has its own, because it is usually a compressed version. A model that a user turned on
+  shares an id only when it is known to be one of those on for everyone; otherwise the id starts
+  with its provider.
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
@@ -365,7 +383,9 @@ use it. The rules are in
 
 - **The whole questionnaire in one call per author,** not one call per question. This is the
   biggest saving.
-- **Short, structured output:** scores only, at temperature 0, and every reply is validated.
+- **Short, structured output:** scores only, and every reply is validated. The request asks for
+  temperature 0 where the model takes it. Many popular models do not (GPT-6, Claude 5), so their
+  answers vary more between two runs on the same posts. What was sent is saved with each run.
 - **Posts are untrusted.** The model never gets tools or function calling.
 - **Prompts have versions** in `prompts/`, and the version is saved with every result.
 - **Planned:** the same prompt is never sent twice (#131), and a cost estimate the user approves
@@ -383,14 +403,17 @@ Details: [`frontend-design-system.md`](requirements/frontend-design-system.md).
 
 ## GitHub
 
-Every change enters `main` through a pull request that was approved and passed CI.
+Every change enters `main` through a pull request that was reviewed and passed CI.
 
 - **Every task is an issue** from the template, with a description and acceptance criteria. The
   board's columns: Backlog, Ready, In Progress, In Review, Done.
 - **Labels** by module and by type. **Size:** S up to a day, M up to three days; split anything
   larger.
 - **Ready** means it has acceptance criteria, an API contract and a mockup.
-- **One approval,** within 48 hours. The branch is deleted after the merge.
+- **Review:** a large pull request gets a review on GitHub, by a person or a review agent, and
+  every comment is answered before the merge. A small one is checked with `/code-review` before
+  it is opened. No formal approval on GitHub is needed. The exact rule is under "Workflow" in
+  [`AGENTS.md`](../AGENTS.md). The branch is deleted after the merge.
 - **AI tools are welcome,** but whoever submits code must understand it.
 - **An ADR** for every significant decision: context, decision, rejected alternatives, and when
   to look at it again.
@@ -405,9 +428,13 @@ GitHub is read by strangers too, and stays in the history after it is edited. Th
 involves real people's posts, a real server and people who did not ask to appear online. What
 never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
 
+It is also a generic product, so new work goes in only if another lab or an outside contributor
+would use it. Check this before the work starts, by "What belongs in the repository" in the same file.
+
 | Where | What it holds |
 | --- | --- |
 | This repository | Code, instructions any installation needs, made-up examples |
+| A private repository, or a person's own setup | Tools that serve only our team or one person, such as automation of our own project board |
 | The installation's server | Uploaded data, results, and in `.env` its secrets and settings |
 | A private message to the maintainers | Security problems that are still open |
 
@@ -416,6 +443,35 @@ never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md)
 CI builds and tests but does not deploy, because GitHub's machines may not be able to reach the
 server. A merged change reaches users only after someone runs `./infra/deploy.sh` on the server;
 the steps are in [`infra/README.md`](../infra/README.md).
+
+### Releasing a version
+
+Labs that installed the system get only released versions. Our own server follows `main`, so a
+change is tried there first. Whoever installs it reads the version's notes in the site, before
+deciding to update.
+
+1. Check that the version is ready: everything on `main` since the last version is deployed on
+   our server, a run of each analysis that changed finished there, and the `install` workflow
+   passed on the commit.
+2. Choose the number, `v<major>.<minor>.<patch>`: patch for fixes only, minor for something new,
+   major when the lab has to do something by hand.
+3. On GitHub: Releases, Draft a new release, a new tag with that number on the tested commit,
+   which must be on `main`,
+   notes, Publish. Keep "Set as the latest release" on. Publishing is the moment labs get it.
+   To show someone a version before that, use a tag such as `v1.2.0-rc1`, marked as a
+   pre-release; installations ignore it.
+
+Write the notes for a researcher, in plain text, because the site shows them as they are
+written: what is new, what was fixed, and first of all anything to do by hand, such as a new
+`.env` line. Never move or reuse a published tag: an installation that has it would not update.
+
+A version is always a commit on `main`, also an urgent fix. Installations only move to a version
+that contains the one they have, so one tagged on a side branch and then squash-merged would
+leave its labs unable to update.
+
+To withdraw a bad version, publish a fixed one with a higher number. Until it is ready, delete
+both the release and its tag: `./setup.sh` reads tags, so deleting only the release still
+installs it. Labs that already have the bad version stay on it until the fixed one.
 
 ## Open questions
 
