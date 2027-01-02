@@ -36,6 +36,7 @@ from src.questionnaires.exceptions import (
 )
 from src.questionnaires.processor import build_system_prompt, build_user_prompt
 from src.questionnaires.schemas import (
+    DEFAULT_MIN_WORDS,
     AuthorScoresOut,
     AuthorsSummary,
     ItemSummary,
@@ -269,6 +270,8 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
+    if params.min_words is None:
+        params = params.model_copy(update={"min_words": DEFAULT_MIN_WORDS})
     choices = accounts_service.list_chosen_llm_models(session, access.user)
     model = next(
         (item for name, item in choices if (name, item.model) == (params.provider, params.model)),

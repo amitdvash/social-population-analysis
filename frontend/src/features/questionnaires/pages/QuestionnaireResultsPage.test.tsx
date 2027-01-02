@@ -218,6 +218,15 @@ test("says how many authors had not enough evidence for any item", async () => {
   ).toBeTruthy();
 });
 
+test.each([
+  [100, "of 6 · 2 with fewer than 100 words"],
+  [1, "of 6 · 2 with fewer than 1 word"],
+])("says the minimum of %i words the run required", async (min_words, caption) => {
+  renderPage({ ...summary, provenance: { ...summary.provenance, min_words } });
+
+  expect(await screen.findByText(caption)).toBeTruthy();
+});
+
 test("says how many authors' posts the provider refused", async () => {
   const outcomes = { ...summary.authors_by_outcome, posts_refused: 2, not_enough_data: 0 };
   renderPage({ ...summary, authors_by_outcome: outcomes });

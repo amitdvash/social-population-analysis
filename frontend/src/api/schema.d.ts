@@ -1885,6 +1885,8 @@ export interface components {
        * @default 20
        */
       posts_per_author: number;
+      /** Min Words */
+      min_words?: number | null;
     };
     /**
      * QuotaUnit
@@ -1992,6 +1994,16 @@ export interface components {
        * @default 80
        */
       max_posts_per_author: number;
+      /**
+       * Default Min Words
+       * @default 30
+       */
+      default_min_words: number;
+      /**
+       * Max Min Words
+       * @default 1000
+       */
+      max_min_words: number;
     };
     /**
      * RunSummaryOut
