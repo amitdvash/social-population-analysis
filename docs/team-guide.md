@@ -383,6 +383,9 @@ Every change enters `main` through a pull request that was approved and passed C
 
 - **Every task is an issue** from the template, with a description and acceptance criteria. The
   board's columns: Backlog, Ready, In Progress, In Review, Done.
+- **The board from outside GitHub's site:** the `project-board` workflow (Actions, Run workflow)
+  lists it, adds issues and sets their iteration and status. AI tools use it too. Its log is
+  public. It needs the board owner's personal token, which only code on `main` can read.
 - **Labels** by module and by type. **Size:** S up to a day, M up to three days; split anything
   larger.
 - **Ready** means it has acceptance criteria, an API contract and a mockup.

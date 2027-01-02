@@ -1,0 +1,32 @@
+name: project-board
+
+# Lists or updates the team's GitHub Project board, for people and AI tools that cannot open it.
+# A board owned by a user accepts only a personal token (classic, "project" scope), kept as the
+# secret PROJECT_TOKEN of the environment project-board. That environment allows only main, so
+# code on another branch cannot read the token. Starting the workflow needs write access.
+on:
+  workflow_dispatch:
+    inputs:
+      issues:
+        description: Issue numbers, separated by spaces. Empty lists the board.
+      iteration:
+        description: current, next or an iteration's title. Empty leaves it as it is.
+      status:
+        description: A column's name, such as In Progress. Empty leaves it as it is.
+
+permissions:
+  contents: read
+
+jobs:
+  board:
+    runs-on: ubuntu-latest
+    environment: project-board
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 infra/project-board.py
+        env:
+          PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+          PROJECT_TITLE: Social Analysis tasks dashboard
+          ISSUES: ${{ inputs.issues }}
+          ITERATION: ${{ inputs.iteration }}
+          STATUS: ${{ inputs.status }}
