@@ -10,12 +10,19 @@ no root, such as a Slurm cluster. **Every text is synthetic; never point it at l
 ## Prepare
 
 Needs [uv](https://docs.astral.sh/uv/) and internet access. It downloads about 10 GB into a work
-directory outside the repository, on a disk the compute nodes also see. On a cluster run it as a
-job if the login node is not for heavy work.
+directory outside the repository, on a disk the compute nodes also see. The system needs glibc 2.28
+or later (`ldd --version`), on the compute nodes too.
 
 ```bash
 cd backend/scripts/stress
 ./prepare.sh <work dir>
+```
+
+On a cluster run it as a job, because the login node is not for heavy work. The compute nodes then
+need internet access:
+
+```bash
+sbatch --cpus-per-task=4 --mem=16G --time=1:00:00 prepare.sh <work dir>
 ```
 
 ## Run
@@ -33,16 +40,26 @@ your cluster added:
 
 ```bash
 sbatch --cpus-per-task=4 --mem=16G --time=1:00:00 run.sh smoke <work dir>
-sbatch --gpus=1 --cpus-per-task=6 --mem=48G --time=8:00:00 run.sh gpu <work dir>
+sbatch --gpus=<card>:1 --mem=24G --time=1:00:00 run.sh smoke-gpu <work dir>
+sbatch --gpus=<card>:1 --mem=48G --time=8:00:00 run.sh gpu <work dir>
 sbatch --exclusive --cpus-per-task=64 --mem=48G --time=8:00:00 run.sh emotions <work dir>
+sbatch --exclusive --cpus-per-task=64 --mem=48G --time=8:00:00 run.sh llm-cpu <work dir>
 ```
 
+- Name the card, with the names your cluster uses, or Slurm may give one that is too old or too
+  small (see below).
+- Some clusters choose the cores of a GPU job themselves. If yours does not, add
+  `--cpus-per-task=6`.
+- If only some machines have 64 cores, choose them with `--constraint=<feature>`. `sinfo` with
+  `--format="%c %m %G %f"` lists the cores, memory, cards and features.
+
 Thread counts above the job's cores are skipped. `--exclusive` keeps other jobs off the machine;
-without it the CPU numbers are not comparable. A plan that was cut off, or that had a failure,
+without it the CPU numbers are not comparable. It takes the whole machine, so ask whoever runs the
+cluster first. A plan that was cut off, or that had a failure,
 goes on where it stopped when you start it again.
 
 The GPU part needs a driver for CUDA 13, which onnxruntime 1.27 and later is built with, and a card
-that CUDA 13 supports.
+that CUDA 13 supports: Turing (RTX 20 series) or later, not Pascal (GTX 10 series, P100).
 
 ## Results
 

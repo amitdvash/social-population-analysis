@@ -3,11 +3,14 @@
 # no network. Needs uv and internet access, not root. Run it again after a failure: it keeps
 # what is complete.
 #
-# Usage: prepare.sh <work dir>
+# Usage, from this folder: prepare.sh <work dir>
+#                          sbatch <resources> prepare.sh <work dir>
 set -euo pipefail
 
+# Slurm runs a copy of this file from elsewhere, but starts it in the folder of the sbatch.
+[ -f round1.py ] || { echo "Run this from backend/scripts/stress" >&2; exit 1; }
 WORK_DIR=$(mkdir -p "$1" && cd "$1" && pwd)
-BACKEND=$(cd "$(dirname "$0")/../.." && pwd)
+BACKEND=$(cd ../.. && pwd)
 # The version of docker-compose.yml, so the numbers fit what an installation runs.
 OLLAMA_VERSION=$(sed -n 's/.*image: ollama\/ollama://p' "$BACKEND/../docker-compose.yml")
 MODEL=llama3.1:8b
