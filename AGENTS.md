@@ -27,9 +27,9 @@ Docker and server changes). Read the one for the side you are changing before wr
   docs must say so.
 
 ## What belongs in the repository
-The repository is meant to be a generic open-source product for any lab. Before planning, opening an issue
-or writing anything, ask: **would another lab that installs the system, or a contributor who
-develops it, use this?**
+The repository is meant to be a generic open-source product for any lab. Before
+planning, opening an issue or writing anything, ask: **would another lab that installs the
+system, or a contributor who develops it, use this?**
 - **Yes:** it goes in. That includes tests, CI, contributor docs, rules for AI tools, and a
   feature our client asked for, when it is built for any lab.
 - **Only in a generic form:** build that form. What differs between installations is a setting,
