@@ -709,6 +709,33 @@ test("a model that does not take low starts on its own default", async () => {
   expect((await startedRuns(requests))[0]).not.toHaveProperty("reasoning");
 });
 
+test("choices that could not be read are not shown as missing, and reasoning still counts", async () => {
+  await openDialog(
+    withModels(localModel, { ...flexibleModel, reasoning_levels: null, text_sizes: ["standard"] }),
+  );
+  await fillForm();
+  await choose("LLM", FLEXIBLE);
+
+  expect(
+    screen.getByText(
+      /^Text per author: Standard, .* could not be read now, so the run uses the defaults\.$/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Model's default|offers no other choice/)).toBeNull();
+  expect(summaryValue("Tokens")).toMatch(/ out, plus any reasoning$/);
+  expect(startButton().disabled).toBe(false);
+});
+
+test("an outside model without levels may still reason, and the estimate says so", async () => {
+  await openDialog(withModels(localModel, { ...flexibleModel, reasoning_levels: [] }));
+  await fillForm();
+  await choose("LLM", FLEXIBLE);
+
+  expect(screen.getByText(/^Reasoning: Model's default\. This model offers no other/)).toBeTruthy();
+  expect(summaryValue("Tokens")).toMatch(/ out, plus any reasoning$/);
+  expect(screen.getByText(/^This model may also reason\. Those tokens come on top/)).toBeTruthy();
+});
+
 test("a model with only low says so without a field, and the run names it", async () => {
   const requests = await openDialog({
     ...withModels(localModel, groqModel),

@@ -78,7 +78,7 @@ class LLMProvider(ABC):
         The run form waits for the answer. A provider that offers no choice keeps this default.
 
         Raises:
-            LLMRequestError: the provider did not say.
+            LLMRequestError: the provider did not say, or no longer offers the model.
         """
         return ModelAbilities()
 

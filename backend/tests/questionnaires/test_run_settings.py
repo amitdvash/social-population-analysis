@@ -2,13 +2,17 @@
 
 import json
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlalchemy.orm import Session
 
 from src.clients.llm.exceptions import LLMUnavailableError
+from src.clients.llm.openrouter import OpenRouterProvider
+from src.clients.llm.registry import PROVIDERS
 from src.clients.llm.types import ModelAbilities, ReasoningLevel
+from src.config import settings
 from src.datasets.models import Dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
@@ -19,6 +23,7 @@ from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from src.questionnaires import service
 from tests.auth_helpers import OWNER_EMAIL, log_in
+from tests.clients.llm.helpers import listed, with_models
 from tests.questionnaires.helpers import PARAMS, FakeProvider, reply
 from tests.questionnaires.test_resume import (
     ON_FIRST,
@@ -118,7 +123,7 @@ def test_a_provider_that_does_not_say_leaves_a_form_that_can_start_a_run(
     started = start(client, project, dataset, text_per_author="standard")
     unknown = start(client, project, dataset, reasoning="high")
 
-    assert (model["reasoning_levels"], model["text_sizes"]) == ([], ["standard"])
+    assert (model["reasoning_levels"], model["text_sizes"]) == (None, ["standard"])
     assert started.status_code == 201
     assert (unknown.status_code, unknown.json()["code"]) == (502, "llm_request_failed")
 
@@ -224,6 +229,40 @@ def test_the_worker_refuses_a_provider_without_the_runs_choices(
 
     assert (run.status, run.error_code) == (JobStatus.FAILED, "llm_setting_not_supported")
     assert second.calls == []
+
+
+def test_a_model_that_left_the_list_after_queueing_stops_the_run_with_that_reason(
+    db_session: Session,
+    access: ProjectAccess,
+    dataset: Dataset,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    models = [listed("openai/gpt-oss-20b")]
+
+    class Listing(OpenRouterProvider):
+        def __init__(self) -> None:
+            super().__init__(with_models(lambda _: httpx.Response(500), models))
+
+    monkeypatch.setitem(PROVIDERS, "openrouter", Listing)
+    monkeypatch.setattr(settings, "llm_providers", ["openrouter"])
+    save_key(db_session, access.user, "openrouter")
+    params = PARAMS.model_copy(
+        update={
+            "dataset_id": dataset.id,
+            "provider": "openrouter",
+            "model": "openai/gpt-oss-20b",
+            "reasoning": LOW,
+        }
+    )
+    job = service.start_run(db_session, access, params)
+    # The worker reads the list for itself.
+    monkeypatch.setitem(PROVIDERS, "openrouter", type("Worker", (Listing,), {}))
+    models[:] = [listed("maker/other")]
+
+    work(db_session, job)
+
+    assert (job.status, job.error_code) == (JobStatus.FAILED, "llm_request_failed")
+    assert "may have stopped offering the model" in (job.error_message or "")
 
 
 def test_a_run_from_before_the_choices_resumes_at_any_provider_as_it_started(

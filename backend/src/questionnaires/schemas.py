@@ -144,9 +144,9 @@ class ModelOut(BaseModel):
     # "not_ready" may pass by itself. None when it is ready, like the reason in words.
     unavailable_code: Literal["missing_key", "not_ready"] | None
     unavailable_reason: str | None
-    # Lowest first. Without "low", a run that names no level gets the model's own default. Empty
-    # also when the provider could not say, or the user has no key for it.
-    reasoning_levels: list[ReasoningLevelOut] = []
+    # Lowest first. Without "low", a run that names no level gets the model's own default. None
+    # when it is not known: the provider did not say, or the user has no key for it.
+    reasoning_levels: list[ReasoningLevelOut] | None = None
     text_sizes: list[TextSize] = [TextSize.STANDARD]
 
 

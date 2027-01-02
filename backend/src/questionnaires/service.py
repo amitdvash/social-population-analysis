@@ -139,7 +139,7 @@ def require_supported_settings(
 
     Raises:
         LLMSettingNotSupportedError: it cannot.
-        LLMRequestError: the provider did not say.
+        LLMRequestError: the provider did not say, or no longer offers the model.
     """
     if reasoning is None and text is not TextSize.LONG:
         return

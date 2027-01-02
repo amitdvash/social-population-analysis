@@ -154,7 +154,10 @@ export function RunQuestionnaireDialog({
     questionnaire && matching && postsAreValid
       ? estimateRun(questionnaire, posts, matching, populations)
       : undefined;
-  const isReasoning = model !== undefined && model.reasoning_levels.length > 0;
+  const hasLevels = Boolean(model?.reasoning_levels?.length);
+  // Without levels an outside model may still reason by its own default, and the user may pay.
+  const mayReason = hasLevels || model?.sends_posts_out;
+  const reasoningOut = hasLevels ? ", plus reasoning" : ", plus any reasoning";
   const summary = [
     {
       label: "Authors",
@@ -173,7 +176,7 @@ export function RunQuestionnaireDialog({
     {
       label: "Tokens",
       value: estimate
-        ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out${isReasoning ? ", plus reasoning" : ""}`
+        ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out${mayReason ? reasoningOut : ""}`
         : "—",
     },
   ];
@@ -271,9 +274,10 @@ export function RunQuestionnaireDialog({
           run saves its questionnaire version, prompt, model and parameters, so the scores can be
           reproduced.
         </Typography>
-        {isReasoning && (
+        {mayReason && (
           <Typography variant="small" sx={{ color: "text.secondary" }}>
-            Reasoning tokens come on top of the tokens out, and how many is not known in advance.
+            {hasLevels ? "Reasoning tokens" : "This model may also reason. Those tokens"} come on
+            top of the tokens out, and how many is not known in advance.
             {settings?.reasoning &&
               ` The reasoning and the answer together are limited to ${formatCount(settings.reasoning.max_reply_tokens)} tokens per request.`}
           </Typography>

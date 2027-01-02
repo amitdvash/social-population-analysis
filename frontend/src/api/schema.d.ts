@@ -1530,11 +1530,8 @@ export interface components {
       unavailable_code: ("missing_key" | "not_ready") | null;
       /** Unavailable Reason */
       unavailable_reason: string | null;
-      /**
-       * Reasoning Levels
-       * @default []
-       */
-      reasoning_levels: components["schemas"]["ReasoningLevelOut"][];
+      /** Reasoning Levels */
+      reasoning_levels?: components["schemas"]["ReasoningLevelOut"][] | null;
       /**
        * Text Sizes
        * @default [

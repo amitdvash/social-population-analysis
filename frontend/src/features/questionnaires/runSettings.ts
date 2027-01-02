@@ -2,7 +2,7 @@ import { formatCount } from "../../shared/format";
 import type { RunChoices, RunParams, RunSummary } from "./api";
 
 type Model = RunChoices["models"][number];
-export type ReasoningLevel = Model["reasoning_levels"][number]["level"];
+export type ReasoningLevel = NonNullable<Model["reasoning_levels"]>[number]["level"];
 export type TextSize = Model["text_sizes"][number];
 
 export const REASONING_LABELS: Record<ReasoningLevel, string> = {
@@ -26,7 +26,7 @@ export function settingsFor(
   chosenText: TextSize,
 ) {
   const offered = (level: ReasoningLevel | undefined) =>
-    reasoning_levels.find((item) => item.level === level);
+    reasoning_levels?.find((item) => item.level === level);
   return {
     reasoning: offered(chosenLevel) ?? offered("low"),
     text: text_sizes.includes(chosenText) ? chosenText : ("standard" as const),

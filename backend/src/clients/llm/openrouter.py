@@ -337,7 +337,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
             self._abilities_unknown_until = clock.monotonic() + FAILED_READ_KEPT_FOR
             raise
         if item is None:
-            return ModelAbilities()
+            raise LLMRequestError(self.no_host_message)
         levels = {
             level: tokens for level, tokens in REPLY_TOKENS.items() if _can_reason(item, level)
         }

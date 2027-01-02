@@ -30,7 +30,8 @@ export function ModelSettingsFields({
   onReasoningChange,
   onTextChange,
 }: ModelSettingsFieldsProps) {
-  const levels = model.reasoning_levels.map(({ level }) => level);
+  const isUnknown = !model.reasoning_levels;
+  const levels = (model.reasoning_levels ?? []).map(({ level }) => level);
   const levelOptions = [
     ...(levels.includes("low") ? [] : [{ value: MODEL_DEFAULT, label: "Model's default" }]),
     ...levels.map((level) => ({ value: level, label: REASONING_LABELS[level] })),
@@ -39,7 +40,7 @@ export function ModelSettingsFields({
   const canChooseText = model.text_sizes.length > 1;
   const characters = (size: TextSize) => describeCharacters(textLimits[size].max_posts_bytes);
   const fixed = [
-    ...(canChooseLevel ? [] : [`Reasoning: ${levelOptions[0].label}.`]),
+    ...(canChooseLevel || isUnknown ? [] : [`Reasoning: ${levelOptions[0].label}.`]),
     ...(canChooseText
       ? []
       : [`Text per author: ${TEXT_LABELS[text]}, up to about ${characters(text)}.`]),
@@ -58,7 +59,7 @@ export function ModelSettingsFields({
       {canChooseText && (
         <SelectField
           label="Text per author"
-          helperText={`The most text of each author's posts that is sent. Standard is about ${characters("standard")}. Long is about ${characters("long")}, and allows more posts per author.`}
+          helperText={`The most text of each author's posts that is sent. Standard is about ${characters("standard")}. Long is about ${characters("long")}, and makes a difference only when an author's chosen posts are longer than Standard, so raise the posts per author too.`}
           value={text}
           onChange={(value) => onTextChange(value as TextSize)}
           options={model.text_sizes.map((size) => ({ value: size, label: TEXT_LABELS[size] }))}
@@ -66,7 +67,10 @@ export function ModelSettingsFields({
       )}
       {fixed.length > 0 && (
         <Typography variant="small" sx={{ color: "text.secondary" }}>
-          {fixed.join(" ")} This model offers no other choice here.
+          {fixed.join(" ")}{" "}
+          {isUnknown
+            ? "What else this model offers for reasoning and text could not be read now, so the run uses the defaults."
+            : "This model offers no other choice here."}
         </Typography>
       )}
     </>
