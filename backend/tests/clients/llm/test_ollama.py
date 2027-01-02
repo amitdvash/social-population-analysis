@@ -1,11 +1,13 @@
 import json
 import threading
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import fakeredis
 import httpx
 import pytest
+from pydantic import JsonValue
 
 from src.clients.llm import ollama
 from src.clients.llm.exceptions import (
@@ -32,7 +34,11 @@ def redis(redis_server: fakeredis.FakeServer) -> fakeredis.FakeRedis:
     return fakeredis.FakeRedis(server=redis_server)
 
 
-def complete(response: httpx.Response | Exception, requests: list[httpx.Request]) -> LLMReply:
+def complete(
+    response: httpx.Response | Exception,
+    requests: list[httpx.Request],
+    options: Mapping[str, JsonValue] = OllamaProvider.options,
+) -> LLMReply:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         if isinstance(response, Exception):
@@ -40,7 +46,9 @@ def complete(response: httpx.Response | Exception, requests: list[httpx.Request]
         return response
 
     provider = OllamaProvider(httpx.MockTransport(handler))
-    return provider.complete(model="llama3.1:8b", system="instructions", user="posts")
+    return provider.complete(
+        model="llama3.1:8b", system="instructions", user="posts", options=options
+    )
 
 
 def test_a_completion_sends_the_prompt_and_returns_the_reply() -> None:
@@ -84,6 +92,18 @@ def test_the_number_of_threads_is_sent_but_not_recorded_as_an_option(
     assert "num_thread" not in OllamaProvider.options
 
 
+def test_the_number_of_threads_keeps_the_options_of_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    requests: list[httpx.Request] = []
+    answer = httpx.Response(200, json={"message": {"content": "{}"}})
+    monkeypatch.setattr(settings, "ollama_num_threads", 6)
+
+    complete(answer, requests, {"temperature": 0.5})
+
+    assert json.loads(requests[0].content)["options"] == {"temperature": 0.5, "num_thread": 6}
+
+
 @pytest.mark.parametrize(
     ("response", "message"),
     [
@@ -120,7 +140,9 @@ def test_a_request_holds_a_slot_until_it_is_answered(redis: fakeredis.FakeRedis)
         return httpx.Response(200, json={"message": {"content": "{}"}})
 
     provider = OllamaProvider(httpx.MockTransport(handler))
-    provider.complete(model="llama3.1:8b", system="instructions", user="posts")
+    provider.complete(
+        model="llama3.1:8b", system="instructions", user="posts", options=OllamaProvider.options
+    )
 
     assert held == [1]
     assert redis.zcard("slots:ollama") == 0
@@ -168,7 +190,9 @@ def test_all_runs_together_never_send_more_requests_than_allowed(
     def ask(_: int) -> LLMReply:
         # A provider of its own, like a run in another worker.
         provider = OllamaProvider(httpx.MockTransport(handler))
-        return provider.complete(model="llama3.1:8b", system="instructions", user="posts")
+        return provider.complete(
+            model="llama3.1:8b", system="instructions", user="posts", options=provider.options
+        )
 
     with ThreadPoolExecutor(6) as runs:
         assert len(list(runs.map(ask, range(6)))) == 6
@@ -194,7 +218,9 @@ def test_runs_that_overlap_take_turns() -> None:
         provider = OllamaProvider(httpx.MockTransport(handler))
         both_ready.wait()
         for _ in range(3):
-            provider.complete(model=name, system="instructions", user="posts")
+            provider.complete(
+                model=name, system="instructions", user="posts", options=OllamaProvider.options
+            )
 
     runs = [threading.Thread(target=run, args=(name,)) for name in ("a", "b")]
     for thread in runs:

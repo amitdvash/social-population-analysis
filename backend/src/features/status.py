@@ -140,6 +140,18 @@ def is_setup_running(job: Job | None) -> bool:
     return job.status == JobStatus.RUNNING
 
 
+def longest_prompt_tokens() -> int:
+    """Return about how many tokens the longest prompt of any feature takes, on or off."""
+    return max(
+        (
+            load_function(feature.longest_prompt)()
+            for feature in FEATURES.values()
+            if feature.longest_prompt is not None
+        ),
+        default=0,
+    )
+
+
 def _load_ready_check(path: str) -> Callable[[], str | None]:
     check: Callable[[], str | None] = load_function(path)
     return check

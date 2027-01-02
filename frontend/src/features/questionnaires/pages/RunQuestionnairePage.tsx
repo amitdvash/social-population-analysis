@@ -26,6 +26,7 @@ import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { REFRESH_MS } from "../../../shared/runs";
+import { SendPostsDialog } from "../../../shared/SendPostsDialog";
 import { useLoad, useReloadAfterChange } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
 import { loadRunChoices, startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
@@ -61,6 +62,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
   const [everyone, setEveryone] = useState(true);
   const [picks, setPicks] = useState<Record<string, GroupPick>>({});
   const [isStarting, setIsStarting] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
   const [error, setError] = useState("");
   const notReady = useNotReadyReason("questionnaires");
 
@@ -111,6 +113,7 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
     } catch (caught) {
       setError(messageOf(caught, "The run didn't start. Check your connection and try again."));
       setIsStarting(false);
+      setIsConfirming(false);
       return;
     }
     navigate(`/projects/${projectId}/questionnaires`);
@@ -230,10 +233,20 @@ function RunForm({ projectId, choices }: { projectId: number; choices: RunChoice
           <Button
             variant="contained"
             disabled={!params || isStarting || notReady !== null}
-            onClick={() => params && void start(params)}
+            onClick={() =>
+              model?.sends_posts_out ? setIsConfirming(true) : params && void start(params)
+            }
           >
             Start run
           </Button>
+          {isConfirming && params && model && (
+            <SendPostsDialog
+              model={model}
+              authors={authors}
+              onConfirm={() => start(params)}
+              onCancel={() => setIsConfirming(false)}
+            />
+          )}
         </Box>
       </Box>
       <Box

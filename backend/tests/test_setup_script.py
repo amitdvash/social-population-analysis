@@ -147,6 +147,7 @@ def test_a_new_installation_allows_only_the_outside_providers_its_owner_named(
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "leave this machine" in result.stdout
+    assert "may store them or train on them" in result.stdout
     env = (installation / ".env").read_text()
     assert f"LLM_PROVIDERS={providers}\n" in env
     assert "RESOURCE_SHARE=small\nCONCURRENT_PEOPLE=5\nSIZED_FOR='8 cores, 14 GiB'\n" in env

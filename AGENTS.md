@@ -58,12 +58,15 @@ editing does not erase history.
 ## 4CAT as a reference
 4CAT (MPL-2.0) is an open-source research tool close to ours. Use it for ideas, never
 as a source to copy.
-- Only when designing a new subsystem or a cross-module interface (not for bug fixes
-  or small features), read `docs/references/4cat.md`.
-- Open a 4CAT source file only if that page links it for the subject at hand. Never
-  browse or clone their whole repository.
+- When planning a new behavior or a design decision on one of these subjects, read
+  `docs/references/4cat.md` before proposing a solution, without being asked and however
+  small the change: analysis modules, jobs and queues, dataset import, deletion and
+  retention, result export, access and permissions, LLM providers and models, privacy and
+  sending data to outside services. Skip it for bug fixes, refactoring and visual changes.
+- If the page does not answer the question, open the few 4CAT files that do, and add what
+  you learned to the page in the same PR. Never browse or clone their whole repository.
 - Present it to the user as a suggestion: "4CAT does X; for us I suggest Y, because
-  Z", and let the user decide.
+  Z", and let the user decide. The PR's "4CAT" section records the outcome.
 - Never copy their code or documentation text, not even adapted.
 
 ## How to write code
@@ -101,6 +104,10 @@ as a source to copy.
 - Before you finish, run the checks listed in the area's AGENTS.md. All must pass.
 - Before opening a pull request, run `/code-review` on the change, unless a separate review
   agent will review the pull request.
+- A pull request of more than about 400 changed lines, not counting generated files, gets a
+  review posted on GitHub before it is merged. A person or a review agent may write it, also
+  one that the author runs. A smaller one needs only the `/code-review` above.
+- Every review comment is answered before the merge, on a pull request of any size.
 - A pull request description follows `.github/pull_request_template.md`: about 25 lines at
   most, and it describes behavior, not code (the diff shows the code).
 - Change `docs/roadmap.md` only when the user asks; it is updated at the sprint meeting.
