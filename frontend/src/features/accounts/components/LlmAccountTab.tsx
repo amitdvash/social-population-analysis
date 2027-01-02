@@ -42,8 +42,8 @@ function KeyAdvice() {
         </li>
         <li>
           On OpenRouter, keep prompt logging off. Its privacy settings can also require ZDR (zero
-          data retention), which leaves out every company that keeps posts. Most popular models then
-          stop working here, so it is your choice.
+          data retention), which leaves out companies that OpenRouter lists as keeping posts. Most
+          popular models then stop working here, so it is your choice.
         </li>
         <li>
           In OpenRouter&apos;s plugin settings, keep default plugins off, web search above all: a

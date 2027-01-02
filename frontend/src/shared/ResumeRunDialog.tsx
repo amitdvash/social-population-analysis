@@ -24,10 +24,6 @@ function describeOption(option: ResumeOption): string {
   return withAvailability(name, option);
 }
 
-/** The authors the run has not finished, or undefined when it did not count them yet. */
-const authorsLeft = ({ progress: { done, total } }: Run) =>
-  total === null ? undefined : Math.max(total - done, 0);
-
 /** Asks which provider a run goes on with, and says whose account it uses and who gets the posts. */
 export function ResumeRunDialog({ run, options, onConfirm, onClose }: ResumeRunDialogProps) {
   const [chosen, setChosen] = useState(options.find((option) => option.is_current));
@@ -67,7 +63,7 @@ export function ResumeRunDialog({ run, options, onConfirm, onClose }: ResumeRunD
         <Callout>From here the run uses your own {chosen.provider_label} account.</Callout>
       )}
       {chosen?.unavailable_code === null && chosen.sends_posts_out && (
-        <SendPostsNotice model={chosen} authors={authorsLeft(run)} />
+        <SendPostsNotice model={chosen} />
       )}
     </FormDialog>
   );

@@ -190,15 +190,14 @@ Details: [ADR 0001](adr/canonical-schema-parquet-dao.md) and
 - **Who sees author-level results:** project members, and the admin.
 - **Sending to an outside provider:** no text leaves the server unless the installation allows
   a provider in `LLM_PROVIDERS`, which is empty by default. Then a run on an outside model sends
-  the posts and the questionnaire items to it, through the user's own key. Noa approved this.
-  Guideline for every account: no prompt logging, and zero data retention where the provider
-  offers it. OpenRouter requests always go only to companies that do not train on the posts or
-  store them, also not to prevent abuse ("Safety Retention"). Which companies those are comes
-  from OpenRouter's public list, read again during a run (#261). When the list cannot be read
-  and the last copy is over an hour old, nothing is sent. The rule is in one file,
-  `clients/llm/openrouter_privacy.py`, and applies to recommended and added models alike. Every
-  request also turns off web search, which an account can have on by default. The
-  user's account there is a second protection, in case the list is wrong.
+  the posts and the questionnaire items to it, through the user's own key. The client approved
+  sending posts to outside providers, including ones that may store them or train on them (#261).
+  So the platform does not choose who gets them: OpenRouter may pass a request to any company that
+  runs the model. The user is told before each start and resume that the posts go to a third
+  party that may store them or train on them. They can limit it in their own account there, for
+  example by requiring zero data retention (ZDR) on OpenRouter, which leaves out most popular
+  models. Every OpenRouter request turns off web search, which an account can have on by default,
+  because a post is untrusted text and results must be comparable.
 - **Deletion:** deleting a dataset or a project also deletes its files and results. Deleting a
   dataset is not built yet (#209). A run that finished, failed or was cancelled can be deleted
   with its results, by a project owner, an admin or the member who started it (#208).
@@ -267,14 +266,12 @@ Details: [ADR 0002](adr/batch-pipeline-engine.md) and [ADR 0003](adr/result-stor
   [ADR 0005](adr/analysis-module-contract.md).
 - **An LLM provider** subclasses `LLMProvider` (`clients/llm/base.py`) and adds one line to
   `PROVIDERS` (`clients/llm/registry.py`). It declares `needs_api_key`, and when that is true
-  `complete` receives the user's key with each request and Settings offers a field for it. An
-  outside one also states `posts_policy`, who may store the posts or train on them, which users
-  read where they add models.
+  `complete` receives the user's key with each request and Settings offers a field for it.
   Services do not know which one they get. One that speaks OpenAI's chat format subclasses
-  `OpenAICompatibleProvider` instead, and needs only an address, a label, its recommended models
-  and its free limits. To let users add its other models it implements `list_models`, which
-  returns only models that can answer in JSON, as far as the provider tells (Groq does not), and
-  that do not search the web or act by themselves;
+  `OpenAICompatibleProvider` instead, and needs only an address, a label, the models that are on
+  for everyone (`recommended_models`) and its free limits. To let users turn on its other models
+  it implements `list_models`, which returns only models that can answer in JSON, as far as the
+  provider tells (Groq does not), and that do not search the web or act by themselves;
   `price_of`, `free_plan_of`, `weights_of` and `request_options` answer for any of them.
   `parallel_requests` says how many requests a run may send at once; it is 1 unless the provider
   says otherwise. A provider that can tell how much of an account's quota is left also implements
@@ -295,22 +292,27 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
 - **Free:** the local model. Without a GPU, a model of about 8B takes an estimated 30 to 60
   seconds per author. That suits a sample of tens of authors; thousands would take days.
-- **Outside:** GPT-OSS 120B and 20B, on the user's own account. On OpenRouter they are paid, and
-  GLM 5.3 is free: about 50 requests a day, or 1,000 once the account has bought $10 of credit.
-  On 28/12/2026 it was the only free text model there that keeps no posts, and one company runs
-  it, so it may disappear. Groq is free up to a daily limit, or paid, depending on the account;
-  the free plan was about 100 requests and 200,000 tokens a day on 28/12/2026. Whoever starts a
-  run uses their account for it, and whoever resumes it uses theirs from there.
-- **The user picks a model for each run,** from the local ones in `LLM_MODELS`, the ones each
-  allowed provider recommends in code, and the ones they added. An outside model is never chosen
-  for them.
-- **Each user adds models to their own list** (#261), from what an allowed provider offers now,
-  with no admin approval. Such a model is marked "Not tested": it may not return the needed
-  format, and the quality of its scores is unknown. A run keeps its model when its owner removes
-  it from the list, and whoever resumes the run does not need to add it.
+- **Outside,** on the user's own account. On OpenRouter ten models are on for everyone: seven
+  popular paid ones of OpenAI, Anthropic, Google and DeepSeek, GPT-OSS 120B and 20B (paid), and
+  GLM 5.3, which is free: about 50 requests a day, or 1,000 once the account has bought $10 of
+  credit. One company runs it, so it may disappear. Groq has GPT-OSS 120B and 20B, free up to a
+  daily limit, or paid, depending on the account; the free plan was about 100 requests and 200,000
+  tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and whoever resumes
+  it uses theirs from there.
+- **The user picks a model for each run,** from the local ones in `LLM_MODELS`, the ones that are
+  on for everyone, and the ones they turned on. An outside model is never chosen for them.
+- **Each user turns on more models** in Settings › LLM account (#261), from what an allowed
+  provider offers now, with no admin approval. A run keeps its model when its owner turns it off,
+  and whoever resumes the run does not need to turn it on.
+- **On for everyone does not mean tested.** `is_tested` is true only for a model we ran a
+  questionnaire on: GLM 5.3 and the two GPT-OSS ones. Any other outside model is marked "Not
+  tested": it may not return the needed format, and the quality of its scores is unknown.
+- **Prices** are never in our code. They come from the provider's list, in a request of their own,
+  so a provider that is down hides the price and nothing else.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local
-  model has its own, because it is usually a compressed version. An added model shares an id only
-  when it is known to be one of the recommended ones; otherwise the id starts with its provider.
+  model has its own, because it is usually a compressed version. A model that a user turned on
+  shares an id only when it is known to be one of those on for everyone; otherwise the id starts
+  with its provider.
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
@@ -374,7 +376,9 @@ use it. The rules are in
 
 - **The whole questionnaire in one call per author,** not one call per question. This is the
   biggest saving.
-- **Short, structured output:** scores only, at temperature 0, and every reply is validated.
+- **Short, structured output:** scores only, and every reply is validated. The request asks for
+  temperature 0 where the model takes it. Many popular models do not (GPT-6, Claude 5), so their
+  answers vary more between two runs on the same posts. What was sent is saved with each run.
 - **Posts are untrusted.** The model never gets tools or function calling.
 - **Prompts have versions** in `prompts/`, and the version is saved with every result.
 - **Planned:** the same prompt is never sent twice (#131), and a cost estimate the user approves

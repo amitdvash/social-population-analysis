@@ -757,7 +757,7 @@ Emotion model weights are downloaded by the emotions feature's setup job, from `
 | `*.r2.cloudflarestorage.com` | Ollama model files (redirect from the registry) |
 | `huggingface.co` | Hugging Face model config |
 | `us.aws.cdn.hf.co` | Hugging Face weights (redirect from `huggingface.co`) |
-| `openrouter.ai` | OpenRouter lists of models and of companies that keep no posts, and chat |
+| `openrouter.ai` | OpenRouter model list and chat |
 | `api.groq.com` | Groq model list and chat (its own check is in Outside LLM providers, above) |
 
 If something is blocked, these are the hosts to give whoever runs the network. The two

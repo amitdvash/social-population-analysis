@@ -10,8 +10,8 @@ export type OutsideModel = Pick<
 
 type SendPostsNoticeProps = {
   model: OutsideModel;
-  /** Undefined when it is not known. */
-  authors: number | undefined;
+  /** Undefined for a run that goes on: it counts batches, which need not be one author each. */
+  authors?: number;
 };
 
 /** What a run on an outside provider's model does with the posts and the user's money. */
@@ -19,7 +19,7 @@ export function SendPostsNotice({ model, authors }: SendPostsNoticeProps) {
   const { provider_label: provider } = model;
   const whose =
     authors === undefined
-      ? "Authors' posts"
+      ? "Posts of the authors that are not finished yet"
       : `Posts of up to ${formatCount(authors)} ${authors === 1 ? "author" : "authors"}`;
   return (
     <>

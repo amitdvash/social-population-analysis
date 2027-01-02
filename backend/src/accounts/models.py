@@ -66,7 +66,7 @@ class LlmApiKey(Base):
 
 
 class AddedLlmModel(Base):
-    """A provider's model that a user added to their own list, besides the recommended ones."""
+    """A provider's model that a user turned on for themselves, besides those on for everyone."""
 
     __tablename__ = "added_llm_models"
 

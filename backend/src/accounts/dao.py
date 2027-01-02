@@ -164,7 +164,7 @@ class AddedLlmModelDAO(BaseDAO[AddedLlmModel]):
     model = AddedLlmModel
 
     def list_for_user(self, user_id: int) -> list[AddedLlmModel]:
-        """Return the models the user added, by the name they see."""
+        """Return the models the user turned on, by the name they see."""
         return list(
             self.session.scalars(
                 select(AddedLlmModel)

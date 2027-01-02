@@ -107,9 +107,10 @@ test("the dialog starts at the current provider and says whose account the run u
   expect(within(dialog).getByText(/continues with the same model, GPT-OSS 20B/)).toBeTruthy();
   expect(within(dialog).getByRole("combobox").textContent).toMatch(/^Groq/);
   expect(within(dialog).getByText(/uses your own Groq account/)).toBeTruthy();
-  // 10 of the run's 40 authors are done.
   expect(
-    within(dialog).getByText(/^Posts of up to 30 authors will be sent to Groq, a third party/),
+    within(dialog).getByText(
+      /^Posts of the authors that are not finished yet will be sent to Groq, a third party/,
+    ),
   ).toBeTruthy();
   await userEvent.click(confirmButton());
 
