@@ -41,7 +41,11 @@ MAX_WAIT = 2 * WINDOW
 # calls for an author, with 40 seconds between them, and a batch must end within 10 minutes
 # (ADR 0005).
 MAX_CALL_SECONDS = 139
+# For one request with a provider's default options and a prompt of the usual length. A slower one
+# may use the whole call.
 REQUEST_SECONDS = 60
+# Over the longest prompt of an analysis with its default settings, about 14,000 bytes.
+LONG_PROMPT_BYTES = 20_000
 CONNECT_SECONDS = 10
 # In all, for one of the provider's lists: a page or a call waits for it.
 LIST_SECONDS = 10
@@ -165,7 +169,10 @@ class OpenAICompatibleProvider(LLMProvider):
             ],
             **options,
         }
-        tokens = prompt_bytes // BYTES_PER_TOKEN + MAX_REPLY_TOKENS
+        reply_tokens = _max_reply_tokens(options)
+        tokens = prompt_bytes // BYTES_PER_TOKEN + reply_tokens
+        is_slow = reply_tokens > _max_reply_tokens(self.options) or prompt_bytes > LONG_PROMPT_BYTES
+        request_seconds = MAX_CALL_SECONDS if is_slow else REQUEST_SECONDS
         wait = limiter.reserve(time.time(), tokens, MAX_WAIT)
         backoff = FIRST_BACKOFF
         while True:
@@ -173,7 +180,7 @@ class OpenAICompatibleProvider(LLMProvider):
                 raise LLMQuotaUsedUpError(self.label, _time_after(wait))
             time.sleep(wait)
             time_left = started + MAX_CALL_SECONDS - time.monotonic()
-            answer = self._send(body, api_key, min(REQUEST_SECONDS, time_left))
+            answer = self._send(body, api_key, min(request_seconds, time_left))
             is_paid = self._is_paid_plan(free_plan, answer.headers)
             if is_paid:
                 limiter.record_paid_plan()
@@ -405,6 +412,15 @@ class OpenAICompatibleProvider(LLMProvider):
                 "cannot chat or return JSON, which a run needs. Start a run with another model."
             )
         return LLMRequestError(f"{self.label} could not run the request.")
+
+
+def _max_reply_tokens(options: Mapping[str, JsonValue]) -> int:
+    """Return how many tokens the reasoning and the reply may take together."""
+    for name in ("max_tokens", "max_completion_tokens"):
+        limit = options.get(name)
+        if isinstance(limit, int):
+            return limit
+    return MAX_REPLY_TOKENS
 
 
 def _is_limit(answer: _Answer) -> bool:

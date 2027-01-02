@@ -13,6 +13,7 @@ import {
   choicesRoutes,
   dataset,
   everyPost,
+  flexibleModel,
   freeModel,
   groqModel,
   localModel,
@@ -110,6 +111,7 @@ test("Start run sends the chosen settings and opens the new run", async () => {
       dataset_id: 2,
       provider: "ollama",
       model: "llama3.1:8b",
+      text_per_author: "standard",
       posts_per_author: 20,
       min_words: 30,
     },
@@ -462,6 +464,8 @@ test("what the user confirmed is what is sent, also when the model list reloads"
     dataset_id: 2,
     provider: "groq",
     model: "openai/gpt-oss-120b",
+    reasoning: "low",
+    text_per_author: "standard",
     posts_per_author: 20,
     min_words: 30,
   });
@@ -597,6 +601,126 @@ test("posts per author must be a whole number up to the API's limit", async () =
 
   expect(screen.getByText("Enter a whole number from 1 to 80.")).toBeTruthy();
   expect(startButton().disabled).toBe(true);
+});
+
+const FLEXIBLE = "GPT-OSS 120B (paid) · OpenRouter · paid";
+const LOCAL = "Llama 3.1 8B (local)";
+
+/** The options of a field, as the researcher sees them. */
+async function optionsIn(field: string) {
+  await userEvent.click(await screen.findByRole("combobox", { name: field }));
+  const options = screen.getAllByRole("option").map((option) => option.textContent);
+  await userEvent.keyboard("{Escape}");
+  return options;
+}
+
+const postsField = () => screen.getByLabelText("Posts per author");
+
+test("a run sends the chosen reasoning and text, and long text allows more posts", async () => {
+  const requests = await openDialog({
+    ...withModels(localModel, flexibleModel),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", FLEXIBLE);
+
+  expect(await optionsIn("Reasoning")).toEqual(["Low", "Medium", "High"]);
+  expect(await optionsIn("Text per author")).toEqual(["Standard", "Long"]);
+  expect(
+    screen.getByText(/costs more and takes longer, and is not known to give better/),
+  ).toBeTruthy();
+  await userEvent.clear(postsField());
+  await userEvent.type(postsField(), "300");
+  expect(screen.getByText("Enter a whole number from 1 to 80.")).toBeTruthy();
+
+  await choose("Reasoning", "High");
+  await choose("Text per author", "Long");
+  expect(screen.queryByText(/^Enter a whole number/)).toBeNull();
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+
+  expect(await startedRuns(requests)).toMatchObject([
+    { reasoning: "high", text_per_author: "long", posts_per_author: 300 },
+  ]);
+});
+
+test("the estimate follows the reasoning and the text", async () => {
+  await openDialog(withModels(localModel, flexibleModel));
+  await fillForm();
+  expect(summaryValue("Tokens")).not.toContain("reasoning");
+
+  await choose("LLM", FLEXIBLE);
+  expect(summaryValue("Tokens")).toMatch(/ out, plus reasoning$/);
+  expect(screen.getByText(/together are limited to 4,096 tokens per request/)).toBeTruthy();
+  expect(summaryValue("Text per author")).toBe(
+    "Up to about 12,000 English or 6,000 Hebrew characters",
+  );
+
+  await choose("Reasoning", "High");
+  await choose("Text per author", "Long");
+  expect(screen.getByText(/together are limited to 16,384 tokens per request/)).toBeTruthy();
+  expect(summaryValue("Text per author")).toBe(
+    "Up to about 48,000 English or 24,000 Hebrew characters",
+  );
+});
+
+test("another model drops the choices it does not offer, and checks the posts again", async () => {
+  const requests = await openDialog({
+    ...withModels(localModel, flexibleModel),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", FLEXIBLE);
+  await choose("Reasoning", "High");
+  await choose("Text per author", "Long");
+  await userEvent.clear(postsField());
+  await userEvent.type(postsField(), "81");
+
+  await choose("LLM", LOCAL);
+
+  expect(screen.queryByRole("combobox", { name: "Reasoning" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Text per author" })).toBeNull();
+  expect(screen.getByText(/^Reasoning: Model's default\. Text per author: Standard/)).toBeTruthy();
+  expect(screen.getByText("Enter a whole number from 1 to 80.")).toBeTruthy();
+  expect(startButton().disabled).toBe(true);
+
+  await userEvent.type(postsField(), "{Backspace}");
+  await userEvent.click(startButton());
+  const [sent] = await startedRuns(requests);
+  expect(sent).toMatchObject({ text_per_author: "standard", posts_per_author: 8 });
+  expect(sent).not.toHaveProperty("reasoning");
+});
+
+test("a model that does not take low starts on its own default", async () => {
+  const highOnly = {
+    ...flexibleModel,
+    reasoning_levels: [{ level: "high", max_reply_tokens: 16384 }],
+  };
+  const requests = await openDialog({
+    ...withModels(localModel, highOnly),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", FLEXIBLE);
+
+  expect(await optionsIn("Reasoning")).toEqual(["Model's default", "High"]);
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+  expect((await startedRuns(requests))[0]).not.toHaveProperty("reasoning");
+});
+
+test("a model with only low says so without a field, and the run names it", async () => {
+  const requests = await openDialog({
+    ...withModels(localModel, groqModel),
+    [START]: { status: 201, body: succeeded },
+  });
+  await fillForm();
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+
+  expect(screen.getByText(/^Reasoning: Low\. Text per author: Standard/)).toBeTruthy();
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+  expect(await startedRuns(requests)).toMatchObject([{ reasoning: "low" }]);
 });
 
 type Quota = LlmUsage["quotas"][number];

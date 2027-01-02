@@ -9,7 +9,14 @@ from src.clients.llm.openai_compatible import (
     MAX_REPLY_TOKENS,
     OpenAICompatibleProvider,
 )
-from src.clients.llm.types import FreePlanLimits, ListedModel, ModelPrice, OfferedModel
+from src.clients.llm.types import (
+    FreePlanLimits,
+    ListedModel,
+    ModelAbilities,
+    ModelPrice,
+    OfferedModel,
+    ReasoningLevel,
+)
 
 # The limits of each recommended model at console.groq.com/docs/rate-limits, read on
 # 28/12/2026. Groq counts them per model, and here a key's models share them.
@@ -120,11 +127,26 @@ class GroqProvider(OpenAICompatibleProvider):
         ]
 
     @override
-    def request_options(self, model: str) -> dict[str, JsonValue]:
+    def abilities(self, model: str) -> ModelAbilities:
+        """See ``LLMProvider.abilities``.
+
+        Only what every run asks for: more would not fit in the free plan's tokens a minute.
+        """
+        if not self._takes_reasoning(model):
+            return ModelAbilities()
+        return ModelAbilities(reasoning={ReasoningLevel.LOW: MAX_REPLY_TOKENS})
+
+    @override
+    def request_options(
+        self, model: str, reasoning: ReasoningLevel | None = None
+    ) -> dict[str, JsonValue]:
         """See ``LLMProvider.request_options``. A model we do not know gets no reasoning option."""
-        is_known = any(item.model == model for item in self.recommended_models)
+        is_known = self._takes_reasoning(model)
         return {
             name: value
             for name, value in self.options.items()
             if is_known or name not in REASONING_OPTIONS
         }
+
+    def _takes_reasoning(self, model: str) -> bool:
+        return any(item.model == model for item in self.recommended_models)

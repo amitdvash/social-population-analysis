@@ -10,7 +10,7 @@ from string import ascii_letters
 import httpx
 import pyarrow as pa
 import pytest
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from src.clients import redis as redis_client
@@ -30,23 +30,25 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.groq import FREE_PLAN, GroqProvider
 from src.clients.llm.openai_compatible import (
     BYTES_PER_TOKEN,
+    LONG_PROMPT_BYTES,
     MAX_CALL_SECONDS,
     MAX_REPLY_TOKENS,
     MAX_WAIT,
+    REQUEST_SECONDS,
     OpenAICompatibleProvider,
 )
 from src.clients.llm.openrouter import OpenRouterProvider
-from src.clients.llm.rate_limit import WINDOW
-from src.clients.llm.types import LLMReply
+from src.clients.llm.rate_limit import WINDOW, KeyRateLimiter
+from src.clients.llm.types import LLMReply, ReasoningLevel
 from src.config import settings
-from src.questionnaires.constants import MAX_POSTS_BYTES
 from src.questionnaires.processor import (
     MAX_FAILED_REPLIES,
     RETRY_DELAYS,
     build_system_prompt,
     build_user_prompt,
 )
-from src.questionnaires.service import list_questionnaires
+from src.questionnaires.schemas import TEXT_LIMITS, TextSize
+from src.questionnaires.service import list_questionnaires, longest_prompt_tokens
 from src.questionnaires.types import Post
 from src.shared.pipeline import run_pipeline
 from src.shared.types import Batch, BatchResult
@@ -57,6 +59,7 @@ pytestmark = pytest.mark.usefixtures("redis_server")
 
 KEY = "sk-secret-key-0123456789"
 NOW = 1_800_000_000.0
+MAX_POSTS_BYTES = TEXT_LIMITS[TextSize.STANDARD].max_posts_bytes
 PROVIDERS = [OpenRouterProvider, GroqProvider]
 Provider = type[OpenAICompatibleProvider]
 
@@ -481,6 +484,59 @@ def test_a_reply_that_trickles_in_does_not_outlast_the_time_of_a_call(clock: Clo
 
     assert clock.now - NOW <= MAX_CALL_SECONDS
     assert len(sent) == 7
+
+
+@pytest.mark.parametrize(
+    ("reasoning", "prompt_bytes", "seconds"),
+    [
+        (None, MAX_POSTS_BYTES, REQUEST_SECONDS),
+        (ReasoningLevel.LOW, MAX_POSTS_BYTES, REQUEST_SECONDS),
+        (ReasoningLevel.MEDIUM, MAX_POSTS_BYTES, MAX_CALL_SECONDS),
+        (ReasoningLevel.HIGH, MAX_POSTS_BYTES, MAX_CALL_SECONDS),
+        (None, TEXT_LIMITS[TextSize.LONG].max_posts_bytes, MAX_CALL_SECONDS),
+    ],
+)
+def test_more_reasoning_and_long_text_get_more_time(
+    reasoning: ReasoningLevel | None, prompt_bytes: int, seconds: float
+) -> None:
+    server = Server(success())
+    provider = OpenRouterProvider(with_models(server))
+    model = "openai/gpt-oss-20b"
+
+    provider.complete(
+        model=model,
+        system="instructions",
+        user="x" * prompt_bytes,
+        options=provider.request_options(model, reasoning),
+        api_key=SecretStr(KEY),
+    )
+
+    assert server.requests[0].extensions["timeout"]["read"] == seconds
+
+
+def test_the_longest_prompt_of_a_run_with_standard_text_is_not_a_long_one() -> None:
+    assert (longest_prompt_tokens() + 1) * BYTES_PER_TOKEN < LONG_PROMPT_BYTES
+
+
+@pytest.mark.parametrize(
+    ("options", "tokens"),
+    [({"max_tokens": 8192}, 8192), ({"max_completion_tokens": 2048}, 2048), ({}, MAX_REPLY_TOKENS)],
+)
+def test_the_place_in_the_minute_is_for_the_reply_the_request_allows(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, JsonValue], tokens: int
+) -> None:
+    reserved: list[int] = []
+
+    def reserve(_: KeyRateLimiter, now: float, tokens: int, max_wait: float) -> float:
+        reserved.append(tokens)
+        return 0
+
+    monkeypatch.setattr(KeyRateLimiter, "reserve", reserve)
+    provider = GroqProvider(httpx.MockTransport(Server(success())))
+
+    provider.complete(model="m", system="", user="x" * 300, options=options, api_key=SecretStr(KEY))
+
+    assert reserved == [300 // BYTES_PER_TOKEN + tokens]
 
 
 @pytest.mark.parametrize(

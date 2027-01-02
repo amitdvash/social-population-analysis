@@ -14,6 +14,7 @@ from src.accounts.models import User
 from src.accounts.service import save_llm_key
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.registry import PROVIDERS
+from src.clients.llm.types import ModelAbilities
 from src.config import LLMModel, settings
 from src.datasets import service as datasets_service
 from src.datasets.constants import DATASET_NAME_MAX_LENGTH
@@ -188,6 +189,8 @@ def test_the_models_say_whether_posts_are_sent_out(
             "is_tested": True,
             "unavailable_code": "not_ready",
             "unavailable_reason": "Still downloading.",
+            "reasoning_levels": [],
+            "text_sizes": ["standard"],
         }
     ]
 
@@ -248,19 +251,30 @@ def test_a_run_on_an_outside_model_needs_the_provider_allowed_and_the_users_key(
 
 
 def test_the_run_limits_are_those_a_run_is_checked_against(
-    client: TestClient, project: Project, dataset: Dataset, redis_server: fakeredis.FakeServer
+    client: TestClient,
+    project: Project,
+    dataset: Dataset,
+    provider: FakeProvider,
+    redis_server: fakeredis.FakeServer,
 ) -> None:
+    provider.offers = ModelAbilities(max_prompt_tokens=100_000)
     log_in(client, OWNER_EMAIL)
 
     limits = client.get("/api/questionnaires/run-limits").json()
 
-    most = limits["max_posts_per_author"]
+    standard, long = limits["text_limits"]["standard"], limits["text_limits"]["long"]
+    most = standard["max_posts_per_author"]
+    assert standard == {"max_posts_bytes": 12_000, "max_posts_per_author": 80}
+    assert long == {"max_posts_bytes": 48_000, "max_posts_per_author": 320}
     assert limits["default_posts_per_author"] == 20
     assert limits["default_min_words"] == 30
     words = limits["max_min_words"]
     for changes, status in (
         ({"posts_per_author": most, "min_words": words}, 201),
         ({"posts_per_author": most + 1}, 422),
+        ({"posts_per_author": most + 1, "text_per_author": "standard"}, 422),
+        ({"posts_per_author": 320, "text_per_author": "long"}, 201),
+        ({"posts_per_author": 321, "text_per_author": "long"}, 422),
         ({"min_words": words + 1}, 422),
     ):
         body = run_body(dataset, **changes)

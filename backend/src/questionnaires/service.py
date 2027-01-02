@@ -10,7 +10,11 @@ from sqlalchemy.orm import Session
 from src.accounts import service as accounts_service
 from src.accounts.exceptions import UnreadableLlmKeyError
 from src.accounts.models import User
-from src.clients.llm.exceptions import LLMKeyMissingError, LLMModelUnavailableError
+from src.clients.llm.exceptions import (
+    LLMKeyMissingError,
+    LLMModelUnavailableError,
+    LLMRequestError,
+)
 from src.clients.llm.registry import (
     available_models,
     describe_model,
@@ -19,7 +23,12 @@ from src.clients.llm.registry import (
     model_id_of,
     provider_label,
 )
-from src.clients.llm.types import BYTES_PER_TOKEN, OfferedModel
+from src.clients.llm.types import (
+    BYTES_PER_TOKEN,
+    ModelAbilities,
+    OfferedModel,
+    ReasoningLevel,
+)
 from src.datasets.parquet_dao import ParquetDAO
 from src.datasets.service import get_dataset
 from src.jobs import runner
@@ -28,15 +37,17 @@ from src.jobs.constants import JOB_TITLE_SEPARATOR
 from src.jobs.models import Job
 from src.jobs.types import FinishedRun, LLMChoice, ResumeOption
 from src.projects.types import ProjectAccess
-from src.questionnaires.constants import MAX_POSTS_BYTES, MODULE, AnswerStatus
+from src.questionnaires.constants import MODULE, AnswerStatus
 from src.questionnaires.dao import TraitStatistics, open_results
 from src.questionnaires.exceptions import (
     LLMModelNotAllowedError,
+    LLMSettingNotSupportedError,
     QuestionnaireNotFoundError,
 )
 from src.questionnaires.processor import build_system_prompt, build_user_prompt
 from src.questionnaires.schemas import (
     DEFAULT_MIN_WORDS,
+    TEXT_LIMITS,
     AuthorScoresOut,
     AuthorsSummary,
     ItemSummary,
@@ -44,7 +55,9 @@ from src.questionnaires.schemas import (
     PopulationSummary,
     QuestionnaireOut,
     QuestionnaireRunParams,
+    ReasoningLevelOut,
     RunSummaryOut,
+    TextSize,
     TraitSummary,
 )
 from src.questionnaires.types import Questionnaire
@@ -53,6 +66,9 @@ from src.shared.result_store import read_run_metadata
 from src.shared.types import RunMetadata
 
 DEFINITIONS_DIR = Path(__file__).parent / "definitions"
+# Of Hebrew, at about one token a letter. Fewer than BYTES_PER_TOKEN: a model is offered long text
+# only if it surely fits, because a prompt that does not fit may stop the run.
+FEWEST_BYTES_PER_TOKEN = 2
 
 
 def load_questionnaire(questionnaire_id: str) -> Questionnaire:
@@ -73,11 +89,72 @@ def list_questionnaires() -> list[Questionnaire]:
 
 
 def list_models(session: Session, user: User) -> list[ModelOut]:
-    """Return the models this user can choose, and whether each is ready for them.
+    """Return the models this user can choose, whether each is ready, and what a run may set on it.
 
     First the ones that are on for everyone, then the ones the user turned on.
     """
-    return _describe_for_user(session, user, accounts_service.list_chosen_llm_models(session, user))
+    models = _describe_for_user(
+        session, user, accounts_service.list_chosen_llm_models(session, user)
+    )
+    # Nothing to save: this gives the connection back before the wait for the providers.
+    session.commit()
+    return [
+        # The form cannot choose a model without a key, so its provider is not asked.
+        model if model.unavailable_code == "missing_key" else _with_settings(model)
+        for model in models
+    ]
+
+
+def _with_settings(model: ModelOut) -> ModelOut:
+    """Add what a run may set; without an answer from the provider, only the defaults."""
+    try:
+        abilities = get_provider(model.provider).abilities(model.model)
+    except LLMRequestError:
+        return model
+    return model.model_copy(
+        update={
+            "reasoning_levels": [
+                ReasoningLevelOut(level=level, max_reply_tokens=tokens)
+                for level, tokens in abilities.reasoning.items()
+            ],
+            "text_sizes": _text_sizes(abilities),
+        }
+    )
+
+
+def _text_sizes(abilities: ModelAbilities) -> list[TextSize]:
+    """Return the sizes that fit in the model with any reasoning level it offers."""
+    longest = _longest_prompt_bytes(TextSize.LONG) // FEWEST_BYTES_PER_TOKEN
+    if (abilities.max_prompt_tokens or 0) < longest:
+        return [TextSize.STANDARD]
+    return [TextSize.STANDARD, TextSize.LONG]
+
+
+def require_supported_settings(
+    llm: LLMChoice, reasoning: ReasoningLevel | None, text: TextSize | None
+) -> None:
+    """Check that the provider can run the model with these settings of a run.
+
+    The defaults always can, so they ask the provider nothing.
+
+    Raises:
+        LLMSettingNotSupportedError: it cannot.
+        LLMRequestError: the provider did not say.
+    """
+    if reasoning is None and text is not TextSize.LONG:
+        return
+    provider = get_provider(llm.provider)
+    abilities = provider.abilities(llm.model)
+    if reasoning is not None and reasoning not in abilities.reasoning:
+        raise LLMSettingNotSupportedError(
+            f"{provider.label} does not offer {reasoning} reasoning for this model. Choose "
+            "another reasoning level or another model."
+        )
+    if text is TextSize.LONG and text not in _text_sizes(abilities):
+        raise LLMSettingNotSupportedError(
+            f"This model does not have room for long text at {provider.label}. Choose standard "
+            "text or another model."
+        )
 
 
 def _describe_for_user(
@@ -117,13 +194,18 @@ def _describe_for_user(
 def longest_prompt_tokens() -> int:
     """Return about how many tokens the longest prompt of any questionnaire takes.
 
-    The questionnaires feature names it, as its ``longest_prompt``.
+    The questionnaires feature names it, as its ``longest_prompt``. It is for the standard text,
+    which is all a model needs room for.
     """
+    return _longest_prompt_bytes(TextSize.STANDARD) // BYTES_PER_TOKEN
+
+
+def _longest_prompt_bytes(text: TextSize) -> int:
     longest = max(
         len(build_system_prompt(item).encode()) + len(build_user_prompt([], item).encode())
         for item in list_questionnaires()
     )
-    return (longest + MAX_POSTS_BYTES) // BYTES_PER_TOKEN
+    return longest + TEXT_LIMITS[text].max_posts_bytes
 
 
 def _key_problem(session: Session, user: User, provider_name: str) -> str | None:
@@ -147,7 +229,8 @@ def list_resume_options(
     """Return the models that ask what the run asked, as its job type's resume options.
 
     They are the ones this user can choose, and the run's own: whoever resumes it need not have
-    turned on its model, and whoever did may have turned it off since.
+    turned on its model, and whoever did may have turned it off since. Of other providers, only
+    those that support the run's reasoning level and text size.
 
     Args:
         current: What the last attempt asked; None if it recorded nothing and asked what the
@@ -156,7 +239,9 @@ def list_resume_options(
     started = LLMChoice(provider=job.params["provider"], model=job.params["model"])
     current = current or started
     metadata = read_run_metadata(jobs_service.run_directory(job.id))
-    offered_models = list_models(session, user)
+    offered_models = _describe_for_user(
+        session, user, accounts_service.list_chosen_llm_models(session, user)
+    )
     listed = {(item.provider, item.model) for item in offered_models}
     own = [
         (llm.provider, model)
@@ -177,7 +262,32 @@ def list_resume_options(
             started,
             metadata,
         )
+        and _can_resume_on(
+            LLMChoice(provider=offered.provider, model=offered.model), job, started, metadata
+        )
     ]
+
+
+def _can_resume_on(
+    llm: LLMChoice, job: Job, started: LLMChoice, metadata: RunMetadata | None
+) -> bool:
+    """Whether an attempt may ask ``llm`` with the run's own settings.
+
+    What the run saved its options for always may: it sends those again, whatever the provider's
+    list says now.
+    """
+    if llm == (started if metadata is None else saved_llm(metadata, started)):
+        return True
+    reasoning, text = job.params.get("reasoning"), job.params.get("text_per_author")
+    try:
+        require_supported_settings(
+            llm,
+            None if reasoning is None else ReasoningLevel(reasoning),
+            None if text is None else TextSize(text),
+        )
+    except (LLMSettingNotSupportedError, LLMRequestError):
+        return False
+    return True
 
 
 def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str:
@@ -267,6 +377,8 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
         LLMKeyMissingError: the model needs the user's own API key, and they saved none.
         UnreadableLlmKeyError: their saved key does not decrypt.
         LLMModelUnavailableError: the model cannot answer now.
+        LLMSettingNotSupportedError: the model does not offer the reasoning level or text size.
+        LLMRequestError: its provider did not say whether it does.
         ActiveJobLimitError: the user already has the most active jobs allowed.
         QueueUnavailableError: Redis could not be reached.
     """
@@ -291,8 +403,9 @@ def start_run(session: Session, access: ProjectAccess, params: QuestionnaireRunP
     reason = provider.unavailable_reason(params.model)
     if reason is not None:
         raise LLMModelUnavailableError(reason)
-    title = f"{questionnaire.title}{JOB_TITLE_SEPARATOR}{dataset.name}"
     llm = LLMChoice(provider=params.provider, model=params.model)
+    require_supported_settings(llm, params.reasoning, params.text_per_author)
+    title = f"{questionnaire.title}{JOB_TITLE_SEPARATOR}{dataset.name}"
     return runner.enqueue(session, access, MODULE.name, params, title=title, llm=llm)
 
 

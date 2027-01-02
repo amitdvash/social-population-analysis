@@ -509,7 +509,7 @@ def test_a_resume_sends_the_options_the_run_started_with(
     work(db_session, run)
     saved = metadata_of(run)
     first.respond = reply
-    monkeypatch.setattr(first, "request_options", lambda model: {"temperature": 1})
+    monkeypatch.setattr(first, "request_options", lambda model, reasoning: {"temperature": 1})
 
     runner.resume(db_session, access, run.id)
     work(db_session, run)

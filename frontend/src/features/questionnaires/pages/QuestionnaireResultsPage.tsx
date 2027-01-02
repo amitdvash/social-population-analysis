@@ -32,6 +32,7 @@ import {
 import { AnswersPerItemChart } from "../components/AnswersPerItemChart";
 import { AuthorsTable } from "../components/AuthorsTable";
 import { describeRunModel } from "../runModel";
+import { describeRunSettings } from "../runSettings";
 import { capitalize, formatScore } from "../scores";
 
 const TABS = ["Overall", "Per item"] as const;
@@ -157,6 +158,10 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
       />
       <Callout>
         Scores are research estimates of traits in the authors&apos; posts, never a diagnosis.
+      </Callout>
+      <Callout>
+        {describeRunSettings(params, summary.provenance)} Runs with different settings are not
+        directly comparable.
       </Callout>
       <CardGrid columns="repeat(3, 1fr)">
         <StatCard

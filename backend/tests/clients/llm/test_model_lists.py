@@ -19,11 +19,23 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.groq import FREE_PLAN, GroqProvider
 from src.clients.llm.ollama import OllamaProvider
 from src.clients.llm.openai_compatible import MAX_REPLY_TOKENS as GROQ_REPLY_TOKENS
-from src.clients.llm.openrouter import MAX_REPLY_TOKENS, MODELS_MAX_AGE, OpenRouterProvider
+from src.clients.llm.openrouter import (
+    FAILED_READ_KEPT_FOR,
+    MAX_REPLY_TOKENS,
+    MODELS_MAX_AGE,
+    OpenRouterProvider,
+)
 from src.clients.llm.rate_limit import KeyRateLimiter
 from src.clients.llm.registry import describe_model, model_id_of
-from src.clients.llm.types import ListedModel, ModelPrice, QuotaUnit
+from src.clients.llm.types import (
+    ListedModel,
+    ModelAbilities,
+    ModelPrice,
+    QuotaUnit,
+    ReasoningLevel,
+)
 from src.config import settings
+from src.features.status import longest_prompt_tokens
 from tests.clients.llm.helpers import ALL_PARAMETERS, listed, with_models
 
 KEY = SecretStr("sk-secret-key-0123456789")
@@ -217,6 +229,106 @@ def test_an_effort_the_model_does_not_take_is_left_to_the_model(reasoning: Any) 
     options = openrouter(listed(MODEL, reasoning=reasoning)).request_options(MODEL)
 
     assert options["reasoning"] == {"exclude": True}
+
+
+LOW, MEDIUM, HIGH = ReasoningLevel
+
+
+@pytest.mark.parametrize(
+    ("changes", "levels"),
+    [
+        ({}, {LOW: 4096, MEDIUM: 8192, HIGH: 16_384}),
+        ({"reasoning": {"supported_efforts": ["max", "high", "none"]}}, {HIGH: 16_384}),
+        ({"reasoning": {"supported_efforts": ["low", "max"]}}, {LOW: 4096}),
+        ({"reasoning": {"supported_efforts": None}}, {}),
+        ({"reasoning": None}, {}),
+        ({"supported_parameters": without("reasoning")}, {}),
+        # The reasoning and the reply do not fit in what the model may write.
+        ({"top_provider": {"max_completion_tokens": 16_383}}, {LOW: 4096, MEDIUM: 8192}),
+        (
+            {"top_provider": {"max_completion_tokens": None}},
+            {LOW: 4096, MEDIUM: 8192, HIGH: 16_384},
+        ),
+        # Nor next to the prompt.
+        ({"context_length": 32_767}, {LOW: 4096, MEDIUM: 8192}),
+        ({"context_length": 10_000}, {LOW: 4096}),
+    ],
+)
+def test_openrouter_offers_the_levels_a_model_takes_and_has_room_for(
+    changes: dict[str, Any], levels: dict[ReasoningLevel, int]
+) -> None:
+    abilities = openrouter(listed(MODEL, **changes)).abilities(MODEL)
+
+    assert list(abilities.reasoning.items()) == list(levels.items())
+    context = changes.get("context_length", 131_072)
+    assert abilities.max_prompt_tokens == context - max(levels.values(), default=4096)
+    # A level above low always leaves room for a prompt of the usual length.
+    if levels.keys() - {LOW}:
+        assert abilities.max_prompt_tokens >= longest_prompt_tokens()
+
+
+def test_the_lowest_level_sends_the_request_of_a_run_without_a_choice() -> None:
+    provider = openrouter(listed(MODEL))
+
+    as_before = json.dumps(provider.request_options(MODEL))
+
+    assert json.dumps(provider.request_options(MODEL, LOW)) == as_before
+    assert as_before == json.dumps(
+        {
+            "temperature": 0,
+            "max_tokens": 4096,
+            "response_format": {"type": "json_object"},
+            "reasoning": {"effort": "low", "exclude": True},
+            "provider": {"require_parameters": True},
+            "plugins": [{"id": "web", "enabled": False}],
+        }
+    )
+
+
+@pytest.mark.parametrize(("level", "tokens"), [(MEDIUM, 8192), (HIGH, 16_384)])
+def test_a_higher_level_changes_only_the_effort_and_its_room(
+    level: ReasoningLevel, tokens: int
+) -> None:
+    provider = openrouter(listed(MODEL))
+
+    assert provider.request_options(MODEL, level) == provider.request_options(MODEL) | {
+        "max_tokens": tokens,
+        "reasoning": {"effort": level.value, "exclude": True},
+    }
+
+
+def test_abilities_do_not_wait_for_a_list_that_just_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 50.0
+    monkeypatch.setattr(openrouter_module.clock, "monotonic", lambda: now)
+    asked = 0
+    answers = [httpx.Response(503), httpx.Response(200, json={"data": [listed(MODEL)]})]
+
+    def answer(_: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += 1
+        return answers[asked - 1]
+
+    provider = OpenRouterProvider(httpx.MockTransport(answer))
+    for _ in range(3):
+        with pytest.raises(LLMUnavailableError):
+            provider.abilities(MODEL)
+    assert asked == 1
+
+    now += FAILED_READ_KEPT_FOR
+    assert provider.abilities(MODEL).reasoning
+    assert asked == 2
+
+
+def test_other_providers_offer_only_what_every_run_sends() -> None:
+    provider = GroqProvider()
+    known = "openai/gpt-oss-20b"
+
+    assert provider.abilities(known) == ModelAbilities(reasoning={LOW: GROQ_REPLY_TOKENS})
+    assert provider.request_options(known, LOW) == provider.options
+    assert provider.abilities("llama-3.3-70b-versatile") == ModelAbilities()
+    assert OllamaProvider().abilities("llama3.1:8b") == ModelAbilities()
 
 
 def test_a_model_openrouter_removed_stops_the_run_with_a_clear_message() -> None:
