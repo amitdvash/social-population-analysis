@@ -130,24 +130,24 @@ def test_small_never_takes_more_cores_than_balanced(cores: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("gpu", "model", "share", "people", "parallel", "used"),
+    ("gpu", "model", "share", "parallel", "used"),
     [
-        (8, 7, "most", 5, 1, 7),
-        (12, 7, "most", 5, 5, 11),
+        (8, 7, "most", 1, 7),
+        (12, 7, "most", 5, 11),
         # Half of it holds the model and two more contexts.
-        (18, 7, "balanced", 5, 3, 9),
+        (18, 7, "balanced", 3, 9),
         # Never less than the model itself.
-        (8, 7, "balanced", 5, 1, 7),
-        (24, 7, "small", 5, 1, 7),
-        (80, 7, "most", 50, 16, 22),
+        (8, 7, "balanced", 1, 7),
+        (24, 7, "small", 1, 7),
+        (80, 7, "most", 8, 14),
         # A larger model needs more memory for each request.
-        (80, 48, "most", 5, 5, 76),
+        (80, 48, "most", 5, 76),
     ],
 )
 def test_the_local_model_answers_as_many_requests_as_the_gpu_holds(
-    gpu: int, model: int, share: str, people: int, parallel: int, used: int
+    gpu: int, model: int, share: str, parallel: int, used: int
 ) -> None:
-    sizes = size(64, 256, model, share, people, gpu)
+    sizes = size(64, 256, model, share, gpu=gpu)
 
     assert sizes["OLLAMA_GPU"] == "yes"
     assert sizes["OLLAMA_NUM_PARALLEL"] == str(parallel)
