@@ -214,7 +214,7 @@ export function RunQuestionnaireDialog({
             : undefined
         }
         value={minWords}
-        onChange={setMinWords}
+        onChange={change(setMinWords)}
       />
       <ModelField
         models={models}

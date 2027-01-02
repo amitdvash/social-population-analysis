@@ -264,7 +264,7 @@ def test_the_run_limits_are_those_a_run_is_checked_against(
 
     most = limits["max_posts_per_author"]
     assert limits["default_posts_per_author"] == 20
-    assert limits["default_min_words"] == 1
+    assert limits["default_min_words"] == 30
     words = limits["max_min_words"]
     for changes, status in (
         ({"posts_per_author": most, "min_words": words}, 201),
@@ -301,7 +301,7 @@ def test_a_member_starts_a_run(
 
 
 @pytest.mark.usefixtures("redis_server")
-def test_a_run_that_names_no_minimum_of_words_requires_one(
+def test_a_run_that_names_no_minimum_of_words_requires_the_default(
     client: TestClient, project: Project, dataset: Dataset
 ) -> None:
     log_in(client, OWNER_EMAIL)
@@ -310,7 +310,7 @@ def test_a_run_that_names_no_minimum_of_words_requires_one(
 
     response = client.post(runs_url(project), json=body)
 
-    assert response.json()["params"]["min_words"] == 1
+    assert response.json()["params"]["min_words"] == 30
 
 
 @pytest.mark.usefixtures("redis_server")

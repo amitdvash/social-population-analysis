@@ -145,7 +145,7 @@ export const choicesRoutes: FakeRoutes = {
     body: {
       default_posts_per_author: 20,
       max_posts_per_author: 80,
-      default_min_words: 1,
+      default_min_words: 30,
       max_min_words: 1000,
     },
   },

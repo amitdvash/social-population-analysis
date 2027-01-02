@@ -1981,7 +1981,7 @@ export interface components {
       max_posts_per_author: number;
       /**
        * Default Min Words
-       * @default 1
+       * @default 30
        */
       default_min_words: number;
       /**

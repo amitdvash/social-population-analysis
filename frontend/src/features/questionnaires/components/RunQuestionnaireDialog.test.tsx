@@ -111,7 +111,7 @@ test("Start run sends the chosen settings and opens the new run", async () => {
       provider: "ollama",
       model: "llama3.1:8b",
       posts_per_author: 20,
-      min_words: 1,
+      min_words: 30,
     },
   ]);
 });
@@ -235,24 +235,27 @@ test("a dataset uploaded while the form is open doesn't change the chosen one", 
   expect(await startedRuns(requests)).toMatchObject([{ dataset_id: dataset.id }]);
 });
 
-test("a run that can't start says why and stays on the form", async () => {
-  await openDialog({
-    [START]: {
-      status: 409,
-      body: { code: "active_job_limit_reached", message: "You already have 2 active runs." },
-    },
-  });
-  await fillForm();
+test.each(["Posts per author", "Minimum words per author"])(
+  "a run that can't start says why, until %s changes",
+  async (field) => {
+    await openDialog({
+      [START]: {
+        status: 409,
+        body: { code: "active_job_limit_reached", message: "You already have 2 active runs." },
+      },
+    });
+    await fillForm();
 
-  await userEvent.click(startButton());
+    await userEvent.click(startButton());
 
-  expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
-  expect(startButton().disabled).toBe(false);
+    expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
+    expect(startButton().disabled).toBe(false);
 
-  // The refusal was of the choice as it was.
-  await userEvent.type(screen.getByLabelText("Posts per author"), "{Backspace}");
-  expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
-});
+    // The refusal was of the choice as it was.
+    await userEvent.type(screen.getByLabelText(field), "{Backspace}");
+    expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
+  },
+);
 
 const withModels = (...models: unknown[]): FakeRoutes => ({
   "GET /api/questionnaires/models": { status: 200, body: models },
@@ -466,7 +469,7 @@ test("what the user confirmed is what is sent, also when the model list reloads"
     provider: "groq",
     model: "openai/gpt-oss-120b",
     posts_per_author: 20,
-    min_words: 1,
+    min_words: 30,
   });
 });
 
