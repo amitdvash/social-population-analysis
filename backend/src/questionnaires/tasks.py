@@ -14,8 +14,10 @@ from src.questionnaires.processor import build_processor, read_prompt
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import (
     find_run_model,
+    is_run_model,
     load_questionnaire,
     run_model_id,
+    saved_llm,
     saved_provenance,
     saved_questionnaire,
 )
@@ -38,7 +40,7 @@ def run(context: JobContext) -> None:
     # Again here, since the allowed providers may have changed before a resume.
     model = find_run_model(llm)
     started = read_run_metadata(context.run_dir)
-    if run_model_id(started_with, started) != model.model_id:
+    if not is_run_model(llm, model.model_id, started_with, started):
         raise RunConfigChangedError()
     questionnaire = (
         load_questionnaire(params.questionnaire_id)
@@ -64,11 +66,13 @@ def run(context: JobContext) -> None:
     read_api_key()
     provider_provenance = _provider_provenance(llm, started_with, started)
     options = provider_provenance["llm_options"]
-    if started is not None and llm != _llm_of(started, started_with):
+    if started is not None and llm != saved_llm(started, started_with):
         # The saved ones belong to another provider's model, which this attempt does not ask.
         options = provider.request_options(llm.model)
     assert isinstance(options, dict)
-    provenance = _provenance(questionnaire, model.model_id) | provider_provenance
+    provenance = (
+        _provenance(questionnaire, run_model_id(started_with, started)) | provider_provenance
+    )
     run_analysis(
         MODULE,
         params,
@@ -137,13 +141,7 @@ def _provider_provenance(
     kept: dict[str, JsonValue] = {
         key: saved[key] for key in ("llm", "llm_options", "model_revision") if key in saved
     }
-    if llm == _llm_of(started, started_with):
+    if llm == saved_llm(started, started_with):
         # Compared with the saved one: a local model's weights may have been replaced.
         kept["model_revision"] = provider.model_revision(llm.model)
     return kept
-
-
-def _llm_of(started: RunMetadata, started_with: LLMChoice) -> LLMChoice:
-    """Return whose options the run saved; runs from before this was saved chose it in params."""
-    saved = saved_provenance(started).get("llm")
-    return started_with if saved is None else LLMChoice.model_validate(saved)

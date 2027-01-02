@@ -2,7 +2,7 @@ import logging
 import time as clock
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
-from typing import Annotated, Any, ClassVar, override
+from typing import Annotated, Any, ClassVar, Literal, override
 
 import httpx
 from pydantic import (
@@ -69,6 +69,14 @@ ROUTER_PREFIXES = ("openrouter/", "~")
 BATCH_SUFFIX = ":batch"
 
 
+class _PriceOverride(BaseModel):
+    """Another price, at some hours or for prompts from some length."""
+
+    min_prompt_tokens: Any = None
+    prompt: Price = None
+    completion: Price = None
+
+
 class _Pricing(BaseModel):
     """In USD for one token."""
 
@@ -76,6 +84,7 @@ class _Pricing(BaseModel):
     prompt: Price = None
     completion: Price = None
     web_search: Price = None
+    overrides: Lenient[list[Lenient[_PriceOverride]]] = None
 
 
 class _Architecture(BaseModel):
@@ -244,8 +253,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
                 price=self.price_of(model),
                 context_tokens=item.context_length,
                 max_prompt_tokens=item.context_length - MAX_REPLY_TOKENS,
-                input_price=_per_million(item.pricing.prompt),
-                output_price=_per_million(item.pricing.completion),
+                input_price=_highest_price(item.pricing, "prompt"),
+                output_price=_highest_price(item.pricing, "completion"),
             )
             for model, item in self._usable_models().items()
             if item.context_length
@@ -399,9 +408,16 @@ def _acts_by_itself(item: _Model) -> bool:
     return any(mark in item.id for mark in SELF_ACTING_MARKS) or (searches and not takes_tools)
 
 
-def _per_million(price: float) -> float:
+def _highest_price(pricing: _Pricing, kind: Literal["prompt", "completion"]) -> float:
+    """Return the price of a million tokens at the most expensive hour.
+
+    A run may last for hours, so nobody is told less than they may pay. The prices of long prompts
+    are left out: they start at 32,000 tokens, far above what an analysis sends.
+    """
+    hourly = [item for item in pricing.overrides or [] if item and item.min_prompt_tokens is None]
+    highest = max(getattr(item, kind) or 0 for item in [pricing, *hourly])
     # Rounded, or 0.0000001 would become 0.09999999999999999.
-    return round(price * 1_000_000, 6)
+    return round(highest * 1_000_000, 6)
 
 
 def _parse[T: BaseModel](model: type[T], value: Any) -> T | None:

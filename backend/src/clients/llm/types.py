@@ -50,8 +50,9 @@ class OfferedModel:
     price: ModelPrice
     # None when it is not free, or its use is not limited.
     free_plan: FreePlanLimits | None = None
-    # Whether we ran a questionnaire on it, or the installation chose it. Of another one it is not
-    # known whether it returns the format a run needs, or how good its scores are.
+    # Whether we ran a questionnaire on these weights, at any provider, or the installation chose
+    # it. Of another one it is not known whether it returns the format a run needs, or how good
+    # its scores are.
     is_tested: bool = False
 
 

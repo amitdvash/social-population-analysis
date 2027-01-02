@@ -59,6 +59,33 @@ def test_openrouters_model_has_its_listed_price_and_context() -> None:
     ]
 
 
+def test_a_price_that_changes_by_the_hour_is_told_at_its_highest() -> None:
+    pricing = {
+        "prompt": "0.0000001",
+        "completion": "0.0000004",
+        "overrides": [
+            {"utc_start": 100, "utc_end": 400, "prompt": "0.0000002", "completion": "0.0000008"},
+            {"utc_start": 400, "utc_end": 100, "prompt": "0.00000005", "completion": "0.0000002"},
+            # Our prompts are never that long.
+            {"min_prompt_tokens": 32_000, "prompt": "0.000009", "completion": "0.000009"},
+            "a new form",
+        ],
+    }
+
+    [model] = openrouter(listed(MODEL, pricing=pricing)).list_models(None)
+
+    assert (model.input_price, model.output_price) == (0.2, 0.8)
+
+
+@pytest.mark.parametrize("overrides", [None, "a new form"])
+def test_a_price_without_readable_hours_is_the_listed_one(overrides: Any) -> None:
+    pricing = {"prompt": "0.0000001", "completion": "0.0000004", "overrides": overrides}
+
+    [model] = openrouter(listed(MODEL, pricing=pricing)).list_models(None)
+
+    assert (model.input_price, model.output_price) == (0.1, 0.4)
+
+
 @pytest.mark.parametrize(
     "unusable",
     [

@@ -144,7 +144,7 @@ def _key_problem(session: Session, user: User, provider_name: str) -> str | None
 def list_resume_options(
     session: Session, user: User, job: Job, current: LLMChoice | None
 ) -> list[ResumeOption]:
-    """Return the models with the run's ``model_id``, as its job type's resume options.
+    """Return the models that ask what the run asked, as its job type's resume options.
 
     They are the ones this user can choose, and the run's own: whoever resumes it need not have
     turned on its model, and whoever did may have turned it off since.
@@ -155,7 +155,7 @@ def list_resume_options(
     """
     started = LLMChoice(provider=job.params["provider"], model=job.params["model"])
     current = current or started
-    model_id = run_model_id(started, read_run_metadata(jobs_service.run_directory(job.id)))
+    metadata = read_run_metadata(jobs_service.run_directory(job.id))
     offered_models = list_models(session, user)
     listed = {(item.provider, item.model) for item in offered_models}
     own = [
@@ -170,7 +170,12 @@ def list_resume_options(
             is_current=(offered.provider, offered.model) == (current.provider, current.model),
         )
         for offered in offered_models + _describe_for_user(session, user, own)
-        if offered.model_id == model_id
+        if is_run_model(
+            LLMChoice(provider=offered.provider, model=offered.model),
+            offered.model_id,
+            started,
+            metadata,
+        )
     ]
 
 
@@ -185,6 +190,29 @@ def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str:
     if isinstance(saved, str):
         return saved
     return model_id_of(started.provider, started.model)
+
+
+def is_run_model(
+    llm: LLMChoice, model_id: str, started: LLMChoice, metadata: RunMetadata | None
+) -> bool:
+    """Return whether an attempt that asks ``llm`` asks the same model as the run's others.
+
+    The run's own provider and model always do: the ``model_id`` we give them changes when they
+    join or leave the models that are on for everyone.
+
+    Args:
+        model_id: The one ``llm`` has now.
+        started: What the run's params chose.
+        metadata: What the run saved when it started, if it did.
+    """
+    own = (started,) if metadata is None else (started, saved_llm(metadata, started))
+    return llm in own or model_id == run_model_id(started, metadata)
+
+
+def saved_llm(metadata: RunMetadata, started: LLMChoice) -> LLMChoice:
+    """Return whose options the run saved; runs from before this was saved chose it in params."""
+    saved = saved_provenance(metadata).get("llm")
+    return started if saved is None else LLMChoice.model_validate(saved)
 
 
 def unready_reason() -> str | None:

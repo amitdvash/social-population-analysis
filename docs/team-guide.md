@@ -305,10 +305,11 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   provider offers now, with no admin approval. A run keeps its model when its owner turns it off,
   and whoever resumes the run does not need to turn it on.
 - **On for everyone does not mean tested.** `is_tested` is true only for a model we ran a
-  questionnaire on: GLM 5.3 and the two GPT-OSS ones. Any other outside model is marked "Not
+  questionnaire on, at any provider: GLM 5.3 and the two GPT-OSS ones. Any other outside model is marked "Not
   tested": it may not return the needed format, and the quality of its scores is unknown.
 - **Prices** are never in our code. They come from the provider's list, in a request of their own,
-  so a provider that is down hides the price and nothing else.
+  so a provider that is down hides the price and nothing else. A price that changes by the hour
+  is shown at its highest.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local
   model has its own, because it is usually a compressed version. A model that a user turned on
   shares an id only when it is known to be one of those on for everyone; otherwise the id starts

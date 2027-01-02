@@ -1,10 +1,12 @@
 """Models that users turn on for themselves, from the API to a run (#261)."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import JsonValue
 from sqlalchemy.orm import Session
 
 from src.accounts import service as accounts_service
@@ -26,6 +28,7 @@ from src.jobs.types import LLMChoice
 from src.projects.models import Project
 from src.projects.types import ProjectAccess
 from src.questionnaires import service
+from src.shared.result_store import read_run_metadata
 from tests.auth_helpers import OWNER_EMAIL, log_in, make_user
 from tests.projects.helpers import add_to_project
 from tests.questionnaires.helpers import (
@@ -101,6 +104,12 @@ def offered(client: TestClient) -> list[str]:
 def states(client: TestClient, provider: str = "first") -> list[tuple[str, str | None]]:
     listed = client.get(f"{PROVIDER_MODELS}/{provider}").json()["models"]
     return [(item["model"], item["enabled_by"]) for item in listed]
+
+
+def model_id_of_run(job: Job) -> JsonValue:
+    metadata = read_run_metadata(jobs_service.run_directory(job.id))
+    assert metadata is not None
+    return service.saved_provenance(metadata)["model_id"]
 
 
 def run_url(project: Project, job: Job, page: str) -> str:
@@ -321,6 +330,39 @@ def test_anyone_in_the_project_resumes_a_run_on_a_model_only_its_starter_added(
     assert first.api_keys[-1] == f"key-of-user-{member.id}-at-first"
     # Resuming it did not put it on their list.
     assert offered(client) == ["shared"]
+
+
+@pytest.mark.parametrize("model", ["shared", ADDED])
+def test_a_run_resumes_after_its_model_joined_or_left_the_ones_on_for_everyone(
+    db_session: Session,
+    access: ProjectAccess,
+    asker: User,
+    dataset: Dataset,
+    first: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+) -> None:
+    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
+    params = PARAMS.model_copy(
+        update={"dataset_id": dataset.id, "provider": "first", "model": model}
+    )
+    job = service.start_run(db_session, access, params)
+    refuse_after(first, 1, QUOTA_USED_UP)
+    work(db_session, job)
+    saved = model_id_of_run(job)
+    first.respond = reply
+    [recommended] = first.recommended_models
+    now_on = replace(recommended, model=ADDED, model_id="new-id")
+    monkeypatch.setattr(type(first), "recommended_models", (now_on,))
+
+    options = jobs_service.list_resume_options(db_session, access, job.id)
+    runner.resume(db_session, access, job.id)
+    work(db_session, job)
+
+    assert [(option.model, option.is_current) for option in options] == [(model, True)]
+    assert job.status == JobStatus.SUCCEEDED
+    # Its results stay comparable with what it was when it started.
+    assert model_id_of_run(job) == saved
 
 
 def test_a_run_on_a_provider_that_is_no_longer_allowed_cannot_be_resumed(
