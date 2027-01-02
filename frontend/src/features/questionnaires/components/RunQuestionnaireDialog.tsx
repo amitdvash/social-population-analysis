@@ -73,11 +73,17 @@ export function RunQuestionnaireDialog({
   const dataset = datasets.find((item) => datasetKey(item) === datasetId);
   const { params: chosenScope, count, populations } = useRunScope(dataset, scope);
 
+  // A refusal to start answers the choice as it was, so any change to it clears the error.
+  const change =
+    <Value,>(set: (value: Value) => void) =>
+    (value: Value) => {
+      set(value);
+      setError("");
+    };
   // Another dataset has other populations, days and languages.
   function chooseDataset(id: string) {
     setDatasetId(id);
     setScope(WHOLE_DATASET);
-    setError("");
   }
   // Posts leave the server only when the user chose a model that sends them out.
   const localModels = models.filter((item) => !item.sends_posts_out);
@@ -165,30 +171,21 @@ export function RunQuestionnaireDialog({
         label="Questionnaire"
         placeholder="Choose a questionnaire"
         value={questionnaire ? questionnaireId : ""}
-        onChange={setQuestionnaireId}
+        onChange={change(setQuestionnaireId)}
         options={optionsOf(questionnaires, questionnaireKey, describeQuestionnaire)}
       />
       <SelectField
         label="Dataset"
         placeholder="Choose a dataset"
         value={dataset ? datasetId : ""}
-        onChange={chooseDataset}
+        onChange={change(chooseDataset)}
         options={optionsOf(
           datasets,
           datasetKey,
           ({ name, report }) => `${name} · ${formatCount(report.posts_kept)} posts`,
         )}
       />
-      {dataset && (
-        <RunScopeSection
-          dataset={dataset}
-          value={scope}
-          onChange={(value) => {
-            setScope(value);
-            setError("");
-          }}
-        />
-      )}
+      {dataset && <RunScopeSection dataset={dataset} value={scope} onChange={change(setScope)} />}
       <TextInputField
         label="Posts per author"
         type="number"
@@ -199,12 +196,12 @@ export function RunQuestionnaireDialog({
             : undefined
         }
         value={postsPerAuthor}
-        onChange={setPostsPerAuthor}
+        onChange={change(setPostsPerAuthor)}
       />
       <ModelField
         models={models}
         model={model}
-        onChange={setChosenModel}
+        onChange={change(setChosenModel)}
         usage={
           estimate && authors !== undefined
             ? { requests: authors, tokens: estimate.inputTokens + estimate.outputTokens }

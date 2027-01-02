@@ -247,6 +247,10 @@ test("a run that can't start says why and stays on the form", async () => {
 
   expect(await screen.findByText("You already have 2 active runs.")).toBeTruthy();
   expect(startButton().disabled).toBe(false);
+
+  // The refusal was of the choice as it was.
+  await userEvent.type(screen.getByLabelText("Posts per author"), "{Backspace}");
+  expect(screen.queryByText("You already have 2 active runs.")).toBeNull();
 });
 
 const withModels = (...models: unknown[]): FakeRoutes => ({
