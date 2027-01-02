@@ -145,9 +145,9 @@ export function AnalysisRunsTable<Row extends ListedRun>({
         : `/projects/${projectId}/runs/${run.id}`,
     );
 
-  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 668 px and
-  // the actions 50 to 224 px, so the name and scope get 248 px with no button, 193 px with
-  // Resume, 151 px with Stop and Cancel and 74 px on a run queued for over an hour.
+  // A 1280 px screen leaves the table 966 px beside the menu. The fixed columns make 686 px and
+  // the actions 50 to 224 px, so the name and scope get 228 px with no button, 173 px with
+  // Resume, 131 px with Stop and Cancel and 54 px on a run queued for over an hour.
   const columns: GridColDef<Row>[] = [
     {
       field: "id",
@@ -178,8 +178,8 @@ export function AnalysisRunsTable<Row extends ListedRun>({
     {
       field: "posts",
       headerName: "Posts",
-      // Room for a count in the millions.
-      width: 96,
+      // Fits "≤ 1,600,000".
+      width: 110,
       // Recorded when a run starts; blank before, and for runs from before runs recorded it.
       valueGetter: (_value, row) => {
         if (!row.selection) return null;
@@ -219,8 +219,8 @@ export function AnalysisRunsTable<Row extends ListedRun>({
     {
       field: "started_at",
       headerName: "Started",
-      // Fits "Today 09:34".
-      width: 112,
+      // Fits a date with its year, "29 Nov 2026".
+      width: 116,
       valueFormatter: (value: Row["started_at"]) => (value === null ? "—" : formatStarted(value)),
     },
     {
