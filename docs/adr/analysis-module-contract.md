@@ -25,7 +25,8 @@
 1. **הצהרה** `MODULE: AnalysisModule`: שם, גרסה, מודל פרמטרים, חלוקה לקבוצות וסכמת תוצאה.
 2. **`build_processor(params) -> Processor`**: יוצר פונקציה שמעבדת קבוצה אחת לטבלת תוצאה.
 3. **handler** `tasks.run(context)`: מאמת פרמטרים, מאתר את הדאטהסט וקורא ל-`run_analysis`.
-4. **שורה ב-`JOB_TYPES`**: ה-handler, התור וה-timeout.
+4. **שורה ב-`JOB_TYPES`**: ה-handler, התור וה-timeout, ומומלץ גם `describe_params`: נתיב import לפונקציה שמחזירה
+   את הפרמטרים של המודול במילים, לעמוד הריצה (#314).
 5. **רשומה ב-`FEATURES`** ו-`require_feature` ב-router, כדי שאפשר יהיה לכבות אותו (החלטה 9).
 
 כל השאר משותף: `run_analysis` בודק את ה-metadata, בונה את ה-processor ומריץ את `run_pipeline`. `run_job` מנהל

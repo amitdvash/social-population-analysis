@@ -55,6 +55,7 @@ def get_job(
         requester,
         service.list_attempts(db, job.id),
         can_delete=service.can_delete_job(access, job),
+        own_parameters=service.describe_own_params(job),
     )
 
 

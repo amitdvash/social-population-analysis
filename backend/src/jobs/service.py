@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -44,7 +44,7 @@ from src.projects.types import ProjectAccess
 from src.shared.export import ExportFormat, add_population, build_xlsx, iter_csv, iter_file
 from src.shared.imports import load_function
 from src.shared.result_store import StoredResults, read_run_metadata
-from src.shared.types import SelectionCount
+from src.shared.types import RunMetadata, SelectionCount
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +115,15 @@ def get_job(session: Session, project_id: int, job_id: int) -> tuple[Job, User]:
 def list_attempts(session: Session, job_id: int) -> list[TimedAttempt]:
     """Return the job's attempts in order, each with how long it ran so far."""
     return JobDAO(session).list_attempts(job_id)
+
+
+def describe_own_params(job: Job) -> list[tuple[str, str]] | None:
+    """Return the job's own parameters in words; None if its type does not word them."""
+    config = JOB_TYPES.get(job.type)
+    if config is None or config.describe_params is None:
+        return None
+    describe: Callable[[Job], list[tuple[str, str]]] = load_function(config.describe_params)
+    return describe(job)
 
 
 def list_jobs(
@@ -334,19 +343,31 @@ def run_directory(job_id: int) -> Path:
 
 
 def recorded_selection(job: Job) -> SelectionCount | None:
-    """Return what the job's analysis run recorded it reads; None if it recorded nothing.
+    """Return what the job's analysis run recorded it reads; None if it recorded nothing."""
+    metadata = _recorded_metadata(job)
+    return None if metadata is None else metadata.selection
 
-    Also None, with a warning, for an invalid metadata.json: the run's own pages report it,
-    and it must not keep the whole list from loading.
+
+def recorded_provenance(job: Job) -> dict[str, JsonValue]:
+    """Return the provenance the job's analysis run recorded; empty if it recorded none."""
+    metadata = _recorded_metadata(job)
+    provenance = None if metadata is None else metadata.config.get("provenance")
+    return provenance if isinstance(provenance, dict) else {}
+
+
+def _recorded_metadata(job: Job) -> RunMetadata | None:
+    """Return the metadata of the job's run; None if it has not started.
+
+    Also None, with a warning, for an invalid metadata.json: the results pages report it, and
+    it must not keep the runs list or the run page from loading.
     """
     if job.started_at is None:
         return None
     try:
-        metadata = read_run_metadata(run_directory(job.id))
+        return read_run_metadata(run_directory(job.id))
     except ValidationError:
-        logger.warning("Job %s has an invalid metadata.json; listed without its selection", job.id)
+        logger.warning("Job %s has an invalid metadata.json; shown without what it says", job.id)
         return None
-    return None if metadata is None else metadata.selection
 
 
 def find_finished_run(

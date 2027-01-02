@@ -46,6 +46,7 @@ const run: RunDetail = {
   attempts: [firstAttempt],
   running_seconds: 3600,
   can_delete: false,
+  own_parameters: null,
 };
 
 // Stopped after an hour with 10 batches done and resumed the next day. It has been running for
@@ -798,28 +799,44 @@ const sampled: RunDetail = {
 
 const findParameters = () => findRows("Parameters");
 
-test("the parameters name the dataset and word the sample, and keep the other params", async () => {
-  renderPage(answer(sampled));
+const campsReport = { ...tweets.report, population_counts: { Doctors: 30, Nurses: 10 } };
+
+const describedRun: RunDetail = {
+  ...sampled,
+  params: {
+    ...sampled.params,
+    questionnaire_id: "big_five_demo",
+    provider: "openrouter",
+    model: "z-ai/glm-5.3:free",
+    min_words: 30,
+  },
+  own_parameters: [
+    { label: "Questionnaire", value: "Big Five" },
+    { label: "Model", value: "GLM 5.3 on OpenRouter" },
+  ],
+};
+
+test("a run whose analysis words its parameters shows them after the shared rows", async () => {
+  renderPage(answer(describedRun));
 
   await screen.findByText("tweets_data");
+  // All of them: nothing of the stored params, such as the questionnaire's id, is added.
   expect(await findParameters()).toEqual([
     ["Dataset", "tweets_data"],
-    ["Analyzed", "A random sample of 20 authors"],
+    ["Authors", "A random sample of 20 authors"],
+    ["Dates", "All"],
+    ["Languages", "All"],
     ["Sample seed", "927626178"],
-    ["Posts per author", "80"],
+    ["Questionnaire", "Big Five"],
+    ["Model", "GLM 5.3 on OpenRouter"],
   ]);
 });
 
-test("a run on the whole dataset says all authors, and claims nothing about its posts", async () => {
-  renderPage(answer(run));
-
-  expect(await screen.findByText("All authors")).toBeTruthy();
-});
-
-test("populations, dates and languages are one line in words", async () => {
+test("another analysis has the same shared rows in the same order", async () => {
   renderPage({
     ...answer({
       ...run,
+      type: "emotions",
       params: {
         dataset_id: 7,
         populations: [
@@ -830,21 +847,36 @@ test("populations, dates and languages are one line in words", async () => {
           { kind: "date_range", first_day: "2021-01-01", last_day: "2021-12-31" },
           { kind: "languages", languages: ["en", "he"] },
         ],
+        sample_seed: 7,
       },
+      own_parameters: [{ label: "Models", value: "sentiment-base · emotions-base" }],
     }),
-    ...datasetsAnswer([
-      { ...tweets, report: { ...tweets.report, population_counts: { Doctors: 30, Nurses: 10 } } },
-    ]),
+    ...datasetsAnswer([{ ...tweets, report: campsReport }]),
   });
 
   await screen.findByText("tweets_data");
   expect(await findParameters()).toEqual([
     ["Dataset", "tweets_data"],
-    [
-      "Analyzed",
-      "Doctors: a random sample of 20 · Nurses: all · " +
-        "Posts from 1 Jan 2021 to 31 Dec 2021 · Languages: en, he",
-    ],
+    ["Authors", "Doctors: a random sample of 20 · Nurses: all"],
+    ["Dates", "1 Jan 2021 to 31 Dec 2021"],
+    ["Languages", "en, he"],
+    ["Sample seed", "7"],
+    ["Models", "sentiment-base · emotions-base"],
+  ]);
+});
+
+test("a run whose analysis words nothing shows its other params as stored", async () => {
+  renderPage(answer(run));
+
+  await screen.findByText("tweets_data");
+  expect(await findParameters()).toEqual([
+    ["Dataset", "tweets_data"],
+    ["Authors", "All authors"],
+    ["Dates", "All"],
+    ["Languages", "All"],
+    ["Questionnaire", "PHQ-9"],
+    ["Posts per author", "20"],
+    ["Sample", '{"seed":42}'],
   ]);
 });
 
@@ -854,7 +886,9 @@ test("the page shows without waiting for the datasets", async () => {
   expect(await screen.findByText("10 / 40")).toBeTruthy();
   expect(await findParameters()).toEqual([
     ["Dataset", "Loading…"],
-    ["Analyzed", "Loading…"],
+    ["Authors", "Loading…"],
+    ["Dates", "All"],
+    ["Languages", "All"],
     ["Sample seed", "927626178"],
     ["Posts per author", "80"],
   ]);

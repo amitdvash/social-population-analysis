@@ -30,7 +30,7 @@ import {
   type Run,
   type RunDetail,
 } from "../../../shared/runs";
-import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
+import { datasetLabel, SHARED_PARAMS, sharedRunParameters } from "../../../shared/runScope";
 import { RunStatusBadge } from "../../../shared/RunStatusBadge";
 import { useCancelRun } from "../../../shared/useCancelRun";
 import { useLoad } from "../../../shared/useLoad";
@@ -71,28 +71,31 @@ function describeUnfinished(run: Run): string {
   return `${error ?? reason} Resume continues from the last finished batch.`;
 }
 
-// The params every analysis takes that the card words itself instead of showing as stored.
-const WORDED_PARAMS = ["dataset_id", "populations", "post_filters"];
+/** The analysis's own parameters in its words, or as stored when it words none. */
+const ownParameters = (run: RunDetail) =>
+  run.own_parameters ??
+  Object.entries(run.params)
+    .filter(([key]) => !SHARED_PARAMS.includes(key))
+    .map(([key, value]) => ({ label: humanize(key), value: formatParam(value) }));
 
-/** The run's dataset and whom it analyzed in words, then its other params. */
-function useParameters(run: Run, projectId: number) {
+/** The rows every analysis has, in the same order, then the analysis's own. */
+function useParameters(run: RunDetail, projectId: number) {
   const { load } = useLoad(["datasets", projectId], () => listDatasets(projectId));
   const dataset =
     load.state === "done"
       ? load.data.find((candidate) => candidate.id === run.params.dataset_id)
       : undefined;
-  // The scope's wording depends on the dataset too, so both wait rather than change on screen.
+  // Without its dataset (gone, or not loaded) a choice reads by population name.
+  const shared = sharedRunParameters(run.params, dataset?.report.population_counts !== null);
+  // The authors' wording depends on the dataset too, so both wait rather than change on screen.
   const worded = (value: string) => (load.state === "loading" ? "Loading…" : value);
   return [
     { label: "Dataset", value: worded(datasetLabel(dataset, run.params.dataset_id)) },
-    {
-      label: "Analyzed",
-      // Without its dataset (gone, or not loaded) a choice reads by population name.
-      value: worded(describeRunChoice(run.params, dataset?.report.population_counts !== null)),
-    },
-    ...Object.entries(run.params)
-      .filter(([key]) => !WORDED_PARAMS.includes(key))
-      .map(([key, value]) => ({ label: humanize(key), value: formatParam(value) })),
+    { label: "Authors", value: worded(shared.authors) },
+    { label: "Dates", value: shared.dates },
+    { label: "Languages", value: shared.languages },
+    ...(shared.sampleSeed === null ? [] : [{ label: "Sample seed", value: shared.sampleSeed }]),
+    ...ownParameters(run),
   ];
 }
 

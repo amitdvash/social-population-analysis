@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from src.config import settings
 from src.datasets.models import Dataset
-from src.emotions import tasks
+from src.emotions import service, tasks
 from src.emotions.constants import MODULE, RESULT_SCHEMA
 from src.emotions.processor import build_processor
 from src.emotions.schemas import EmotionsRunParams
@@ -128,6 +128,23 @@ def test_the_run_records_its_params_and_provenance(
         "params": {"dataset_id": dataset.id},
         "provenance": EXPECTED_PROVENANCE,
     }
+
+
+def test_the_run_page_names_the_models_the_run_recorded_or_will_use(
+    db_session: Session, access: ProjectAccess, dataset: Dataset, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finished = start_and_run(db_session, access, dataset)
+    newer = dataclasses.replace(service.EMOTIONS_MODEL, repository="Lab/newer-emotions")
+    monkeypatch.setattr(service, "EMOTIONS_MODEL", newer)
+    params = EmotionsRunParams(dataset_id=dataset.id)
+    queued = runner.enqueue(db_session, access, MODULE.name, params, title="Emotions · sample")
+
+    assert jobs_service.describe_own_params(finished) == [
+        ("Models", "multilingual-sentiment-base · multilingual-emotions-base")
+    ]
+    assert jobs_service.describe_own_params(queued) == [
+        ("Models", "multilingual-sentiment-base · newer-emotions")
+    ]
 
 
 def test_a_resume_scores_only_the_batches_that_are_not_finished(

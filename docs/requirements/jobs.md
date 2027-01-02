@@ -333,6 +333,17 @@ provider's list can still go on at another one.
 - The job's `params` never change: they are how the run started. Each attempt's `llm_provider`
   and `llm_model` say what it asked, and the handler gets them in `JobContext.llm`.
 
+### How a run's parameters are shown (#314)
+
+A job type may set `describe_params` in `JOB_TYPES`: the import path of a function that gets the job
+and returns its own parameters in words, as labels and values in the order to show them.
+`GET /jobs/{id}` returns them as `own_parameters`, and the lists do not. The parameters every
+analysis takes (dataset, authors, dates, languages and sample seed) are not among them: the run page
+words those itself, so they read the same for every analysis. A type without the function returns
+null, and the page shows its stored `params`. The function reads `params` as they were stored and
+must not fail on an old run, or on one whose questionnaire or provider is gone: the run must still
+open.
+
 ### How a run stops by itself (#241)
 
 An error that a person must act on is a `RunStoppingError` (`src/exceptions.py`). `run_pipeline`

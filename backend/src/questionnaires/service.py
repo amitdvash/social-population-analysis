@@ -37,6 +37,7 @@ from src.questionnaires.exceptions import (
 from src.questionnaires.processor import build_system_prompt, build_user_prompt
 from src.questionnaires.schemas import (
     DEFAULT_MIN_WORDS,
+    MIN_WORDS_BEFORE_CHOICE,
     AuthorScoresOut,
     AuthorsSummary,
     ItemSummary,
@@ -178,6 +179,35 @@ def list_resume_options(
             metadata,
         )
     ]
+
+
+def describe_params(job: Job) -> list[tuple[str, str]]:
+    """Return the run's own parameters in words, as its job type's ``describe_params``.
+
+    Reads the stored params as they are: an old run's may no longer validate, and its page must
+    still open.
+    """
+    params = job.params
+    model = _find_allowed_model(LLMChoice(provider=params["provider"], model=params["model"]))
+    label = params.get("model_label") or (params["model"] if model is None else model.label)
+    return [
+        ("Questionnaire", _run_questionnaire_title(job)),
+        ("Model", f"{label} on {provider_label(params['provider'])}"),
+        ("Posts per author", f"Up to {params['posts_per_author']}"),
+        ("Minimum words per author", str(params.get("min_words", MIN_WORDS_BEFORE_CHOICE))),
+    ]
+
+
+def _run_questionnaire_title(job: Job) -> str:
+    """Return the title the run recorded, or else the definition's, or else the id."""
+    saved = jobs_service.recorded_provenance(job).get("questionnaire")
+    if isinstance(saved, dict) and isinstance(title := saved.get("title"), str):
+        return title
+    questionnaire_id: str = job.params["questionnaire_id"]
+    try:
+        return load_questionnaire(questionnaire_id).title
+    except QuestionnaireNotFoundError:
+        return questionnaire_id
 
 
 def run_model_id(started: LLMChoice, metadata: RunMetadata | None) -> str:

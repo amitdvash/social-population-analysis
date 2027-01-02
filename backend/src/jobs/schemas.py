@@ -153,6 +153,11 @@ class ResumeOptionOut(BaseModel):
     is_current: bool
 
 
+class RunParameterOut(BaseModel):
+    label: str
+    value: str
+
+
 class JobDetailOut(JobOut):
     """One job with the history of its attempts."""
 
@@ -162,10 +167,19 @@ class JobDetailOut(JobOut):
     running_seconds: int
     # Whether the current user may delete the job in its current status.
     can_delete: bool
+    # The job type's own parameters in words, in order, without the ones every analysis takes.
+    # None for a type that words none: show its params as stored.
+    own_parameters: list[RunParameterOut] | None
 
     @classmethod
     def from_job_and_attempts(
-        cls, job: Job, requester: User, attempts: list[TimedAttempt], *, can_delete: bool
+        cls,
+        job: Job,
+        requester: User,
+        attempts: list[TimedAttempt],
+        *,
+        can_delete: bool,
+        own_parameters: list[tuple[str, str]] | None,
     ) -> Self:
         out = [JobAttemptOut.from_attempt(timed) for timed in attempts]
         return cls(
@@ -173,4 +187,9 @@ class JobDetailOut(JobOut):
             attempts=out,
             running_seconds=sum(attempt.running_seconds for attempt in out),
             can_delete=can_delete,
+            own_parameters=(
+                None
+                if own_parameters is None
+                else [RunParameterOut(label=label, value=value) for label, value in own_parameters]
+            ),
         )
