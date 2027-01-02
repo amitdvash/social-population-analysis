@@ -57,6 +57,14 @@ def gpu_plan(cores: int) -> list[Measurement]:
         ),
         *(
             Measurement(
+                "emotions",
+                LARGE,
+                {"device": "gpu", "threads": cores, "micro-batch": size, "tf32": "off"},
+            )
+            for size in (8, 64, 256)
+        ),
+        *(
+            Measurement(
                 "llm", LARGE, {"device": "gpu", "threads": cores, "parallel": n, "authors": 32}
             )
             for n in (1, 4, 8, 16)
@@ -89,6 +97,12 @@ def smoke_gpu_plan(cores: int) -> list[Measurement]:
         Measurement("emotions", SMOKE, {"threads": cores}, repeats=1),
         Measurement(
             "emotions", SMOKE, {"device": "gpu", "threads": cores, "micro-batch": 64}, repeats=1
+        ),
+        Measurement(
+            "emotions",
+            SMOKE,
+            {"device": "gpu", "threads": cores, "micro-batch": 64, "tf32": "off"},
+            repeats=1,
         ),
         Measurement(
             "llm",
@@ -144,7 +158,8 @@ def measure(
         run_dir = Path(scratch) / "run"
         if measurement.script == "llm":
             command += [f"--ollama={work_dir / 'ollama' / 'bin' / 'ollama'}", f"--model={MODEL}"]
-            command.append(f"--server-log={work_dir / 'ollama-serve.log'}")
+            # Of its own, because the GPU check reads it while another plan may run.
+            command.append(f"--server-log={work_dir / f'ollama-serve-{plan}.log'}")
         else:
             command.append(f"--run-dir={run_dir}")
             if on_gpu:

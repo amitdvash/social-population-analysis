@@ -10,7 +10,7 @@ import {
 } from "./runs";
 import { useRunAction } from "./useRunAction";
 
-/** Whether there is nothing to ask: no provider to choose, and nobody's account to use. */
+/** Whether there is nothing to ask: no provider to choose, nobody's account, no posts sent out. */
 function resumesAtOnce(options: ResumeOption[]): boolean {
   if (options.length === 0) return true;
   const [option] = options;
@@ -18,7 +18,8 @@ function resumesAtOnce(options: ResumeOption[]): boolean {
     options.length === 1 &&
     option.is_current &&
     option.unavailable_code === null &&
-    !option.needs_own_key
+    !option.needs_own_key &&
+    !option.sends_posts_out
   );
 }
 

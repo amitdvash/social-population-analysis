@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Any, ClassVar, Literal, Self
 
 import pyarrow as pa
 from pydantic import (
@@ -49,6 +49,9 @@ class AnalysisParams(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    # Fields added after runs were already saved.
+    omitted_when_unset: ClassVar[tuple[str, ...]] = ("populations", "sample_seed", "post_filters")
+
     dataset_id: int
     # None: every author. Otherwise only these populations, each in full or as a sample.
     populations: list[PopulationChoice] | None = Field(default=None, min_length=1)
@@ -70,7 +73,7 @@ class AnalysisParams(BaseModel):
         # Runs queued before these fields existed stored their params without them. Leaving
         # them out when unused keeps those params, which a resume compares, the same.
         data: dict[str, Any] = handler(self)
-        for name in ("populations", "sample_seed", "post_filters"):
+        for name in self.omitted_when_unset:
             if data.get(name) is None:
                 data.pop(name, None)
         return data

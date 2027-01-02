@@ -94,6 +94,8 @@ const FeaturesPage = lazyPage(
   "FeaturesPage",
 );
 
+const VersionPage = lazyPage(() => import("../features/updates/pages/VersionPage"), "VersionPage");
+
 // The gallery is a development tool. Importing it only when DEV is true keeps its code
 // out of the production build, not just its route.
 const KitPage = import.meta.env.DEV
@@ -168,6 +170,7 @@ export function AppRoutes() {
                 <Route path="admin" element={<AdminLayout />}>
                   <Route index element={<UsersPage />} />
                   <Route path="features" element={<FeaturesPage />} />
+                  <Route path="version" element={<VersionPage />} />
                 </Route>
               </Route>
               <Route path="*" element={<NotFound />} />

@@ -38,6 +38,20 @@ function renderPage(runs: ListedQuestionnaireRun[], routes: FakeRoutes = {}) {
 const rowOf = async (name: string) =>
   (await screen.findByRole("gridcell", { name })).closest("[role=row]") as HTMLElement;
 
+test("a run on another user's added model shows the name it was started with", async () => {
+  const params = {
+    ...succeeded.params,
+    provider: "groq",
+    model: "maker/quartz",
+    model_label: "Maker: Quartz",
+  };
+  renderPage([{ ...succeeded, params }], {
+    "GET /api/questionnaires/models": { status: 200, body: [groqModel] },
+  });
+
+  expect(await screen.findByText("Maker: Quartz on Groq")).toBeTruthy();
+});
+
 test("lists each run with its questionnaire, dataset, LLM, scope and progress", async () => {
   renderPage([{ ...succeeded, selection: { authors: 4100, posts: 88000, populations: [] } }]);
 
@@ -122,7 +136,7 @@ test("a run whose dataset and model are gone still shows what it ran on", async 
   const row = await rowOf("#12");
   expect(await within(row).findByText("Dataset #9")).toBeTruthy();
   expect(within(row).getByText("Big Five")).toBeTruthy();
-  expect(within(row).getByText("old:1b on ollama")).toBeTruthy();
+  expect(within(row).getByText("old:1b on Ollama")).toBeTruthy();
 });
 
 test.each([

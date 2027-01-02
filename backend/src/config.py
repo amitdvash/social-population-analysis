@@ -35,6 +35,11 @@ class Environment(StrEnum):
     PRODUCTION = "production"
 
 
+class UpdateChannel(StrEnum):
+    RELEASES = "releases"
+    MAIN = "main"
+
+
 class LLMModel(BaseModel):
     """A local model researchers may choose for a run."""
 
@@ -68,6 +73,11 @@ class Settings(BaseSettings):
     # .env, so copying .env.example to the server cannot switch the checks below off.
     environment: Environment = Environment.DEVELOPMENT
 
+    # What `git describe` said when the image was built (backend/Dockerfile). Empty in development.
+    app_version: str = ""
+    # What ./setup.sh updates to. New versions are announced only to who updates to them.
+    update_channel: UpdateChannel = UpdateChannel.RELEASES
+
     # HS256 needs at least 32 bytes of key (RFC 7518); a short secret fails at start-up.
     jwt_secret: SecretStr = Field(min_length=32)
     # Browsers drop Secure cookies over plain HTTP, so local development turns it off.
@@ -81,6 +91,9 @@ class Settings(BaseSettings):
     # Ollama counts the cores of the whole host, also in a container that may use only some of
     # them. 0 lets it choose.
     ollama_num_threads: int = Field(default=0, ge=0)
+    # Requests the local model answers at the same time, for all runs together. The ollama service
+    # reads the same variable, and gives each one its own context memory.
+    ollama_num_parallel: int = Field(default=1, ge=1)
     # In the environment, a JSON list.
     llm_models: list[LLMModel] = [
         LLMModel(provider="ollama", model="llama3.1:8b", label="Llama 3.1 8B (local)")
@@ -90,8 +103,8 @@ class Settings(BaseSettings):
     # clients.llm.registry.PROVIDERS. Empty: no post leaves the server. In the environment,
     # names separated by commas.
     llm_providers: Annotated[list[str], NoDecode] = []
-    # Requests one run may have at an outside provider at the same time. A run on a free plan,
-    # and one on a local model, always sends one at a time.
+    # Requests one run may have at an outside provider at the same time. A run on a free plan
+    # always sends one at a time.
     llm_parallel_requests: int = Field(default=8, ge=1)
 
     data_dir: Path = REPO_ROOT / "data"
@@ -116,6 +129,12 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: SecretStr = SecretStr("")
+
+    @field_validator("update_channel", mode="before")
+    @classmethod
+    def default_empty_update_channel(cls, value: object) -> object:
+        # ./setup.sh reads an empty line in .env the same way.
+        return value or UpdateChannel.RELEASES
 
     @field_validator("llm_providers", mode="before")
     @classmethod

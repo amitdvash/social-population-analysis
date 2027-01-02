@@ -17,6 +17,7 @@ import { formatCount } from "../../../shared/format";
 import { NotReadyCallout } from "../../../shared/NotReadyCallout";
 import { WHOLE_DATASET, type RunScope } from "../../../shared/runScope";
 import { RunScopeSection } from "../../../shared/RunScopeSection";
+import { SendPostsDialog } from "../../../shared/SendPostsDialog";
 import { useReloadAfterChange } from "../../../shared/useLoad";
 import { useRunScope } from "../../../shared/useRunScope";
 import { startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
@@ -59,6 +60,13 @@ export function RunQuestionnaireDialog({
   const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
   const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
   const [error, setError] = useState("");
+  // The run that waits for the user's yes to send posts out, as it was when they pressed
+  // Start run: the lists behind it reload by themselves.
+  const [confirming, setConfirming] = useState<{
+    params: RunParams;
+    model: RunChoices["models"][number];
+    authors: number | undefined;
+  }>();
   const notReady = useNotReadyReason("questionnaires");
 
   const questionnaire = questionnaires.find((item) => questionnaireKey(item) === questionnaireId);
@@ -99,8 +107,7 @@ export function RunQuestionnaireDialog({
         }
       : null;
 
-  async function startRun() {
-    if (!params) return;
+  async function startRun(params: RunParams) {
     setError("");
     try {
       const started = await startQuestionnaireRun(projectId, params);
@@ -109,6 +116,7 @@ export function RunQuestionnaireDialog({
       void reloadAfterChange();
     } catch (caught) {
       setError(messageOf(caught, "The run didn't start. Check your connection and try again."));
+      setConfirming(undefined);
     }
   }
 
@@ -137,6 +145,12 @@ export function RunQuestionnaireDialog({
     },
   ];
 
+  function submit() {
+    if (!params || !model) return;
+    if (!model.sends_posts_out) return startRun(params);
+    setConfirming({ params, model, authors });
+  }
+
   return (
     <FormDialog
       open
@@ -144,7 +158,7 @@ export function RunQuestionnaireDialog({
       description="The LLM reads each author's latest posts and answers every item on the author's behalf. It runs in the background."
       confirmLabel="Start run"
       confirmDisabled={params === null || notReady !== null}
-      onConfirm={startRun}
+      onConfirm={submit}
       onCancel={onClose}
     >
       <SelectField
@@ -215,6 +229,14 @@ export function RunQuestionnaireDialog({
       {/* The chosen model's own reason, above, already says the same. */}
       {notReady && model?.unavailable_code !== "not_ready" && <NotReadyCallout reason={notReady} />}
       {error && <Callout tone="warning">{error}</Callout>}
+      {confirming && (
+        <SendPostsDialog
+          model={confirming.model}
+          authors={confirming.authors}
+          onConfirm={() => startRun(confirming.params)}
+          onCancel={() => setConfirming(undefined)}
+        />
+      )}
     </FormDialog>
   );
 }

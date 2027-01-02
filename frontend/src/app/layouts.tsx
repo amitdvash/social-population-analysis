@@ -19,6 +19,7 @@ import { REFRESH_MS } from "../shared/runs";
 import { ApiError } from "../api/client";
 import { getProject, listProjects } from "../features/projects/api";
 import { ProjectContext } from "../features/projects/project";
+import { NewVersionNotice } from "../features/updates/components/NewVersionNotice";
 import { useEnabledFeatures } from "../shared/features";
 import { useLoad } from "../shared/useLoad";
 import { useProjectId } from "../shared/useProjectId";
@@ -62,9 +63,11 @@ function Page() {
 
 /** Pages outside a project: Projects, Settings, Admin. */
 export function GlobalLayout() {
+  const user = useShellUser();
   return (
-    <AppShell user={useShellUser()} status={<UploadStatus />}>
+    <AppShell user={user} status={<UploadStatus />}>
       <ServerStatusBanner />
+      {user.isAdmin && <NewVersionNotice />}
       <Page />
     </AppShell>
   );
@@ -73,6 +76,7 @@ export function GlobalLayout() {
 const ADMIN_TABS = [
   { label: "Users", to: "/admin" },
   { label: "Features", to: "/admin/features" },
+  { label: "Version", to: "/admin/version" },
 ];
 
 /** Admin's pages, with a tab for each. */

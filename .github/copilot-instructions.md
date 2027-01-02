@@ -3,6 +3,8 @@
 Follow the rules in `AGENTS.md` (repo root) and in `backend/AGENTS.md` for backend
 work. Architecture and decisions are in `docs/team-guide.md`. The most important rules:
 
+- Before starting, check that the work is useful to another lab or an outside contributor,
+  not only to our team or server: "What belongs in the repository" in `AGENTS.md`.
 - Search `shared/`, `clients/` and other modules before writing new code.
   If the same code exists in another feature, propose moving it to `shared/`.
 - Put code in the right file: logic in `service.py`, queries in `dao.py`,

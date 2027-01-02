@@ -50,7 +50,12 @@ class Feature:
     # for what only the module can check (e.g. that a model service answers). A string, so
     # the registry imports no module and the check runs only when a state is read.
     ready_check: str | None = None
+    # Import path of a function that returns about how many tokens its longest prompt to a language
+    # model takes, so that users can turn on only models with room for it. None: it asks none.
+    longest_prompt: str | None = None
     setup: FeatureSetup | None = None
+    # On until an admin turns it off, so the installer does not offer it.
+    on_by_default: bool = False
 
 
 FEATURES: dict[str, Feature] = {
@@ -74,6 +79,7 @@ FEATURES: dict[str, Feature] = {
             description="Scores authors on a questionnaire, with a language model.",
             job_types=("questionnaire",),
             ready_check="src.questionnaires.service.unready_reason",
+            longest_prompt="src.questionnaires.service.longest_prompt_tokens",
         ),
         # Its backend module is not on main yet; the entry lets an admin hide its pages.
         Feature(
@@ -86,6 +92,12 @@ FEATURES: dict[str, Feature] = {
             name="Password reset by email",
             description="Users who forgot their password get a reset link by email.",
             required_settings=("smtp_host",),
+        ),
+        Feature(
+            key="update_notice",
+            name="New version notice",
+            description="Tells admins about a new version. The server asks GitHub once a day.",
+            on_by_default=True,
         ),
     )
 }

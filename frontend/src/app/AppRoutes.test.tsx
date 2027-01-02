@@ -235,6 +235,7 @@ test.each([
   ["/settings", "Settings"],
   ["/admin", "Users"],
   ["/admin/features", "Features"],
+  ["/admin/version", "Version"],
 ])("%s opens %s outside any project", async (path, heading) => {
   renderAt(path);
 
@@ -258,6 +259,88 @@ test("the admin pages have a tab each, and the current one is selected", async (
   expect(screen.getByRole("tab", { name: "Features" }).getAttribute("aria-selected")).toBe("true");
   await userEvent.click(screen.getByRole("tab", { name: "Users" }));
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Users");
+});
+
+const newVersion: FakeRoutes = {
+  ...loggedIn,
+  "GET /api/features": {
+    status: 200,
+    body: [{ key: "update_notice", ready: true, reason: null }],
+  },
+  "GET /api/admin/version": {
+    status: 200,
+    body: { version: "1.2.0", update_channel: "releases" },
+  },
+  "GET /api/admin/update": {
+    status: 200,
+    body: {
+      release: {
+        version: "1.3.0",
+        notes: "Faster.",
+        url: "https://github.com/example",
+        published_at: "2027-01-10T08:00:00Z",
+      },
+      check_failed: false,
+    },
+  },
+};
+
+test("an admin is told about a new version, with a link to how to install it", async () => {
+  fakeApi(newVersion);
+  renderAt("/");
+
+  expect(await screen.findByText(/Version 1\.3\.0 is available\./)).toBeTruthy();
+  await userEvent.click(screen.getByRole("link", { name: /how to install it/ }));
+
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Version");
+  expect(await screen.findByText("./setup.sh")).toBeTruthy();
+  // The page itself says it, so the notice above it is gone.
+  expect(screen.queryByText(/Version 1\.3\.0 is available\./)).toBeNull();
+});
+
+test("turning the notice off removes it at once", async () => {
+  let isOn = true;
+  const feature = {
+    key: "update_notice",
+    name: "New version notice",
+    description: "Tells admins about a new version.",
+    reason: null,
+    setup_progress: null,
+    can_run_setup: false,
+  };
+  const state = () => ({ ...feature, enabled: isOn, status: isOn ? "ready" : "off" });
+  fakeApi({
+    ...newVersion,
+    "GET /api/features": () => ({
+      status: 200,
+      body: isOn ? [{ key: "update_notice", ready: true, reason: null }] : [],
+    }),
+    "GET /api/admin/features": () => ({ status: 200, body: [state()] }),
+    "PATCH /api/admin/features/update_notice": () => {
+      isOn = false;
+      return { status: 200, body: state() };
+    },
+  });
+  renderAt("/admin/features");
+
+  expect(await screen.findByText(/Version 1\.3\.0 is available\./)).toBeTruthy();
+  await userEvent.click(await screen.findByRole("button", { name: "Turn off" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.click(dialog.getByRole("button", { name: "Turn off" }));
+
+  await waitFor(() => expect(screen.queryByText(/Version 1\.3\.0 is available\./)).toBeNull());
+});
+
+test("a researcher is not told about a new version", async () => {
+  const requests = fakeApi({
+    ...newVersion,
+    "GET /api/auth/me": { status: 200, body: aProfile({ role: "user" }) },
+  });
+  renderAt("/");
+
+  expect(await screen.findByText("Depression study")).toBeTruthy();
+  expect(requests.some(({ url }) => url.endsWith("/api/admin/update"))).toBe(false);
+  expect(screen.queryByText(/is available/)).toBeNull();
 });
 
 test("the questionnaire library opens inside the project, with Questionnaires still current", async () => {

@@ -76,7 +76,7 @@ def test_a_queue_that_is_down_fails_the_command(
     assert capsys.readouterr().err.startswith("demo: The job queue is unavailable")
 
 
-def test_describe_prints_each_feature_with_the_settings_it_misses(
+def test_describe_prints_each_feature_that_starts_off_with_the_settings_it_misses(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(settings, "smtp_host", "")
@@ -84,7 +84,7 @@ def test_describe_prints_each_feature_with_the_settings_it_misses(
     assert cli.main(["describe"]) == 0
 
     rows = [line.split("\t") for line in capsys.readouterr().out.splitlines()]
-    assert [row[0] for row in rows] == list(FEATURES)
+    assert [row[0] for row in rows] == [key for key in FEATURES if key != "update_notice"]
     by_key = {row[0]: row for row in rows}
     assert by_key["demo"] == ["demo", DEMO.name, DEMO.description, ""]
     assert by_key["password_reset_email"][3] == "SMTP_HOST"

@@ -146,6 +146,15 @@ export function resetPassword(userId: number, temporaryPassword: string): Promis
   );
 }
 
+type ModelName = components["schemas"]["TurnOnLlmModelIn"];
+
+/** Lets the user choose the model for their own runs; nobody else's list changes. */
+export const turnOnModel = (model: ModelName): Promise<void> =>
+  unwrap(api.POST("/api/llm-models", { body: model }));
+
+export const turnOffModel = (model: ModelName): Promise<void> =>
+  unwrap(api.DELETE("/api/llm-models", { params: { query: model } }));
+
 const PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TEMPORARY_PASSWORD_LENGTH = 16;
 

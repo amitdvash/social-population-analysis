@@ -22,6 +22,7 @@ on:
       - "backend/alembic.ini"
       - "backend/src/config.py"
       - "backend/src/features/**"
+      - "backend/src/updates/**"
       - "backend/src/accounts/cli.py"
       - "frontend/.npmrc"
       - ".github/workflows/install.yml"
@@ -45,6 +46,22 @@ jobs:
       SITE: http://127.0.0.1:8080
     steps:
       - uses: actions/checkout@v7
+        with:
+          # A push from a shallow clone is refused.
+          fetch-depth: 0
+      # A remote of its own, with this commit as version 999.0.1 (above any real version) and a
+      # later change on main that is not released, so setup.sh installs and updates as it does
+      # for a lab.
+      - name: Release this commit as a version
+        run: |
+          git config user.name CI
+          git config user.email ci@example.org
+          git checkout -q -B main
+          git init -q --bare "$RUNNER_TEMP/origin.git"
+          git remote set-url origin "$RUNNER_TEMP/origin.git"
+          git tag v999.0.1
+          git commit -q --allow-empty -m "Not released yet"
+          git push -q origin main v999.0.1
       # The answers, in the order setup.sh asks: mode, port, no local model (a 5 GB
       # download), no outside LLM provider, the recommended share of the machine and its
       # summary, no email, no optional features, the admin's email and name, the password twice.
@@ -60,6 +77,7 @@ jobs:
             -d "{\"email\": \"$ADMIN_EMAIL\", \"password\": \"$ADMIN_PASSWORD\"}" \
             "$SITE/api/auth/login" > /dev/null
           curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/auth/me" | grep -q "\"$ADMIN_EMAIL\""
+          curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/admin/version" | grep -q '"version":"999.0.1"'
       # A second run asks nothing (no input at all), keeps .env, and keeps the data: the
       # session from before still works, so JWT_SECRET and the user are unchanged.
       - name: Run again, as an update
@@ -68,6 +86,14 @@ jobs:
           ./setup.sh < /dev/null
           cmp .env "$RUNNER_TEMP/env-before"
           curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/auth/me" | grep -q "\"$ADMIN_EMAIL\""
+      - name: Update to the next version
+        run: |
+          git tag v999.0.2 origin/main
+          git push -q origin v999.0.2
+          git tag -d v999.0.2
+          ./setup.sh < /dev/null
+          cmp .env "$RUNNER_TEMP/env-before"
+          curl -fsS -b "$RUNNER_TEMP/cookies" "$SITE/api/admin/version" | grep -q '"version":"999.0.2"'
       - name: Service logs
         if: failure()
         run: docker compose -f docker-compose.yml -f docker-compose.local.yml logs --tail=100

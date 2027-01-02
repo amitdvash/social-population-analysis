@@ -3,7 +3,7 @@ import shutil
 from fastapi import FastAPI, status
 
 from src.accounts.router import admin_router as admin_users_router
-from src.accounts.router import llm_keys_router
+from src.accounts.router import llm_keys_router, llm_models_router
 from src.accounts.router import router as auth_router
 from src.clients.llm.registry import check_configured_models
 from src.config import settings
@@ -19,6 +19,7 @@ from src.projects.router import router as projects_router
 from src.questionnaires.router import router as questionnaires_router
 from src.questionnaires.router import runs_router as questionnaire_runs_router
 from src.shared.schemas import ErrorResponse
+from src.updates.router import router as updates_router
 
 configure_logging()
 
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(admin_users_router)
     app.include_router(llm_keys_router)
+    app.include_router(llm_models_router)
     app.include_router(features_router)
     app.include_router(admin_features_router)
     app.include_router(projects_router)
@@ -54,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(questionnaires_router)
     app.include_router(questionnaire_runs_router)
     app.include_router(emotions_router)
+    app.include_router(updates_router)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

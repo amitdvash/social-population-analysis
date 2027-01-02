@@ -1,9 +1,10 @@
 import logging
+from collections.abc import Mapping
 from typing import override
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
@@ -35,7 +36,13 @@ class AlphaProvider(LLMProvider):
 
     @override
     def complete(
-        self, *, model: str, system: str, user: str, api_key: SecretStr | None = None
+        self,
+        *,
+        model: str,
+        system: str,
+        user: str,
+        options: Mapping[str, JsonValue],
+        api_key: SecretStr | None = None,
     ) -> LLMReply:
         raise NotImplementedError
 

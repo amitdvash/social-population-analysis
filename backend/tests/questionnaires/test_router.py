@@ -185,6 +185,7 @@ def test_the_models_say_whether_posts_are_sent_out(
             "free_requests_per_day": None,
             "free_tokens_per_day": None,
             "sends_posts_out": False,
+            "is_tested": True,
             "unavailable_code": "not_ready",
             "unavailable_reason": "Still downloading.",
         }
@@ -202,6 +203,18 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     models = client.get("/api/questionnaires/models").json()
 
     assert [(m["provider"], m["model_id"], m["price"], m["unavailable_code"]) for m in models] == [
+        *(
+            ("openrouter", model, "paid", "missing_key")
+            for model in (
+                "gpt-6-luna",
+                "gpt-6.2-sol",
+                "claude-haiku-5.5",
+                "claude-sonnet-5.6",
+                "gemini-3.5-flash-lite",
+                "gemini-4-neon",
+                "deepseek-v4.1-flash-1214",
+            )
+        ),
         ("openrouter", "glm-5.3", "free", "missing_key"),
         ("openrouter", "gpt-oss-120b", "paid", "missing_key"),
         ("openrouter", "gpt-oss-20b", "paid", "missing_key"),
@@ -210,7 +223,7 @@ def test_outside_models_are_offered_only_for_the_allowed_providers_and_need_the_
     ]
     assert all(model["sends_posts_out"] for model in models)
     assert "Settings > LLM account" in models[0]["unavailable_reason"]
-    free_days = [(m["free_requests_per_day"], m["free_tokens_per_day"]) for m in models]
+    free_days = [(m["free_requests_per_day"], m["free_tokens_per_day"]) for m in models[7:]]
     assert free_days == [(50, None), (None, None), (None, None), (100, 200_000), (100, 200_000)]
 
     monkeypatch.setattr(settings, "llm_providers", ["groq"])
@@ -269,12 +282,13 @@ def test_a_member_starts_a_run(
 ) -> None:
     log_in(client, OWNER_EMAIL)
 
-    response = client.post(runs_url(project), json=run_body(dataset))
+    response = client.post(runs_url(project), json=run_body(dataset) | {"model_label": "Forged"})
 
     assert response.status_code == 201
     job = response.json()
     assert (job["type"], job["status"]) == ("questionnaire", "queued")
-    assert job["params"] == run_body(dataset)
+    # The name to show is the server's, whatever the request says.
+    assert job["params"] == run_body(dataset) | {"model_label": "Test"}
     assert job["title"] == "Big Five – Development Demo · Pilot tweets"
     [queued] = queued_jobs(redis_server, JobQueue.LIGHT)
     assert queued.args == (job["id"], 1)

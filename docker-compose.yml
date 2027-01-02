@@ -97,6 +97,13 @@ services:
 
   api:
     <<: *backend
+    # Only the api's image holds the version, so an update that changes nothing in the
+    # backend does not restart the workers and stop their runs. infra/deploy.sh and setup.sh
+    # set it; empty in development.
+    build:
+      context: ./backend
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     # Only the api service runs migrations, once, before uvicorn starts its workers.
     # Other services built from this image (the workers) must not run them, so two
     # processes never migrate the same database at once. docker-compose.override.yml
@@ -170,8 +177,9 @@ services:
     environment:
       # It downloads the models of this list whose provider is ollama.
       LLM_MODELS: ${LLM_MODELS:-}
-      # Every parallel request needs its own context memory.
-      OLLAMA_NUM_PARALLEL: "1"
+      # Every parallel request needs its own context memory. The backend reads it too, and never
+      # sends more.
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
     volumes:
       - ollama_data:/root/.ollama
       - ./infra/ollama/start.sh:/start.sh:ro
