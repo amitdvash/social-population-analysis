@@ -278,6 +278,7 @@ class QuestionnaireRunParams(AnalysisParams):
     provider: str
     model: str
     posts_per_author: int                    # 20 by default, up to 80
+    min_words: int | None                    # 1 by default, up to 1,000; a run without it used 100
 
 RESULT_SCHEMA = pa.schema([
     pa.field("author_id", pa.string(), nullable=False),

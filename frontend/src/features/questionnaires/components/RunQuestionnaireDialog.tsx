@@ -225,7 +225,8 @@ export function RunQuestionnaireDialog({
         </Typography>
         <KeyValueList items={summary} />
         <Typography variant="small" sx={{ color: "text.secondary" }}>
-          Words and tokens are a rough estimate that assumes {WORDS_PER_POST} words per post. The
+          Words and tokens are a rough estimate that assumes {WORDS_PER_POST} words per post.
+          Authors below the minimum are included in these numbers, but are not sent to the LLM. The
           run saves its questionnaire version, prompt, model and parameters, so the scores can be
           reproduced.
         </Typography>

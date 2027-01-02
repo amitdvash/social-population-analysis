@@ -62,10 +62,17 @@ const UNSCORED = [
   ["posts_refused", "whose posts the provider refused"],
 ] as const;
 
-/** "of 4,120 · 18 with too little text". */
-function describeUnscored({ authors_total, authors_by_outcome }: AuthorsSummary): string {
+/** "of 4,120 · 18 with fewer than 100 words". */
+function describeUnscored(
+  { authors_total, authors_by_outcome }: AuthorsSummary,
+  minWords: unknown,
+): string {
+  const tooFewWords =
+    typeof minWords === "number" &&
+    `with fewer than ${formatCount(minWords)} ${minWords === 1 ? "word" : "words"}`;
   const reasons = UNSCORED.filter(([outcome]) => authors_by_outcome[outcome] > 0).map(
-    ([outcome, reason]) => `${formatCount(authors_by_outcome[outcome])} ${reason}`,
+    ([outcome, reason]) =>
+      `${formatCount(authors_by_outcome[outcome])} ${(outcome === "not_enough_data" && tooFewWords) || reason}`,
   );
   return [`of ${formatCount(authors_total)}`, ...reasons].join(" · ");
 }
@@ -123,6 +130,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
   const lowest = Math.min(...Object.keys(scale).map(Number));
   const highest = Math.max(...Object.keys(scale).map(Number));
   const groups = groupsOf(summary);
+  const { min_words: minWords } = summary.provenance;
 
   return (
     <>
@@ -154,7 +162,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
         <StatCard
           label="Authors scored"
           value={summary.authors_by_outcome.scored}
-          caption={describeUnscored(summary)}
+          caption={describeUnscored(summary, minWords)}
         />
         {summary.populations.length > 0 &&
           groups.map((group) => (
@@ -162,7 +170,7 @@ function Results({ projectId, run, summary, choices }: ResultsProps) {
               key={group.label}
               label={`${group.label} · scored`}
               value={group.authors_by_outcome.scored}
-              caption={describeUnscored(group)}
+              caption={describeUnscored(group, minWords)}
             />
           ))}
       </CardGrid>
