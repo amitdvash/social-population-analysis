@@ -3,7 +3,7 @@
 # prints values, as NAME=value lines, so it can run for any machine:
 #
 #     bash infra/sizing.sh <cores> <memory GiB> <local model GiB, or 0> <share> <people> \
-#         <GPU GiB, or 0>
+#         <GPU GiB, or 0> <number of local models>
 #
 # share: most (all of the machine), three-quarters, balanced (half), quarter or small (the
 # minimum of every part).
@@ -18,7 +18,7 @@
 # Written for bash 3.2 too (macOS).
 set -euo pipefail
 
-cores=$1 memory_gib=$2 local_model_gib=$3 share=$4 people=$5 gpu_gib=$6
+cores=$1 memory_gib=$2 local_model_gib=$3 share=$4 people=$5 gpu_gib=$6 local_models=$7
 
 # The API, Postgres and Redis.
 BASE_GIB=4
@@ -114,6 +114,9 @@ if [ "$local_model_gib" -gt 0 ] && [ "$usable_gpu_gib" -ge "$local_model_gib" ];
     context_gib=$(((local_model_gib + MODEL_GIB_PER_CONTEXT_GIB - 1) / MODEL_GIB_PER_CONTEXT_GIB))
     parallel=$((1 + (share_gpu_gib - local_model_gib) / context_gib))
     parallel=$(max 1 "$(min "$parallel" "$(min "$people" "$MAX_GPU_REQUESTS")")")
+    # Several may not fit in the GPU together, so the app sends one request at a time
+    # (_requests_at_once in backend/src/clients/llm/ollama.py).
+    [ "$local_models" -le 1 ] || parallel=1
     used_gpu_gib=$((local_model_gib + (parallel - 1) * context_gib))
 fi
 

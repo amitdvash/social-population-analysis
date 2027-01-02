@@ -60,12 +60,14 @@ The local model and the GPU:
   the processor.
 - **The whole model or nothing:** a GPU is used only if it holds the model with one request, and 1 GiB for the driver
   and the screen. A model that is partly on the processor is slow.
-- **Other programs:** the planner counts the memory that is free on the GPU when it runs. When the model is
-  already there, it counts all of it.
+- **Other programs:** the planner counts the memory that is free on the GPU when it runs. It adds what
+  the system's own model takes at that moment.
 - **Several local models** get one request at a time, because they may not fit in the GPU together.
 - **The share** limits the GPU's memory too, through the number of requests, but never below the model itself.
 - **All the GPUs go to the container,** and Ollama puts a model that fits one GPU on one. The planner counts only the
   largest.
+- **A GPU lost at run time:** the container's health check notices, and ends the container so that Docker starts it
+  again with the GPU. Otherwise Ollama would go on, on the processor, with too many requests at once.
 - **On the processor the number stays 1.** On 4 cores, two requests at once were no faster together (0.71 authors
   per minute against 0.69), and each took twice as long. A machine with many cores is not measured yet.
 - **16 is a guess,** until a GPU is measured. With too many at once, a reply reaches the timeout.

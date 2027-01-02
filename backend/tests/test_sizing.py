@@ -13,11 +13,17 @@ LOCAL_MODEL_GIB = 7
 
 
 def size(
-    cores: int, gib: int, local_model: int, share: str, people: int = 5, gpu: int = 0
+    cores: int,
+    gib: int,
+    local_model: int,
+    share: str,
+    people: int = 5,
+    gpu: int = 0,
+    models: int = 1,
 ) -> dict[str, str]:
     result = subprocess.run(
         ["bash", str(REPO_ROOT / "infra" / "sizing.sh")]
-        + [str(cores), str(gib), str(local_model), share, str(people), str(gpu)],
+        + [str(cores), str(gib), str(local_model), share, str(people), str(gpu), str(models)],
         capture_output=True,
         text=True,
         check=True,
@@ -146,6 +152,13 @@ def test_the_local_model_answers_as_many_requests_as_the_gpu_holds(
     assert sizes["OLLAMA_GPU"] == "yes"
     assert sizes["OLLAMA_NUM_PARALLEL"] == str(parallel)
     assert sizes["USED_GPU_GIB"] == str(used)
+
+
+def test_several_local_models_share_the_gpu_with_one_request_at_a_time() -> None:
+    sizes = size(64, 256, 7, "most", 5, 24, models=2)
+
+    assert (sizes["OLLAMA_GPU"], sizes["OLLAMA_NUM_PARALLEL"]) == ("yes", "1")
+    assert sizes["USED_GPU_GIB"] == "7"
 
 
 @pytest.mark.parametrize(("gpu", "model"), [(0, 7), (7, 7), (24, 24), (24, 0)])

@@ -142,9 +142,9 @@ a message naming what is missing). `.env.example` describes each variable.
 owner lets the system use, and what each part needs. `infra/sizing.sh` holds the calculation, and
 [ADR 0007](../docs/adr/resource-sizing.md) explains it, with the values for several machines. To
 see them for any machine, without changing anything (cores, memory in GiB, the local model's
-memory or 0, share, people, the GPU's memory or 0):
+memory or 0, share, people, the GPU's free memory or 0, how many local models):
 
-    bash infra/sizing.sh 64 256 7 most 5 24
+    bash infra/sizing.sh 64 256 7 most 5 24 1
 
 To change them, run `./setup.sh resize`: when the machine grew, or to give the system more or less
 of it. It shows what changes, asks before it writes `.env` (the old file stays in
@@ -577,7 +577,8 @@ time, whatever the number, because the models may not fit in memory together.
 With `OLLAMA_GPU=yes`, `deploy.sh` and `setup.sh` add `-f docker-compose.gpu.yml`. Add it by hand to
 an `up` that you run yourself, or the container is recreated without the GPU. Docker needs the
 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-To check that the model is on the GPU, run `nvidia-smi` on the server during a questionnaire run: it
+If the container loses the GPU while it runs, its health check ends it and Docker starts it again
+with the GPU. To check that the model is on the GPU, run `nvidia-smi` on the server during a questionnaire run: it
 lists an Ollama process with several GB. Do not rely on `ollama ps`, which can report a GPU on a
 machine without one.
 

@@ -488,3 +488,47 @@ def test_a_deploy_stops_before_it_replaces_anything_when_the_gpu_is_gone(
     assert result.returncode == 1
     assert "no devices found" in result.stderr
     assert "compose" not in (installation.parent / "docker.log").read_text()
+
+
+@pytest.mark.parametrize(
+    ("loaded", "requests"),
+    [
+        # 10 GB are free, and the system's model holds 9 of the rest.
+        ("echo 'llama3.1:8b abc 9.7 GB 100% GPU 8192 4 minutes'", 5),
+        # Not loaded now, so the rest belongs to other programs.
+        (":", 3),
+    ],
+)
+def test_a_second_resize_counts_only_its_own_model_as_free(
+    installation: Path, loaded: str, requests: int
+) -> None:
+    env = write_env(
+        installation,
+        LOCAL_MODEL_ENV.replace("GPU=no", "GPU=yes").replace("PARALLEL=1", "PARALLEL=4"),
+    )
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "echo '24564, 10240'")
+    docker = installation.parent / "bin" / "docker"
+    docker.write_text(
+        docker.read_text().replace(
+            'case "$*" in\n', f'case "$*" in\n *"ollama ps") {loaded} ;;\n', 1
+        )
+    )
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert f"OLLAMA_NUM_PARALLEL={requests}\n" in env.read_text()
+
+
+def test_resize_promises_one_request_with_several_local_models(installation: Path) -> None:
+    models = '[{"provider":"ollama","model":"a"},{"provider": "ollama","model":"b"}]'
+    env = write_env(installation, LOCAL_MODEL_ENV.replace('[{"provider":"ollama"}]', models))
+    set_machine(installation, 64, 256)
+    set_gpu(installation, "echo '24564, 24100'")
+
+    result = run(installation, "bash", "setup.sh", "resize", answers="\n\ny\nn\n")
+
+    assert result.returncode == 0, result.stderr
+    assert "runs on the GPU, answers for 1 author at a time" in result.stdout
+    assert "OLLAMA_GPU=yes\nOLLAMA_NUM_PARALLEL=1\n" in env.read_text()

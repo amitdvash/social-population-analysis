@@ -444,8 +444,21 @@ read_gpu() {
         $2 + 0 > free { free = $2 + 0 }
         END { print int(total / 1024 + 0.5), int(free / 1024 + 0.5) }')"
     [ "$GPU_GIB" -gt 0 ] || GPU_PROBLEM="its memory size is unknown"
-    # The system's own model is there already, and is not in its own way.
-    if [ -f .env ] && [ "$(env_value OLLAMA_GPU)" = yes ]; then GPU_FREE_GIB=$GPU_GIB; fi
+    # The system's own model is not in its own way.
+    GPU_FREE_GIB=$((GPU_FREE_GIB + $(own_model_on_gpu_gib)))
+    [ "$GPU_FREE_GIB" -le "$GPU_GIB" ] || GPU_FREE_GIB=$GPU_GIB
+}
+
+# What the system's local model takes of the GPU now: 0 when it is not loaded (Ollama unloads it
+# a few minutes after the last request) or not installed yet.
+own_model_on_gpu_gib() {
+    if [ ! -f .env ] || [ "$(env_value OLLAMA_GPU)" != yes ]; then
+        printf 0
+        return 0
+    fi
+    # NAME, ID, SIZE in two words, such as "6.5 GB", and PROCESSOR, such as "100% GPU".
+    { compose exec -T ollama ollama ps </dev/null 2>/dev/null || true; } |
+        awk '/GPU/ && $4 == "GB" { gb += $3 } END { print int(gb * 1e9 / 1073741824 + 0.5) }'
 }
 
 # Only the local model can use a GPU, so without it nothing is checked.
@@ -469,13 +482,17 @@ value() {
     printf '%s\n' "$2" | sed -n "s/^$1=//p"
 }
 
+local_model_count() {
+    printf '%s\n' "$LLM_MODELS" | grep -Eo '"provider" *: *"ollama"' | wc -l | tr -d ' '
+}
+
 # size_for <share> <people>, for this machine and the chosen local model: the size for the
 # most of PEOPLE_CHOICES, up to that many people, that the share holds in full.
 size_for() {
     local people size best=
     for people in $PEOPLE_CHOICES; do
         [ "$people" -le "$2" ] || break
-        size=$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$people" "$GPU_FREE_GIB")
+        size=$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" "$MEMORY_GIB" "$LOCAL_LLM_GIB" "$1" "$people" "$GPU_FREE_GIB" "$(local_model_count)")
         if [ -z "$best" ] || [ "$(value LIGHT_WORKERS "$size")" -ge $((people * 2)) ]; then best=$size; fi
     done
     printf '%s\n' "$best"
@@ -494,7 +511,7 @@ runs_at_once() {
 ask_local_llm() {
     # The least the system needs with the local model.
     local needed suggested=n
-    needed=$(value USED_GIB "$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" 1024 "$OLLAMA_GIB" small 1 0)")
+    needed=$(value USED_GIB "$(bash "$REPO_ROOT/infra/sizing.sh" "$CORES" 1024 "$OLLAMA_GIB" small 1 0 1)")
     say "Questionnaires need a language model. A local one runs on this computer, so posts never"
     say "leave it. Without it, questionnaires need an outside provider, which is the next question."
     say "It uses about $OLLAMA_GIB GB of memory, and downloads about 5 GB when the system first starts."
@@ -1345,7 +1362,7 @@ resize() {
     check_docker
     stop_if_problems
     read_machine_size
-    LOCAL_LLM_GIB=0
+    LOCAL_LLM_GIB=0 LLM_MODELS=$(grep -E '^LLM_MODELS=' .env | tail -n 1 || true)
     if uses_local_llm; then
         # The owner may have raised it for a larger model.
         LOCAL_LLM_GIB=$(limit_in_gib "$(env_value OLLAMA_MEM_LIMIT)")
