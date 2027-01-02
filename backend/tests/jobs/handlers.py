@@ -57,6 +57,10 @@ def record_context(context: JobContext) -> None:
     received.append(context)
 
 
+def describe_questions(job: Job) -> list[tuple[str, str]]:
+    return [("Questions", ", ".join(job.params["questions"]))]
+
+
 def report_progress(context: JobContext) -> None:
     context.report_progress(1, None)
     context.report_progress(2, 5)

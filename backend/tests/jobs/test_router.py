@@ -75,7 +75,24 @@ def test_a_member_gets_the_job(
         ],
         "running_seconds": 0,
         "can_delete": False,
+        "own_parameters": None,
     }
+
+
+def test_a_job_type_words_its_own_parameters_for_the_run_page_only(
+    client: TestClient, db_session: Session, access: ProjectAccess, project: Project
+) -> None:
+    job = enqueue(db_session, access, "with_description")
+    log_in(client, OWNER_EMAIL)
+
+    detail = client.get(job_url(project.id, job.id)).json()
+    [listed] = client.get(jobs_url(project.id)).json()["items"]
+
+    assert detail["own_parameters"] == [
+        {"label": "Questions", "value": "Is this post political?"},
+    ]
+    assert detail["params"] == PARAMS_JSON
+    assert "own_parameters" not in listed
 
 
 def test_the_job_list_returns_each_run_s_title(

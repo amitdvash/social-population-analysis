@@ -1263,6 +1263,8 @@ export interface components {
       running_seconds: number;
       /** Can Delete */
       can_delete: boolean;
+      /** Own Parameters */
+      own_parameters: components["schemas"]["RunParameterOut"][] | null;
     };
     /** JobError */
     JobError: {
@@ -2004,6 +2006,13 @@ export interface components {
        * @default 1000
        */
       max_min_words: number;
+    };
+    /** RunParameterOut */
+    RunParameterOut: {
+      /** Label */
+      label: string;
+      /** Value */
+      value: string;
     };
     /**
      * RunSummaryOut

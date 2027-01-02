@@ -141,15 +141,48 @@ export const datasetLabel = (dataset: { name: string } | undefined, datasetId: u
 
 const formatDay = (day: string) => formatPeriod(day, "day");
 
-function describeFilter(filter: PostFilter): string {
-  if (filter.kind === "languages") return `Languages: ${filter.languages.join(", ")}`;
+/** "1 Jan 2021 to 31 Dec 2021", "From 1 Jan 2021" or "Up to 30 Jun 2021"; the languages "en, he". */
+function describeFilterValue(filter: PostFilter): string {
+  if (filter.kind === "languages") return filter.languages.join(", ");
   const { first_day: first, last_day: last } = filter;
-  if (first && last) return `Posts from ${formatDay(first)} to ${formatDay(last)}`;
-  return first ? `Posts from ${formatDay(first)}` : `Posts up to ${formatDay(last ?? "")}`;
+  if (first && last) return `${formatDay(first)} to ${formatDay(last)}`;
+  return first ? `From ${formatDay(first)}` : `Up to ${formatDay(last ?? "")}`;
+}
+
+function describeFilter(filter: PostFilter): string {
+  const value = describeFilterValue(filter);
+  if (filter.kind === "languages") return `Languages: ${value}`;
+  if (filter.first_day && filter.last_day) return `Posts from ${value}`;
+  return `Posts ${value.charAt(0).toLowerCase()}${value.slice(1)}`;
 }
 
 const postFiltersIn = (params: Record<string, unknown>) =>
   Array.isArray(params.post_filters) ? params.post_filters.filter(isPostFilter) : [];
+
+function describeRunAuthors(params: Record<string, unknown>, hasPopulations: boolean) {
+  const populations = Array.isArray(params.populations)
+    ? params.populations.filter(isPopulationChoice)
+    : null;
+  return describeChosenAuthors(populations, hasPopulations);
+}
+
+/** The params that every analysis takes, which `sharedRunParameters` words with the dataset. */
+export const SHARED_PARAMS = ["dataset_id", "populations", "post_filters", "sample_seed"];
+
+/** What a run's params chose, a row for each, the same for every analysis. */
+export function sharedRunParameters(params: Record<string, unknown>, hasPopulations: boolean) {
+  const filtersOf = (kind: PostFilter["kind"]) =>
+    postFiltersIn(params)
+      .filter((filter) => filter.kind === kind)
+      .map(describeFilterValue)
+      .join(" · ") || "All";
+  return {
+    authors: describeRunAuthors(params, hasPopulations),
+    dates: filtersOf("date_range"),
+    languages: filtersOf("languages"),
+    sampleSeed: typeof params.sample_seed === "number" ? String(params.sample_seed) : null,
+  };
+}
 
 /**
  * What a run's params chose: its authors, then any date and language filters, e.g. "Doctors:
@@ -157,10 +190,7 @@ const postFiltersIn = (params: Record<string, unknown>) =>
  * he", or "All authors". It says nothing of the posts when no filter chose among them.
  */
 export function describeRunChoice(params: Record<string, unknown>, hasPopulations: boolean) {
-  const populations = Array.isArray(params.populations)
-    ? params.populations.filter(isPopulationChoice)
-    : null;
-  const authors = describeChosenAuthors(populations, hasPopulations);
+  const authors = describeRunAuthors(params, hasPopulations);
   return [authors, ...postFiltersIn(params).map(describeFilter)].join(" · ");
 }
 

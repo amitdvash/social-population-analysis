@@ -12,7 +12,9 @@ from src.emotions.constants import (
     AGGREGATION_STATUS,
     AGGREGATION_VERSION,
     AUTHOR_RULES,
+    EMOTIONS_MODEL,
     MODULE,
+    SENTIMENT_MODEL,
     WEIGHTING_NAMES,
 )
 from src.emotions.dao import (
@@ -44,6 +46,7 @@ from src.jobs.service import (
     describe_run,
     find_finished_run,
     interrupt_stale_jobs,
+    recorded_provenance,
 )
 from src.jobs.types import FinishedRun
 from src.projects.types import ProjectAccess
@@ -73,6 +76,17 @@ def start_run(session: Session, access: ProjectAccess, params: EmotionsRunParams
         raise SameRunActiveError(same.id)
     title = f"Emotions{JOB_TITLE_SEPARATOR}{dataset_name}"
     return runner.enqueue(session, access, MODULE.name, params, title=title)
+
+
+def describe_params(job: Job) -> list[tuple[str, str]]:
+    """Return the models' short names, as its job type's ``describe_params``.
+
+    The ones the run recorded; a run that has not started yet will use the current ones.
+    """
+    saved = recorded_provenance(job).get("models")
+    current = (SENTIMENT_MODEL.repository, EMOTIONS_MODEL.repository)
+    repositories = saved if isinstance(saved, dict) else current
+    return [("Models", " · ".join(name.rpartition("/")[2] for name in repositories))]
 
 
 def _active_run_with_params(

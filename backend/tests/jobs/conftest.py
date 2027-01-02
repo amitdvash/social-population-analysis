@@ -22,6 +22,12 @@ TEST_JOB_TYPES = {
         60,
         resume_options="tests.jobs.handlers.list_options",
     ),
+    "with_description": JobTypeConfig(
+        "tests.jobs.handlers.record_context",
+        JobQueue.LIGHT,
+        60,
+        describe_params="tests.jobs.handlers.describe_questions",
+    ),
     "crash": JobTypeConfig("tests.jobs.handlers.crash", JobQueue.LIGHT, 60),
     "time_out": JobTypeConfig("tests.jobs.handlers.time_out", JobQueue.LIGHT, 60),
     "wait_for_heartbeat": JobTypeConfig(

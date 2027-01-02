@@ -1,5 +1,6 @@
 import csv
 import io
+from pathlib import Path
 
 import fakeredis
 import pyarrow as pa
@@ -759,3 +760,82 @@ def test_a_non_member_cannot_start_a_run(
     log_in(client, "outsider@lab.example")
 
     assert client.post(runs_url(project), json=run_body(dataset)).status_code == 403
+
+
+def own_parameters(client: TestClient, job: Job) -> dict[str, str]:
+    response = client.get(f"/api/projects/{job.project_id}/jobs/{job.id}")
+    assert response.status_code == 200
+    return {row["label"]: row["value"] for row in response.json()["own_parameters"]}
+
+
+def queue_run(
+    session: Session, access: ProjectAccess, without: tuple[str, ...] = (), **changes: object
+) -> Job:
+    """A queued run with these params as stored, whatever start_run would accept now."""
+    stored = PARAMS.model_dump(mode="json") | {"model_label": "GLM 5.3"} | changes
+    params = {name: value for name, value in stored.items() if name not in without}
+    return create_job(session, access, MODULE.name, params, title="A run")
+
+
+def test_the_run_page_gets_a_queued_runs_parameters_in_words_and_in_order(
+    client: TestClient, db_session: Session, access: ProjectAccess
+) -> None:
+    job = queue_run(db_session, access, provider="openrouter", posts_per_author=80, min_words=30)
+    log_in(client, OWNER_EMAIL)
+
+    assert list(own_parameters(client, job).items()) == [
+        ("Questionnaire", "Big Five – Development Demo"),
+        ("Model", "GLM 5.3 on OpenRouter"),
+        ("Posts per author", "Up to 80"),
+        ("Minimum words per author", "30"),
+    ]
+
+
+def test_an_old_run_shows_the_minimum_words_it_used_and_its_models_listed_name(
+    client: TestClient, db_session: Session, access: ProjectAccess
+) -> None:
+    # More posts than a run may ask for today.
+    job = queue_run(db_session, access, without=("min_words", "model_label"), posts_per_author=200)
+    log_in(client, OWNER_EMAIL)
+
+    parameters = own_parameters(client, job)
+
+    assert parameters["Minimum words per author"] == "100"
+    assert parameters["Model"] == "Test on Fake"
+    assert parameters["Posts per author"] == "Up to 200"
+
+
+def test_a_run_on_a_provider_that_is_gone_shows_the_names_it_stored(
+    client: TestClient, db_session: Session, access: ProjectAccess
+) -> None:
+    job = queue_run(db_session, access, without=("model_label",), provider="gone", model="m-1")
+    log_in(client, OWNER_EMAIL)
+
+    assert own_parameters(client, job)["Model"] == "m-1 on gone"
+
+
+def test_a_run_whose_questionnaire_is_gone_shows_the_title_it_recorded_or_else_the_id(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    finished_run: Job,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    finished_run.started_at = finished_run.created_at
+    queued = queue_run(db_session, access)
+    monkeypatch.setattr(service, "DEFINITIONS_DIR", tmp_path)
+    log_in(client, OWNER_EMAIL)
+
+    assert own_parameters(client, finished_run)["Questionnaire"] == "Big Five – Development Demo"
+    assert own_parameters(client, queued)["Questionnaire"] == "big_five_demo"
+
+
+def test_a_run_with_an_invalid_metadata_json_still_opens(
+    client: TestClient, db_session: Session, finished_run: Job
+) -> None:
+    finished_run.started_at = finished_run.created_at
+    (run_directory(finished_run.id) / "metadata.json").write_text('{"dataset_id": ')
+    log_in(client, OWNER_EMAIL)
+
+    assert own_parameters(client, finished_run)["Questionnaire"] == "Big Five – Development Demo"

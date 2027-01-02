@@ -78,6 +78,7 @@ const aRun = (id: number, datasetId: number, overrides: Partial<RunDetail> = {})
   attempts: [],
   running_seconds: 10740,
   can_delete: true,
+  own_parameters: null,
   ...overrides,
 });
 const newestRun = aRun(13, 2);

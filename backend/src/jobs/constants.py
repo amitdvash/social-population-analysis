@@ -58,6 +58,10 @@ class JobTypeConfig:
     # user who asks: (Session, User, Job, LLMChoice | None) -> list[ResumeOption], where the
     # choice is what the last attempt used, if it recorded one. None: nothing to choose.
     resume_options: str | None = None
+    # The import path of a function that words the run's own parameters, as labels and values,
+    # for the run page: (Job) -> list[tuple[str, str]]. It leaves out the AnalysisParams, which
+    # the page words itself. None: the page shows the stored params.
+    describe_params: str | None = None
 
 
 JOB_TYPES: dict[str, JobTypeConfig] = {
@@ -67,10 +71,14 @@ JOB_TYPES: dict[str, JobTypeConfig] = {
         # One LLM call per author, on a server without a GPU.
         timeout_seconds=7 * 24 * 3600,
         resume_options="src.questionnaires.service.list_resume_options",
+        describe_params="src.questionnaires.service.describe_params",
     ),
     # About a million full-length posts fit in 48 hours on CPU (docs/adr/emotions-module.md).
     "emotions": JobTypeConfig(
-        handler="src.emotions.tasks.run", queue=JobQueue.HEAVY, timeout_seconds=48 * 3600
+        handler="src.emotions.tasks.run",
+        queue=JobQueue.HEAVY,
+        timeout_seconds=48 * 3600,
+        describe_params="src.emotions.service.describe_params",
     ),
     # On the heavy queue because only worker-heavy mounts the models folder, read-write.
     "emotions_setup": JobTypeConfig(

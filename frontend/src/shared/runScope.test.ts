@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 
 import { authorGroups, type IngestionReport } from "./authorsToScore";
-import { countParams, describeRunScope, scopeParams, WHOLE_DATASET } from "./runScope";
+import {
+  countParams,
+  describeRunScope,
+  scopeParams,
+  sharedRunParameters,
+  WHOLE_DATASET,
+} from "./runScope";
 
 const report: IngestionReport = {
   authors_read: 4200,
@@ -97,4 +103,21 @@ test.each([
   ],
 ])("describeRunScope(%j, hasPopulations: %s) reads %j", (params, hasPopulations, text) => {
   expect(describeRunScope(params, hasPopulations)).toBe(text);
+});
+
+test.each([
+  [{}, "All"],
+  [{ first_day: "2021-01-01", last_day: "2021-12-31" }, "1 Jan 2021 to 31 Dec 2021"],
+  [{ first_day: "2021-01-01" }, "From 1 Jan 2021"],
+  [{ last_day: "2021-06-30" }, "Up to 30 Jun 2021"],
+])("the dates row of a run on %j reads %j", (days, text) => {
+  const postFilters = Object.keys(days).length > 0 ? [{ kind: "date_range", ...days }] : undefined;
+  const shared = sharedRunParameters({ dataset_id: 2, post_filters: postFilters }, true);
+
+  expect(shared).toEqual({
+    authors: "All authors",
+    dates: text,
+    languages: "All",
+    sampleSeed: null,
+  });
 });
