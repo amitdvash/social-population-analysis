@@ -1,6 +1,6 @@
 import Button from "@mui/material/Button";
 import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
-import { Link, Outlet, Route, Routes } from "react-router";
+import { Link, Navigate, Outlet, Route, Routes } from "react-router";
 
 import { LoadingState, PageHeader } from "../design-system";
 import { DatasetUploadsProvider } from "../features/datasets/DatasetUploadsProvider";
@@ -56,10 +56,6 @@ const RunDetailPage = lazyPage(
 const QuestionnaireRunsPage = lazyPage(
   () => import("../features/questionnaires/pages/QuestionnaireRunsPage"),
   "QuestionnaireRunsPage",
-);
-const RunQuestionnairePage = lazyPage(
-  () => import("../features/questionnaires/pages/RunQuestionnairePage"),
-  "RunQuestionnairePage",
 );
 const QuestionnaireResultsPage = lazyPage(
   () => import("../features/questionnaires/pages/QuestionnaireResultsPage"),
@@ -150,9 +146,13 @@ export function AppRoutes() {
               <Route path="datasets/:datasetId" element={<DatasetPage />} />
               <Route element={<RequireFeature feature="questionnaires" />}>
                 <Route path="questionnaires" element={<QuestionnaireRunsPage />} />
-                <Route path="questionnaires/new" element={<RunQuestionnairePage />} />
                 <Route path="questionnaires/library" element={<QuestionnaireLibraryPage />} />
                 <Route path="questionnaires/library/new" element={<AddQuestionnairePage />} />
+                {/* The address of the old run form, still in bookmarks and browser history. */}
+                <Route
+                  path="questionnaires/new"
+                  element={<Navigate to="../questionnaires" replace />}
+                />
                 <Route path="questionnaires/:runId" element={<QuestionnaireResultsPage />} />
               </Route>
               <Route element={<RequireFeature feature="emotions" />}>

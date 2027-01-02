@@ -1,4 +1,5 @@
-import type { RunChoices } from "./api";
+import type { SelectionCount } from "../../shared/runScope";
+import type { PopulationChoice, RunChoices } from "./api";
 
 /** Assumed, because the API doesn't count a dataset's words; the form says so. */
 export const WORDS_PER_POST = 25;
@@ -18,14 +19,37 @@ export type RunEstimate = {
 
 const countWords = (text: string) => text.split(/\s+/).length;
 
-/** Roughly what a run over this many of the dataset's authors sends to the LLM and gets back. */
+/**
+ * What the run reads of each chosen population: its sample or its matching authors, and the
+ * posts that match them. With no population chosen, everything the count found, as one.
+ */
+const chosenGroups = (count: SelectionCount, populations: PopulationChoice[] | undefined) =>
+  populations?.map(({ population, authors }) => {
+    const matching = count.populations.find((row) => row.population === population);
+    return { authors: authors ?? matching?.authors ?? 0, posts: matching?.posts ?? 0 };
+  }) ?? [count];
+
+/** The authors a run scores: those the count found, or a population's sample of them. */
+export const countAuthorsToScore = (
+  count: SelectionCount,
+  populations: PopulationChoice[] | undefined,
+): number => chosenGroups(count, populations).reduce((total, group) => total + group.authors, 0);
+
+/**
+ * Roughly what a run sends to the LLM and gets back. `count` is what its scope matches before
+ * samples, so each population sends at most its own matching posts.
+ */
 export function estimateRun(
   { items }: RunChoices["questionnaires"][number],
-  { report }: RunChoices["datasets"][number],
   postsPerAuthor: number,
-  authors: number,
+  count: SelectionCount,
+  populations: PopulationChoice[] | undefined,
 ): RunEstimate {
-  const posts = Math.min(authors * postsPerAuthor, report.posts_kept);
+  const authors = countAuthorsToScore(count, populations);
+  const posts = chosenGroups(count, populations).reduce(
+    (total, group) => total + Math.min(group.authors * postsPerAuthor, group.posts),
+    0,
+  );
   const words = posts * WORDS_PER_POST;
   const itemWords = items.reduce((total, item) => total + countWords(item.text), 0);
   return {

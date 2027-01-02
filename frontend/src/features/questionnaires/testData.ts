@@ -1,5 +1,6 @@
 import type { FakeRoutes } from "../../api/fakeApi";
-import type { QuestionnaireRun, RunChoices } from "./api";
+import type { PostScope, SelectionCount } from "../../shared/runScope";
+import type { ListedQuestionnaireRun, RunChoices } from "./api";
 
 export const bigFive: RunChoices["questionnaires"][number] = {
   questionnaire_id: "big_five_demo",
@@ -89,7 +90,7 @@ export const dataset: RunChoices["datasets"][number] = {
   },
 };
 
-export const succeeded: QuestionnaireRun = {
+export const succeeded: ListedQuestionnaireRun = {
   id: 12,
   project_id: 1,
   type: "questionnaire",
@@ -110,12 +111,30 @@ export const succeeded: QuestionnaireRun = {
   queued_at: "2026-11-29T10:00:00Z",
   started_at: "2026-11-29T15:00:00Z",
   finished_at: "2026-11-29T18:00:00Z",
+  selection: null,
 };
 
 const pageOf = (items: unknown[]) => ({
   status: 200,
   body: { items, total: items.length, page: 1, page_size: 100 },
 });
+
+export const postScope: PostScope = {
+  first_post_day: "2020-03-01",
+  last_post_day: "2021-12-31",
+  languages: [
+    { language: "en", posts: 60000 },
+    { language: "he", posts: 28000 },
+  ],
+};
+export const everyPost: SelectionCount = {
+  authors: 4120,
+  posts: 88000,
+  populations: [
+    { population: "Doctors", authors: 2310, posts: 50000 },
+    { population: "Nurses", authors: 1810, posts: 38000 },
+  ],
+};
 
 /** The answers both run screens load, for project 1. */
 export const choicesRoutes: FakeRoutes = {
@@ -126,8 +145,10 @@ export const choicesRoutes: FakeRoutes = {
     body: { default_posts_per_author: 20, max_posts_per_author: 80 },
   },
   "GET /api/projects/1/datasets": pageOf([dataset]),
+  "GET /api/projects/1/datasets/2/post-scope": { status: 200, body: postScope },
+  "POST /api/projects/1/datasets/2/selection-count": { status: 200, body: everyPost },
 };
 
 export const runsRoute = (runs: unknown[]): FakeRoutes => ({
-  "GET /api/projects/1/questionnaire-runs": pageOf(runs),
+  "GET /api/projects/1/jobs": pageOf(runs),
 });

@@ -1,112 +1,83 @@
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import type { GridColDef } from "@mui/x-data-grid";
-import { Link, useNavigate } from "react-router";
+import { useState } from "react";
+import { Link } from "react-router";
 
-import { CellBox, DataTable, EmptyState, PageHeader, StrongCell } from "../../../design-system";
+import { Callout, EmptyState, PageHeader } from "../../../design-system";
 import { tokens } from "../../../design-system/theme";
-import { formatCount, formatStarted } from "../../../shared/format";
+import { AnalysisRunsTable } from "../../../shared/AnalysisRunsTable";
+import { useNotReadyReason } from "../../../shared/features";
 import { Loaded } from "../../../shared/Loaded";
-import { isActive, REFRESH_MS, type RunStatus } from "../../../shared/runs";
-import { datasetLabel, runAuthorCount } from "../../../shared/runScope";
-import { RunStatusBadge } from "../../../shared/RunStatusBadge";
+import { NotReadyCallout } from "../../../shared/NotReadyCallout";
+import { isActive, REFRESH_MS } from "../../../shared/runs";
+import { datasetLabel, describeRunChoice } from "../../../shared/runScope";
 import { useLoad } from "../../../shared/useLoad";
 import { useProjectId } from "../../../shared/useProjectId";
-import {
-  listQuestionnaireRuns,
-  loadRunChoices,
-  type QuestionnaireRun,
-  type RunChoices,
-} from "../api";
+import { listQuestionnaireRuns, loadRunChoices, type ListedQuestionnaireRun } from "../api";
+import { RunQuestionnaireDialog } from "../components/RunQuestionnaireDialog";
 import { describeRunModel } from "../runModel";
 
-type Row = {
-  id: number;
-  questionnaire: string;
-  dataset: string;
-  authors: number | null;
-  model: string;
-  status: RunStatus;
-  started_at: string | null;
-};
-
-/** A run keeps only ids, and what they point to may be gone by now, e.g. a model off the list. */
-function toRow(run: QuestionnaireRun, choices: RunChoices): Row {
-  const { id, params, status, started_at } = run;
-  const questionnaire = choices.questionnaires.find(
-    (candidate) => candidate.questionnaire_id === params.questionnaire_id,
-  );
-  const dataset = choices.datasets.find((candidate) => candidate.id === params.dataset_id);
-  return {
-    id,
-    questionnaire: questionnaire?.title ?? params.questionnaire_id,
-    dataset: datasetLabel(dataset, params.dataset_id),
-    authors: dataset ? runAuthorCount(run, dataset.report) : null,
-    model: describeRunModel(params, choices.models),
-    status,
-    started_at,
-  };
-}
-
-const columns: GridColDef<Row>[] = [
-  {
-    field: "questionnaire",
-    headerName: "Questionnaire",
-    flex: 1,
-    minWidth: 180,
-    renderCell: ({ value }) => <StrongCell>{value}</StrongCell>,
-  },
-  { field: "dataset", headerName: "Dataset", width: 160 },
-  {
-    field: "authors",
-    headerName: "Authors",
-    width: 110,
-    valueFormatter: (value: Row["authors"]) => (value === null ? "—" : formatCount(value)),
-  },
-  { field: "model", headerName: "LLM", width: 240 },
-  {
-    field: "status",
-    headerName: "Status",
-    width: 140,
-    renderCell: ({ row }) => (
-      <CellBox>
-        <RunStatusBadge status={row.status} />
-      </CellBox>
-    ),
-  },
-  {
-    field: "started_at",
-    headerName: "Started",
-    width: 130,
-    valueFormatter: (value: Row["started_at"]) => (value === null ? "—" : formatStarted(value)),
-  },
-];
-
-/** The project's questionnaire runs; opening one shows its results, or its progress until then. */
+/** The project's questionnaire runs; a finished one opens its scores, any other its progress. */
 export function QuestionnaireRunsPage() {
   const projectId = useProjectId();
-  const navigate = useNavigate();
   const runs = useLoad(["questionnaireRuns", projectId], () => listQuestionnaireRuns(projectId), {
     refreshAfter: (loaded) => (loaded.some(isActive) ? REFRESH_MS : false),
   });
-  const choices = useLoad(["questionnaireRunChoices", projectId], () => loadRunChoices(projectId));
+  const choices = useLoad(["questionnaireRunChoices", projectId], () => loadRunChoices(projectId), {
+    refreshAfter: ({ models }) =>
+      models.some((model) => model.unavailable_code === "not_ready") ? REFRESH_MS : false,
+  });
+  const loadedChoices = choices.load.state === "done" ? choices.load.data : null;
+  const [isRunDialogOpen, setIsRunDialogOpen] = useState(false);
+  const notReady = useNotReadyReason("questionnaires");
+
+  const datasetOf = ({ params }: ListedQuestionnaireRun) =>
+    loadedChoices?.datasets.find((candidate) => candidate.id === params.dataset_id);
+  // A run keeps only ids, and what they point to may be gone by now.
+  function runName(run: ListedQuestionnaireRun): string[] {
+    if (!loadedChoices) return [run.title];
+    const { questionnaire_id: id, dataset_id: datasetId } = run.params;
+    const questionnaire = loadedChoices.questionnaires.find(
+      (candidate) => candidate.questionnaire_id === id,
+    );
+    return [questionnaire?.title ?? id, datasetLabel(datasetOf(run), datasetId)];
+  }
+  function runScope(run: ListedQuestionnaireRun): string {
+    const choice = describeRunChoice(run.params, datasetOf(run)?.report.population_counts !== null);
+    const { posts_per_author: posts } = run.params;
+    return `${choice} · up to ${posts} ${posts === 1 ? "post" : "posts"} per author`;
+  }
+
+  // Disabled until the choices load, while the project has no dataset to run on, and while the
+  // feature is not ready (e.g. its model is still downloading).
+  const runButton = (
+    <Button
+      variant="contained"
+      disabled={!loadedChoices || loadedChoices.datasets.length === 0 || notReady !== null}
+      onClick={() => setIsRunDialogOpen(true)}
+    >
+      Run questionnaire
+    </Button>
+  );
 
   return (
     <>
       <PageHeader
         title="Questionnaires"
-        description="Questionnaire runs in this project. Open one to see its progress or its results."
+        description="Questionnaire runs on this project's datasets. Open a finished run to see its scores."
         action={
-          <Box sx={{ display: "flex", gap: tokens.space.sm }}>
+          <Box sx={{ display: "flex", flexWrap: "wrap", gap: tokens.space.sm }}>
             <Button variant="outlined" component={Link} to="library">
               Questionnaire library
             </Button>
-            <Button variant="contained" component={Link} to="new">
-              Run questionnaire
-            </Button>
+            {runButton}
           </Box>
         }
       />
+      <Callout>
+        Scores are research estimates of traits in the authors&apos; posts, never a diagnosis.
+      </Callout>
+      {notReady && <NotReadyCallout reason={notReady} />}
       <Loaded
         load={runs.load}
         onRetry={runs.retry}
@@ -114,33 +85,70 @@ export function QuestionnaireRunsPage() {
       >
         {(loadedRuns) =>
           loadedRuns.length === 0 ? (
-            <EmptyState
-              title="No questionnaire runs yet"
-              description="Run a questionnaire on one of this project's datasets."
-            />
-          ) : (
             <Loaded
               load={choices.load}
               onRetry={choices.retry}
-              errorMessage="The questionnaire runs didn't load."
+              errorMessage="The questionnaires and datasets didn't load."
             >
-              {(loadedChoices) => (
-                <DataTable
-                  rows={loadedRuns.map((run) => toRow(run, loadedChoices))}
-                  columns={columns}
-                  onRowClick={({ row }) =>
-                    navigate(
-                      row.status === "succeeded"
-                        ? `/projects/${projectId}/questionnaires/${row.id}`
-                        : `/projects/${projectId}/runs/${row.id}`,
-                    )
-                  }
-                />
-              )}
+              {({ datasets }) =>
+                datasets.length === 0 ? (
+                  <EmptyState
+                    title="No datasets yet"
+                    description="Upload a dataset to this project, then run a questionnaire on it."
+                    action={
+                      <Button
+                        variant="contained"
+                        component={Link}
+                        to={`/projects/${projectId}/datasets/upload`}
+                      >
+                        Upload dataset
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    title="No questionnaire runs yet"
+                    description="Run a questionnaire on one of this project's datasets. It runs in the background on the server."
+                    action={runButton}
+                  />
+                )
+              }
             </Loaded>
+          ) : (
+            <AnalysisRunsTable
+              projectId={projectId}
+              feature="questionnaires"
+              runs={loadedRuns}
+              nameHeader="Questionnaire and scope"
+              nameOf={runName}
+              scopeOf={runScope}
+              detailOf={({ params }) => describeRunModel(params, loadedChoices?.models ?? [])}
+              maxPostsPerAuthor={({ params }) => params.posts_per_author}
+              datasetOf={datasetOf}
+              searchPlaceholder="Run number, questionnaire or dataset"
+              searchAdvice="Search by run number, like 12 or #12, or by part of a questionnaire's or dataset's name."
+              warning={
+                choices.load.state === "error" && (
+                  <Callout tone="warning">
+                    The questionnaires and datasets didn&apos;t load, so the runs may show no author
+                    counts or model names.{" "}
+                    <Button variant="text" onClick={choices.retry}>
+                      Try again
+                    </Button>
+                  </Callout>
+                )
+              }
+            />
           )
         }
       </Loaded>
+      {isRunDialogOpen && loadedChoices && (
+        <RunQuestionnaireDialog
+          projectId={projectId}
+          choices={loadedChoices}
+          onClose={() => setIsRunDialogOpen(false)}
+        />
+      )}
     </>
   );
 }
