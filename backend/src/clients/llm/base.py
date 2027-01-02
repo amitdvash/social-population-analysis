@@ -9,8 +9,10 @@ from src.clients.llm.types import (
     ListedModel,
     LLMReply,
     LLMUsage,
+    ModelAbilities,
     ModelPrice,
     OfferedModel,
+    ReasoningLevel,
 )
 
 
@@ -70,11 +72,27 @@ class LLMProvider(ABC):
         """
         return []
 
-    def request_options(self, model: str) -> dict[str, JsonValue]:
+    def abilities(self, model: str) -> ModelAbilities:
+        """Return which reasoning levels and longer prompts a run on this model may choose.
+
+        The run form waits for the answer. A provider that offers no choice keeps this default.
+
+        Raises:
+            LLMRequestError: the provider did not say, or no longer offers the model.
+        """
+        return ModelAbilities()
+
+    def request_options(
+        self, model: str, reasoning: ReasoningLevel | None = None
+    ) -> dict[str, JsonValue]:
         """Return the options for a run on this model, to give to ``complete``.
 
         They can change the reply, so a run asks once, stores them, and sends the same ones until
         it ends.
+
+        Args:
+            reasoning: One of the model's ``abilities``. None: low where the model takes it, and
+                otherwise its own default.
 
         Raises:
             LLMRequestError: the provider cannot run the model now, or did not say how.

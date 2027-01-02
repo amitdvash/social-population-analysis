@@ -30,10 +30,12 @@ from src.clients.llm.types import (
     ListedModel,
     LLMReply,
     LLMUsage,
+    ModelAbilities,
     ModelPrice,
     OfferedModel,
     Quota,
     QuotaUnit,
+    ReasoningLevel,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,12 @@ logger = logging.getLogger(__name__)
 # GLM always reasons, and a reply that is cut off is lost. Not much more, because a reply that
 # takes over REQUEST_SECONDS is lost too.
 MAX_REPLY_TOKENS = 4096
+# The same by level. More reasoning needs more room, or the reply after it is cut off.
+REPLY_TOKENS = {
+    ReasoningLevel.LOW: MAX_REPLY_TOKENS,
+    ReasoningLevel.MEDIUM: 8192,
+    ReasoningLevel.HIGH: 16_384,
+}
 # What openrouter.ai/docs/api/reference/limits allows an account that bought under 10 credits,
 # over all its ":free" models, read on 28/12/2026. With more it is 1,000 a day.
 FREE_PLAN = FreePlanLimits(requests_per_minute=20, requests_per_day=50)
@@ -53,7 +61,7 @@ FREE_SUFFIX = ":free"
 REQUIRED_PARAMETERS = {"max_tokens", "response_format"}
 # The ones only some models take; "require_parameters" would leave out every company of another.
 OPTIONAL_PARAMETERS = {"temperature", "reasoning"}
-EFFORT = "low"
+EFFORT = ReasoningLevel.LOW.value
 # A post is untrusted text, and results must be comparable, so no request searches the web, also
 # when the user's account turns its plugins on for every request. An account that forbids
 # overriding its plugins still wins, so users are also told to turn it off there
@@ -61,6 +69,9 @@ EFFORT = "low"
 PLUGINS: list[JsonValue] = [{"id": "web", "enabled": False}]
 # Seconds. Prices and models change slowly, and the run form must not wait for them each time.
 MODELS_MAX_AGE = 3600
+# Seconds. The run form asks about each of its models on every load, so after one failed read it
+# does not wait for the list again and again.
+FAILED_READ_KEPT_FOR = 60
 # In the names of models that search or run several agents, which their fields do not always show.
 SELF_ACTING_MARKS = (":online", "-search", "deep-research", "multi-agent")
 # Not one fixed model: OpenRouter's own routers pick one for each request, and a "~" name moves to
@@ -277,6 +288,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         super().__init__(transport)
         self._models: dict[str, _Model] = {}
         self._models_read_at = 0.0
+        self._abilities_unknown_until = 0.0
 
     @override
     @classmethod
@@ -315,7 +327,30 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         ]
 
     @override
-    def request_options(self, model: str) -> dict[str, JsonValue]:
+    def abilities(self, model: str) -> ModelAbilities:
+        """See ``LLMProvider.abilities``. Read from the model's entry in OpenRouter's list."""
+        if not self._models and clock.monotonic() < self._abilities_unknown_until:
+            raise LLMUnavailableError(f"{self.label} did not report its models.")
+        try:
+            item = self._usable_models().get(model)
+        except LLMRequestError:
+            self._abilities_unknown_until = clock.monotonic() + FAILED_READ_KEPT_FOR
+            raise
+        if item is None:
+            raise LLMRequestError(self.no_host_message)
+        levels = {
+            level: tokens for level, tokens in REPLY_TOKENS.items() if _can_reason(item, level)
+        }
+        longest_reply = max(levels.values(), default=MAX_REPLY_TOKENS)
+        return ModelAbilities(
+            reasoning=levels,
+            max_prompt_tokens=item.context_length - longest_reply if item.context_length else None,
+        )
+
+    @override
+    def request_options(
+        self, model: str, reasoning: ReasoningLevel | None = None
+    ) -> dict[str, JsonValue]:
         """See ``LLMProvider.request_options``. Leaves out what the model does not take."""
         item = self._usable_models().get(model)
         if item is None:
@@ -326,6 +361,9 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         if "reasoning" in options and EFFORT not in (efforts or ()):
             # The model's own default effort.
             options["reasoning"] = {"exclude": True}
+        if reasoning is not None:
+            options["reasoning"] = {"effort": reasoning.value, "exclude": True}
+            options["max_tokens"] = REPLY_TOKENS[reasoning]
         return options
 
     @override
@@ -354,7 +392,7 @@ class OpenRouterProvider(OpenAICompatibleProvider):
         """Return the models a run could use, by name, as read up to ``MODELS_MAX_AGE`` ago.
 
         An older copy serves while OpenRouter does not answer: it decides only what users see and
-        which options a model takes.
+        may choose, and which options a model takes.
 
         Raises:
             LLMRequestError: the list was never read, and cannot be read now.
@@ -448,6 +486,21 @@ def _is_usable(item: _Model) -> bool:
     )
 
 
+def _can_reason(item: _Model, level: ReasoningLevel) -> bool:
+    """Whether the model takes the level, and has room for its reasoning and reply."""
+    if "reasoning" not in (item.supported_parameters or ()):
+        return False
+    if item.reasoning is None or level not in (item.reasoning.supported_efforts or ()):
+        return False
+    if level is ReasoningLevel.LOW:
+        # Every run asks for it, and _is_usable already checked its room.
+        return True
+    tokens = REPLY_TOKENS[level]
+    most = (item.top_provider or _TopProvider()).max_completion_tokens
+    # Half of the context at most: the other half is then enough for a prompt of the usual length.
+    return tokens <= (most or tokens) and 2 * tokens <= (item.context_length or 0)
+
+
 def _acts_by_itself(item: _Model) -> bool:
     """Whether the model searches the web or runs agents without being given a tool.
 
@@ -463,7 +516,7 @@ def _highest_price(pricing: _Pricing, kind: Literal["prompt", "completion"]) -> 
     """Return the price of a million tokens at the most expensive hour.
 
     A run may last for hours, so nobody is told less than they may pay. The prices of long prompts
-    are left out: they start at 32,000 tokens, far above what an analysis sends.
+    are left out: they start at 32,000 tokens, above what an analysis sends.
     """
     hourly = [item for item in pricing.overrides or [] if item and item.min_prompt_tokens is None]
     highest = max(getattr(item, kind) or 0 for item in [pricing, *hourly])

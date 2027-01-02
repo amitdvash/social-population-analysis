@@ -28,7 +28,7 @@ from src.config import settings
 from src.datasets.parquet_dao import ParquetDAO
 from src.questionnaires import processor
 from src.questionnaires.exceptions import InvalidResponseError
-from src.questionnaires.schemas import DEFAULT_POSTS_PER_AUTHOR
+from src.questionnaires.schemas import DEFAULT_POSTS_PER_AUTHOR, TEXT_LIMITS, TextSize
 from src.questionnaires.service import load_questionnaire
 from src.shared.batch_source import AuthorBatchSource
 
@@ -96,7 +96,12 @@ def main() -> None:
     prompts = []
     for batch in AuthorBatchSource(ParquetDAO(args.dataset), 1).iter_batches():
         ((_, posts),) = processor.iter_authors(batch.table)
-        selected = processor.select_posts(posts, questionnaire, DEFAULT_POSTS_PER_AUTHOR)
+        selected = processor.select_posts(
+            posts,
+            questionnaire,
+            DEFAULT_POSTS_PER_AUTHOR,
+            TEXT_LIMITS[TextSize.STANDARD].max_posts_bytes,
+        )
         prompts.append(processor.build_user_prompt(selected, questionnaire))
     # One more than measured: the first loads the model.
     warm_up, *measured = prompts[: args.authors + 1]

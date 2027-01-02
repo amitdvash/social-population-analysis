@@ -322,6 +322,11 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   model has its own, because it is usually a compressed version. A model that a user turned on
   shares an id only when it is known to be one of those on from the start; otherwise the id starts
   with its provider.
+- **Reasoning level** (#312): the user picks Low, Medium or High for each run, and sees only the levels
+  the model takes and has room for. Low is the default, and what every run used before. A model that
+  does not take Low starts on its own default. Higher levels cost more and take longer, and are not
+  known to give better scores. Only OpenRouter offers a choice: Groq's free plan has too few tokens a
+  minute, and the local model has no levels. A provider declares this itself (`LLMProvider.abilities`).
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
   credit, a rejected key and a missing key are separate errors that stop the run until someone
@@ -350,7 +355,13 @@ research estimate of traits in text, never a diagnosis.
 An author can have more posts than fit in one call, and the choice affects the score, so it is
 a research decision.
 
-- **Today:** the latest posts, newest first, up to the run's limit and a fixed text budget.
+- **Today:** the latest posts, newest first, up to the run's number of posts and its text per author.
+- **Text per author** (#312) is the user's choice for each run. Standard, the default, is 12,000 bytes:
+  about 12,000 English or 6,000 Hebrew characters, and up to 80 posts. Long is four times that, up to
+  320 posts, and is offered only when the model has room for it and for the reply. The limit is in
+  bytes, which follow the number of tokens in every language more closely than characters do.
+- **Runs with different reasoning or text are not directly comparable.** The results page says which
+  ones a run used, and a resume keeps them, so it offers only providers that support them.
 - **An author with too little text** gets "not enough data", not a score. The user sets the
   minimum for each run, as words in the posts sent to the LLM together, without links and
   mentions, from 1 to 1,000. The default is 30, which leaves out only authors with very

@@ -21,7 +21,7 @@ from src.clients.llm.exceptions import (
 from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
 from src.questionnaires import processor
-from src.questionnaires.constants import MAX_POSTS_BYTES, RESULT_SCHEMA
+from src.questionnaires.constants import RESULT_SCHEMA
 from src.questionnaires.exceptions import QuestionnaireNotFoundError
 from src.questionnaires.processor import (
     MAX_FAILED_REPLIES,
@@ -30,12 +30,14 @@ from src.questionnaires.processor import (
     build_processor,
     parse_reply,
 )
-from src.questionnaires.schemas import QuestionnaireRunParams
+from src.questionnaires.schemas import QuestionnaireRunParams, TextSize
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
 from src.shared.pipeline import Processor
 from src.shared.types import Batch
 from tests.questionnaires.helpers import ITEM_IDS, LLM, PARAMS, FakeProvider, reply, sent_posts
+
+MAX_POSTS_BYTES = PARAMS.max_posts_bytes
 
 
 def processor_for(params: QuestionnaireRunParams) -> Processor:
@@ -189,6 +191,14 @@ def test_the_newest_posts_are_sent_until_one_is_cut(provider: FakeProvider) -> N
     newest, *others, cut = sent_posts(provider.calls[0])
     assert [newest, *others] == ["newest", long, long]
     assert cut == "א" * ((MAX_POSTS_BYTES - len("newest") - 2 * len(long.encode())) // 2)
+
+
+def test_a_run_with_long_text_sends_four_times_as_much(provider: FakeProvider) -> None:
+    long = PARAMS.model_copy(update={"text_per_author": TextSize.LONG})
+
+    processor_for(long)(author_batch(a1=["x" * 100_000]))
+
+    assert sent_posts(provider.calls[0]) == ["x" * 48_000]
 
 
 def test_a_post_with_no_room_left_is_not_sent(provider: FakeProvider) -> None:

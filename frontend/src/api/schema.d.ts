@@ -1530,6 +1530,15 @@ export interface components {
       unavailable_code: ("missing_key" | "not_ready") | null;
       /** Unavailable Reason */
       unavailable_reason: string | null;
+      /** Reasoning Levels */
+      reasoning_levels?: components["schemas"]["ReasoningLevelOut"][] | null;
+      /**
+       * Text Sizes
+       * @default [
+       *       "standard"
+       *     ]
+       */
+      text_sizes: components["schemas"]["TextSize"][];
     };
     /**
      * ModelPrice
@@ -1880,6 +1889,8 @@ export interface components {
       model: string;
       /** Model Label */
       model_label?: string | null;
+      reasoning?: components["schemas"]["ReasoningLevel"] | null;
+      text_per_author?: components["schemas"]["TextSize"] | null;
       /**
        * Posts Per Author
        * @default 20
@@ -1894,6 +1905,18 @@ export interface components {
      * @enum {string}
      */
     QuotaUnit: "daily_requests" | "usd";
+    /**
+     * ReasoningLevel
+     * @description How much a model may reason before it replies.
+     * @enum {string}
+     */
+    ReasoningLevel: "low" | "medium" | "high";
+    /** ReasoningLevelOut */
+    ReasoningLevelOut: {
+      level: components["schemas"]["ReasoningLevel"];
+      /** Max Reply Tokens */
+      max_reply_tokens: number;
+    };
     /**
      * RejectionReason
      * @description Why a row was dropped during ingestion.
@@ -1990,10 +2013,21 @@ export interface components {
        */
       default_posts_per_author: number;
       /**
-       * Max Posts Per Author
-       * @default 80
+       * Text Limits
+       * @default {
+       *       "standard": {
+       *         "max_posts_bytes": 12000,
+       *         "max_posts_per_author": 80
+       *       },
+       *       "long": {
+       *         "max_posts_bytes": 48000,
+       *         "max_posts_per_author": 320
+       *       }
+       *     }
        */
-      max_posts_per_author: number;
+      text_limits: {
+        [key: string]: components["schemas"]["TextLimitOut"];
+      };
       /**
        * Default Min Words
        * @default 30
@@ -2069,6 +2103,22 @@ export interface components {
       /** Populations */
       populations?: (string | null)[] | null;
     };
+    /**
+     * TextLimitOut
+     * @description What one ``TextSize`` allows for one author.
+     */
+    TextLimitOut: {
+      /** Max Posts Bytes */
+      max_posts_bytes: number;
+      /** Max Posts Per Author */
+      max_posts_per_author: number;
+    };
+    /**
+     * TextSize
+     * @description How much of each author's text a run sends to the LLM.
+     * @enum {string}
+     */
+    TextSize: "standard" | "long";
     /** TraitSummary */
     TraitSummary: {
       /** Name */

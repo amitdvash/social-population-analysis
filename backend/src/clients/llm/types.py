@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
@@ -21,6 +22,25 @@ class ModelPrice(StrEnum):
     PAID = "paid"
     # The user's account at the provider decides: free up to a daily limit, or paid.
     FREE_UP_TO_DAILY_LIMIT = "free_up_to_daily_limit"
+
+
+class ReasoningLevel(StrEnum):
+    """How much a model may reason before it replies."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass(frozen=True)
+class ModelAbilities:
+    """What a run may choose on a model; the defaults leave only what a run without choices does."""
+
+    # The levels a request may ask for, lowest first, each with the most tokens that the reasoning
+    # and the reply may take together. Empty: the provider or the model decides.
+    reasoning: Mapping[ReasoningLevel, int] = field(default_factory=dict)
+    # What a prompt may take with any of these levels; None: no longer than today's.
+    max_prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)

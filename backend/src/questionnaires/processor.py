@@ -21,7 +21,6 @@ from src.clients.llm.registry import get_provider
 from src.clients.llm.types import LLMReply
 from src.jobs.types import LLMChoice
 from src.questionnaires.constants import (
-    MAX_POSTS_BYTES,
     NO_ANSWER,
     PROMPT_VERSION,
     RESULT_SCHEMA,
@@ -101,7 +100,9 @@ def build_processor(
             return timed_out_in_a_row >= MAX_TIMED_OUT_IN_A_ROW
 
     def answer_author(author_id: str, author_posts: list[Post]) -> list[dict[str, Any]]:
-        posts = select_posts(author_posts, questionnaire, params.posts_per_author)
+        posts = select_posts(
+            author_posts, questionnaire, params.posts_per_author, params.max_posts_bytes
+        )
         if sum(count_words(post.text) for post in posts) < params.required_words:
             return unscored_rows(author_id, questionnaire, AnswerStatus.NOT_ENOUGH_DATA, [])
         user = build_user_prompt(posts, questionnaire)
@@ -121,7 +122,7 @@ def build_processor(
                 model_reported = reply.model_reported
                 return parse_reply(reply, author_id, questionnaire, post_ids, llm.provider)
             except PromptTooLongError:
-                # Posts of mostly emoji can pass MAX_POSTS_BYTES and still not fit.
+                # Posts of mostly emoji can be within the bytes and still not fit.
                 logger.warning("An author's posts are too long for model %s", llm.model)
                 return unscored_rows(
                     author_id,
@@ -200,15 +201,17 @@ def iter_authors(table: pa.Table) -> Iterator[tuple[str, list[Post]]]:
         start = end
 
 
-def select_posts(posts: list[Post], questionnaire: Questionnaire, limit: int) -> list[Post]:
+def select_posts(
+    posts: list[Post], questionnaire: Questionnaire, limit: int, max_bytes: int
+) -> list[Post]:
     """Return the latest posts that do not reveal the answer, newest first.
 
-    The first post that does not fit in ``MAX_POSTS_BYTES`` is cut to fit, and is the last.
+    The first post that does not fit in ``max_bytes`` is cut to fit, and is the last.
     """
     pattern = questionnaire.exclude_posts_matching
     usable = (post for post in reversed(posts) if pattern is None or not pattern.search(post.text))
     selected: list[Post] = []
-    free_bytes = MAX_POSTS_BYTES
+    free_bytes = max_bytes
     for post in islice(usable, limit):
         encoded = post.text.encode()
         if len(encoded) > free_bytes:

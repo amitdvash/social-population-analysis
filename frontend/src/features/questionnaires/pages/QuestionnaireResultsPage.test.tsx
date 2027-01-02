@@ -179,6 +179,32 @@ test("a run from before the reported model was saved names only the chosen one",
   expect(screen.queryByText(/answered by/)).toBeNull();
 });
 
+test("says the run's reasoning and text, and that other settings are not comparable", async () => {
+  const params: QuestionnaireRun["params"] = {
+    ...succeeded.params,
+    reasoning: "high",
+    text_per_author: "long",
+  };
+  const provenance = { ...summary.provenance, max_posts_bytes: 48000 };
+  renderPage({ ...summary, provenance }, { ...succeeded, params });
+
+  expect(
+    await screen.findByText(
+      "Reasoning: High. Text per author: Long, up to about 48,000 English or 24,000 Hebrew characters. Runs with different settings are not directly comparable.",
+    ),
+  ).toBeTruthy();
+});
+
+test("a run from before the settings could be chosen says what it used", async () => {
+  renderPage({ ...summary, provenance: { ...summary.provenance, max_posts_bytes: 12000 } });
+
+  expect(
+    await screen.findByText(
+      /^Reasoning: the model's default, or Low where the model takes it\. Text per author: Standard, up to about 12,000 English/,
+    ),
+  ).toBeTruthy();
+});
+
 test("compares the populations' scores per trait", async () => {
   renderPage();
 

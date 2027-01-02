@@ -7,7 +7,14 @@ from typing import override
 from pydantic import JsonValue, SecretStr
 
 from src.clients.llm.base import LLMProvider
-from src.clients.llm.types import ListedModel, LLMReply, ModelPrice, OfferedModel
+from src.clients.llm.types import (
+    ListedModel,
+    LLMReply,
+    ModelAbilities,
+    ModelPrice,
+    OfferedModel,
+    ReasoningLevel,
+)
 from src.jobs.types import LLMChoice
 from src.questionnaires.schemas import QuestionnaireRunParams
 
@@ -60,6 +67,7 @@ class FakeProvider(LLMProvider):
         self.revision = "sha-1"
         self.unavailable: str | None = None
         self.model_reported: str | None = "test-model-0125"
+        self.offers = ModelAbilities()
         self.calls: list[dict[str, str]] = []
         # Apart from the calls, which tests compare whole.
         self.api_keys: list[str | None] = []
@@ -79,6 +87,16 @@ class FakeProvider(LLMProvider):
         self.options_sent.append(dict(options))
         self.calls.append({"model": model, "system": system, "user": user})
         return LLMReply(self.respond(), self.model_reported)
+
+    @override
+    def abilities(self, model: str) -> ModelAbilities:
+        return self.offers
+
+    @override
+    def request_options(
+        self, model: str, reasoning: ReasoningLevel | None = None
+    ) -> dict[str, JsonValue]:
+        return {**self.options, **({} if reasoning is None else {"effort": reasoning.value})}
 
     @override
     def unavailable_reason(self, model: str) -> str | None:

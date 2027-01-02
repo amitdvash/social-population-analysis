@@ -27,6 +27,8 @@ export const localModel: RunChoices["models"][number] = {
   is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
+  reasoning_levels: [],
+  text_sizes: ["standard"],
 };
 export const groqModel: RunChoices["models"][number] = {
   provider: "groq",
@@ -41,6 +43,8 @@ export const groqModel: RunChoices["models"][number] = {
   is_tested: true,
   unavailable_code: null,
   unavailable_reason: null,
+  reasoning_levels: [{ level: "low", max_reply_tokens: 2048 }],
+  text_sizes: ["standard"],
 };
 export const freeModel: RunChoices["models"][number] = {
   ...groqModel,
@@ -71,6 +75,19 @@ export const untestedModel: RunChoices["models"][number] = {
   is_tested: false,
   unavailable_code: null,
   unavailable_reason: null,
+};
+/** It lets a run choose its reasoning level and its text per author. */
+export const flexibleModel: RunChoices["models"][number] = {
+  ...lockedModel,
+  label: "GPT-OSS 120B (paid)",
+  unavailable_code: null,
+  unavailable_reason: null,
+  reasoning_levels: [
+    { level: "low", max_reply_tokens: 4096 },
+    { level: "medium", max_reply_tokens: 8192 },
+    { level: "high", max_reply_tokens: 16384 },
+  ],
+  text_sizes: ["standard", "long"],
 };
 export const dataset: RunChoices["datasets"][number] = {
   id: 2,
@@ -144,7 +161,10 @@ export const choicesRoutes: FakeRoutes = {
     status: 200,
     body: {
       default_posts_per_author: 20,
-      max_posts_per_author: 80,
+      text_limits: {
+        standard: { max_posts_bytes: 12000, max_posts_per_author: 80 },
+        long: { max_posts_bytes: 48000, max_posts_per_author: 320 },
+      },
       default_min_words: 30,
       max_min_words: 1000,
     },

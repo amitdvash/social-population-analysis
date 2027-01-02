@@ -23,7 +23,14 @@ import { useRunScope } from "../../../shared/useRunScope";
 import { startQuestionnaireRun, type RunChoices, type RunParams } from "../api";
 import { countAuthorsToScore, estimateRun, WORDS_PER_POST } from "../estimate";
 import { scaleRange } from "../scores";
+import {
+  describeCharacters,
+  settingsFor,
+  type ReasoningLevel,
+  type TextSize,
+} from "../runSettings";
 import { ModelField } from "./ModelField";
+import { ModelSettingsFields } from "./ModelSettingsFields";
 
 // Choices are kept by key, not by position: a reload of the lists can move every position.
 const optionsOf = <Item,>(
@@ -57,6 +64,9 @@ export function RunQuestionnaireDialog({
   const [datasetId, setDatasetId] = useState("");
   // Undefined until a model is chosen; the first local one that is ready shows until then.
   const [chosenModel, setChosenModel] = useState<RunChoices["models"][number]>();
+  // Kept when the model changes, and used only where the chosen model offers them.
+  const [chosenLevel, setChosenLevel] = useState<ReasoningLevel>();
+  const [chosenText, setChosenText] = useState<TextSize>("standard");
   const [postsPerAuthor, setPostsPerAuthor] = useState(String(limits.default_posts_per_author));
   const [minWords, setMinWords] = useState(String(limits.default_min_words));
   const [scope, setScope] = useState<RunScope>(WHOLE_DATASET);
@@ -94,8 +104,11 @@ export function RunQuestionnaireDialog({
       )
     : (localModels.find((item) => item.unavailable_code === null) ?? localModels[0]);
 
+  const settings = model && settingsFor(model, chosenLevel, chosenText);
+  const textLimit = limits.text_limits[settings?.text ?? "standard"];
+
   const posts = Number(postsPerAuthor);
-  const maxPosts = limits.max_posts_per_author;
+  const maxPosts = textLimit.max_posts_per_author;
   const postsAreValid = Number.isInteger(posts) && posts >= 1 && posts <= maxPosts;
   const words = Number(minWords);
   const maxWords = limits.max_min_words;
@@ -104,6 +117,7 @@ export function RunQuestionnaireDialog({
     questionnaire &&
     dataset &&
     model &&
+    settings &&
     model.unavailable_code === null &&
     postsAreValid &&
     wordsAreValid &&
@@ -113,6 +127,8 @@ export function RunQuestionnaireDialog({
           dataset_id: dataset.id,
           provider: model.provider,
           model: model.model,
+          ...(settings.reasoning && { reasoning: settings.reasoning.level }),
+          text_per_author: settings.text,
           posts_per_author: posts,
           min_words: words,
           ...chosenScope,
@@ -138,6 +154,10 @@ export function RunQuestionnaireDialog({
     questionnaire && matching && postsAreValid
       ? estimateRun(questionnaire, posts, matching, populations)
       : undefined;
+  const hasLevels = Boolean(model?.reasoning_levels?.length);
+  // Without levels an outside model may still reason by its own default, and the user may pay.
+  const mayReason = hasLevels || model?.sends_posts_out;
+  const reasoningOut = hasLevels ? ", plus reasoning" : ", plus any reasoning";
   const summary = [
     {
       label: "Authors",
@@ -148,11 +168,15 @@ export function RunQuestionnaireDialog({
       value: authors === undefined ? "—" : `Up to ${formatCount(authors)} (one per author)`,
     },
     { label: "Posts", value: estimate ? `Up to ${formatCount(estimate.posts)}` : "—" },
+    {
+      label: "Text per author",
+      value: `Up to about ${describeCharacters(textLimit.max_posts_bytes)}`,
+    },
     { label: "Words", value: estimate ? `About ${formatCount(estimate.words)}` : "—" },
     {
       label: "Tokens",
       value: estimate
-        ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out`
+        ? `About ${formatCount(estimate.inputTokens)} in, ${formatCount(estimate.outputTokens)} out${mayReason ? reasoningOut : ""}`
         : "—",
     },
   ];
@@ -192,6 +216,25 @@ export function RunQuestionnaireDialog({
         )}
       />
       {dataset && <RunScopeSection dataset={dataset} value={scope} onChange={change(setScope)} />}
+      <ModelField
+        models={models}
+        model={model}
+        onChange={change(setChosenModel)}
+        usage={
+          estimate && authors !== undefined
+            ? { requests: authors, tokens: estimate.inputTokens + estimate.outputTokens }
+            : undefined
+        }
+      />
+      {model && settings && (
+        <ModelSettingsFields
+          model={model}
+          settings={settings}
+          textLimits={limits.text_limits}
+          onReasoningChange={change(setChosenLevel)}
+          onTextChange={change(setChosenText)}
+        />
+      )}
       <TextInputField
         label="Posts per author"
         type="number"
@@ -216,16 +259,6 @@ export function RunQuestionnaireDialog({
         value={minWords}
         onChange={change(setMinWords)}
       />
-      <ModelField
-        models={models}
-        model={model}
-        onChange={change(setChosenModel)}
-        usage={
-          estimate && authors !== undefined
-            ? { requests: authors, tokens: estimate.inputTokens + estimate.outputTokens }
-            : undefined
-        }
-      />
       <Box
         component="section"
         aria-label="Summary"
@@ -241,6 +274,14 @@ export function RunQuestionnaireDialog({
           run saves its questionnaire version, prompt, model and parameters, so the scores can be
           reproduced.
         </Typography>
+        {mayReason && (
+          <Typography variant="small" sx={{ color: "text.secondary" }}>
+            {hasLevels ? "Reasoning tokens" : "This model may also reason. Those tokens"} come on
+            top of the tokens out, and how many is not known in advance.
+            {settings?.reasoning &&
+              ` The reasoning and the answer together are limited to ${formatCount(settings.reasoning.max_reply_tokens)} tokens per request.`}
+          </Typography>
+        )}
       </Box>
       {/* The chosen model's own reason, above, already says the same. */}
       {notReady && model?.unavailable_code !== "not_ready" && <NotReadyCallout reason={notReady} />}

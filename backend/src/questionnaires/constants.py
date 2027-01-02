@@ -10,9 +10,6 @@ from src.shared.analysis import AnalysisModule
 PROMPT_VERSION = "author_v3"
 # How the prompt tells the LLM to answer when the posts are not enough.
 NO_ANSWER = "NA"
-# Bytes, not characters: Hebrew takes about four times as many tokens per character as
-# English, and the LLM refuses a prompt longer than its context window.
-MAX_POSTS_BYTES = 12_000
 
 
 class AnswerStatus(StrEnum):

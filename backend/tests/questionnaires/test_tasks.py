@@ -23,7 +23,7 @@ from src.jobs.tasks import load_handler, run_job
 from src.jobs.types import JobContext
 from src.projects.types import ProjectAccess
 from src.questionnaires import processor, tasks
-from src.questionnaires.constants import MAX_POSTS_BYTES, MODULE, PROMPT_VERSION
+from src.questionnaires.constants import MODULE, PROMPT_VERSION
 from src.questionnaires.exceptions import LLMModelNotAllowedError
 from src.questionnaires.service import load_questionnaire
 from src.questionnaires.types import Questionnaire
@@ -108,7 +108,7 @@ def test_a_run_records_what_its_answers_depend_on(
         "prompt_version": PROMPT_VERSION,
         "questionnaire_version": 2,
         "min_words": 1,
-        "max_posts_bytes": MAX_POSTS_BYTES,
+        "max_posts_bytes": 12_000,
         "llm": {"provider": "fake", "model": "test-model"},
         "llm_options": {"temperature": 0},
         "model_id": "fake/test-model",
