@@ -3,7 +3,7 @@ import shutil
 from fastapi import FastAPI, status
 
 from src.accounts.router import admin_router as admin_users_router
-from src.accounts.router import llm_keys_router
+from src.accounts.router import llm_keys_router, llm_models_router
 from src.accounts.router import router as auth_router
 from src.clients.llm.registry import check_configured_models
 from src.config import settings
@@ -46,6 +46,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(admin_users_router)
     app.include_router(llm_keys_router)
+    app.include_router(llm_models_router)
     app.include_router(features_router)
     app.include_router(admin_features_router)
     app.include_router(projects_router)

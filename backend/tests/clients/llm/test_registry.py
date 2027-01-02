@@ -50,7 +50,25 @@ def test_the_same_model_has_one_id_at_every_provider(monkeypatch: pytest.MonkeyP
         ("ollama", "ollama/gpt-oss:20b"),
         ("groq", "gpt-oss-120b"),
         ("groq", "gpt-oss-20b"),
+        ("openrouter", "gpt-6-luna"),
+        ("openrouter", "gpt-6.2-sol"),
+        ("openrouter", "claude-haiku-5.5"),
+        ("openrouter", "claude-sonnet-5.6"),
+        ("openrouter", "gemini-3.5-flash-lite"),
+        ("openrouter", "gemini-4-neon"),
+        ("openrouter", "deepseek-v4.1-flash-1214"),
         ("openrouter", "glm-5.3"),
         ("openrouter", "gpt-oss-120b"),
         ("openrouter", "gpt-oss-20b"),
     ]
+
+
+def test_only_the_models_we_ran_a_questionnaire_on_count_as_tested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "llm_models", [])
+    monkeypatch.setattr(settings, "llm_providers", ["groq", "openrouter"])
+
+    tested = {model.model_id for _, model in available_models() if model.is_tested}
+
+    assert tested == {"glm-5.3", "gpt-oss-120b", "gpt-oss-20b"}

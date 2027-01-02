@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 
 import { fakeApi, type FakeRoutes } from "../../../api/fakeApi";
 import { theme } from "../../../design-system/theme";
+import { aProviderModel, readModels } from "../../../shared/llmModelsTestData";
 import type { LlmUsage } from "../../../shared/llmUsage";
 import { TestQueryProvider } from "../../../test/TestQueryProvider";
 import {
@@ -16,6 +17,7 @@ import {
   localModel,
   lockedModel,
   succeeded,
+  untestedModel,
 } from "../testData";
 import { QuestionnaireRunsPage } from "./QuestionnaireRunsPage";
 import { RunQuestionnairePage } from "./RunQuestionnairePage";
@@ -265,15 +267,104 @@ test("a free outside model says how many requests a day it allows", async () => 
   expect(screen.queryByText(/will not finish in one day/)).toBeNull();
 });
 
-test("a paid model says who pays, and has no daily limit", async () => {
-  renderPage(withModels({ ...lockedModel, unavailable_code: null, unavailable_reason: null }));
+const PAID_MODEL = "Maker: Quartz 30B · OpenRouter · paid";
+const openRouterModels: FakeRoutes = {
+  "GET /api/llm-models/openrouter": { status: 200, body: readModels(aProviderModel()) },
+};
+
+test("a paid model shows who pays and its price, and has no daily limit", async () => {
+  renderPage({ ...withModels(untestedModel), ...openRouterModels });
   await fillForm();
-  await choose("LLM", "GPT-OSS 120B · OpenRouter · paid");
+  await choose("LLM", PAID_MODEL);
 
   expect(
-    screen.getByText("This model is paid: OpenRouter charges your own account there."),
+    await screen.findByText(
+      "This model is paid: OpenRouter charges your own account there. Its listed price is $2.00 in and $10.00 out per million tokens.",
+    ),
   ).toBeTruthy();
   expect(screen.queryByText(/will not finish in one day/)).toBeNull();
+});
+
+test("a model we never tried says so only once it is chosen", async () => {
+  renderPage({ ...withModels(groqModel, untestedModel), ...openRouterModels });
+  await choose("LLM", "GPT-OSS 120B · Groq · free up to a daily limit, or paid");
+  expect(screen.queryByText(/not tested/)).toBeNull();
+
+  await choose("LLM", PAID_MODEL);
+
+  expect(screen.getByText(/This model is not tested: it may not return the format/)).toBeTruthy();
+});
+
+test("an installation with outside models links to where to turn on more of them", async () => {
+  renderPage(withModels(localModel, groqModel));
+
+  const link = await screen.findByRole("link", { name: "Turn on more models in Settings" });
+  expect(link.getAttribute("href")).toBe("/settings?tab=llm-account");
+});
+
+test("without an outside model there is no link to turn on more", async () => {
+  renderPage();
+
+  await screen.findByRole("combobox", { name: "LLM" });
+  expect(screen.queryByRole("link", { name: "Turn on more models in Settings" })).toBeNull();
+});
+
+const posted = (requests: Request[]) => requests.filter(({ method }) => method === "POST");
+
+test("an outside model sends nothing until the user agrees to where the posts go", async () => {
+  const requests = renderPage({
+    ...withModels(untestedModel),
+    ...openRouterModels,
+    [START]: { status: 201, body: succeeded },
+    "GET /api/projects/1/questionnaire-runs": {
+      status: 200,
+      body: { items: [], total: 0, page: 1, page_size: 100 },
+    },
+  });
+  await fillForm();
+  await choose("LLM", PAID_MODEL);
+
+  await userEvent.click(startButton());
+  const dialog = within(await screen.findByRole("dialog", { name: "Send posts to OpenRouter?" }));
+  expect(
+    dialog.getByText(
+      "Posts of up to 4,120 authors will be sent to OpenRouter, a third party. OpenRouter and the company that runs the model may store them or use them for training.",
+    ),
+  ).toBeTruthy();
+  expect(
+    await dialog.findByText(/charges your own account there.*\$2\.00 in and \$10\.00 out/),
+  ).toBeTruthy();
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(posted(requests)).toHaveLength(0);
+
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+
+  await waitFor(() => expect(posted(requests)).toHaveLength(1));
+  expect(await posted(requests)[0].json()).toMatchObject({
+    provider: "openrouter",
+    model: "maker/quartz-30b:v1",
+  });
+});
+
+test("a provider that is down hides only the price, and the run can start", async () => {
+  const requests = renderPage({
+    ...withModels(untestedModel),
+    "GET /api/llm-models/openrouter": { status: 500, body: { code: "x", message: "x" } },
+    [START]: { status: 409, body: { code: "active_job_limit_reached", message: "Too many runs." } },
+  });
+  await fillForm();
+  await choose("LLM", PAID_MODEL);
+  expect(await screen.findByText(/Its price could not be read now/)).toBeTruthy();
+
+  await userEvent.click(startButton());
+  await userEvent.click(await screen.findByRole("button", { name: "Send and start run" }));
+
+  // A refusal goes back to the form, which says why.
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByText("Too many runs.")).toBeTruthy();
+  expect(posted(requests)).toHaveLength(1);
 });
 
 test("a model without the user's key can't be chosen, and links to where to add it", async () => {

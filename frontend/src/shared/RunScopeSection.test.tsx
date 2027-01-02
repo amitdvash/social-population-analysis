@@ -244,10 +244,12 @@ test("when the dataset's dates or the count don't load, it says so and offers to
 test("a count that fails says so and offers to retry", async () => {
   renderForm({ [COUNT]: { status: 500 } });
 
-  expect(
-    await screen.findByText(/The matching authors and posts weren't counted/, {}, COUNTED),
-  ).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  // Together: the section and the form each ask for the count after their own delay. If the first
+  // request fails before the second starts, the error gives way to loading for a moment.
+  await waitFor(() => {
+    expect(screen.getByText(/The matching authors and posts weren't counted/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  }, COUNTED);
   expect(runParams()).toBe("none");
 });
 

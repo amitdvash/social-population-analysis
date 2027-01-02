@@ -13,9 +13,11 @@ from src.questionnaires.constants import MAX_POSTS_BYTES, MIN_WORDS, MODULE, PRO
 from src.questionnaires.processor import build_processor, read_prompt
 from src.questionnaires.schemas import QuestionnaireRunParams
 from src.questionnaires.service import (
-    find_model,
+    find_run_model,
+    is_run_model,
     load_questionnaire,
     run_model_id,
+    saved_llm,
     saved_provenance,
     saved_questionnaire,
 )
@@ -23,6 +25,7 @@ from src.questionnaires.types import Questionnaire
 from src.shared.analysis import parse_run_params, run_analysis
 from src.shared.exceptions import RunConfigChangedError
 from src.shared.result_store import read_run_metadata
+from src.shared.types import RunMetadata
 
 
 def run(context: JobContext) -> None:
@@ -34,10 +37,10 @@ def run(context: JobContext) -> None:
     params = parse_run_params(QuestionnaireRunParams, context.params, context.run_dir)
     started_with = LLMChoice(provider=params.provider, model=params.model)
     llm = context.llm or started_with
-    # Again here, since the list may have changed before a resume.
-    model = find_model(llm.provider, llm.model)
+    # Again here, since the allowed providers may have changed before a resume.
+    model = find_run_model(llm)
     started = read_run_metadata(context.run_dir)
-    if run_model_id(started_with, started) != model.model_id:
+    if not is_run_model(llm, model.model_id, started_with, started):
         raise RunConfigChangedError()
     questionnaire = (
         load_questionnaire(params.questionnaire_id)
@@ -61,19 +64,23 @@ def run(context: JobContext) -> None:
 
     # Before anything is loaded or saved, so a run without a key stops at once.
     read_api_key()
-    provenance = _provenance(questionnaire, model.model_id)
-    if started is None or llm == started_with:
-        provenance |= _provider_provenance(started_with)
-    else:
-        # They describe the provider the run started with, which this attempt does not ask.
-        saved = saved_provenance(started)
-        provenance |= {key: saved[key] for key in ("llm_options", "model_revision")}
+    provider_provenance = _provider_provenance(llm, started_with, started)
+    options = provider_provenance["llm_options"]
+    if started is not None and llm != saved_llm(started, started_with):
+        # The saved ones belong to another provider's model, which this attempt does not ask.
+        options = provider.request_options(llm.model)
+    assert isinstance(options, dict)
+    provenance = (
+        _provenance(questionnaire, run_model_id(started_with, started)) | provider_provenance
+    )
     run_analysis(
         MODULE,
         params,
         dataset_dir=dataset_dir,
         provenance=provenance,
-        build_processor=lambda params: build_processor(params, questionnaire, llm, read_api_key),
+        build_processor=lambda params: build_processor(
+            params, questionnaire, llm, options, read_api_key
+        ),
         run_dir=context.run_dir,
         report_progress=context.report_progress,
         # With the key read last: the user may replace it during the run by one of another plan.
@@ -115,10 +122,26 @@ def _provenance(questionnaire: Questionnaire, model_id: str) -> dict[str, JsonVa
     }
 
 
-def _provider_provenance(llm: LLMChoice) -> dict[str, JsonValue]:
-    """The part of the provenance that depends on the provider the run started with."""
+def _provider_provenance(
+    llm: LLMChoice, started_with: LLMChoice, started: RunMetadata | None
+) -> dict[str, JsonValue]:
+    """The part of the provenance that depends on what the first attempt to save anything asked.
+
+    A run keeps the options it saved, so all its requests to that model are alike even if the
+    provider's list, or our code, has changed since.
+    """
     provider = get_provider(llm.provider)
-    return {
-        "llm_options": provider.options,
-        "model_revision": provider.model_revision(llm.model),
+    if started is None:
+        return {
+            "llm": llm.model_dump(),
+            "llm_options": provider.request_options(llm.model),
+            "model_revision": provider.model_revision(llm.model),
+        }
+    saved = saved_provenance(started)
+    kept: dict[str, JsonValue] = {
+        key: saved[key] for key in ("llm", "llm_options", "model_revision") if key in saved
     }
+    if llm == saved_llm(started, started_with):
+        # Compared with the saved one: a local model's weights may have been replaced.
+        kept["model_revision"] = provider.model_revision(llm.model)
+    return kept

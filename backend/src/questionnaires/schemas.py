@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -13,10 +13,18 @@ MAX_POSTS_PER_AUTHOR = 80
 class QuestionnaireRunParams(AnalysisParams):
     """What one questionnaire run depends on; stored with its job."""
 
+    omitted_when_unset: ClassVar[tuple[str, ...]] = (
+        *AnalysisParams.omitted_when_unset,
+        "model_label",
+    )
+
     # Names a definition file, so the pattern also keeps the path inside its folder.
     questionnaire_id: str = Field(pattern=r"^[a-z0-9_]+$")
     provider: str = Field(min_length=1)
     model: str = Field(min_length=1)
+    # The model's name for people. The server sets it when the run starts, whatever was sent, so the
+    # run keeps it when the model leaves every list.
+    model_label: str | None = None
     posts_per_author: int = Field(default=DEFAULT_POSTS_PER_AUTHOR, ge=1, le=MAX_POSTS_PER_AUTHOR)
 
 
@@ -62,6 +70,8 @@ class ModelOut(BaseModel):
     free_tokens_per_day: int | None
     # The run form warns about this before the run starts.
     sends_posts_out: bool
+    # As in ``OfferedModel``.
+    is_tested: bool
     # Why the user cannot run the model now: "missing_key" is theirs to fix in Settings, and
     # "not_ready" may pass by itself. None when it is ready, like the reason in words.
     unavailable_code: Literal["missing_key", "not_ready"] | None
