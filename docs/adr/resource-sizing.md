@@ -46,7 +46,7 @@ system assumes 5.
 
 | Part | Minimum | Maximum |
 |---|---|---|
-| Local model (Ollama) | The model's memory, one request at a time | On a GPU: one request per person, 16 at most. Each adds its own context memory. On the processor: one |
+| Local model (Ollama) | The model's memory, one request at a time | On a GPU: 8 requests. Each adds its own context memory. On the processor: one |
 | Heavy workers | 1 worker, 6 GiB | One per person, at least 8 cores each. Threads: the cores divided among them |
 | Light workers | 2 workers, 512 MiB each | `MAX_ACTIVE_JOBS_PER_USER` (2) per person |
 
@@ -70,7 +70,16 @@ The local model and the GPU:
   again with the GPU. Otherwise Ollama would go on, on the processor, with too many requests at once.
 - **On the processor the number stays 1.** On 4 cores, two requests at once were no faster together (0.71 authors
   per minute against 0.69), and each took twice as long. A machine with many cores is not measured yet.
-- **16 is a guess,** until a GPU is measured. With too many at once, a reply reaches the timeout.
+- **On a GPU the maximum is 8, also for one person,** because one run alone uses all of them. Measured on 2/1/2027
+  with `backend/scripts/stress`: `llama3.1:8b` on an RTX 3090 (24 GB) with 6 cores, 32 synthetic authors, the median
+  of 3 repeats. No reply was invalid or timed out. A faster card may gain from more than 8; none was measured.
+
+  | Requests at once | Authors per minute | Seconds per author, median | GPU memory |
+  |---|---|---|---|
+  | 1 | 56 | 1.1 | 5.9 GiB |
+  | 4 | 90 | 2.7 | 8.9 GiB |
+  | 8 | 105 | 4.5 | 13.1 GiB |
+  | 16 | 104 | 8.7 | 20.7 GiB |
 
 The planner also sets how many connections Postgres accepts, because every running job holds a few.
 
@@ -148,7 +157,7 @@ Press Enter for 1, or type 1, 2, 3 or 4:
 With a GPU of 24 GB, the line about the local model under the first option is:
 
 ```text
-     The local model runs on the GPU, answers for 5 authors at a time and uses about 11 of its 24 GB.
+     The local model runs on the GPU, answers for 8 authors at a time and uses about 14 of its 24 GB.
 ```
 
 After the choice:
