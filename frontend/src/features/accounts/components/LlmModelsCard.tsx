@@ -10,8 +10,6 @@ import { messageOf } from "../../../shared/apiErrors";
 import { formatCount } from "../../../shared/format";
 import { Loaded } from "../../../shared/Loaded";
 import {
-  describeTokenPrice,
-  NOT_TESTED_RISK,
   PRICES,
   providerModelsKey,
   useProviderModels,
@@ -20,6 +18,7 @@ import {
 } from "../../../shared/llmModels";
 import { llmUsageKey } from "../../../shared/llmUsage";
 import { turnOffModel, turnOnModel } from "../api";
+import { ModelRow } from "./ModelRow";
 
 // More than anyone reads; the search finds the rest.
 const MAX_SHOWN = 10;
@@ -31,54 +30,6 @@ function matches(model: ProviderModel, search: string): boolean {
     .toLowerCase()
     .split(/\s+/)
     .every((word) => text.includes(word));
-}
-
-function describeDetails(model: ProviderModel): string {
-  const price = model.price === "free" ? undefined : describeTokenPrice(model);
-  return [
-    price ? `${PRICES[model.price]}, ${price}` : PRICES[model.price],
-    ...(model.context_tokens === null
-      ? []
-      : [`context of ${formatCount(model.context_tokens)} tokens`]),
-  ].join(" · ");
-}
-
-type ModelRowProps = { model: ProviderModel; isGone: boolean; children?: React.ReactNode };
-
-function ModelRow({ model, isGone, children }: ModelRowProps) {
-  return (
-    <Box
-      component="li"
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: tokens.space.md,
-        py: tokens.space.sm,
-        borderBottom: `1px solid ${tokens.color.surfaceSecondary}`,
-      }}
-    >
-      <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-        <Typography variant="bodyStrong" component="div">
-          {model.label}
-          {!model.is_tested && (
-            <Typography variant="small" component="span" sx={{ color: "text.secondary" }}>
-              {" "}
-              · Not tested
-            </Typography>
-          )}
-        </Typography>
-        <Typography variant="small" sx={{ color: "text.secondary" }}>
-          {describeDetails(model)}
-        </Typography>
-        {isGone && (
-          <Typography variant="small" sx={{ color: "warning.main" }}>
-            The provider does not offer it now, or not in a form a run can use.
-          </Typography>
-        )}
-      </Box>
-      {children}
-    </Box>
-  );
 }
 
 type ModelGroupProps = {
@@ -179,11 +130,6 @@ function ModelGroups({ provider, isLocal, list }: ModelGroupsProps) {
 
   return (
     <>
-      {!isLocal && (
-        <Callout>
-          &quot;Not tested&quot; means that we have not tried the model: {NOT_TESTED_RISK}
-        </Callout>
-      )}
       {error && <Callout tone="warning">{error}</Callout>}
       <ModelGroup
         title="On from the start"
@@ -233,7 +179,9 @@ export function LlmModelsCard({ provider, title, isLocal = false }: LlmModelsCar
   return (
     <SectionCard
       title={title}
-      description="The models you can choose for a run. What you turn on or off changes only your own list, and runs that already started keep their model."
+      description={`Your own list for new runs. Point at a model or tap it for details.${
+        isLocal ? "" : " Prices are input / output per million tokens."
+      }`}
     >
       <Loaded
         load={load}

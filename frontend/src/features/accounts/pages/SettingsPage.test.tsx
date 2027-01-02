@@ -356,22 +356,47 @@ async function modelGroup(title: string) {
     .map((row) => row.textContent);
 }
 
-test("a provider's models are in three groups, each with its price and context", async () => {
+test("a provider's models are in three groups, each with its price", async () => {
   // A list that needs no key shows before one is saved.
   await openLlmAccount([{ ...beta, masked_key: null }], {
     [BETA_MODELS]: { status: 200, body: betaModels },
   });
 
-  expect(await modelGroup("On from the start")).toEqual([
-    "Model Apaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokensTurn off",
-  ]);
-  expect(await modelGroup("Turned on by you")).toEqual([
-    "Model Gone · Not testedpaidThe provider does not offer it now, or not in a form a run can use.Turn off",
-  ]);
+  expect(await modelGroup("On from the start")).toEqual(["Model A$2.00 / $10.00Turn off"]);
+  expect(await modelGroup("Turned on by you")).toEqual(["Model GoneNot available nowTurn off"]);
   expect(await modelGroup("More models")).toEqual([
-    "Maker: Quartz 30B · Not testedpaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokensTurn on",
-    "Maker: Opal · Not testedfree · context of 131,072 tokensTurn on",
+    "Maker: Quartz 30B$2.00 / $10.00Turn on",
+    "Maker: OpalFreeTurn on",
   ]);
+});
+
+test("pointing at a model shows its price, its context and that it was not tested", async () => {
+  await openLlmAccount([beta], { [BETA_MODELS]: { status: 200, body: betaModels } });
+  const row = await screen.findByRole("button", { name: /^Maker: Quartz 30B/ });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  await userEvent.hover(row);
+
+  const details = within(await screen.findByRole("tooltip"));
+  expect(details.getByText("$2.00 per million tokens")).toBeTruthy();
+  expect(details.getByText("$10.00 per million tokens")).toBeTruthy();
+  expect(details.getByText("131,072 tokens")).toBeTruthy();
+  expect(details.getByText(/^Not tested: it may not return the format/)).toBeTruthy();
+});
+
+test("the details of a model open from the keyboard too, and say why it is not available", async () => {
+  await openLlmAccount([beta], { [BETA_MODELS]: { status: 200, body: betaModels } });
+  await userEvent.click(await screen.findByLabelText("Search models"));
+
+  // Back from the search: the button of the model that is on, and then the model itself.
+  await userEvent.tab({ shift: true });
+  await userEvent.tab({ shift: true });
+
+  expect((await screen.findByRole("tooltip")).textContent).toContain(
+    "The provider does not offer it now",
+  );
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
 });
 
 test("searching finds models by words of their name and price", async () => {
@@ -450,7 +475,7 @@ test("a provider whose list can't be read keeps the models that are on, and says
   expect(await screen.findByText("Beta could not be reached.")).toBeTruthy();
   expect(await modelGroup("On from the start")).toHaveLength(1);
   // Nothing is known of whether it is still offered.
-  expect(await modelGroup("Turned on by you")).toEqual(["Model Gone · Not testedpaidTurn off"]);
+  expect(await modelGroup("Turned on by you")).toEqual(["Model GonePaidTurn off"]);
   expect(screen.queryByLabelText("Search models")).toBeNull();
 });
 
@@ -509,7 +534,7 @@ test("the models on our own server can be turned off too, also without an outsid
   });
 
   expect(await screen.findAllByText("Models on our own server")).toHaveLength(1);
-  expect(await modelGroup("On from the start")).toEqual(["Quartz 8B (local)freeTurn off"]);
+  expect(await modelGroup("On from the start")).toEqual(["Quartz 8B (local)FreeTurn off"]);
   // There is no list of more models to search.
   expect(screen.queryByLabelText("Search models")).toBeNull();
 });

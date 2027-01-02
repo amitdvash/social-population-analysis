@@ -266,6 +266,22 @@ type CardGridProps = {
 - One column below `md`, so each card gets the phone's full width (issue #114).
 - Extracted from nine page grids; Omri to add it to the kit.
 
+### HoverDetails · not in Figma yet
+
+```ts
+type HoverDetailsProps = {
+  details: React.ReactNode;    // text, or a few lines such as a KeyValueList; nothing to click
+  placement?: "left" | "top";  // above or below when there is no room
+  children: React.ReactNode;   // what is always in view
+};
+```
+
+- Keeps a screen short: the details open on pointing, on keyboard focus and on a tap, and
+  close with Escape, on moving away or with a tap elsewhere. A click or a tap keeps them
+  open when the mouse moves away. A screen reader reads them after
+  the content.
+- Only for extra information. What a user must know before acting stays in view.
+
 ## C5: Datasets list page
 
 `src/features/datasets/pages/DatasetsPage.tsx`, built only from the kit: AppShell,
@@ -343,7 +359,7 @@ the screen that uses it:
 | Resume dialog (no Figma frame) | Runs, Emotions, Questionnaires and run page | `shared/ResumeRunDialog`, from kit parts only: `FormDialog` with a Provider `SelectField` and callouts for a missing key, whose account pays and where posts go (#241). Shown only when a run can change provider, uses the user's own key or sends posts out; any other run resumes at once. Pending a frame (#237) |
 | Run title (Runs frames out of date) | Runs list, run page, cancel dialog | One title, "<questionnaire or analysis> · <dataset>" and the run number (#133). The list shows it in one Run column, up to two lines with the number below and the full text on hover, where the frame (100:59) has separate Run and Dataset columns; the run page's heading carries the dataset, which the frame (100:332) puts in the description; the cancel dialog (141:529) asks with the same title. Pending Omri's frames |
 | Amount left at an LLM provider (frames out of date) | Settings › LLM account; Questionnaires › Run questionnaire | From kit parts only (#260). Settings: a "Left on your <provider> account" card between the key and Danger zone, a `KeyValueList` with the kind of account and what is left for each model, and a warning `Callout` when nothing is left; the frame (103:59) has no such card. Run form: the amount left in each LLM option, in bold in the chosen model's note, and a warning `Callout` when the run needs more than is left; the frame (98:289) shows none of them. Pending Omri's frames (#237) |
-| Models of an LLM provider (no Figma frame) | Settings › LLM account; Questionnaires › Run questionnaire | From kit parts only (#261). Settings: a "<provider> models" `SectionCard` between the key and what is left, which the frame (103:59) does not have, with the groups "On from the start", "Turned off by you" (only when there are any), "Turned on by you" and "More models" (a search), and a Turn on or Turn off button in each row. A "Models on our own server" card after the others has only the first two. Each row has the name, the price and the context size; "Not tested" is plain text beside the name, and a `Callout` explains it. Run form: a small link "Turn models on or off in Settings" under the LLM field, the price of the chosen paid model, and a warning `Callout` when it is not tested; the frame (98:289) shows none of them. Pending Omri's frames |
+| Models of an LLM provider (no Figma frame) | Settings › LLM account; Questionnaires › Run questionnaire | From kit parts only (#261). Settings: two columns of cards (one on a phone), with the key, what is left and Danger zone on the left, and on the right a "<provider> models" `SectionCard`, which the frame (103:59) does not have, with the groups "On from the start", "Turned off by you" (only when there are any), "Turned on by you" and "More models" (a search), and a Turn on or Turn off button in each row. Under it, a "Models on our own server" card has only the first two. Each row has only the name and the price, input / output; `HoverDetails` shows the full price, the context size, and what it means that a model is not tested or not available now. Run form: a small link "Turn models on or off in Settings" under the LLM field, the price of the chosen paid model, and a warning `Callout` when it is not tested; the frame (98:289) shows none of them. Pending Omri's frames |
 | Posts leave the server (no Figma frame) | Run questionnaire; Resume dialog | `shared/SendPostsDialog`, a `FormDialog` that asks before a run on an outside model starts: a warning `Callout` with how many authors' posts go to which third party, which may store them or train on them, and for a paid model a `Callout` with who pays and the price. "Cancel" and "Send and start run" (#261). `ResumeRunDialog` shows the same callouts (`shared/SendPostsNotice`) and no second dialog. Pending Omri's frames |
 | Delete run (no Figma frame) | Run page | An outlined "Delete run" button, only when the user may delete the run, and the destructive dialog with the run's title: "Keep run" and a red "Delete run". It then opens the Runs list with a toast (#208). Not in the lists; pending Omri's frame |
 | Run parameters (run page frame out of date) | Run page, Parameters card | The first rows are "Dataset" (its name) and "Analyzed" (the populations, samples, dates and languages in one line, #264), where the frame (100:332) has separate rows such as Authors. Pending Omri's frame |

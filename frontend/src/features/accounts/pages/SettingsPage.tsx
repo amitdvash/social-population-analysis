@@ -51,7 +51,8 @@ export function SettingsPage() {
       </Tabs>
       <Box
         sx={{
-          width: CARD_WIDTH,
+          // The LLM account has two columns of cards.
+          width: tab === "llm-account" ? 2 * CARD_WIDTH : CARD_WIDTH,
           maxWidth: "100%",
           display: "flex",
           flexDirection: "column",
