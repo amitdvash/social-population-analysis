@@ -1,6 +1,6 @@
 # Project rules for AI coding tools
 
-Population-analysis platform for a BGU research lab: researchers upload social-media
+Population-analysis platform for research labs, first built for one at BGU: researchers upload social-media
 datasets (mainly X/Twitter: authors + posts) and run LLM questionnaires, emotion
 analysis and topic modeling on them.
 
@@ -29,7 +29,7 @@ Docker and server changes). Read the one for the side you are changing before wr
 ## What belongs in the repository
 The repository is meant to be a generic open-source product for any lab. Before
 planning, opening an issue or writing anything, ask: **would another lab that installs the
-system, or a contributor who develops it, use this?**
+system, or a contributor from outside our team, use this?**
 - **Yes:** it goes in. That includes tests, CI, contributor docs, rules for AI tools, and a
   feature our client asked for, when it is built for any lab.
 - **Only in a generic form:** build that form. What differs between installations is a setting,
@@ -39,8 +39,9 @@ system, or a contributor who develops it, use this?**
   person's own setup. Example: a workflow that updates our own project board.
 - **Not sure:** ask the user before starting.
 
-This is about new things. Updating a file that is already here, such as the roadmap, is fine. Do
-not remove existing files because of this rule unless the user asks.
+This applies to anything new, also when it is added to an existing file. Keeping what is already
+here up to date, such as the roadmap, is fine. Do not remove existing files because of this rule
+unless the user asks.
 
 ## Public repository
 Everything in the repo, issues, PRs, comments, commits and screenshots is public. Never put in:

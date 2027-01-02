@@ -424,8 +424,8 @@ GitHub is read by strangers too, and stays in the history after it is edited. Th
 involves real people's posts, a real server and people who did not ask to appear online. What
 never goes in is listed under "Public repository" in [`AGENTS.md`](../AGENTS.md).
 
-It is also a generic product, so new work goes in only if another lab or a contributor would use
-it. Check this before the work starts, by "What belongs in the repository" in the same file.
+It is also a generic product, so new work goes in only if another lab or an outside contributor
+would use it. Check this before the work starts, by "What belongs in the repository" in the same file.
 
 | Where | What it holds |
 | --- | --- |
