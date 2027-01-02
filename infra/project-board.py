@@ -103,18 +103,19 @@ def find_field(project: dict[str, Any], key: str, name: str | None = None) -> di
 
 
 def choose_iteration(iterations: list[dict[str, Any]], wanted: str, today: date) -> dict[str, Any]:
-    """wanted is "current", "next" or an iteration's title."""
+    """wanted is "current", "next" or an iteration's title, in any letter case."""
+    wanted = wanted.casefold()
     for iteration in sorted(iterations, key=lambda each: str(each["startDate"])):
         start = date.fromisoformat(iteration["startDate"])
         is_current = start <= today < start + timedelta(days=iteration["duration"])
         if (
-            wanted == iteration["title"]
+            wanted == iteration["title"].casefold()
             or (wanted == "current" and is_current)
             or (wanted == "next" and start > today)
         ):
             return iteration
     titles = ", ".join(each["title"] for each in iterations)
-    sys.exit(f'No iteration matches "{wanted}". Open iterations: {titles}')
+    sys.exit(f'No iteration matches "{wanted}". Use current, next or a title: {titles}')
 
 
 def choose_status(options: list[dict[str, Any]], wanted: str) -> dict[str, Any]:
@@ -178,7 +179,10 @@ def update_issues(
 
 def main() -> None:
     repository = os.environ["GITHUB_REPOSITORY"]
-    numbers = [int(number) for number in os.environ["ISSUES"].split()]
+    try:
+        numbers = [int(number) for number in os.environ["ISSUES"].split()]
+    except ValueError:
+        sys.exit("ISSUES takes numbers separated by spaces, such as: 12 34")
     iteration, status = os.environ["ITERATION"].strip(), os.environ["STATUS"].strip()
     if not numbers and (iteration or status):
         sys.exit("ITERATION and STATUS need ISSUES.")

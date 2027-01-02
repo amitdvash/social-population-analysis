@@ -1,4 +1,6 @@
 import importlib.util
+import io
+import json
 from collections.abc import Callable
 from datetime import date, timedelta
 from types import ModuleType
@@ -9,6 +11,7 @@ import pytest
 from src.config import REPO_ROOT
 
 TODAY = date.today()
+UNKNOWN_ISSUE = 999
 ITERATIONS = [
     {
         "id": "it-next",
@@ -82,10 +85,16 @@ def changes(board: ModuleType, monkeypatch: pytest.MonkeyPatch) -> list[dict[str
             "nodes": [board_item(2, None, None)],
         },
     }
+
+    def find_issue(sent: dict[str, Any]) -> dict[str, Any]:
+        if sent["number"] == UNKNOWN_ISSUE:
+            raise SystemExit("GitHub refused: no such issue")
+        return {"repository": {"issue": {"id": f"i-{sent['number']}"}}}
+
     answers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
         board.PROJECT_QUERY: lambda _: {"user": {"projectsV2": {"nodes": [PROJECT]}}},
         board.ITEMS_QUERY: lambda sent: {"node": {"items": pages[sent["after"]]}},
-        board.ISSUE_QUERY: lambda sent: {"repository": {"issue": {"id": f"i-{sent['number']}"}}},
+        board.ISSUE_QUERY: find_issue,
         board.ADD_MUTATION: lambda sent: {
             "addProjectV2ItemById": {"item": {"id": f"item-{sent['issue']}"}}
         },
@@ -136,7 +145,7 @@ def test_adds_each_issue_and_sets_iteration_and_status(
     assert capsys.readouterr().out.splitlines()[0] == "#7 | on the board | Sprint 6 | In Progress"
 
 
-@pytest.mark.parametrize(("wanted", "chosen"), [("next", "it-next"), ("Sprint 7", "it-next")])
+@pytest.mark.parametrize(("wanted", "chosen"), [("Next", "it-next"), ("sprint 7", "it-next")])
 def test_chooses_an_iteration(board: ModuleType, wanted: str, chosen: str) -> None:
     assert board.choose_iteration(ITERATIONS, wanted, TODAY)["id"] == chosen
 
@@ -144,7 +153,7 @@ def test_chooses_an_iteration(board: ModuleType, wanted: str, chosen: str) -> No
 @pytest.mark.parametrize(
     ("name", "value", "message"),
     [
-        ("ITERATION", "Sprint 99", "Open iterations: Sprint 7, Sprint 6"),
+        ("ITERATION", "Sprint 99", "Use current, next or a title: Sprint 7, Sprint 6"),
         ("STATUS", "Doing", "Statuses: Ready, In Progress"),
     ],
 )
@@ -172,3 +181,38 @@ def test_a_value_without_issues_is_refused(
 
     with pytest.raises(SystemExit, match="need ISSUES"):
         board.main()
+
+
+def test_an_unknown_issue_changes_nothing(
+    board: ModuleType, changes: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ISSUES", f"7 {UNKNOWN_ISSUE}")
+
+    with pytest.raises(SystemExit, match="no such issue"):
+        board.main()
+
+    assert changes == []
+
+
+def test_issue_numbers_with_other_characters_are_refused(
+    board: ModuleType, changes: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ISSUES", "#7, 8")
+
+    with pytest.raises(SystemExit, match="numbers separated by spaces"):
+        board.main()
+
+    assert changes == []
+
+
+def test_an_error_in_githubs_answer_stops_the_run(
+    board: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = {"data": {"repository": None}, "errors": [{"message": "Could not resolve"}]}
+    monkeypatch.setenv("PROJECT_TOKEN", "test-token")
+    monkeypatch.setattr(
+        board.urllib.request, "urlopen", lambda *_, **__: io.BytesIO(json.dumps(answer).encode())
+    )
+
+    with pytest.raises(SystemExit, match="Could not resolve"):
+        board.graphql(board.ISSUE_QUERY, owner="lab", repo="app", number=999)
