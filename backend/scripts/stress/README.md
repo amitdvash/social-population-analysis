@@ -50,6 +50,8 @@ sbatch --exclusive --cpus-per-task=64 --mem=48G --time=8:00:00 run.sh llm-cpu <w
   small (see below).
 - Some clusters choose the cores of a GPU job themselves. If yours does not, add
   `--cpus-per-task=6`.
+- Slurm may count each core twice, when the processor runs two threads per core (`lscpu`). Add
+  `--hint=nomultithread` to the CPU plans then, to get real cores.
 - If only some machines have 64 cores, choose them with `--constraint=<feature>`. `sinfo` with
   `--format="%c %m %G %f"` lists the cores, memory, cards and features.
 

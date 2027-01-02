@@ -144,7 +144,8 @@ def measure(
         run_dir = Path(scratch) / "run"
         if measurement.script == "llm":
             command += [f"--ollama={work_dir / 'ollama' / 'bin' / 'ollama'}", f"--model={MODEL}"]
-            command.append(f"--server-log={work_dir / 'ollama-serve.log'}")
+            # Of its own, because the GPU check reads it while another plan may run.
+            command.append(f"--server-log={work_dir / f'ollama-serve-{plan}.log'}")
         else:
             command.append(f"--run-dir={run_dir}")
             if on_gpu:
