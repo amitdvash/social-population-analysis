@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm.attributes import set_committed_value
 
 from src.accounts.constants import Role
-from src.accounts.models import AddedLlmModel, LlmApiKey, PasswordResetToken, User
+from src.accounts.models import AddedLlmModel, HiddenLlmModel, LlmApiKey, PasswordResetToken, User
 from src.shared.dao import BaseDAO
 
 
@@ -190,5 +190,36 @@ class AddedLlmModelDAO(BaseDAO[AddedLlmModel]):
                 AddedLlmModel.user_id == user_id,
                 AddedLlmModel.provider == provider,
                 AddedLlmModel.model == model,
+            )
+        )
+
+
+class HiddenLlmModelDAO(BaseDAO[HiddenLlmModel]):
+    model = HiddenLlmModel
+
+    def list_for_user(self, user_id: int) -> set[tuple[str, str]]:
+        """Return the provider and the name of each model the user turned off."""
+        rows = self.session.execute(
+            select(HiddenLlmModel.provider, HiddenLlmModel.model).where(
+                HiddenLlmModel.user_id == user_id
+            )
+        )
+        return {(provider, model) for provider, model in rows}
+
+    def save(self, user_id: int, provider: str, model: str) -> None:
+        """Insert the model, unless the user already turned it off."""
+        self.session.execute(
+            insert(HiddenLlmModel)
+            .values(user_id=user_id, provider=provider, model=model)
+            .on_conflict_do_nothing()
+        )
+
+    def remove(self, user_id: int, provider: str, model: str) -> None:
+        """Delete the model from those the user turned off, if it is there."""
+        self.session.execute(
+            delete(HiddenLlmModel).where(
+                HiddenLlmModel.user_id == user_id,
+                HiddenLlmModel.provider == provider,
+                HiddenLlmModel.model == model,
             )
         )

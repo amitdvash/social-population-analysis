@@ -195,7 +195,7 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
             : undefined
         }
         value={model ? modelKey(model) : ""}
-        placeholder={models.length > 0 ? "Choose a model" : "No model is set up"}
+        placeholder={models.length > 0 ? "Choose a model" : "No model is on"}
         onChange={(key) => onChange(models.find((item) => modelKey(item) === key))}
         options={models.map((item) => ({
           value: modelKey(item),
@@ -203,13 +203,11 @@ export function ModelField({ models, model, onChange, usage }: ModelFieldProps) 
           disabled: item.unavailable_code !== null,
         }))}
       />
-      {models.some((item) => item.sends_posts_out) && (
-        <Typography variant="small">
-          <MuiLink component={Link} to="/settings?tab=llm-account">
-            Turn on more models in Settings
-          </MuiLink>
-        </Typography>
-      )}
+      <Typography variant="small">
+        <MuiLink component={Link} to="/settings?tab=llm-account">
+          Turn models on or off in Settings
+        </MuiLink>
+      </Typography>
       {model?.unavailable_code === "not_ready" && (
         <Callout tone="warning">
           {model.unavailable_reason} This page checks again every few seconds.

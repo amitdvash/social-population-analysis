@@ -351,18 +351,12 @@ test("a model we never tried says so only once it is chosen", async () => {
   expect(screen.getByText(/This model is not tested: it may not return the format/)).toBeTruthy();
 });
 
-test("an installation with outside models links to where to turn on more of them", async () => {
-  await openDialog(withModels(localModel, groqModel));
+test("with every model turned off, the form links to where to turn one on", async () => {
+  await openDialog(withModels());
 
-  const link = await screen.findByRole("link", { name: "Turn on more models in Settings" });
+  expect((await screen.findByRole("combobox", { name: "LLM" })).textContent).toBe("No model is on");
+  const link = screen.getByRole("link", { name: "Turn models on or off in Settings" });
   expect(link.getAttribute("href")).toBe("/settings?tab=llm-account");
-});
-
-test("without an outside model there is no link to turn on more", async () => {
-  await openDialog();
-
-  await screen.findByRole("combobox", { name: "LLM" });
-  expect(screen.queryByRole("link", { name: "Turn on more models in Settings" })).toBeNull();
 });
 
 const posted = (requests: Request[]) =>

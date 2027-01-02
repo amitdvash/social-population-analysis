@@ -19,7 +19,7 @@ import {
   type ProviderModels,
 } from "../../../shared/llmModels";
 import { llmUsageKey } from "../../../shared/llmUsage";
-import { turnOffModel, turnOnModel, type LlmKey } from "../api";
+import { turnOffModel, turnOnModel } from "../api";
 
 // More than anyone reads; the search finds the rest.
 const MAX_SHOWN = 10;
@@ -123,14 +123,16 @@ function describeFound(count: number): string {
     : `${formatCount(count)} ${count === 1 ? "model" : "models"}`;
 }
 
-function ModelGroups({ provider, list }: { provider: string; list: ProviderModels }) {
+type ModelGroupsProps = { provider: string; isLocal: boolean; list: ProviderModels };
+
+function ModelGroups({ provider, isLocal, list }: ModelGroupsProps) {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [changing, setChanging] = useState<string>();
   const [error, setError] = useState("");
   const isRead = list.unavailable_code === null;
   const found = list.models.filter(
-    (item) => item.enabled_by === null && matches(item, search.trim()),
+    (item) => !item.is_default && !item.is_on && matches(item, search.trim()),
   );
 
   async function change(model: string, save: typeof turnOnModel) {
@@ -154,66 +156,84 @@ function ModelGroups({ provider, list }: { provider: string; list: ProviderModel
       <ModelRow
         key={model.model}
         model={model}
-        isGone={isRead && model.enabled_by !== null && model.context_tokens === null}
+        isGone={
+          // Only an outside provider has a list that a model can leave.
+          !isLocal && isRead && (model.is_default || model.is_on) && model.context_tokens === null
+        }
       >
-        {model.enabled_by !== "installation" && (
-          <Button
-            variant="outlined"
-            sx={{ flexShrink: 0 }}
-            aria-label={`${model.enabled_by ? "Turn off" : "Turn on"} ${model.label}`}
-            loading={changing === model.model}
-            disabled={changing !== undefined}
-            onClick={() => void change(model.model, model.enabled_by ? turnOffModel : turnOnModel)}
-          >
-            {model.enabled_by ? "Turn off" : "Turn on"}
-          </Button>
-        )}
+        <Button
+          variant="outlined"
+          sx={{ flexShrink: 0 }}
+          aria-label={`${model.is_on ? "Turn off" : "Turn on"} ${model.label}`}
+          loading={changing === model.model}
+          disabled={changing !== undefined}
+          onClick={() => void change(model.model, model.is_on ? turnOffModel : turnOnModel)}
+        >
+          {model.is_on ? "Turn off" : "Turn on"}
+        </Button>
       </ModelRow>
     ));
-  const own = list.models.filter((item) => item.enabled_by === "user");
+  const defaults = list.models.filter((item) => item.is_default && item.is_on);
+  const turnedOff = list.models.filter((item) => item.is_default && !item.is_on);
+  const own = list.models.filter((item) => !item.is_default && item.is_on);
 
   return (
     <>
-      <Callout>
-        &quot;Not tested&quot; means that we have not tried the model: {NOT_TESTED_RISK}
-      </Callout>
+      {!isLocal && (
+        <Callout>
+          &quot;Not tested&quot; means that we have not tried the model: {NOT_TESTED_RISK}
+        </Callout>
+      )}
       {error && <Callout tone="warning">{error}</Callout>}
       <ModelGroup
-        title="On for everyone"
-        models={rowsOf(list.models.filter((item) => item.enabled_by === "installation"))}
+        title="On from the start"
+        models={rowsOf(defaults)}
+        note={defaults.length === 0 ? "You turned all of them off." : undefined}
       />
-      <ModelGroup
-        title="Turned on by you"
-        models={rowsOf(own)}
-        note={own.length === 0 ? "None yet. Turn one on below." : undefined}
-      />
-      <ModelGroup
-        title="More models"
-        models={rowsOf(found.slice(0, MAX_SHOWN))}
-        note={isRead ? describeFound(found.length) : undefined}
-      >
-        {isRead ? (
-          <TextInputField
-            label="Search models"
-            placeholder="A name or a price, e.g. free"
-            value={search}
-            onChange={setSearch}
+      {turnedOff.length > 0 && <ModelGroup title="Turned off by you" models={rowsOf(turnedOff)} />}
+      {!isLocal && (
+        <>
+          <ModelGroup
+            title="Turned on by you"
+            models={rowsOf(own)}
+            note={own.length === 0 ? "None yet. Turn one on below." : undefined}
           />
-        ) : (
-          <Callout tone="warning">{list.unavailable_reason}</Callout>
-        )}
-      </ModelGroup>
+          <ModelGroup
+            title="More models"
+            models={rowsOf(found.slice(0, MAX_SHOWN))}
+            note={isRead ? describeFound(found.length) : undefined}
+          >
+            {isRead ? (
+              <TextInputField
+                label="Search models"
+                placeholder="A name or a price, e.g. free"
+                value={search}
+                onChange={setSearch}
+              />
+            ) : (
+              <Callout tone="warning">{list.unavailable_reason}</Callout>
+            )}
+          </ModelGroup>
+        </>
+      )}
     </>
   );
 }
 
-/** Which of a provider's models the user can choose for a run, and turning on more of them. */
-export function LlmModelsCard({ llmKey: { provider, label } }: { llmKey: LlmKey }) {
+type LlmModelsCardProps = {
+  provider: string;
+  title: string;
+  /** Whether the models run on the installation's own server. */
+  isLocal?: boolean;
+};
+
+/** Which of a provider's models the user can choose for a run, and turning them on and off. */
+export function LlmModelsCard({ provider, title, isLocal = false }: LlmModelsCardProps) {
   const { load, retry } = useProviderModels(provider);
   return (
     <SectionCard
-      title={`${label} models`}
-      description="The models you can choose for a run. The ones you turn on are only for you."
+      title={title}
+      description="The models you can choose for a run. What you turn on or off changes only your own list, and runs that already started keep their model."
     >
       <Loaded
         load={load}
@@ -221,7 +241,7 @@ export function LlmModelsCard({ llmKey: { provider, label } }: { llmKey: LlmKey 
         errorMessage="The models didn't load."
         loadingVariant="spinner"
       >
-        {(list) => <ModelGroups provider={provider} list={list} />}
+        {(list) => <ModelGroups provider={provider} isLocal={isLocal} list={list} />}
       </Loaded>
     </SectionCard>
   );

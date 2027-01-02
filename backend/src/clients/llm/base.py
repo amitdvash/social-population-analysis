@@ -29,8 +29,9 @@ class LLMProvider(ABC):
     sends_posts_out: ClassVar[bool]
     # What a request sends besides the prompt, unless ``request_options`` says otherwise.
     options: ClassVar[dict[str, JsonValue]]
-    # On for every user wherever the provider is allowed. A local provider has none: its models are
-    # the ones the installation downloads, in settings.llm_models.
+    # On for every user wherever the provider is allowed, until the user turns one off. A local
+    # provider has none: its models are the ones the installation downloads, in
+    # settings.llm_models.
     recommended_models: ClassVar[tuple[OfferedModel, ...]] = ()
 
     @property

@@ -18,7 +18,7 @@ from src.clients.llm.exceptions import (
     LLMUnavailableError,
 )
 from src.clients.llm.registry import PROVIDERS
-from src.config import settings
+from src.config import LLMModel, settings
 from src.datasets.models import Dataset
 from src.jobs import runner
 from src.jobs import service as jobs_service
@@ -87,7 +87,7 @@ def member(db_session: Session, project: Project) -> User:
 @pytest.fixture
 def run(db_session: Session, access: ProjectAccess, asker: User, dataset: Dataset) -> Job:
     """A queued run of the owner on a model they added."""
-    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
+    accounts_service.turn_on_llm_model(db_session, asker, "first", ADDED)
     params = PARAMS.model_copy(update={"dataset_id": dataset.id, **ON_ADDED.model_dump()})
     return service.start_run(db_session, access, params)
 
@@ -101,9 +101,21 @@ def offered(client: TestClient) -> list[str]:
     return [item["model"] for item in client.get(MODELS).json()]
 
 
-def states(client: TestClient, provider: str = "first") -> list[tuple[str, str | None]]:
+def states(client: TestClient, provider: str = "first") -> list[tuple[str, str, str]]:
+    """Return each listed model, whether it is one of the defaults, and whether it is on."""
     listed = client.get(f"{PROVIDER_MODELS}/{provider}").json()["models"]
-    return [(item["model"], item["enabled_by"]) for item in listed]
+    return [
+        (
+            item["model"],
+            "default" if item["is_default"] else "other",
+            "on" if item["is_on"] else "off",
+        )
+        for item in listed
+    ]
+
+
+def turn_off(client: TestClient, model: str, provider: str = "first") -> int:
+    return client.delete(PROVIDER_MODELS, params={"provider": provider, "model": model}).status_code
 
 
 def model_id_of_run(job: Job) -> JsonValue:
@@ -190,7 +202,7 @@ def test_a_model_too_small_for_the_longest_prompt_is_neither_listed_nor_added(
 ) -> None:
     list_as(first, ADDED, context_tokens=6_000)
 
-    assert states(client) == [("shared", "installation")]
+    assert states(client) == [("shared", "default", "on")]
     assert add(client) == (422, "llm_model_not_offered")
 
 
@@ -224,14 +236,19 @@ def test_a_providers_models_come_in_three_groups_with_its_prices(
 
     body = client.get(f"{PROVIDER_MODELS}/first").json()
 
-    assert states(client) == [("shared", "installation"), (ADDED, "user"), ("maker/other", None)]
+    assert states(client) == [
+        ("shared", "default", "on"),
+        (ADDED, "other", "on"),
+        ("maker/other", "other", "off"),
+    ]
     assert (body["unavailable_code"], body["unavailable_reason"]) == (None, None)
     assert body["models"][1] == {
         "model": ADDED,
         "label": f"Label of {ADDED}",
         "price": "paid",
         "is_tested": False,
-        "enabled_by": "user",
+        "is_default": False,
+        "is_on": True,
         "input_price": 0.1,
         "output_price": 0.4,
         "context_tokens": 100_000,
@@ -262,12 +279,110 @@ def test_without_the_providers_list_a_user_still_sees_and_turns_off_their_models
     body = client.get(f"{PROVIDER_MODELS}/first").json()
 
     assert (body["unavailable_code"], body["unavailable_reason"]) == (code, str(error))
-    assert states(client) == [("shared", "installation"), (ADDED, "user")]
+    assert states(client) == [("shared", "default", "on"), (ADDED, "other", "on")]
     assert {item["input_price"] for item in body["models"]} == {None}
     # The run form does not wait for the list.
     assert offered(client) == ["shared", ADDED]
     assert client.delete(PROVIDER_MODELS, params=ON_ADDED.model_dump()).status_code == 204
     assert offered(client) == ["shared"]
+
+
+def test_a_user_turns_off_a_default_model_for_themselves_and_on_again(
+    client: TestClient, asker: User, member: User, first: FakeProvider, dataset: Dataset
+) -> None:
+    assert [turn_off(client, "shared"), turn_off(client, "shared")] == [204, 204]
+
+    assert states(client)[0] == ("shared", "default", "off")
+    assert offered(client) == []
+    body = PARAMS.model_dump() | {"dataset_id": dataset.id, "provider": "first", "model": "shared"}
+    refused = client.post(f"/api/projects/{dataset.project_id}/questionnaire-runs", json=body)
+    assert (refused.status_code, refused.json()["code"]) == (422, "llm_model_not_allowed")
+    log_in(client, MEMBER_EMAIL)
+    assert offered(client) == ["shared"]
+
+    log_in(client, OWNER_EMAIL)
+    # Also when the provider does not list it now.
+    list_as(first, "maker/other")
+    assert add(client, "shared") == (204, None)
+    assert offered(client) == ["shared"]
+
+
+def test_a_model_that_became_a_default_can_be_turned_off_and_stays_off_when_it_leaves(
+    client: TestClient, asker: User, first: FakeProvider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add(client)
+    [shared] = first.recommended_models
+    default_since = (shared, replace(shared, model=ADDED, model_id="added"))
+    monkeypatch.setattr(type(first), "recommended_models", default_since)
+    assert states(client)[1] == (ADDED, "default", "on")
+
+    assert turn_off(client, ADDED) == 204
+
+    assert offered(client) == ["shared"]
+    monkeypatch.setattr(type(first), "recommended_models", (shared,))
+    assert offered(client) == ["shared"]
+    assert add(client) == (204, None)
+    assert offered(client) == ["shared", ADDED]
+
+
+def test_a_local_model_can_be_turned_off_and_its_run_still_resumes(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    asker: User,
+    dataset: Dataset,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local = FakeProvider()
+    monkeypatch.setitem(PROVIDERS, "ollama", as_class(local))
+    model = LLMModel(provider="ollama", model="quartz:8b", label="Quartz")
+    monkeypatch.setattr(settings, "llm_models", [model])
+    params = PARAMS.model_copy(
+        update={"dataset_id": dataset.id, "provider": "ollama", "model": "quartz:8b"}
+    )
+    job = service.start_run(db_session, access, params)
+    refuse_after(local, 1, LLMUnavailableError("Down."))
+    work(db_session, job)
+    local.respond = reply
+    providers = client.get(PROVIDER_MODELS).json()
+    assert [(item["provider"], item["sends_posts_out"]) for item in providers] == [
+        ("ollama", False),
+        ("first", True),
+    ]
+    assert states(client, "ollama") == [("quartz:8b", "default", "on")]
+
+    assert turn_off(client, "quartz:8b", "ollama") == 204
+
+    assert states(client, "ollama") == [("quartz:8b", "default", "off")]
+    assert offered(client) == ["shared"]
+    [option] = jobs_service.list_resume_options(db_session, access, job.id)
+    assert (option.label, option.price, option.is_current) == ("Quartz", "free", True)
+    runner.resume(db_session, access, job.id)
+    work(db_session, job)
+    assert job.status == JobStatus.SUCCEEDED
+
+
+def test_a_run_on_a_default_model_resumes_after_its_user_turned_it_off(
+    client: TestClient,
+    db_session: Session,
+    access: ProjectAccess,
+    asker: User,
+    dataset: Dataset,
+    first: FakeProvider,
+) -> None:
+    params = PARAMS.model_copy(
+        update={"dataset_id": dataset.id, "provider": "first", "model": "shared"}
+    )
+    job = service.start_run(db_session, access, params)
+    refuse_after(first, 1, QUOTA_USED_UP)
+    work(db_session, job)
+    first.respond = reply
+
+    assert turn_off(client, "shared") == 204
+    runner.resume(db_session, access, job.id)
+    work(db_session, job)
+
+    assert job.status == JobStatus.SUCCEEDED
 
 
 def test_the_usage_covers_the_models_the_user_added(
@@ -278,7 +393,7 @@ def test_the_usage_covers_the_models_the_user_added(
     monkeypatch.setattr(
         first, "usage", lambda key, models: asked.append(models) or real_usage(key, models)
     )
-    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
+    accounts_service.turn_on_llm_model(db_session, asker, "first", ADDED)
 
     usage = accounts_service.get_llm_usage(db_session, asker, "first")
 
@@ -312,7 +427,7 @@ def test_anyone_in_the_project_resumes_a_run_on_a_model_only_its_starter_added(
 ) -> None:
     refuse_after(first, 1, QUOTA_USED_UP)
     work(db_session, run)
-    accounts_service.remove_llm_model(db_session, asker, "first", ADDED)
+    accounts_service.turn_off_llm_model(db_session, asker, "first", ADDED)
     first.respond = reply
     log_in(client, MEMBER_EMAIL)
 
@@ -342,7 +457,7 @@ def test_a_run_resumes_after_its_model_joined_or_left_the_ones_on_for_everyone(
     monkeypatch: pytest.MonkeyPatch,
     model: str,
 ) -> None:
-    accounts_service.add_llm_model(db_session, asker, "first", ADDED)
+    accounts_service.turn_on_llm_model(db_session, asker, "first", ADDED)
     params = PARAMS.model_copy(
         update={"dataset_id": dataset.id, "provider": "first", "model": model}
     )
@@ -452,7 +567,7 @@ def test_a_model_known_at_two_providers_goes_on_at_the_other_one(
     monkeypatch.setattr(type(first), "weights_of", lambda model: model.removesuffix(":free"))
     list_as(first, "shared:free", ADDED)
     for model in ("shared:free", ADDED):
-        accounts_service.add_llm_model(db_session, asker, "first", model)
+        accounts_service.turn_on_llm_model(db_session, asker, "first", model)
     params = PARAMS.model_copy(
         update={"dataset_id": dataset.id, "provider": "first", "model": "shared:free"}
     )

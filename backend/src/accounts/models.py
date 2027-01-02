@@ -77,3 +77,15 @@ class AddedLlmModel(Base):
     model: Mapped[str] = mapped_column(String(MODEL_NAME_MAX_LENGTH), primary_key=True)
     # As the provider listed it, so it still has a name once it leaves the provider's list.
     label: Mapped[str] = mapped_column(String(MODEL_LABEL_MAX_LENGTH))
+
+
+class HiddenLlmModel(Base):
+    """A model that is on for everyone, and that a user turned off for themselves."""
+
+    __tablename__ = "hidden_llm_models"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    # A name in clients.llm.registry.PROVIDERS.
+    provider: Mapped[str] = mapped_column(String(LLM_PROVIDER_MAX_LENGTH), primary_key=True)
+    # The provider's own name for it.
+    model: Mapped[str] = mapped_column(String(MODEL_NAME_MAX_LENGTH), primary_key=True)

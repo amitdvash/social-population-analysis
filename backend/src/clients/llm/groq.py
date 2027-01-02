@@ -58,7 +58,7 @@ class GroqProvider(OpenAICompatibleProvider):
         OfferedModel(
             model_id="gpt-oss-120b",
             model="openai/gpt-oss-120b",
-            label="GPT-OSS 120B",
+            label="OpenAI: GPT-OSS 120B",
             price=ModelPrice.FREE_UP_TO_DAILY_LIMIT,
             free_plan=FREE_PLAN,
             is_tested=True,
@@ -66,7 +66,7 @@ class GroqProvider(OpenAICompatibleProvider):
         OfferedModel(
             model_id="gpt-oss-20b",
             model="openai/gpt-oss-20b",
-            label="GPT-OSS 20B",
+            label="OpenAI: GPT-OSS 20B",
             price=ModelPrice.FREE_UP_TO_DAILY_LIMIT,
             free_plan=FREE_PLAN,
             is_tested=True,

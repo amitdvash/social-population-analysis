@@ -130,6 +130,7 @@ async function openLlmAccount(llmKeys: LlmKey[], routes: FakeRoutes = {}) {
   const requests = fakeApi({
     ...loggedIn,
     "GET /api/llm-keys": { status: 200, body: llmKeys },
+    "GET /api/llm-models": { status: 200, body: [] },
     ...routes,
   });
   renderPage();
@@ -142,7 +143,7 @@ async function chooseProvider(label: string) {
   await userEvent.click(screen.getByRole("option", { name: label }));
 }
 
-test("without a provider that needs a key, the LLM account tab says there is nothing to set up", async () => {
+test("without a provider that needs a key, the LLM account tab says that none is needed", async () => {
   await openLlmAccount([]);
 
   expect(await screen.findByText("No API key needed")).toBeTruthy();
@@ -332,9 +333,10 @@ const betaModels = readModels(
     model: "beta/a",
     label: "Model A",
     is_tested: true,
-    enabled_by: "installation",
+    is_default: true,
+    is_on: true,
   }),
-  aProviderModel({ model: "beta/gone", label: "Model Gone", enabled_by: "user" }),
+  aProviderModel({ model: "beta/gone", label: "Model Gone", is_on: true }),
   aProviderModel(),
   aProviderModel({ model: "maker/opal:free", label: "Maker: Opal", price: "free" }),
 );
@@ -360,8 +362,8 @@ test("a provider's models are in three groups, each with its price and context",
     [BETA_MODELS]: { status: 200, body: betaModels },
   });
 
-  expect(await modelGroup("On for everyone")).toEqual([
-    "Model Apaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokens",
+  expect(await modelGroup("On from the start")).toEqual([
+    "Model Apaid, $2.00 in and $10.00 out per million tokens · context of 131,072 tokensTurn off",
   ]);
   expect(await modelGroup("Turned on by you")).toEqual([
     "Model Gone · Not testedpaidThe provider does not offer it now, or not in a form a run can use.Turn off",
@@ -380,7 +382,7 @@ test("searching finds models by words of their name and price", async () => {
   expect(await modelGroup("More models")).toHaveLength(1);
   expect(screen.getByText("1 model")).toBeTruthy();
   // The models that are on stay in view.
-  expect(await modelGroup("On for everyone")).toHaveLength(1);
+  expect(await modelGroup("On from the start")).toHaveLength(1);
 });
 
 test("a long list shows its start and says how many there are", async () => {
@@ -398,11 +400,11 @@ test("turning a model on and off moves it between the groups", async () => {
   const requests = await openLlmAccount([beta], {
     [BETA_MODELS]: () => ({ status: 200, body: readModels(model) }),
     "POST /api/llm-models": () => {
-      model.enabled_by = "user";
+      model.is_on = true;
       return { status: 204 };
     },
     "DELETE /api/llm-models": () => {
-      model.enabled_by = null;
+      model.is_on = false;
       return { status: 204 };
     },
   });
@@ -446,8 +448,92 @@ test("a provider whose list can't be read keeps the models that are on, and says
   });
 
   expect(await screen.findByText("Beta could not be reached.")).toBeTruthy();
-  expect(await modelGroup("On for everyone")).toHaveLength(1);
+  expect(await modelGroup("On from the start")).toHaveLength(1);
   // Nothing is known of whether it is still offered.
   expect(await modelGroup("Turned on by you")).toEqual(["Model Gone · Not testedpaidTurn off"]);
   expect(screen.queryByLabelText("Search models")).toBeNull();
+});
+
+test("a model that is on from the start can be turned off, and on again", async () => {
+  const model = aProviderModel({ label: "Model A", is_default: true, is_on: true });
+  const requests = await openLlmAccount([beta], {
+    [BETA_MODELS]: () => ({ status: 200, body: readModels(model) }),
+    "DELETE /api/llm-models": () => {
+      model.is_on = false;
+      return { status: 204 };
+    },
+    "POST /api/llm-models": () => {
+      model.is_on = true;
+      return { status: 204 };
+    },
+  });
+
+  await userEvent.click(await screen.findByRole("button", { name: "Turn off Model A" }));
+
+  const turnOn = await screen.findByRole("button", { name: "Turn on Model A" });
+  expect(await modelGroup("Turned off by you")).toHaveLength(1);
+  expect(await modelGroup("On from the start")).toEqual([]);
+  // It has a group of its own, so the long list does not repeat it.
+  expect(await modelGroup("More models")).toEqual([]);
+  const remove = requests.find(({ method }) => method === "DELETE");
+  expect(new URL(remove?.url ?? "").searchParams.get("provider")).toBe("beta");
+
+  await userEvent.click(turnOn);
+
+  expect(await screen.findByRole("button", { name: "Turn off Model A" })).toBeTruthy();
+  expect(screen.queryByRole("region", { name: "Turned off by you" })).toBeNull();
+});
+
+test("the models on our own server can be turned off too, also without an outside provider", async () => {
+  const local = aProviderModel({
+    model: "quartz:8b",
+    label: "Quartz 8B (local)",
+    price: "free",
+    is_tested: true,
+    is_default: true,
+    is_on: true,
+    input_price: null,
+    output_price: null,
+    context_tokens: null,
+  });
+  await openLlmAccount([], {
+    "GET /api/llm-models": {
+      status: 200,
+      body: [
+        { provider: "local", label: "Local", sends_posts_out: false },
+        // An outside provider that needs no key of the user's is still not our own server.
+        { provider: "keyless", label: "Keyless", sends_posts_out: true },
+      ],
+    },
+    "GET /api/llm-models/local": { status: 200, body: readModels(local) },
+  });
+
+  expect(await screen.findAllByText("Models on our own server")).toHaveLength(1);
+  expect(await modelGroup("On from the start")).toEqual(["Quartz 8B (local)freeTurn off"]);
+  // There is no list of more models to search.
+  expect(screen.queryByLabelText("Search models")).toBeNull();
+});
+
+test("when the models on our own server do not load, the tab says so and can try again", async () => {
+  await openLlmAccount([], { "GET /api/llm-models": { status: 500, body: {} } });
+
+  expect(await screen.findByText(/The models on our own server didn't load/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
+test("a limit that covers many models names only the first", async () => {
+  const names = ["A", "B", "C", "D"].map((name) => ({ model: name, label: `Model ${name}` }));
+  const usage = betaUsage(37);
+  await openLlmAccount([beta], {
+    "GET /api/llm-keys/beta/usage": {
+      status: 200,
+      body: {
+        ...usage,
+        models: names,
+        quotas: [{ ...usage.quotas[0], models: names.map(({ model }) => model) }],
+      },
+    },
+  });
+
+  expect(await screen.findByText("Model A and 3 more")).toBeTruthy();
 });

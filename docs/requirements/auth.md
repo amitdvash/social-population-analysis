@@ -105,12 +105,13 @@ start or resume, and I am told to add one here.
 
 **Given** the installation allows an outside LLM provider
 **When** I open Settings › LLM account
-**Then** I see its models in three groups: on for everyone, turned on by me, and the rest, each
-with its price and context size when the provider tells them (#261).
+**Then** I see its models in groups: on from the start, turned off by me, turned on by me, and the
+rest, each with its price and context size when the provider tells them (#261). The models on the
+platform's own server have a card of their own.
 
 **Given** the same
-**When** I turn on one of the other models, or turn off one that I turned on
-**Then** only my own list changes. A model the provider does not offer in a form a run can use, or
+**When** I turn a model on or off, also one that is on from the start
+**Then** only my own list changes, and I can change it back. A model the provider does not offer in a form a run can use, or
 one of a provider that is not allowed, is refused. Runs that used a model I turned off stay, with
 its name.
 

@@ -146,6 +146,10 @@ export function resetPassword(userId: number, temporaryPassword: string): Promis
   );
 }
 
+/** The providers with models to turn on and off, the installation's own server included. */
+export const listModelProviders = (): Promise<components["schemas"]["LlmProviderOut"][]> =>
+  unwrap(api.GET("/api/llm-models"));
+
 type ModelName = components["schemas"]["TurnOnLlmModelIn"];
 
 /** Lets the user choose the model for their own runs; nobody else's list changes. */

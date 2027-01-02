@@ -294,19 +294,25 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
 
 - **Free:** the local model. Without a GPU, a model of about 8B takes an estimated 30 to 60
   seconds per author. That suits a sample of tens of authors; thousands would take days.
-- **Outside,** on the user's own account. On OpenRouter ten models are on for everyone: seven
-  popular paid ones of OpenAI, Anthropic, Google and DeepSeek, GPT-OSS 120B and 20B (paid), and
-  GLM 5.3, which is free: about 50 requests a day, or 1,000 once the account has bought $10 of
-  credit. One company runs it, so it may disappear. Groq has GPT-OSS 120B and 20B, free up to a
-  daily limit, or paid, depending on the account; the free plan was about 100 requests and 200,000
-  tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and whoever resumes
-  it uses theirs from there.
+- **Outside,** on the user's own account. On OpenRouter 18 models are on from the start (below).
+  The free ones share a limit of about 50 requests a day, or 1,000 once the account has bought $10
+  of credit, and one company runs each, so they may disappear. Groq has GPT-OSS 120B and 20B, free
+  up to a daily limit, or paid, depending on the account; the free plan was about 100 requests and
+  200,000 tokens a day on 28/12/2026. Whoever starts a run uses their account for it, and whoever
+  resumes it uses theirs from there.
+- **The starting list on OpenRouter** (`recommended_models`, chosen 02/01/2027) follows one rule, so
+  it can be renewed the same way: of OpenAI, Anthropic and Google, the current strong, middle and
+  low-cost model that the maker offers for general use; of xAI, Meta, Mistral, DeepSeek and Qwen,
+  one leading model; the two small open GPT-OSS models we tested; and free models that ran steadily.
+  Each one must have a company on OpenRouter that accepts every option we send. Versions for
+  coding, security or images, and ones with limited access, are left out.
 - **The user picks a model for each run,** from the local ones in `LLM_MODELS`, the ones that are
-  on for everyone, and the ones they turned on. An outside model is never chosen for them.
-- **Each user turns on more models** in Settings › LLM account (#261), from what an allowed
-  provider offers now, with no admin approval. A run keeps its model when its owner turns it off,
-  and whoever resumes the run does not need to turn it on.
-- **On for everyone does not mean tested.** `is_tested` is true only for a model we ran a
+  on from the start, and the ones they turned on, without those they turned off. An outside model is never chosen for them.
+- **Each user turns models on and off** in Settings › LLM account (#261), for themselves and with no
+  admin approval: any model that is on from the start, a local one too, and more from what an allowed
+  provider offers now. A run keeps its model when its owner turns it off, and whoever resumes the run
+  does not need to turn it on.
+- **On from the start does not mean tested.** `is_tested` is true only for a model we ran a
   questionnaire on, at any provider: GLM 5.3 and the two GPT-OSS ones. Any other outside model is marked "Not
   tested": it may not return the needed format, and the quality of its scores is unknown.
 - **Prices** are never in our code. They come from the provider's list, in a request of their own,
@@ -314,7 +320,7 @@ them in `LLM_PROVIDERS`, with each user's personal key (API keys, below).
   is shown at its highest.
 - **One model has one id at every provider** (`model_id`), so its runs can be compared. A local
   model has its own, because it is usually a compressed version. A model that a user turned on
-  shares an id only when it is known to be one of those on for everyone; otherwise the id starts
+  shares an id only when it is known to be one of those on from the start; otherwise the id starts
   with its provider.
 - **Limits:** all runs on one key share its per-minute limit through Redis. A call waits up to
   about two minutes for a limit. A longer wait means that the quota is used up, and that, no
